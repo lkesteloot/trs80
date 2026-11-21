@@ -29,22 +29,15 @@ const SCREEN_BEGIN = 0x3C00;
  */
 class TextScreen extends Trs80Screen {
     private readonly mem = new Uint8Array(SCREEN_WIDTH*SCREEN_HEIGHT).fill(32);
-    private config: Config | undefined = undefined;
-
-    /**
-     * Remember the config, to know whether the codes are a Model I's.
-     */
-    setConfig(config: Config): void {
-        this.config = config;
-    }
 
     /**
      * Remember the character, as a Model III code (the Model I's are different for capitals).
      */
     writeChar(address: number, value: number): void {
+        // TODO can remove this entire function.
         const offset = address - SCREEN_BEGIN;
         if (offset >= 0 && offset < this.mem.length) {
-            this.mem[offset] = this.config?.modelType === ModelType.MODEL1 ? model1ScreenCodeToModel3(value) : value;
+            this.mem[offset] = this.config.modelType === ModelType.MODEL1 ? model1ScreenCodeToModel3(value) : value;
         }
     }
 

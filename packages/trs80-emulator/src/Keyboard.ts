@@ -7,8 +7,10 @@ import {ModelType} from "./Config.js";
 // Keyboard is in several identical (mirrored) banks.
 const BANK_SIZE = 0x100;
 const BANK_COUNT = 4;
-export const TRS80_KEYBOARD_BEGIN = 0x3800;
-export const TRS80_KEYBOARD_END = TRS80_KEYBOARD_BEGIN + BANK_SIZE*BANK_COUNT;
+export const TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN = 0x3800;
+export const TRS80_MODEL_1_AND_3_KEYBOARD_END = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + BANK_SIZE*BANK_COUNT;
+export const TRS80_MODEL_4_KEYBOARD_BEGIN = 0xF400;
+export const TRS80_MODEL_4_KEYBOARD_END = TRS80_MODEL_4_KEYBOARD_BEGIN + BANK_SIZE*BANK_COUNT;
 // How long to hold each queued key event before the next, counted from the first read
 // that can see it. See holdClockCycles() for why a press is held so long.
 const KEY_PRESS_HOLD_CLOCK_CYCLES = 100_000;
@@ -159,10 +161,6 @@ keyMap.set(" ", new KeyInfo(6, 7, ShiftState.NEUTRAL));
 keyMap.set("Shift", new KeyInfo(7, 0, ShiftState.NEUTRAL));
 
 export class Keyboard {
-    public static isInRange(address: number): boolean {
-        return address >= TRS80_KEYBOARD_BEGIN && address < TRS80_KEYBOARD_END;
-    }
-
     // We queue up keystrokes so that we don't overwhelm the ROM polling routines.
     public keyQueue: KeyActivity[]  = [];
     public emulatorStarted = false;
@@ -193,7 +191,7 @@ export class Keyboard {
     // addresses to read more than one byte at a time. For the last byte we fake
     // the Shift key if necessary.
     public readKeyboard(addr: number, clock: number): number {
-        addr = (addr - TRS80_KEYBOARD_BEGIN) % BANK_SIZE;
+        addr %= BANK_SIZE;
         let b = 0;
 
         // Dequeue if necessary. Any read can dequeue, but the read that does may not look
@@ -300,7 +298,7 @@ export class Keyboard {
         return keyActivity.isPressed ? KEY_PRESS_HOLD_CLOCK_CYCLES : KEY_RELEASE_HOLD_CLOCK_CYCLES;
     }
 
-    // Dequeue the next key and set its bit. Return the key activity, or undefined if the queue was empty.
+    /** Dequeue the next key and set its bit. Return the key activity, or undefined if the queue was empty. */
     private processKeyQueue(): KeyActivity | undefined {
         const keyActivity = this.keyQueue.shift();
         if (keyActivity === undefined) {

@@ -6,28 +6,15 @@ import {BasicLevel, CGChip, Config, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {Trs80} from "./Trs80.js";
-import {Trs80Screen} from "./Trs80Screen.js";
+import {NullTrs80Screen} from "./Trs80Screen.js";
 
 // Tests for the machine itself: save and restore, reset, timers.
-
-/**
- * Screen that does nothing.
- */
-class NullScreen extends Trs80Screen {
-    setConfig(config: Config): void {
-        // Nothing.
-    }
-
-    writeChar(address: number, value: number): void {
-        // Nothing.
-    }
-}
 
 /**
  * Make a headless machine with the given config.
  */
 function makeMachine(config = Config.makeDefault()): Trs80 {
-    return new Trs80(config, new NullScreen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
+    return new Trs80(config, new NullTrs80Screen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
 }
 
 describe("save and restore", () => {
@@ -63,7 +50,7 @@ describe("save and restore", () => {
         trs80.restore(model1State);
         expect(trs80.getConfig()).to.equal(model1State.config);
         expect(trs80.clockHz).to.not.equal(model3ClockHz);
-        expect(trs80.save().memory.length).to.equal(model1State.memory.length);
+        expect(trs80.save().ram.length).to.equal(model1State.ram.length);
     });
 });
 

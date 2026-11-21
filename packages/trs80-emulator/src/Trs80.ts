@@ -1,14 +1,15 @@
 import {assertNever, hi, lo, toHex, toHexByte, toHexWord, word} from "z80-base";
 import {Hal, Z80, Z80State} from "z80-emulator";
 import {CassettePlayer} from "./CassettePlayer.js";
-import {Keyboard} from "./Keyboard.js";
-import {model1Level1Rom} from "./Model1Level1Rom.js";
-import {model1Level2Rom} from "./Model1Level2Rom.js";
-import {model3Rom} from "./Model3Rom.js";
-import {model1CompiledRom, model3CompiledRom, model4CompiledRom} from "./CompiledRoms.js";
-import {model4Rom} from "./Model4Rom.js";
-import {model1ScreenCodeToModel3, Trs80Screen, Trs80ScreenState} from "./Trs80Screen.js";
-import {BasicLevel, CGChip, Config, Configurable, ModelType} from "./Config.js";
+import {
+    Keyboard,
+    TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN,
+    TRS80_MODEL_1_AND_3_KEYBOARD_END,
+    TRS80_MODEL_4_KEYBOARD_BEGIN,
+    TRS80_MODEL_4_KEYBOARD_END
+} from "./Keyboard.js";
+import {ScreenMode, Trs80Screen, Trs80ScreenState} from "./Trs80Screen.js";
+import {Config, Configurable, ModelType} from "./Config.js";
 import {
     BASIC_HEADER_BYTE,
     BasicProgram,
@@ -19,8 +20,11 @@ import {
     isFloppy,
     Level1Program,
     SystemProgram,
-    TRS80_SCREEN_BEGIN,
-    TRS80_SCREEN_END,
+    TRS80_MODEL_1_AND_3_CHAR_WIDTH,
+    TRS80_MODEL_1_AND_3_SCREEN_BEGIN,
+    TRS80_MODEL_1_AND_3_SCREEN_END,
+    TRS80_MODEL_1_AND_3_SCREEN_SIZE,
+    TRS80_MODEL_4_SCREEN_BEGIN,
     Trs80File
 } from "trs80-base";
 import {TRS80_EMULATOR_LOGGER} from "z80-logger";
@@ -30,6 +34,7 @@ import {EventScheduler} from "./EventScheduler.js";
 import {SoundPlayer} from "./SoundPlayer.js";
 import {SignalDispatcher, SimpleEventDispatcher} from "strongly-typed-events";
 import {ConsolePrinter, Printer} from "./Printer.js";
+import {isSameRom} from "./Roms";
 
 // IRQs
 const M1_TIMER_IRQ_MASK = 0x80;
@@ -63,8 +68,41 @@ const M4_CLOCK_HZ = 4_055_040;
 
 const INITIAL_CLOCKS_PER_TICK = 2000;
 
-// Printer status: Printer selected, ready, with paper, not busy.
+/**
+ * Printer status: Printer selected, ready, with paper, not busy.
+ */
 const PRINTER_STATUS = 0x30;
+
+/**
+ * How the CPU sees memory and various peripherals (printer, keyboard, and screen).
+ * The values match the low two bits of port 0x84 on the Model 4.
+ */
+enum MemoryMap {
+    /**
+     * Model III mode. ROM at 0x0000–0x37FF (write-protected), printer at 0x37xx,
+     * keyboard at 0x3800–0x3BFF, and 1 KB of video RAM at 0x3C00. Bit 7 of port 0x84
+     * picks which 1 KB page. RAM from 0x4000 up. We also use this for Model 1.
+     */
+    MODEL_III = 0,
+
+    /**
+     * Same as MODEL_III, but RAM at 0x0000–0x37FF instead of ROM, and no printer
+     * mapping at 0x37xx.
+     */
+    MODEL_III_NO_ROM = 1,
+
+    /**
+     * RAM from 0x0000 to 0xF3FF. Keyboard at 0xF400–0xF7FF, and both video pages
+     * at 0xF800–0xFFFF. With port 0x84's bit 7 = 0, page 1 is at 0xF800 and
+     * page 0 at 0xFC00; bit 7 = 1 swaps them.
+     */
+    MODEL_4 = 2,
+
+    /**
+     * All 64 KB is RAM. No keyboard or video in the address space.
+     */
+    ALL_RAM = 3,
+}
 
 // Whether the emulator is going or not.
 export enum RunningState {
@@ -97,24 +135,6 @@ enum CassetteValue {
 }
 
 /**
- * Whether the memory address maps to a screen location.
- */
-function isScreenAddress(address: number): boolean {
-    return address >= TRS80_SCREEN_BEGIN && address < TRS80_SCREEN_END;
-}
-
-/**
- * See the FONT.md file for an explanation of this, but basically bit 6 is the NOR of bits 5 and 7.
- */
-function computeVideoBit6(value: number): number {
-    const bit5 = (value >> 5) & 1;
-    const bit7 = (value >> 7) & 1;
-    const bit6 = (bit5 | bit7) ^ 1;
-
-    return (value & 0xBF) | (bit6 << 6);
-}
-
-/**
  * The floppy disk controller chip that the model has.
  */
 function getFdcChip(modelType: ModelType): FdcChip {
@@ -132,17 +152,12 @@ function getFdcChip(modelType: ModelType): FdcChip {
 }
 
 /**
- * setTimeout() returns a different type on the browser and in node, so auto-detect the type.
- */
-type TimeoutHandle = ReturnType<typeof setTimeout>;
-
-/**
  * Complete state of the machine.
  */
 export class Trs80State {
     constructor(public readonly config: Config,
                 public readonly z80State: Z80State,
-                public readonly memory: Uint8Array,
+                public readonly ram: Uint8Array,
                 public readonly printerState: any,
                 public readonly fdcState: FdcState,
                 public readonly screenState: Trs80ScreenState,
@@ -176,13 +191,16 @@ interface ConfigChange {
  */
 export class Trs80 implements Hal, Machine, Configurable {
     private config: Config;
+    private model4Config = 0;
     private timerHz = M3_TIMER_HZ;
     public clockHz = M3_CLOCK_HZ;
     public tStateCount = 0;
     private readonly screen: Trs80Screen;
     private readonly fdc = new FloppyDiskController(this);
     private readonly cassettePlayer: CassettePlayer;
-    private memory = new Uint8Array(0);
+    /** This represents RAM chips. The index is into all the RAM we have and doesn't necessarily equal
+     * the address the CPU uses. */
+    private ram = new Uint8Array(0);
     private readonly keyboard: Keyboard;
     private printer: Printer = new ConsolePrinter();
     private modeImage = 0x80;
@@ -245,7 +263,6 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.config = config;
         this.screen.setConfig(this.config);
         this.updateFromConfig();
-        this.loadRom();
         this.tStateCount = 0;
         this.fdc.onActiveDrive.subscribe(activeDrive => this.soundPlayer.setFloppyMotorOn(activeDrive !== undefined));
         this.fdc.onTrackMove.subscribe(moveCount => this.soundPlayer.trackMoved(moveCount));
@@ -264,7 +281,7 @@ export class Trs80 implements Hal, Machine, Configurable {
     public setConfig(config: Config): void {
         const oldConfig = this.config;
         const needsReboot = config.needsReboot(oldConfig);
-        const hasNewRom = config.customRom !== oldConfig.customRom;
+        const hasNewRom = !isSameRom(config.rom, oldConfig.rom);
         this.config = config;
 
         this.screen.setConfig(this.config);
@@ -272,8 +289,6 @@ export class Trs80 implements Hal, Machine, Configurable {
         if (needsReboot) {
             this.updateFromConfig();
             this.reset();
-        } else if (hasNewRom) {
-            this.loadRom();
         }
 
         // Inform listeners.
@@ -300,9 +315,7 @@ export class Trs80 implements Hal, Machine, Configurable {
      * Update our settings based on the config. Wipes memory.
      */
     private updateFromConfig(): void {
-        this.memory = new Uint8Array(RAM_START + this.config.getRamSize());
-        this.memory.fill(0);
-        this.loadRom();
+        this.ram = new Uint8Array(this.config.getRamSize());
 
         this.fdc.setChip(getFdcChip(this.config.modelType));
         this.keyboard.setModelType(this.config.modelType);
@@ -330,8 +343,9 @@ export class Trs80 implements Hal, Machine, Configurable {
     public save(): Trs80State {
         return new Trs80State(
             this.config,  // Immutable, safe to pass in.
+            // TODO add memory map and other Model 4 state.
             this.z80.save(),
-            new Uint8Array(this.memory),
+            new Uint8Array(this.ram),
             this.printer.save(),
             this.fdc.save(),
             this.screen.save(),
@@ -352,15 +366,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.updateFromConfig();
         this.reset();
         this.z80.restore(state.z80State);
-
-        // Restore ROM.
-        this.memory.set(state.memory.subarray(0, this.config.romSize));
-        // Restore screen.
-        for (let addr = TRS80_SCREEN_BEGIN; addr < TRS80_SCREEN_END; addr++) {
-            this.writeMemory(addr, state.memory[addr]);
-        }
-        // Restore RAM.
-        this.memory.set(state.memory.subarray(RAM_START), RAM_START);
+        this.ram.set(state.ram);
         this.printer.restore(state.printerState);
         this.fdc.restore(state.fdcState);
         this.screen.restore(state.screenState);
@@ -388,90 +394,6 @@ export class Trs80 implements Hal, Machine, Configurable {
         if (!this.warnOnceSet.has(message)) {
             this.warnOnceSet.add(message);
             TRS80_EMULATOR_LOGGER.warn(message);
-        }
-    }
-
-    /**
-     * Load the config-specific ROM into memory.
-     */
-    private loadRom(): void {
-        let rom: string;
-        if (this.config.customRom !== undefined) {
-            rom = this.config.customRom;
-        } else {
-            switch (this.config.modelType) {
-                case ModelType.MODEL1:
-                    switch (this.config.basicLevel) {
-                        case BasicLevel.LEVEL1:
-                            rom = model1Level1Rom;
-                            break;
-
-                        case BasicLevel.LEVEL2:
-                        default:
-                            rom = model1Level2Rom;
-                            break;
-
-                        case BasicLevel.COMPILED:
-                            rom = model1CompiledRom;
-                            break;
-                    }
-                    break;
-
-                case ModelType.MODEL3:
-                default:
-                    switch (this.config.basicLevel) {
-                        case BasicLevel.LEVEL2:
-                        default:
-                            rom = model3Rom;
-                            break;
-
-                        case BasicLevel.COMPILED:
-                            rom = model3CompiledRom;
-                            break;
-                    }
-                    break;
-
-                case ModelType.MODEL4:
-                    // rom = model4Rom;
-                    switch (this.config.basicLevel) {
-                        case BasicLevel.LEVEL2:
-                        default:
-                            rom = model4Rom;
-                            break;
-
-                        case BasicLevel.COMPILED:
-                            rom = model4CompiledRom;
-                            break;
-                    }
-                    break;
-            }
-        }
-
-        // Sanity check.
-        if (rom.length > this.config.romSize && this.config.basicLevel !== BasicLevel.COMPILED) {
-            if (this.config.customRom === undefined) {
-                throw new Error("ROM is too large (" + rom.length + " > " + this.config.romSize + ")");
-            }
-            // A custom ROM carries over when the model changes, so it can be sized for the old
-            // model (like the IDE's 14K Model III ROM when switching to the Model I's 12K).
-            // Throwing would leave setConfig() half done, with the new config but no event, so
-            // load what fits. Whoever made the ROM can rebuild it for the new model.
-            this.warnOnce("Custom ROM is too large (" + rom.length + " > " + this.config.romSize +
-                "), truncating");
-            rom = rom.substring(0, this.config.romSize);
-        }
-
-        // Load into memory.
-        this.memory.fill(0, 0, this.config.romSize);
-        for (let i = 0; i < rom.length; i++) {
-            this.memory[i] = rom.charCodeAt(i);
-        }
-
-        // This has some stuff in RAM.
-        if (this.config.basicLevel === BasicLevel.COMPILED) {
-            for (let i = 16*1024; i < rom.length; i++) {
-                this.memory[i] = rom.charCodeAt(i);
-            }
         }
     }
 
@@ -505,6 +427,7 @@ export class Trs80 implements Hal, Machine, Configurable {
             // The controller's INTRQ doesn't survive its reset.
             this.irqLatch &= ~M1_DISK_IRQ_MASK;
         }
+        this.setModel4Config(0);
         this.z80.reset();
     }
 
@@ -529,6 +452,27 @@ export class Trs80 implements Hal, Machine, Configurable {
             default:
                 assertNever(this.config.modelType);
         }
+    }
+
+    /**
+     * Set the config byte for the Model 4. Affects memory map and display.
+     */
+    private setModel4Config(model4Config: number): void {
+        this.model4Config = model4Config;
+
+        const eighty = (model4Config & 0x04) !== 0;
+        this.screen.setScreenMode(eighty ? ScreenMode.TEXT_80_BY_24 : ScreenMode.TEXT_64_BY_16);
+
+        const inverseVideo = (model4Config & 0x08) !== 0;
+        this.screen.setInverseVideo(inverseVideo);
+
+        // For 128 kB systems only. With bit 5 set, the 32 KB bank chosen
+        // by bit 4 replaces the half of the address space chosen by bit 6.
+        const upperBank = (model4Config & 0x10) !== 0; // Which upper 32 KB bank to use.
+        const ramBanking = (model4Config & 0x20) !== 0;
+        const lowBank = (model4Config & 0x40) !== 0; // Substitute low memory.
+
+        // console.log(`Model 4 options: ${value.toString(2)}, memory map = ${this.getMemoryMap()}`);
     }
 
     /**
@@ -726,45 +670,94 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     public readMemory(address: number): number {
-        if (this.isPrinterAddress(address)) {
-            return PRINTER_STATUS;
-        }
+        switch (this.getMemoryMap()) {
+            case MemoryMap.MODEL_III: {
+                // Inside the ROM for Model III, must come first.
+                if (this.isPrinterAddress(address)) {
+                    return PRINTER_STATUS;
+                }
 
-        if (address < this.config.romSize || address >= RAM_START || isScreenAddress(address)) {
-            return address < this.memory.length ? this.memory[address] : 0xFF;
-        }
+                if (address < this.config.rom.length) {
+                    return this.config.rom[address];
+                }
 
-        if (Keyboard.isInRange(address)) {
-            // Keyboard.
-            return this.keyboard.readKeyboard(address, this.tStateCount);
-        }
+                // Memory-mapped I/O.
+                if (this.config.modelType === ModelType.MODEL1) {
+                    switch (address) {
+                        case 0x37E0:
+                        case 0x37E1:
+                        case 0x37E2:
+                        case 0x37E3:
+                            // Expansion interface interrupt latch.
+                            return this.interruptLatchRead();
 
-        if (this.config.modelType === ModelType.MODEL1) {
-            switch (address) {
-                case 0x37E0:
-                case 0x37E1:
-                case 0x37E2:
-                case 0x37E3:
-                    // Expansion interface interrupt latch.
-                    return this.interruptLatchRead();
+                        case 0x37EC:
+                            return this.fdc.readStatus();
 
-                case 0x37EC:
-                    return this.fdc.readStatus();
+                        case 0x37ED:
+                            return this.fdc.readTrack();
 
-                case 0x37ED:
-                    return this.fdc.readTrack();
+                        case 0x37EE:
+                            return this.fdc.readSector();
 
-                case 0x37EE:
-                    return this.fdc.readSector();
+                        case 0x37EF:
+                            return this.fdc.readData();
+                    }
+                }
 
-                case 0x37EF:
-                    return this.fdc.readData();
+                if (address >= TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN && address < TRS80_MODEL_1_AND_3_KEYBOARD_END) {
+                    return this.keyboard.readKeyboard(address - TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN, this.tStateCount);
+                }
+
+                if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                    // Only applies to the Model 4, but only it can change this value from 0.
+                    const offset = this.getVideoBank() * 1024;
+                    return this.screen.readChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset);
+                }
+
+                const ramAddress = this.ram.length + RAM_START > 64*1024 ? address : address - RAM_START;
+                if (ramAddress >= 0 && ramAddress < this.ram.length) {
+                    return this.ram[ramAddress];
+                }
+
+                return 0xFF;
             }
-        }
 
-        // Unmapped memory.
-        this.warnOnce("Reading from unmapped memory at 0x" + toHexWord(address));
-        return 0xFF;
+            case MemoryMap.MODEL_III_NO_ROM: {
+                if (address >= TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN && address < TRS80_MODEL_1_AND_3_KEYBOARD_END) {
+                    return this.keyboard.readKeyboard(address - TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN, this.tStateCount);
+                }
+
+                if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                    // Only applies to the Model 4, but only it can change this value from 0.
+                    const offset = this.getVideoBank() * 1024;
+                    return this.screen.readChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset);
+                }
+
+                if (address >= 0 && address < this.ram.length) {
+                    return this.ram[address];
+                }
+
+                return 0xFF;
+            }
+
+            case MemoryMap.MODEL_4: {
+                if (address < TRS80_MODEL_4_KEYBOARD_BEGIN) {
+                    // RAM.
+                    return address < this.ram.length ? this.ram[address] : 0xFF;
+                }
+
+                if (address < TRS80_MODEL_4_KEYBOARD_END) {
+                    return this.keyboard.readKeyboard(address - TRS80_MODEL_4_KEYBOARD_BEGIN, this.tStateCount);
+                }
+
+                const videoAddress = (address - TRS80_MODEL_4_SCREEN_BEGIN) ^ ((this.getVideoBank() ^ 1) << 10);
+                return this.screen.readChar(videoAddress);
+            }
+
+            case MemoryMap.ALL_RAM:
+                return address < this.ram.length ? this.ram[address] : 0xFF;
+        }
     }
 
     public readPort(address: number): number {
@@ -875,6 +868,34 @@ export class Trs80 implements Hal, Machine, Configurable {
     public writePort(address: number, value: number): void {
         const port = address & 0xFF;
         switch (port) {
+            case 0x84: // Model 4 memory map and options register.
+            case 0x85:
+            case 0x86:
+            case 0x87:
+            {
+                if (this.config.modelType === ModelType.MODEL4) {
+                    this.setModel4Config(value);
+                }
+                break;
+            }
+
+            case 0x88: // Model 4 CRTC address register.
+            case 0x8A:
+            {
+                if (this.config.modelType === ModelType.MODEL4) {
+                    this.screen.setCrtcAddress(value);
+                }
+                break;
+            }
+
+            case 0x89: // Model 4 CRTC value.
+            case 0x8B: {
+                if (this.config.modelType === ModelType.MODEL4) {
+                    this.screen.setCrtcRegister(value);
+                }
+                break;
+            }
+
             case 0xB5: // ORCHESTRA-85
             case 0x75: // ORCHESTRA-90
             {
@@ -1013,97 +1034,137 @@ export class Trs80 implements Hal, Machine, Configurable {
         }
     }
 
-    /**
-     * Write the given value to the screen. Does not update RAM. The address
-     * must be in the screen range.
-     *
-     * @return the value that was displayed, which is also the value that video RAM holds. With the
-     * original character generator that's the written byte with bit 6 computed, since a stock
-     * Model I has no bit 6 in video RAM. Otherwise it's the byte as written.
-     */
-    private writeToScreenMemory(address: number, value: number): number {
-        if (this.config.cgChip === CGChip.ORIGINAL) {
-            // No bit 6 in video memory, need to compute it.
-            value = computeVideoBit6(value);
+    public writeMemory(address: number, value: number): void {
+        switch (this.getMemoryMap()) {
+            case MemoryMap.MODEL_III: {
+                // Inside the ROM for Model III, must come first.
+                if (this.isPrinterAddress(address)) {
+                    this.printer.printChar(value);
+                    return;
+                }
+
+                if (address < this.config.rom.length) {
+                    // Probably a bug.
+                    this.warnOnce("Writing to ROM location 0x" + toHexWord(address) + ": " + toHexByte(value));
+                    return;
+                }
+
+                // Memory-mapped I/O.
+                if (this.config.modelType === ModelType.MODEL1) {
+                    switch (address) {
+                        case 0x37E0:
+                        case 0x37E1:
+                        case 0x37E2:
+                        case 0x37E3:
+                            this.fdc.writeSelect(value & 0x0F);
+                            return;
+
+                        case 0x37E4:
+                        case 0x37E5:
+                        case 0x37E6:
+                        case 0x37E7:
+                            // Expansion interface cassette select (which of two cassette decks).
+                            // We only have one deck, so there's nothing to select.
+                            return;
+
+                        case 0x37EC:
+                            this.fdc.writeCommand(value);
+                            return;
+
+                        case 0x37ED:
+                            this.fdc.writeTrack(value);
+                            return;
+
+                        case 0x37EE:
+                            this.fdc.writeSector(value);
+                            return;
+
+                        case 0x37EF:
+                            this.fdc.writeData(value);
+                            return;
+                    }
+                }
+
+                if (address >= TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN && address < TRS80_MODEL_1_AND_3_KEYBOARD_END) {
+                    this.warnOnce("Writing to keyboard location 0x" + toHexWord(address) + ": " + toHexByte(value));
+                    return;
+                }
+
+                if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                    // Only applies to the Model 4, but only it can change this value from 0.
+                    const offset = this.getVideoBank() * 1024;
+                    this.screen.writeChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset, value);
+                    return;
+                }
+
+                const ramAddress = this.ram.length + RAM_START > 64*1024 ? address : address - RAM_START;
+                if (ramAddress >= 0 && ramAddress < this.ram.length) {
+                    this.ram[ramAddress] = value;
+                    return;
+                }
+
+                return;
+            }
+
+            case MemoryMap.MODEL_III_NO_ROM: {
+                if (address >= TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN && address < TRS80_MODEL_1_AND_3_KEYBOARD_END) {
+                    this.warnOnce("Writing to keyboard location 0x" + toHexWord(address) + ": " + toHexByte(value));
+                    return;
+                }
+
+                if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                    // Only applies to the Model 4, but only it can change this value from 0.
+                    const offset = this.getVideoBank() * 1024;
+                    this.screen.writeChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset, value);
+                    return;
+                }
+
+                if (address >= 0 && address < this.ram.length) {
+                    this.ram[address] = value;
+                    return;
+                }
+
+                return;
+            }
+
+            case MemoryMap.MODEL_4: {
+                if (address < TRS80_MODEL_4_KEYBOARD_BEGIN) {
+                    // RAM.
+                    if (address < this.ram.length) {
+                        this.ram[address] = value;
+                        // console.log(`Model 4: Writing ${toHexByte(value)} to ${toHexWord(address)} in RAM`); // TODO remove
+                    }
+                } else if (address < TRS80_MODEL_4_KEYBOARD_END) {
+                    this.warnOnce("Writing to keyboard location 0x" + toHexWord(address) + ": " + toHexByte(value));
+                } else {
+                    const videoAddress = (address - TRS80_MODEL_4_SCREEN_BEGIN) ^ ((this.getVideoBank() ^ 1) << 10);
+                    // console.log(`Model 4: Writing ${toHexByte(value)} to ${toHexWord(address)} in memory, ${toHexWord(videoAddress)} in video`); // TODO remove
+                    this.screen.writeChar(videoAddress, value);
+                }
+
+                break;
+            }
+
+            case MemoryMap.ALL_RAM:
+                if (address < this.ram.length) {
+                    this.ram[address] = value;
+                }
+                break;
         }
-
-        this.screen.writeChar(address, value);
-
-        return value;
     }
 
-    public writeMemory(address: number, value: number): void {
-        if (this.isPrinterAddress(address)) {
-            this.printer.printChar(value);
-            return;
-        }
+    /**
+     * The current Model 4 memory map. Works for Models 1 and 3 too (always returns MODEL_III).
+     */
+    private getMemoryMap(): MemoryMap {
+        return this.model4Config & 0x03;
+    }
 
-        if (Keyboard.isInRange(address)) {
-            this.warnOnce("Writing to keyboard location 0x" + toHexWord(address) + ": " + toHexByte(value));
-            return;
-        }
-
-        if (this.config.modelType === ModelType.MODEL1) {
-            switch (address) {
-                case 0x37E0:
-                case 0x37E1:
-                case 0x37E2:
-                case 0x37E3:
-                    this.fdc.writeSelect(value & 0x0F);
-                    return;
-
-                case 0x37E4:
-                case 0x37E5:
-                case 0x37E6:
-                case 0x37E7:
-                    // Expansion interface cassette select (which of two cassette decks).
-                    // We only have one deck, so there's nothing to select.
-                    return;
-
-                case 0x37EC:
-                    this.fdc.writeCommand(value);
-                    return;
-
-                case 0x37ED:
-                    this.fdc.writeTrack(value);
-                    return;
-
-                case 0x37EE:
-                    this.fdc.writeSector(value);
-                    return;
-
-                case 0x37EF:
-                    this.fdc.writeData(value);
-                    return;
-            }
-        }
-
-        if (address < this.config.romSize) {
-            if (address >= 0x3000 && address < 0x3800 && this.config.modelType !== ModelType.MODEL1) {
-                // Possibly Model I program/OS running on other machine.
-                this.warnOnce("Writing to Model I memory I/O location 0x" + toHexWord(address) + ": " + toHexByte(value));
-            } else {
-                // Probably a bug.
-                this.warnOnce("Writing to ROM location 0x" + toHexWord(address) + ": " + toHexByte(value));
-            }
-            return;
-        }
-
-        if (address >= TRS80_SCREEN_BEGIN && address < TRS80_SCREEN_END) {
-            // Store what the hardware would keep, so that reads (which DOSes use to detect a
-            // lowercase modification) see the computed bit 6.
-            this.memory[address] = this.writeToScreenMemory(address, value);
-            return;
-        }
-
-        if (address < RAM_START) {
-            this.warnOnce("Writing to unmapped memory at 0x" + toHexWord(address) + ": " + toHexByte(value));
-            return;
-        }
-
-        if (address < this.memory.length) {
-            this.memory[address] = value;
-        }
+    /**
+     * Which video bank is mapped to CPU memory.
+     */
+    private getVideoBank(): 0 | 1 {
+        return (this.model4Config & 0x80) === 0 ? 0 : 1;
     }
 
     /**
@@ -1122,21 +1183,52 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     /**
-     * Get a copy of the current memory. Does not include correct values of
-     * (non-screen) memory-mapped I/O, such as keyboard.
+     * Get a copy of the current memory, as seen by the CPU. Includes the screen (if mapped)
+     * but not memory-mapped I/O, such as floppy registers or keyboard.
      */
     public getMemory(): Uint8Array {
-        return new Uint8Array(this.memory);
-    }
+        const memory = new Uint8Array(64*1024);
 
-    /**
-     * Copy the screen area from memory to the screen. This is useful if the screen was changed
-     * by a third party while the emulator was stopped.
-     */
-    public restoreScreen(): void {
-        for (let address = TRS80_SCREEN_BEGIN; address < TRS80_SCREEN_END; address++) {
-            this.writeToScreenMemory(address, this.memory[address]);
+        switch (this.getMemoryMap()) {
+            case MemoryMap.MODEL_III: {
+                memory.set(this.config.rom);
+
+                // Only applies to the Model 4, but only it can change this value from 0.
+                const begin = this.getVideoBank() * 1024;
+                this.screen.readChars(memory, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, begin, TRS80_MODEL_1_AND_3_SCREEN_SIZE);
+
+                memory.set(this.ram, RAM_START);
+                break;
+            }
+
+            case MemoryMap.MODEL_III_NO_ROM: {
+                memory.set(this.ram);
+
+                // Only applies to the Model 4, but only it can change this value from 0.
+                const begin = this.getVideoBank() * 1024;
+                this.screen.readChars(memory, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, begin, TRS80_MODEL_1_AND_3_SCREEN_SIZE);
+                break;
+            }
+
+            case MemoryMap.MODEL_4: {
+                memory.set(this.ram);
+
+                if (this.getVideoBank() === 0) {
+                    this.screen.readChars(memory, TRS80_MODEL_4_SCREEN_BEGIN, 1024, 1024);
+                    this.screen.readChars(memory, TRS80_MODEL_4_SCREEN_BEGIN + 1024, 0, 1024);
+                } else {
+                    this.screen.readChars(memory, TRS80_MODEL_4_SCREEN_BEGIN, 0, 2048);
+                }
+
+                break;
+            }
+
+            case MemoryMap.ALL_RAM:
+                memory.set(this.ram);
+                break;
         }
+
+        return memory;
     }
 
     /**
@@ -1151,51 +1243,6 @@ export class Trs80 implements Hal, Machine, Configurable {
      */
     public cassetteInterruptsEnabled(): boolean {
         return (this.irqMask & CASSETTE_IRQ_MASKS) !== 0;
-    }
-
-    /**
-     * Get an opaque string that represents the state of the screen.
-     *
-     * Might want to also call flashNode() in the trs80-emulator-web project.
-     */
-    public getScreenshot(): string {
-        const buf: number[] = [];
-
-        // First byte is screen mode, where 0 means normal (64 columns) and 1 means wide (32 columns).
-        buf.push(this.screen.isExpandedCharacters() ? 1 : 0);
-
-        // Run-length encode bytes with (value,count) pairs, with a max count of 255. Bytes
-        // in the range 33 to 127 inclusive have an implicit count of 1.
-        // Index in buf of the count of the run we're in, or undefined if the last entry was
-        // a byte without a count. We can't just look at the last two bytes of buf, since they
-        // might not be a (value,count) pair.
-        let runCountIndex: number | undefined = undefined;
-        const isModel1 = this.config.modelType === ModelType.MODEL1;
-        for (let address = TRS80_SCREEN_BEGIN; address < TRS80_SCREEN_END; address++) {
-            let value = this.memory[address];
-            if (isModel1) {
-                // Screenshots are drawn later on a Model III screen, so use the codes that look the same there.
-                value = model1ScreenCodeToModel3(value);
-            }
-            if (value > 32 && value < 128) {
-                // Bytes in this range don't store a count.
-                buf.push(value);
-                runCountIndex = undefined;
-            } else if (runCountIndex !== undefined && buf[runCountIndex - 1] === value && buf[runCountIndex] < 255) {
-                // Increment existing count.
-                buf[runCountIndex] += 1;
-            } else {
-                // New entry.
-                buf.push(value, 1);
-                runCountIndex = buf.length - 1;
-            }
-        }
-
-        // Convert to a binary string.
-        let s = buf.map(n => String.fromCharCode(n)).join("");
-
-        // Base-64 encode and prefix with version number.
-        return "0:" + btoa(s);
     }
 
     // Reset whether we've seen this NMI interrupt if the mask and latch no longer overlap.
@@ -1514,9 +1561,7 @@ export class Trs80 implements Hal, Machine, Configurable {
      * Clear screen and home cursor.
      */
     private cls(): void {
-        for (let address = TRS80_SCREEN_BEGIN; address < TRS80_SCREEN_END; address++) {
-            this.writeMemory(address, 32);
-        }
+        this.screen.cls();
         this.positionCursor(0, 0);
     }
 
@@ -1528,7 +1573,10 @@ export class Trs80 implements Hal, Machine, Configurable {
      * @param row 0-based text row.
      */
     private positionCursor(col: number, row: number): void {
-        const address = TRS80_SCREEN_BEGIN + row*64 + col;
+        if (this.config.modelType === ModelType.MODEL4) {
+            throw new Error("Not tested on the Model 4");
+        }
+        const address = TRS80_MODEL_1_AND_3_SCREEN_BEGIN + row*TRS80_MODEL_1_AND_3_CHAR_WIDTH + col;
 
         // This works on Model III, not sure if it works on Model I or in wide mode.
         this.writeMemory(0x4020, lo(address));
@@ -1658,18 +1706,10 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     /**
-     * Whether the screen shows this text anywhere, ignoring line breaks. On a Model I the
-     * screen codes are converted the way they look, since the Level II ROM stores capitals
-     * as 0x00 to 0x1F.
+     * Whether the screen shows this text anywhere, ignoring line breaks.
      */
     private screenShows(text: string): boolean {
-        const isModel1 = this.config.modelType === ModelType.MODEL1;
-        let screen = "";
-        for (let address = TRS80_SCREEN_BEGIN; address < TRS80_SCREEN_END; address++) {
-            const value = this.memory[address];
-            screen += String.fromCharCode(isModel1 ? model1ScreenCodeToModel3(value) : value);
-        }
-        return screen.includes(text);
+        return this.screen.asString().includes(text);
     }
 
     /**
@@ -1812,7 +1852,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         const beginAddr = addr;
         while (true) {
             // Find end address.
-            const nextLine = this.readMemory(addr) + (this.readMemory(addr + 1) << 8);
+            const nextLine = word(this.readMemory(addr + 1), this.readMemory(addr));
             if (nextLine === 0) {
                 break;
             }
@@ -1827,7 +1867,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         // Put together the binary of just the program.
         const binary = new Uint8Array(endAddr - beginAddr + 1);
         binary[0] = BASIC_HEADER_BYTE;
-        binary.set(this.memory.subarray(beginAddr, endAddr), 1);
+        binary.set(this.ram.subarray(beginAddr, endAddr), 1);
 
         // Decode the program.
         const basic = decodeBasicProgram(binary);

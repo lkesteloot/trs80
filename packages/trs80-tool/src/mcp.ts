@@ -111,15 +111,7 @@ const SERVER_INSTRUCTIONS = [
  * Screen that just remembers what was written, so we can read it back as text.
  */
 class HeadlessScreen extends Trs80Screen {
-    public readonly mem = new Uint8Array(SCREEN_WIDTH*SCREEN_HEIGHT).fill(32);
-    private config: Config | undefined = undefined;
-
-    /**
-     * Remember the config, so that {@link writeChar()} knows which model's screen codes it's getting.
-     */
-    setConfig(config: Config): void {
-        this.config = config;
-    }
+    public readonly memory = new Uint8Array(SCREEN_WIDTH*SCREEN_HEIGHT).fill(32); // TODO hides the parent one.
 
     /**
      * Store the character. On a Model I the byte is converted to the Model III character code that
@@ -129,9 +121,10 @@ class HeadlessScreen extends Trs80Screen {
      * the Model III font's capitals are the same shapes, and the graphics blocks are identical.
      */
     writeChar(address: number, value: number): void {
+        // TODO can remove this entire function I think.
         const offset = address - SCREEN_BEGIN;
-        if (offset >= 0 && offset < this.mem.length) {
-            this.mem[offset] = this.config?.modelType === ModelType.MODEL1 ?
+        if (offset >= 0 && offset < this.memory.length) {
+            this.memory[offset] = this.config.modelType === ModelType.MODEL1 ?
                 model1ScreenCodeToModel3(value) : value;
         }
     }
@@ -153,7 +146,7 @@ class HeadlessScreen extends Trs80Screen {
         for (let row = 0; row < SCREEN_HEIGHT; row++) {
             let line = "";
             for (let col = 0; col < SCREEN_WIDTH; col++) {
-                const ch = this.mem[row*SCREEN_WIDTH + col];
+                const ch = this.memory[row*SCREEN_WIDTH + col];
                 line += ch >= 32 && ch < 128 ? String.fromCharCode(ch) : ch >= 128 ? "#" : " ";
             }
             lines.push(line.replace(/\s+$/, ""));
@@ -385,7 +378,7 @@ class Machine {
      */
     step(): void {
         this.trs80.step();
-        this.recorder?.capture(this.trs80.tStateCount, this.screen.mem);
+        this.recorder?.capture(this.trs80.tStateCount, this.screen.memory);
     }
 
     /**
@@ -1344,7 +1337,7 @@ TOOLS["screenshot"] = {
             throw new Error("scale must be between 1 and 8");
         }
         const frame = new Uint8Array(FRAME_WIDTH*FRAME_HEIGHT*3);
-        renderFrame(m.screen.mem, frame);
+        renderFrame(m.screen.memory, frame);
         runFfmpeg(frame, args.path, 1, scale, true);
         const bytes = fs.statSync(args.path).size;
         return `Wrote ${args.path}: ${FRAME_WIDTH*scale}x${FRAME_HEIGHT*scale}, ` +

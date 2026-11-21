@@ -1,7 +1,7 @@
 import {EditorView} from "@codemirror/view";
 import {ChangeSpec} from "@codemirror/state";
-import {TRS80_BLINK_PERIOD_MS,
-    TRS80_CHAR_WIDTH, TRS80_PIXEL_HEIGHT, TRS80_PIXEL_WIDTH, TRS80_SCREEN_BEGIN, TRS80_SCREEN_SIZE} from 'trs80-base';
+import {TRS80_MODEL_3_BLINK_PERIOD_MS,
+    TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT, TRS80_MODEL_1_AND_3_PIXEL_WIDTH, TRS80_MODEL_1_AND_3_SCREEN_SIZE} from 'trs80-base';
 import {RunningState, Trs80} from 'trs80-emulator';
 import {CanvasScreen, FULL_SCREEN_SELECTION, OverlayOptions, ScreenMouseEvent, ScreenMousePosition, Selection} from 'trs80-emulator-web';
 import {toHexByte} from 'z80-base';
@@ -269,8 +269,8 @@ export class ScreenEditor {
     private readonly trs80: Trs80;
     private readonly onClose: () => void;
     private readonly mouseUnsubscribe: () => void;
-    private readonly raster = new Uint8Array(TRS80_SCREEN_SIZE);
-    private readonly rasterBackup = new Uint8Array(TRS80_SCREEN_SIZE);
+    private readonly raster = new Uint8Array(TRS80_MODEL_1_AND_3_SCREEN_SIZE);
+    private readonly rasterBackup = new Uint8Array(TRS80_MODEL_1_AND_3_SCREEN_SIZE);
     private readonly undoStack: UndoInfo[] = [];
     private readonly redoStack: UndoInfo[] = [];
     private readonly extraBytes: number[];
@@ -439,7 +439,7 @@ export class ScreenEditor {
      */
     private close(save: boolean): void {
         this.exitPasting();
-        this.trs80.restoreScreen();
+        this.trs80.restoreScreen(); // Take and restore screenshot instead.
         if (save) {
             this.rasterToCode();
         }
@@ -487,7 +487,7 @@ export class ScreenEditor {
         this.blinkHandle = window.setInterval(() => {
             this.overlayOptions.showCursor = !this.overlayOptions.showCursor;
             this.screen.setOverlayOptions(this.overlayOptions);
-        }, TRS80_BLINK_PERIOD_MS);
+        }, TRS80_MODEL_3_BLINK_PERIOD_MS);
     }
 
     /**
@@ -883,7 +883,7 @@ export class ScreenEditor {
      * Write our raster array to the TRS-80 screen.
      */
     private rasterToScreen() {
-        for (let i = 0; i < TRS80_SCREEN_SIZE; i++) {
+        for (let i = 0; i < TRS80_MODEL_1_AND_3_SCREEN_SIZE; i++) {
             this.screen.writeChar(TRS80_SCREEN_BEGIN + i, this.raster[i]);
         }
     }
@@ -1087,8 +1087,8 @@ export class ScreenEditor {
                     let y2 = y1 + this.selMoveHeight;
                     x1 = Math.max(x1, 0);
                     y1 = Math.max(y1, 0);
-                    x2 = Math.min(x2, TRS80_PIXEL_WIDTH);
-                    y2 = Math.min(y2, TRS80_PIXEL_HEIGHT);
+                    x2 = Math.min(x2, TRS80_MODEL_1_AND_3_PIXEL_WIDTH);
+                    y2 = Math.min(y2, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT);
                     this.overlayOptions.selection = new Selection(x1, y1, x2 - x1, y2 - y1);
                     statusText.push(`${sel.width}×${sel.height}`);
                 }
@@ -1170,7 +1170,7 @@ export class ScreenEditor {
 
             // Reset position.
             let pos = this.overlayOptions.cursorPosition;
-            if (pos === undefined || pos < 0 || pos >= TRS80_SCREEN_SIZE) {
+            if (pos === undefined || pos < 0 || pos >= TRS80_MODEL_1_AND_3_SCREEN_SIZE) {
                 pos = 0;
             }
 
@@ -1183,37 +1183,37 @@ export class ScreenEditor {
                     this.raster[pos] = code;
                     this.rasterToScreen();
                     this.extendByteCount(pos);
-                    this.setCursorPosition((pos + 1) % TRS80_SCREEN_SIZE);
+                    this.setCursorPosition((pos + 1) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                 }
             } else switch (key) {
                 case "Enter":
-                    this.setCursorPosition(((pos & 0xFFC0) + 64) % TRS80_SCREEN_SIZE);
+                    this.setCursorPosition(((pos & 0xFFC0) + 64) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 case "Tab":
                     if (event.shiftKey) {
-                        this.setCursorPosition(((pos + TRS80_SCREEN_SIZE - 1) & 0xFFF8) % TRS80_SCREEN_SIZE);
+                        this.setCursorPosition(((pos + TRS80_MODEL_1_AND_3_SCREEN_SIZE - 1) & 0xFFF8) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     } else {
-                        this.setCursorPosition(((pos & 0xFFF8) + 8) % TRS80_SCREEN_SIZE);
+                        this.setCursorPosition(((pos & 0xFFF8) + 8) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     }
                     break;
                 case "Backspace":
                     this.prepareForMutation();
-                    pos = (pos + TRS80_SCREEN_SIZE - 1) % TRS80_SCREEN_SIZE;
+                    pos = (pos + TRS80_MODEL_1_AND_3_SCREEN_SIZE - 1) % TRS80_MODEL_1_AND_3_SCREEN_SIZE;
                     this.raster[pos] = 0x80;
                     this.rasterToScreen();
                     this.setCursorPosition(pos);
                     break;
                 case "ArrowLeft":
-                    this.setCursorPosition((pos + TRS80_SCREEN_SIZE - 1) % TRS80_SCREEN_SIZE);
+                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_SCREEN_SIZE - 1) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 case "ArrowRight":
-                    this.setCursorPosition((pos + 1) % TRS80_SCREEN_SIZE);
+                    this.setCursorPosition((pos + 1) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 case "ArrowUp":
-                    this.setCursorPosition((pos + TRS80_SCREEN_SIZE - TRS80_CHAR_WIDTH) % TRS80_SCREEN_SIZE);
+                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_SCREEN_SIZE - TRS80_MODEL_1_AND_3_CHAR_WIDTH) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 case "ArrowDown":
-                    this.setCursorPosition((pos + TRS80_CHAR_WIDTH) % TRS80_SCREEN_SIZE);
+                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_CHAR_WIDTH) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 default:
                     // Something else, ignore.
@@ -1365,7 +1365,7 @@ export class ScreenEditor {
      * Turn the specified pixel on or off.
      */
     private setPixel(x: number, y: number, value: boolean, sel: Selection): void {
-        if (x >= 0 && y >= 0 && x < TRS80_PIXEL_WIDTH && y < TRS80_PIXEL_HEIGHT) {
+        if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_PIXEL_WIDTH && y < TRS80_MODEL_1_AND_3_PIXEL_HEIGHT) {
             this.setPosition(new ScreenMousePosition(x, y), value, sel);
         }
     }
@@ -1421,7 +1421,7 @@ export class ScreenEditor {
      * Get the specified pixel value.
      */
     private getPixel(x: number, y: number): boolean {
-        if (x >= 0 && y >= 0 && x < TRS80_PIXEL_WIDTH && y < TRS80_PIXEL_HEIGHT) {
+        if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_PIXEL_WIDTH && y < TRS80_MODEL_1_AND_3_PIXEL_HEIGHT) {
             return this.getPosition(new ScreenMousePosition(x, y));
         } else {
             return false;

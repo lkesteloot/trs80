@@ -3,7 +3,6 @@
 import { Z80_KNOWN_LABELS } from "z80-base";
 import {Disasm} from "z80-disasm";
 import {SystemChunk, SystemProgram} from "./SystemProgram.js";
-import {TRS80_SCREEN_BEGIN, TRS80_SCREEN_END} from "./Constants.js";
 import {TRS80_MODEL_III_BASIC_TOKENS, TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS} from "./BasicTokens.js";
 import {TRS80_MODEL_III_KNOWN_LABELS} from "./KnownLabels.js";
 import {CmdLoadBlockChunk, CmdProgram, CmdTransferAddressChunk} from "./CmdProgram.js";
@@ -12,10 +11,6 @@ import {BootSector} from "./BootSector.js";
 
 // Whether to try to disassemble this chunk.
 function shouldDisassembleSystemProgramChunk(chunk: SystemChunk): boolean {
-    if (chunk.loadAddress >= TRS80_SCREEN_BEGIN && chunk.loadAddress + chunk.data.length <= TRS80_SCREEN_END) {
-        return false;
-    }
-
     // Various addresses that don't represent code.
     if (chunk.loadAddress === 0x4210 || chunk.loadAddress === 0x401E) {
         return false;

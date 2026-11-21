@@ -30,7 +30,7 @@ import {
     Level1Program,
     SystemProgram,
     TRS80_SCREEN_BEGIN,
-    TRS80_SCREEN_SIZE,
+    TRS80_MODEL_1_AND_3_SCREEN_SIZE,
     Trs80File
 } from "trs80-base";
 import {BitType, DEFAULT_SAMPLE_RATE, DisplaySamples, frameToTimestamp, Program, Tape} from "trs80-cassette";
@@ -41,7 +41,7 @@ import {downloadBlob, WebSoundPlayer} from "trs80-emulator-web";
  * but it's great to decode it when it happens.
  */
 function decodeScreenshot(binary: Uint8Array): Uint8Array | undefined {
-    return binary.length === TRS80_SCREEN_SIZE ? binary : undefined;
+    return binary.length === TRS80_MODEL_1_AND_3_SCREEN_SIZE ? binary : undefined;
 }
 
 /**

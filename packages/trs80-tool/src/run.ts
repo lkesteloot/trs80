@@ -2,11 +2,13 @@ import fs from "fs";
 import path from "path";
 import util from "util";
 import {colors} from "./colors.js";
-import {BasicLevel, Config, ConsolePrinter, FLOPPY_DRIVE_COUNT, Keyboard,
+import {
+    BasicLevel, Config, ConsolePrinter, FLOPPY_DRIVE_COUNT, Keyboard,
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
-    model1ScreenCodeToModel3 } from "trs80-emulator";
+    model1ScreenCodeToModel3, NullTrs80Screen
+} from "trs80-emulator";
 import {connectXray} from "./xray.js";
-import {FloppyDisk, TRS80_CHAR_HEIGHT, TRS80_CHAR_WIDTH, TRS80_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
+import {FloppyDisk, TRS80_MODEL_1_AND_3_CHAR_HEIGHT, TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
 import { readTrs80File, wrapText, writeOutputFile } from "./utils.js";
@@ -14,8 +16,8 @@ import { word } from "z80-base";
 import {LogLevel, TRS80_FLOPPY_LOGGER, MAIN_SINK, makeBatchingSink } from "z80-logger";
 
 // Size of screen.
-const WIDTH = TRS80_CHAR_WIDTH;
-const HEIGHT = TRS80_CHAR_HEIGHT;
+const WIDTH = TRS80_MODEL_1_AND_3_CHAR_WIDTH;
+const HEIGHT = TRS80_MODEL_1_AND_3_CHAR_HEIGHT;
 
 // Indent of the continuation lines of a wrapped log message.
 const LOG_WRAP_INDENT = 4;
@@ -99,7 +101,6 @@ class Vt100Control {
  */
 class TtyScreen extends Trs80Screen {
     private readonly readMemory: (address: number) => number;
-    private readonly config: Config;
     // Cache of what we've drawn already.
     private readonly drawnScreen = new Uint8Array(WIDTH*HEIGHT);
     private readonly vt100Control = new Vt100Control();
@@ -189,11 +190,8 @@ class TtyScreen extends Trs80Screen {
         this.vt100Control.advancedRow(HEIGHT + 2);
     }
 
-    setConfig(config: Config) {
-        // Nothing.
-    }
-
     writeChar(address: number, value: number) {
+        // TODO update for address being zero-based.
         const index = address - TRS80_SCREEN_BEGIN;
         if (index >= 0 && index < WIDTH * HEIGHT) {
             this.updateScreen(false);
@@ -396,19 +394,6 @@ class TtyScreen extends Trs80Screen {
 
         // Convert to braille.
         return String.fromCodePoint(0x2800 + ch);
-    }
-}
-
-/**
- * Screen that does nothing.
- */
-class NopScreen extends Trs80Screen {
-    setConfig(config: Config) {
-        // Nothing.
-    }
-
-    writeChar(address: number, value: number) {
-        // Nothing.
     }
 }
 
@@ -637,7 +622,7 @@ export function run(programFilename: string | undefined,
     let showDrive: (drive: number | undefined) => void;
     let printer: LinePrinter;
     if (xray) {
-        screen = new NopScreen();
+        screen = new NullTrs80Screen();
         exitScreen = () => {};
         showDrive = (drive: number | undefined) => undefined;
         printer = new ConsolePrinter();

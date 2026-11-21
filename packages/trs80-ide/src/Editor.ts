@@ -212,7 +212,7 @@ function assemble(code: string[], config: Config): AssemblyResults {
     }
 
     const screenshotSections = pickOutScreenshotSections(sourceFile);
-    const assemblyResults = new AssemblyResults(asm, sourceFile, screenshotSections, config.romSize);
+    const assemblyResults = new AssemblyResults(asm, sourceFile, screenshotSections, config.rom.length);
 
     gtag("event", "assemble", {
         value: assemblyResults.errorLines.length,

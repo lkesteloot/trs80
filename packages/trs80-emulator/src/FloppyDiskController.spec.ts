@@ -28,7 +28,7 @@ import {Keyboard} from "./Keyboard.js";
 import {Machine} from "./Machine.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {Trs80} from "./Trs80.js";
-import {Trs80Screen} from "./Trs80Screen.js";
+import {NullTrs80Screen, Trs80Screen} from "./Trs80Screen.js";
 
 // Commands.
 const RESTORE = 0x00;
@@ -682,19 +682,6 @@ describe("force interrupt and drive select", () => {
     });
 });
 
-/**
- * A screen that ignores what's written to it.
- */
-class NullScreen extends Trs80Screen {
-    setConfig(config: Config): void {
-        // Nothing.
-    }
-
-    writeChar(address: number, value: number): void {
-        // Nothing.
-    }
-}
-
 describe("WD1771 and WD1791", () => {
     it("writes and reports the WD1771's four data address marks", () => {
         const disk = makeJv3();
@@ -749,7 +736,7 @@ describe("WD1771 and WD1791", () => {
     });
     it("follows the machine's model", () => {
         const model1 = Config.makeDefault().edit().withModelType(ModelType.MODEL1).build();
-        const trs80 = new Trs80(model1, new NullScreen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
+        const trs80 = new Trs80(model1, new NullTrs80Screen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
         expect(trs80.getFdcState().chip).to.equal(FdcChip.WD1771);
         trs80.setConfig(model1.edit().withModelType(ModelType.MODEL3).build());
         expect(trs80.getFdcState().chip).to.equal(FdcChip.WD1791);

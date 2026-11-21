@@ -1,19 +1,18 @@
 import {Trs80WebScreen} from "./Trs80WebScreen.js";
-import {CGChip, Config, Configurable, DisplayType, ModelType, Phosphor, Trs80ScreenState} from "trs80-emulator";
+import {CGChip, Config, DisplayType, ModelType, Phosphor, ScreenMode, Trs80ScreenState} from "trs80-emulator";
 import {toHexByte} from "z80-base";
 import {
     MODEL1A_FONT,
     MODEL1B_FONT,
     MODEL3_ALT_FONT,
     MODEL3_FONT,
-    TRS80_CHAR_HEIGHT,
-    TRS80_CHAR_PIXEL_HEIGHT,
+    // TRS80_MODEL_1_AND_3_CHAR_WIDTH,
+    // TRS80_MODEL_1_AND_3_CHAR_HEIGHT,
     TRS80_CHAR_PIXEL_WIDTH,
-    TRS80_CHAR_WIDTH,
-    TRS80_PIXEL_HEIGHT,
-    TRS80_PIXEL_WIDTH,
-    TRS80_SCREEN_BEGIN,
-    TRS80_SCREEN_SIZE
+    TRS80_CHAR_PIXEL_HEIGHT, MODEL4_FONT, MODEL4_ALT_FONT,
+    // TRS80_MODEL_1_AND_3_PIXEL_WIDTH,
+    // TRS80_MODEL_1_AND_3_PIXEL_HEIGHT,
+    // TRS80_MODEL_1_AND_3_SCREEN_SIZE
 } from "trs80-base";
 import {SimpleEventDispatcher} from "strongly-typed-events";
 import {FlipCard, FlipCardSide} from "./FlipCard.js";
@@ -21,6 +20,12 @@ import {g_amber_blue, g_amber_green, g_amber_red} from "./amber.js";
 import {g_p4_blue, g_p4_green, g_p4_red} from "./p4.js";
 import {g_green2_blue, g_green2_green, g_green2_red} from "./green2.js";
 import {ScreenSize, ScreenSizeProvider} from "./ScreenSize.js";
+
+const TRS80_MODEL_1_AND_3_CHAR_WIDTH = 80;
+const TRS80_MODEL_1_AND_3_CHAR_HEIGHT = 24;
+const TRS80_MODEL_1_AND_3_PIXEL_HEIGHT = TRS80_MODEL_1_AND_3_CHAR_HEIGHT*2;
+const TRS80_MODEL_1_AND_3_PIXEL_WIDTH = TRS80_MODEL_1_AND_3_CHAR_WIDTH*3;
+const TRS80_MODEL_1_AND_3_SCREEN_SIZE = TRS80_MODEL_1_AND_3_CHAR_HEIGHT * TRS80_MODEL_1_AND_3_CHAR_WIDTH;
 
 /**
  * These are the coordinate systems used in this file:
@@ -70,10 +75,12 @@ enum DemoMode {
 
 const GRAPHIC_TO_CRT_PIXEL_WIDTH = 4;
 const GRAPHIC_TO_CRT_PIXEL_HEIGHT = 8;
+// const CHAR_TO_CRT_PIXEL_WIDTH = GRAPHIC_TO_CRT_PIXEL_WIDTH*TRS80_CHAR_PIXEL_WIDTH;
+// const CHAR_TO_CRT_PIXEL_HEIGHT = GRAPHIC_TO_CRT_PIXEL_HEIGHT*TRS80_CHAR_PIXEL_HEIGHT;
 const CHAR_TO_CRT_PIXEL_WIDTH = GRAPHIC_TO_CRT_PIXEL_WIDTH*TRS80_CHAR_PIXEL_WIDTH;
-const CHAR_TO_CRT_PIXEL_HEIGHT = GRAPHIC_TO_CRT_PIXEL_HEIGHT*TRS80_CHAR_PIXEL_HEIGHT;
-const SCREEN_CRT_PIXEL_WIDTH = TRS80_CHAR_WIDTH*CHAR_TO_CRT_PIXEL_WIDTH;
-const SCREEN_CRT_PIXEL_HEIGHT = TRS80_CHAR_HEIGHT*CHAR_TO_CRT_PIXEL_HEIGHT;
+const CHAR_TO_CRT_PIXEL_HEIGHT = 20;
+const SCREEN_CRT_PIXEL_WIDTH = TRS80_MODEL_1_AND_3_CHAR_WIDTH*CHAR_TO_CRT_PIXEL_WIDTH;
+const SCREEN_CRT_PIXEL_HEIGHT = TRS80_MODEL_1_AND_3_CHAR_HEIGHT*CHAR_TO_CRT_PIXEL_HEIGHT;
 
 export const AUTHENTIC_BACKGROUND = "#334843";
 export const BLACK_BACKGROUND = "#000000";
@@ -156,7 +163,7 @@ uniform bool u_expanded;
 in vec2 v_texcoord;
 out vec4 outColor;
 
-const ivec2 g_charSize = ivec2(${TRS80_CHAR_WIDTH}, ${TRS80_CHAR_HEIGHT});
+const ivec2 g_charSize = ivec2(${TRS80_MODEL_1_AND_3_CHAR_WIDTH}, ${TRS80_MODEL_1_AND_3_CHAR_HEIGHT});
 const ivec2 g_charCrtPixelSize = ivec2(${charPixelWidth}, ${charPixelHeight});
 
 void main() {
@@ -220,7 +227,7 @@ uniform vec2 u_outputSize;
 in vec2 v_texcoord; // Device coordinates.
 out vec4 outColor;
 
-const ivec2 g_charSize = ivec2(${TRS80_CHAR_WIDTH}, ${TRS80_CHAR_HEIGHT});
+const ivec2 g_charSize = ivec2(${TRS80_MODEL_1_AND_3_CHAR_WIDTH}, ${TRS80_MODEL_1_AND_3_CHAR_HEIGHT});
 const ivec2 g_charCrtPixelSize = ivec2(${CHAR_TO_CRT_PIXEL_WIDTH}, ${CHAR_TO_CRT_PIXEL_HEIGHT});
 const vec2 g_size = vec2(g_charSize*g_charCrtPixelSize);
 const vec2 g_sizeWithBorder = g_size + 2.0;
@@ -266,7 +273,7 @@ uniform float u_scanlineBloom; // 0-
 in vec2 v_texcoord;
 out vec4 outColor;
 
-const ivec2 g_charSize = ivec2(${TRS80_CHAR_WIDTH}, ${TRS80_CHAR_HEIGHT});
+const ivec2 g_charSize = ivec2(${TRS80_MODEL_1_AND_3_CHAR_WIDTH}, ${TRS80_MODEL_1_AND_3_CHAR_HEIGHT});
 const ivec2 g_charCrtPixelSize = ivec2(${CHAR_TO_CRT_PIXEL_WIDTH}, ${CHAR_TO_CRT_PIXEL_HEIGHT});
 const vec2 g_size = vec2(g_charSize*g_charCrtPixelSize);
 const vec2 g_sizeWithBorder = g_size + 2.0;
@@ -916,8 +923,8 @@ export class ScreenMousePosition {
         this.subPixelY = pixelY % TRS80_CHAR_PIXEL_HEIGHT;
         this.bit = this.subPixelY * TRS80_CHAR_PIXEL_WIDTH + this.subPixelX;
         this.mask = 1 << this.bit;
-        this.offset = this.charY * TRS80_CHAR_WIDTH + this.charX;
-        this.address = this.offset + TRS80_SCREEN_BEGIN;
+        this.offset = this.charY * TRS80_MODEL_1_AND_3_CHAR_WIDTH + this.charX;
+        this.address = this.offset; // TODO take paging and offset into account.
     }
 }
 
@@ -978,7 +985,7 @@ export class Selection {
     }
 }
 
-export const FULL_SCREEN_SELECTION = new Selection(0, 0, TRS80_PIXEL_WIDTH, TRS80_PIXEL_HEIGHT);
+export const FULL_SCREEN_SELECTION = new Selection(0, 0, TRS80_MODEL_1_AND_3_PIXEL_WIDTH, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT);
 export const EMPTY_SELECTION = new Selection(0, 0, 0, 0);
 
 /**
@@ -1095,7 +1102,9 @@ class ConfiguredCanvas {
                        private readonly devicePixelRatio: number,
                        private readonly memory: Uint8Array,
                        expandedCharacters: boolean,
-                       alternateCharacters: boolean) {
+                       alternateCharacters: boolean,
+                       screenMode: ScreenMode,
+                       inverseVideo: boolean) {
 
         this.canvas = document.createElement("canvas");
         // Make it block so we don't have any weird text margins on the bottom.
@@ -1165,8 +1174,8 @@ class ConfiguredCanvas {
 
         // Textures to pass between rendering passes.
         // Add a 1-pixel black border to help with antialiasing.
-        const rawWidth = TRS80_CHAR_WIDTH*font.width + 2;
-        const rawHeight = TRS80_CHAR_HEIGHT*font.height + 2;
+        const rawWidth = TRS80_MODEL_1_AND_3_CHAR_WIDTH*font.width + 2;
+        const rawHeight = TRS80_MODEL_1_AND_3_CHAR_HEIGHT*font.height + 2;
         const rawScreenTexture = createIntermediateTexture(gl, rawWidth, rawHeight);
         const renderedTexture = createIntermediateTexture(gl, this.canvas.width, this.canvas.height);
         const horizontallyBlurredTexture = createIntermediateTexture(gl, this.canvas.width, this.canvas.height);
@@ -1188,14 +1197,14 @@ class ConfiguredCanvas {
         gl.bindTexture(gl.TEXTURE_2D, this.fontTexture.texture);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, this.fontTexture.width, this.fontTexture.height, 0,
-            gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(font.makeFontSheet()));
+            gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(font.makeFontSheet(inverseVideo)));
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
         // Make the memory texture.
-        this.memoryTexture = SizedTexture.create(gl, TRS80_CHAR_WIDTH, TRS80_CHAR_HEIGHT);
+        this.memoryTexture = SizedTexture.create(gl, TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_MODEL_1_AND_3_CHAR_HEIGHT);
         gl.bindTexture(gl.TEXTURE_2D, this.memoryTexture.texture);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, this.memoryTexture.width, this.memoryTexture.height, 0,
@@ -1438,9 +1447,11 @@ class ConfiguredCanvas {
                         font = MODEL1B_FONT;
                         break;
                     case ModelType.MODEL3:
-                    case ModelType.MODEL4:
                     default:
                         font = alternateCharacters ? MODEL3_ALT_FONT : MODEL3_FONT;
+                        break;
+                    case ModelType.MODEL4:
+                        font = alternateCharacters ? MODEL4_ALT_FONT : MODEL4_FONT;
                         break;
                 }
                 break;
@@ -1506,7 +1517,7 @@ class ConfiguredCanvas {
 
         // Update memory texture.
         gl.bindTexture(gl.TEXTURE_2D, this.memoryTexture.texture);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TRS80_CHAR_WIDTH, TRS80_CHAR_HEIGHT,
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_MODEL_1_AND_3_CHAR_HEIGHT,
             gl.RED_INTEGER, gl.UNSIGNED_BYTE, this.memory);
 
         // Update reflection image.
@@ -1643,20 +1654,18 @@ const DEFAULT_CANVAS_SCREEN_OPTIONS = {
 /**
  * TRS-80 screen based on an HTML canvas element.
  */
-export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, ScreenSizeProvider, Configurable {
+export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, ScreenSizeProvider {
     public scale: number;
     private frame: ScreenFrame | undefined = undefined;
     private visible: boolean;
     private readonly devicePixelRatio: number;
     private readonly node: HTMLElement;
     private configuredCanvas: ConfiguredCanvas | undefined;
-    private readonly memory: Uint8Array = new Uint8Array(TRS80_SCREEN_SIZE);
     public readonly mouseActivity = new SimpleEventDispatcher<ScreenMouseEvent>();
     private readonly onScreenSize = new SimpleEventDispatcher<ScreenSize>();
     private readonly onScreenColor = new SimpleEventDispatcher<ScreenColor>();
     private flipCard: FlipCard | undefined = undefined;
     private lastMouseEvent: MouseEvent | undefined = undefined;
-    private config: Config = Config.makeDefault();
     private overlayCanvas: HTMLCanvasElement | undefined = undefined;
     private overlayOptions: FullOverlayOptions = DEFAULT_OVERLAY_OPTIONS;
     private demoMode = DemoMode.OFF;
@@ -1695,7 +1704,8 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
 
         if (this.visible) {
             this.configuredCanvas = new ConfiguredCanvas(this.config, this.scale, this.frame, this.devicePixelRatio,
-                this.memory, this.isExpandedCharacters(), this.isAlternateCharacters());
+                this.memory, this.isExpandedCharacters(), this.isAlternateCharacters(), this.getScreenMode(),
+                this.getInverseVideo());
             this.node.append(this.configuredCanvas.canvas);
             this.configuredCanvas.canvas.addEventListener("mousemove", (event) => this.onMouseEvent("mousemove", event));
             this.configuredCanvas.canvas.addEventListener("mousedown", (event) => this.onMouseEvent("mousedown", event));
@@ -1837,35 +1847,35 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
             ctx.clearRect(0, 0, width, height);
 
             // Draw columns.
-            for (let x = 0; x <= TRS80_PIXEL_WIDTH; x++) {
+            for (let x = 0; x <= TRS80_MODEL_1_AND_3_PIXEL_WIDTH; x++) {
                 const highlighted = isHighlighted(options.showHighlight, options.highlightPixelColumn, x);
                 const isCharLine = options.showCharGrid && x % TRS80_CHAR_PIXEL_WIDTH === 0;
                 if (highlighted || options.showPixelGrid || isCharLine) {
                     ctx.lineWidth = isCharLine && !highlighted ? 2 : 1;
                     ctx.strokeStyle = highlighted ? GRID_HIGHLIGHT_COLOR : GRID_COLOR;
                     ctx.beginPath();
-                    this.drawCurvedGridLine(ctx, x, 0, x, TRS80_PIXEL_HEIGHT);
+                    this.drawCurvedGridLine(ctx, x, 0, x, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT);
                     ctx.stroke();
                 }
             }
 
             // Draw rows.
-            for (let y = 0; y <= TRS80_PIXEL_HEIGHT; y++) {
+            for (let y = 0; y <= TRS80_MODEL_1_AND_3_PIXEL_HEIGHT; y++) {
                 const highlighted = isHighlighted(options.showHighlight, options.highlightPixelRow, y);
                 const isCharLine = options.showCharGrid && y % TRS80_CHAR_PIXEL_HEIGHT === 0;
                 if (highlighted || options.showPixelGrid || isCharLine) {
                     ctx.lineWidth = isCharLine && !highlighted ? 2 : 1;
                     ctx.strokeStyle = highlighted ? GRID_HIGHLIGHT_COLOR : GRID_COLOR;
                     ctx.beginPath();
-                    this.drawCurvedGridLine(ctx, 0, y, TRS80_PIXEL_WIDTH, y);
+                    this.drawCurvedGridLine(ctx, 0, y, TRS80_MODEL_1_AND_3_PIXEL_WIDTH, y);
                     ctx.stroke();
                 }
             }
 
             // Draw cursor.
-            if (options.showCursor && options.cursorPosition >= 0 && options.cursorPosition < TRS80_SCREEN_SIZE) {
-                const x = options.cursorPosition % TRS80_CHAR_WIDTH;
-                const y = Math.floor(options.cursorPosition / TRS80_CHAR_WIDTH);
+            if (options.showCursor && options.cursorPosition >= 0 && options.cursorPosition < TRS80_MODEL_1_AND_3_SCREEN_SIZE) {
+                const x = options.cursorPosition % TRS80_MODEL_1_AND_3_CHAR_WIDTH;
+                const y = Math.floor(options.cursorPosition / TRS80_MODEL_1_AND_3_CHAR_WIDTH);
 
                 ctx.fillStyle = GRID_HIGHLIGHT_COLOR;
                 const pos1 = this.straightPosToCurvedPos(x * 8 * this.scale, y * 24 * this.scale);
@@ -1882,10 +1892,6 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
 
             // Draw selection.
             if (showSelection) {
-                const x1 = options.selection.x1*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale;
-                const y1 = options.selection.y1*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale;
-                const x2 = options.selection.x2*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale;
-                const y2 = options.selection.y2*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale;
                 const dash = 5*this.devicePixelRatio;
                 ctx.save();
                 ctx.setLineDash([dash, dash]);
@@ -1916,7 +1922,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
     }
 
     public setConfig(config: Config): void {
-        this.config = config;
+        super.setConfig(config);
         this.updateFromConfig();
     }
 
@@ -1932,8 +1938,8 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
             throw new Error("Screen is not visible");
         }
         // Correct for CRT curvature.
-        const width = TRS80_PIXEL_WIDTH*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale;
-        const height = TRS80_PIXEL_HEIGHT*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale;
+        const width = TRS80_MODEL_1_AND_3_PIXEL_WIDTH*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale;
+        const height = TRS80_MODEL_1_AND_3_PIXEL_HEIGHT*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale;
         const curvature = this.configuredCanvas.getCrtCurvature();
         x -= width/2;
         y -= height/2;
@@ -1957,8 +1963,8 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         const devicePixelRatio = this.devicePixelRatio;
         x *= devicePixelRatio;
         y *= devicePixelRatio;
-        const width = TRS80_PIXEL_WIDTH*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale*devicePixelRatio;
-        const height = TRS80_PIXEL_HEIGHT*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale*devicePixelRatio;
+        const width = TRS80_MODEL_1_AND_3_PIXEL_WIDTH*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale*devicePixelRatio;
+        const height = TRS80_MODEL_1_AND_3_PIXEL_HEIGHT*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale*devicePixelRatio;
         const curvature = this.configuredCanvas.getCrtCurvature();
 
         // I don't know how to invert this math, so build an inverse map. Make it on demand.
@@ -2063,8 +2069,8 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
             event.offsetY - this.configuredCanvas.cssPaddingY);
 
         // Convert to TRS-80 pixels.
-        const pixelX = Math.min(TRS80_PIXEL_WIDTH - 1, Math.max(0, Math.floor(x / this.scale / GRAPHIC_TO_CRT_PIXEL_WIDTH)));
-        const pixelY = Math.min(TRS80_PIXEL_HEIGHT - 1, Math.max(0, Math.floor(y / this.scale / GRAPHIC_TO_CRT_PIXEL_HEIGHT)));
+        const pixelX = Math.min(TRS80_MODEL_1_AND_3_PIXEL_WIDTH - 1, Math.max(0, Math.floor(x / this.scale / GRAPHIC_TO_CRT_PIXEL_WIDTH)));
+        const pixelY = Math.min(TRS80_MODEL_1_AND_3_PIXEL_HEIGHT - 1, Math.max(0, Math.floor(y / this.scale / GRAPHIC_TO_CRT_PIXEL_HEIGHT)));
         const position = new ScreenMousePosition(pixelX, pixelY);
         this.mouseActivity.dispatch(new ScreenMouseEvent(type, position, shiftKey));
     }
@@ -2215,7 +2221,8 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
                 // browsers limit how many can be alive at once.
                 this.configuredCanvas?.getContext().getExtension("WEBGL_lose_context")?.loseContext();
                 this.configuredCanvas = new ConfiguredCanvas(this.config, this.scale, this.frame, this.devicePixelRatio,
-                    this.memory, this.isExpandedCharacters(), this.isAlternateCharacters());
+                    this.memory, this.isExpandedCharacters(), this.isAlternateCharacters(), this.getScreenMode(),
+                    this.getInverseVideo());
                 if (oldCanvas !== undefined) {
                     oldCanvas.replaceWith(this.configuredCanvas.canvas);
                 } else {
@@ -2248,8 +2255,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
     }
 
     writeChar(address: number, value: number): void {
-        const offset = address - TRS80_SCREEN_BEGIN;
-        this.memory[offset] = value;
+        super.writeChar(address, value);
         if (this.configuredCanvas !== undefined) {
             this.configuredCanvas.needRedraw = true;
         }
@@ -2305,6 +2311,20 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         if (alternate !== this.isAlternateCharacters()) {
             super.setAlternateCharacters(alternate);
             this.configuredCanvas?.setAlternateCharacters(alternate);
+        }
+    }
+
+    setScreenMode(screenMode: ScreenMode) {
+        if (screenMode !== this.getScreenMode()) {
+            super.setScreenMode(screenMode);
+            this.updateFromConfig(true);
+        }
+    }
+
+    setInverseVideo(inverseVideo: boolean) {
+        if (inverseVideo !== this.getInverseVideo()) {
+            super.setInverseVideo(inverseVideo);
+            this.updateFromConfig(true);
         }
     }
 

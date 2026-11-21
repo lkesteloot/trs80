@@ -7,7 +7,7 @@ import {Context} from "./Context.js";
 import {PageTab} from "./PageTab.js";
 import {TagSet} from "./TagSet.js";
 import {PageTabs} from "./PageTabs.js";
-import {TRS80_BLINK_PERIOD_MS, uncompressFile} from "trs80-base";
+import {TRS80_MODEL_3_BLINK_PERIOD_MS, uncompressFile} from "trs80-base";
 import {withCanvasScreen} from "./ScreenPool.js";
 import {downloadBlob} from "trs80-emulator-web";
 
@@ -48,7 +48,7 @@ class AuthenticCursor {
         this.handle = window.setInterval(() => {
             this.visible = !this.visible;
             this.update();
-        }, TRS80_BLINK_PERIOD_MS);
+        }, TRS80_MODEL_3_BLINK_PERIOD_MS);
     }
 
     /**

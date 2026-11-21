@@ -1,4 +1,5 @@
 import {assertNever} from "z80-base";
+import {getStockRom, isSameRom} from "./Roms";
 
 /**
  * The TRS-80 models we support.
@@ -116,6 +117,8 @@ export enum RamSize {
     RAM_16_KB,
     RAM_32_KB,
     RAM_48_KB,
+    RAM_64_KB,
+    RAM_128_KB,
 }
 
 /**
@@ -166,36 +169,6 @@ export enum InkColor {
 }
 
 /**
- * Return the ROM size in bytes. This is not affected by any custom ROM, only by
- * the model and level numbers.
- */
-function computeRomSize(modelType: ModelType, basicLevel: BasicLevel): number {
-    let kb: number;
-
-    switch (modelType) {
-        case ModelType.MODEL1:
-            switch (basicLevel) {
-                case BasicLevel.LEVEL1:
-                    kb = 4;
-                    break;
-
-                case BasicLevel.LEVEL2:
-                case BasicLevel.COMPILED:
-                    kb = 12;
-                    break;
-            }
-            break;
-
-        case ModelType.MODEL3:
-        case ModelType.MODEL4:
-            kb = 14;
-            break;
-    }
-
-    return kb*1024;
-}
-
-/**
  * A specific configuration of model, RAM, ROM, display, and peripherals.
  */
 export class Config {
@@ -208,14 +181,13 @@ export class Config {
     public readonly reflection: boolean;
     public readonly grid: boolean;
     public readonly bezel: boolean;
-    public readonly customRom: string | undefined;
-    public readonly romSize: number;
+    public readonly rom: Uint8Array;
     public readonly printerModel: PrinterModel;
     public readonly inkColor: InkColor;
 
     constructor(modelType: ModelType, basicLevel: BasicLevel, cgChip: CGChip, ramSize: RamSize,
                 displayType: DisplayType, phosphor: Phosphor, reflection: boolean,
-                grid: boolean, bezel: boolean, customRom: string | undefined, printerModel: PrinterModel,
+                grid: boolean, bezel: boolean, rom: Uint8Array, printerModel: PrinterModel,
                 inkColor: InkColor) {
 
         this.modelType = modelType;
@@ -227,12 +199,10 @@ export class Config {
         this.reflection = reflection;
         this.grid = grid;
         this.bezel = bezel;
-        this.customRom = customRom;
+        // We don't copy the ROM, assume the caller doesn't mutate it.
+        this.rom = rom;
         this.printerModel = printerModel;
         this.inkColor = inkColor;
-
-        // Compute this once, it's used a lot.
-        this.romSize = computeRomSize(modelType, basicLevel);
     }
 
     /**
@@ -310,8 +280,11 @@ export class Config {
      * Make a default configuration.
      */
     public static makeDefault(): Config {
-        return new Config(ModelType.MODEL3,
-            BasicLevel.LEVEL2,
+        let modelType = ModelType.MODEL3;
+        let basicLevel = BasicLevel.LEVEL2;
+
+        return new Config(modelType,
+            basicLevel,
             CGChip.LOWER_CASE,
             RamSize.RAM_48_KB,
             DisplayType.SIMPLE,
@@ -319,7 +292,7 @@ export class Config {
             false,
             false,
             false,
-            undefined,
+            getStockRom(modelType, basicLevel),
             PrinterModel.EPSON_MX_80,
             InkColor.BLACK);
     }
@@ -378,10 +351,10 @@ export class Config {
             this.reflection === other.reflection &&
             this.grid === other.grid &&
             this.bezel === other.bezel &&
-            this.customRom === other.customRom &&
-            this.romSize === other.romSize &&
             this.printerModel === other.printerModel &&
-            this.inkColor === other.inkColor;
+            this.inkColor === other.inkColor &&
+            // Put expensive test last.
+            isSameRom(this.rom, other.rom);
     }
 
     /**
@@ -401,9 +374,16 @@ export class Config {
                 kb = 32;
                 break;
             case RamSize.RAM_48_KB:
-            default:
                 kb = 48;
                 break;
+            case RamSize.RAM_64_KB:
+                kb = 64;
+                break;
+            case RamSize.RAM_128_KB:
+                kb = 128;
+                break;
+            default:
+                assertNever(this.ramSize);
         }
 
         return kb*1024;
@@ -423,7 +403,7 @@ export class ConfigBuilder {
     private reflection: boolean;
     private grid: boolean;
     private bezel: boolean;
-    private customRom: string | undefined;
+    private rom: Uint8Array;
     private printerModel: PrinterModel;
     private inkColor: InkColor;
 
@@ -437,7 +417,7 @@ export class ConfigBuilder {
         this.reflection = config.reflection;
         this.grid = config.grid;
         this.bezel = config.bezel;
-        this.customRom = config.customRom;
+        this.rom = config.rom;
         this.printerModel = config.printerModel;
         this.inkColor = config.inkColor;
     }
@@ -456,18 +436,20 @@ export class ConfigBuilder {
             this.reflection,
             this.grid,
             this.bezel,
-            this.customRom,
+            this.rom,
             this.printerModel,
             this.inkColor);
     }
 
     public withModelType(modelType: ModelType): this {
         this.modelType = modelType;
+        this.rom = getStockRom(this.modelType, this.basicLevel);
         return this;
     }
 
     public withBasicLevel(basicLevel: BasicLevel): this {
         this.basicLevel = basicLevel;
+        this.rom = getStockRom(this.modelType, this.basicLevel);
         return this;
     }
 
@@ -506,8 +488,11 @@ export class ConfigBuilder {
         return this;
     }
 
-    public withCustomRom(customRom: string | undefined): this {
-        this.customRom = customRom;
+    /**
+     * If specifying a custom ROM, call this after the model or BASIC level.
+     */
+    public withCustomRom(rom: Uint8Array | undefined): this {
+        this.rom = rom === undefined ? getStockRom(this.modelType, this.basicLevel) : rom;
         return this;
     }
 

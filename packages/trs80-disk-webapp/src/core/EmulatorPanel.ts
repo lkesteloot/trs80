@@ -1,6 +1,6 @@
 import type {FloppyDisk} from "trs80-base";
 import type {BootModel, BootModelChoice} from "trs80-disk";
-import {BasicLevel, CassettePlayer, Config, DisplayType, ModelType, RunningState, Trs80} from "trs80-emulator";
+import {BasicLevel, CassettePlayer, Config, DisplayType, ModelType, RamSize, RunningState, Trs80} from "trs80-emulator";
 import {
     Bezel, CanvasScreen, ControlPanel, DriveIndicators, FlipCard, loadTrs80Config, PanelType, saveTrs80Config,
     SettingsPanel, WebKeyboard, WebSoundPlayer,
@@ -142,6 +142,7 @@ class Machine {
         const config = this.trs80.getConfig().edit()
             .withModelType(bootModelToModelType(model))
             .withBasicLevel(BasicLevel.LEVEL2)
+            .withRamSize(model === 4 ? RamSize.RAM_64_KB : RamSize.RAM_48_KB) // TODO clean up
             .build();
         if (!config.isValid()) {
             throw new Error("Can't make a Model " + modelName(model) + " to boot on");

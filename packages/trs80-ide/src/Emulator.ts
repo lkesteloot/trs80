@@ -236,15 +236,15 @@ export class Emulator {
             this.trs80.restore(this.trs80State);
         }
         // Create the ROM on demand.
-        let rom: number[] | undefined = undefined;
+        let rom: Uint8Array | undefined = undefined;
         const config = this.trs80.getConfig();
         for (const line of results.asm.assembledLines) {
             const binary = line.binary;
             // Check if we're assembling ROM code.
-            if (line.binary.length > 0 && line.address < config.romSize) {
+            if (line.binary.length > 0 && line.address < config.rom.length) {
                 // Assume no instruction spans the end of ROM and beginning of RAM.
                 if (rom === undefined) {
-                    rom = new Array(config.romSize).fill(0);
+                    rom = new Uint8Array(config.rom.length);
                 }
                 for (let i = 0; i < binary.length; i++) {
                     rom[line.address + i] = binary[i];
@@ -257,7 +257,7 @@ export class Emulator {
         }
         // Configure the ROM, if that's what we're developing.
         this.trs80.setConfig(config.edit()
-            .withCustomRom(rom === undefined ? undefined : String.fromCharCode(...rom))
+            .withCustomRom(rom === undefined ? undefined : rom)
             .build());
         const { entryPoint } = results.asm.getEntryPoint();
         if (entryPoint !== undefined) {

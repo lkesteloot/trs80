@@ -17,11 +17,8 @@ const SCREEN_SIZE = TRS80_SCREEN_END - TRS80_SCREEN_BEGIN;
 class RecordingScreen extends Trs80Screen {
     public readonly chars = new Array<number>(SCREEN_SIZE).fill(-1);
 
-    setConfig(config: Config): void {
-        // Nothing.
-    }
-
     writeChar(address: number, value: number): void {
+        // TODO can remove this entire function.
         const index = address - TRS80_SCREEN_BEGIN;
         if (index < 0 || index >= SCREEN_SIZE) {
             throw new Error("wrote outside the screen at " + address);
