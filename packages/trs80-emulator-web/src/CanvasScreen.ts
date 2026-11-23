@@ -1,18 +1,19 @@
 import {Trs80WebScreen} from "./Trs80WebScreen.js";
 import {CGChip, Config, DisplayType, ModelType, Phosphor, ScreenMode, Trs80ScreenState} from "trs80-emulator";
-import {toHexByte} from "z80-base";
+import {assertNever, toHexByte} from "z80-base";
 import {
     MODEL1A_FONT,
     MODEL1B_FONT,
     MODEL3_ALT_FONT,
     MODEL3_FONT,
-    // TRS80_MODEL_1_AND_3_CHAR_WIDTH,
-    // TRS80_MODEL_1_AND_3_CHAR_HEIGHT,
+    MODEL4_ALT_FONT,
+    MODEL4_FONT,
     TRS80_CHAR_PIXEL_WIDTH,
-    TRS80_CHAR_PIXEL_HEIGHT, MODEL4_FONT, MODEL4_ALT_FONT,
-    // TRS80_MODEL_1_AND_3_PIXEL_WIDTH,
-    // TRS80_MODEL_1_AND_3_PIXEL_HEIGHT,
-    // TRS80_MODEL_1_AND_3_SCREEN_SIZE
+    TRS80_CHAR_PIXEL_HEIGHT,
+    TRS80_MODEL_1_AND_3_CHAR_WIDTH,
+    TRS80_MODEL_1_AND_3_CHAR_HEIGHT,
+    TRS80_MODEL_4_CHAR_WIDTH,
+    TRS80_MODEL_4_CHAR_HEIGHT,
 } from "trs80-base";
 import {SimpleEventDispatcher} from "strongly-typed-events";
 import {FlipCard, FlipCardSide} from "./FlipCard.js";
@@ -20,12 +21,6 @@ import {g_amber_blue, g_amber_green, g_amber_red} from "./amber.js";
 import {g_p4_blue, g_p4_green, g_p4_red} from "./p4.js";
 import {g_green2_blue, g_green2_green, g_green2_red} from "./green2.js";
 import {ScreenSize, ScreenSizeProvider} from "./ScreenSize.js";
-
-const TRS80_MODEL_1_AND_3_CHAR_WIDTH = 80;
-const TRS80_MODEL_1_AND_3_CHAR_HEIGHT = 24;
-const TRS80_MODEL_1_AND_3_PIXEL_HEIGHT = TRS80_MODEL_1_AND_3_CHAR_HEIGHT*2;
-const TRS80_MODEL_1_AND_3_PIXEL_WIDTH = TRS80_MODEL_1_AND_3_CHAR_WIDTH*3;
-const TRS80_MODEL_1_AND_3_SCREEN_SIZE = TRS80_MODEL_1_AND_3_CHAR_HEIGHT * TRS80_MODEL_1_AND_3_CHAR_WIDTH;
 
 /**
  * These are the coordinate systems used in this file:
@@ -74,13 +69,7 @@ enum DemoMode {
 }
 
 const GRAPHIC_TO_CRT_PIXEL_WIDTH = 4;
-const GRAPHIC_TO_CRT_PIXEL_HEIGHT = 8;
-// const CHAR_TO_CRT_PIXEL_WIDTH = GRAPHIC_TO_CRT_PIXEL_WIDTH*TRS80_CHAR_PIXEL_WIDTH;
-// const CHAR_TO_CRT_PIXEL_HEIGHT = GRAPHIC_TO_CRT_PIXEL_HEIGHT*TRS80_CHAR_PIXEL_HEIGHT;
-const CHAR_TO_CRT_PIXEL_WIDTH = GRAPHIC_TO_CRT_PIXEL_WIDTH*TRS80_CHAR_PIXEL_WIDTH;
-const CHAR_TO_CRT_PIXEL_HEIGHT = 20;
-const SCREEN_CRT_PIXEL_WIDTH = TRS80_MODEL_1_AND_3_CHAR_WIDTH*CHAR_TO_CRT_PIXEL_WIDTH;
-const SCREEN_CRT_PIXEL_HEIGHT = TRS80_MODEL_1_AND_3_CHAR_HEIGHT*CHAR_TO_CRT_PIXEL_HEIGHT;
+const GRAPHIC_TO_CRT_PIXEL_HEIGHT = 8; // TODO not correct on Model 4.
 
 export const AUTHENTIC_BACKGROUND = "#334843";
 export const BLACK_BACKGROUND = "#000000";
@@ -146,10 +135,13 @@ void main() {
  * The first pass shader, used by both simple mode and authentic mode. Draws the
  * characters from the memory map to a plain bitmap.
  *
+ * @param charWidth number of chars per row.
+ * @param charHeight number of lines on the screen.
  * @param charPixelWidth Width of a character in CRT pixels.
  * @param charPixelHeight Height of a character in CRT pixels.
  */
-function DRAW_CHARS_FRAGMENT_SHADER_SOURCE(charPixelWidth: number, charPixelHeight: number) {
+function DRAW_CHARS_FRAGMENT_SHADER_SOURCE(charWidth: number, charHeight: number,
+                                           charPixelWidth: number, charPixelHeight: number) {
     return `#version 300 es
  
 precision highp float;
@@ -163,7 +155,7 @@ uniform bool u_expanded;
 in vec2 v_texcoord;
 out vec4 outColor;
 
-const ivec2 g_charSize = ivec2(${TRS80_MODEL_1_AND_3_CHAR_WIDTH}, ${TRS80_MODEL_1_AND_3_CHAR_HEIGHT});
+const ivec2 g_charSize = ivec2(${charWidth}, ${charHeight});
 const ivec2 g_charCrtPixelSize = ivec2(${charPixelWidth}, ${charPixelHeight});
 
 void main() {
@@ -213,7 +205,9 @@ void main() {
  * Second (and final) pass for the simple display. Scales up to device resolution;
  * adds padding, color, and rounded corners.
  */
-const RENDER_SIMPLE_SCREEN_FRAGMENT_SHADER_SOURCE = `#version 300 es
+function RENDER_SIMPLE_SCREEN_FRAGMENT_SHADER_SOURCE(charWidth: number, charHeight: number,
+                                                     charDotWidth: number, charDotHeight: number): string {
+    return `#version 300 es
  
 precision highp float;
 precision highp usampler2D;
@@ -227,8 +221,8 @@ uniform vec2 u_outputSize;
 in vec2 v_texcoord; // Device coordinates.
 out vec4 outColor;
 
-const ivec2 g_charSize = ivec2(${TRS80_MODEL_1_AND_3_CHAR_WIDTH}, ${TRS80_MODEL_1_AND_3_CHAR_HEIGHT});
-const ivec2 g_charCrtPixelSize = ivec2(${CHAR_TO_CRT_PIXEL_WIDTH}, ${CHAR_TO_CRT_PIXEL_HEIGHT});
+const ivec2 g_charSize = ivec2(${charWidth}, ${charHeight});
+const ivec2 g_charCrtPixelSize = ivec2(${charDotWidth}, ${charDotHeight});
 const vec2 g_size = vec2(g_charSize*g_charCrtPixelSize);
 const vec2 g_sizeWithBorder = g_size + 2.0;
 
@@ -253,12 +247,15 @@ void main() {
     }
 }
 `;
+}
 
 /**
  * Main pass of the authentic display. Scales up the character bitmap, adds CRT curvature,
  * adds scanlines and scanline bloom.
  */
-const RENDER_SCREEN_FRAGMENT_SHADER_SOURCE = `#version 300 es
+function RENDER_SCREEN_FRAGMENT_SHADER_SOURCE(charWidth: number, charHeight: number,
+                                              charDotWidth: number, charDotHeight: number): string {
+    return `#version 300 es
  
 precision highp float;
 precision highp usampler2D;
@@ -273,8 +270,8 @@ uniform float u_scanlineBloom; // 0-
 in vec2 v_texcoord;
 out vec4 outColor;
 
-const ivec2 g_charSize = ivec2(${TRS80_MODEL_1_AND_3_CHAR_WIDTH}, ${TRS80_MODEL_1_AND_3_CHAR_HEIGHT});
-const ivec2 g_charCrtPixelSize = ivec2(${CHAR_TO_CRT_PIXEL_WIDTH}, ${CHAR_TO_CRT_PIXEL_HEIGHT});
+const ivec2 g_charSize = ivec2(${charWidth}, ${charHeight});
+const ivec2 g_charCrtPixelSize = ivec2(${charDotWidth}, ${charDotHeight});
 const vec2 g_size = vec2(g_charSize*g_charCrtPixelSize);
 const vec2 g_sizeWithBorder = g_size + 2.0;
 const float PI = ${Math.PI};
@@ -317,6 +314,7 @@ void main() {
     outColor = vec4(c, c, c, 1.0);
 }
 `;
+}
 
 /**
  * Maximum number of tap pairs in a blur kernel. Each pair covers two texels on each side
@@ -914,7 +912,7 @@ export class ScreenMousePosition {
     // Address in memory (15360-16383).
     public readonly address: number;
 
-    public constructor(pixelX: number, pixelY: number) {
+    public constructor(pixelX: number, pixelY: number, charWidth: number) {
         this.pixelX = pixelX;
         this.pixelY = pixelY;
         this.charX = Math.floor(pixelX / TRS80_CHAR_PIXEL_WIDTH);
@@ -923,7 +921,7 @@ export class ScreenMousePosition {
         this.subPixelY = pixelY % TRS80_CHAR_PIXEL_HEIGHT;
         this.bit = this.subPixelY * TRS80_CHAR_PIXEL_WIDTH + this.subPixelX;
         this.mask = 1 << this.bit;
-        this.offset = this.charY * TRS80_MODEL_1_AND_3_CHAR_WIDTH + this.charX;
+        this.offset = this.charY * charWidth + this.charX;
         this.address = this.offset; // TODO take paging and offset into account.
     }
 }
@@ -985,7 +983,7 @@ export class Selection {
     }
 }
 
-export const FULL_SCREEN_SELECTION = new Selection(0, 0, TRS80_MODEL_1_AND_3_PIXEL_WIDTH, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT);
+export const FULL_SCREEN_SELECTION = new Selection(0, 0, 128, 48); // TODO pixelwidth/height
 export const EMPTY_SELECTION = new Selection(0, 0, 0, 0);
 
 /**
@@ -1061,6 +1059,13 @@ const GRID_HIGHLIGHT_COLOR = "rgba(255, 255, 160, 0.5)";
  */
 class ConfiguredCanvas {
     public readonly canvas: HTMLCanvasElement;
+    public charWidth: number;
+    public charHeight: number;
+    public pixelWidth: number;
+    public pixelHeight: number;
+    public screenSize: number;
+    public charDotWidth: number;
+    public charDotHeight: number;
     private readonly camera: HTMLVideoElement | undefined;
     // In CSS pixels:
     public readonly width: number;
@@ -1109,7 +1114,32 @@ class ConfiguredCanvas {
         this.canvas = document.createElement("canvas");
         // Make it block so we don't have any weird text margins on the bottom.
         this.canvas.style.display = "block";
-        // In CSS pixels:
+
+        switch (screenMode) {
+            case ScreenMode.TEXT_64_BY_16:
+                this.charWidth = TRS80_MODEL_1_AND_3_CHAR_WIDTH;
+                this.charHeight = TRS80_MODEL_1_AND_3_CHAR_HEIGHT;
+                this.charDotWidth = 8; // TODO wait Model 1 is 6 across?!
+                this.charDotHeight = 24;
+                break;
+
+            case ScreenMode.TEXT_80_BY_24:
+                this.charWidth = TRS80_MODEL_4_CHAR_WIDTH;
+                this.charHeight = TRS80_MODEL_4_CHAR_HEIGHT;
+                this.charDotWidth = 8;
+                this.charDotHeight = 20;
+                break;
+
+            default:
+                assertNever(screenMode);
+        }
+
+        this.pixelWidth = this.charWidth * TRS80_CHAR_PIXEL_WIDTH;
+        this.pixelHeight = this.charHeight * TRS80_CHAR_PIXEL_HEIGHT;
+        this.screenSize = this.charWidth * this.charHeight;
+        const screenCrtPixelWidth = this.charWidth * this.charDotWidth;
+        const screenCrtPixelHeight = this.charHeight * this.charDotHeight;
+
         if (frame === undefined) {
             const crtPadding = this.config.displayType === DisplayType.SIMPLE ? 10 : 30;
             const cssPadding = Math.round(crtPadding*this.crtToCss);
@@ -1117,13 +1147,13 @@ class ConfiguredCanvas {
             this.crtPaddingY = crtPadding;
             this.cssPaddingX = cssPadding;
             this.cssPaddingY = cssPadding;
-            this.width = SCREEN_CRT_PIXEL_WIDTH * this.crtToCss + 2 * cssPadding;
-            this.height = SCREEN_CRT_PIXEL_HEIGHT * this.crtToCss + 2 * cssPadding;
+            this.width = screenCrtPixelWidth * this.crtToCss + 2 * cssPadding;
+            this.height = screenCrtPixelHeight * this.crtToCss + 2 * cssPadding;
         } else {
             this.width = frame.width;
             this.height = frame.height;
-            this.cssPaddingX = (frame.width - SCREEN_CRT_PIXEL_WIDTH * this.crtToCss)/2;
-            this.cssPaddingY = (frame.height - SCREEN_CRT_PIXEL_HEIGHT * this.crtToCss)/2;
+            this.cssPaddingX = (frame.width - screenCrtPixelWidth * this.crtToCss)/2;
+            this.cssPaddingY = (frame.height - screenCrtPixelHeight * this.crtToCss)/2;
             this.crtPaddingX = this.cssPaddingX/this.crtToCss;
             this.crtPaddingY = this.cssPaddingY/this.crtToCss;
         }
@@ -1174,8 +1204,8 @@ class ConfiguredCanvas {
 
         // Textures to pass between rendering passes.
         // Add a 1-pixel black border to help with antialiasing.
-        const rawWidth = TRS80_MODEL_1_AND_3_CHAR_WIDTH*font.width + 2;
-        const rawHeight = TRS80_MODEL_1_AND_3_CHAR_HEIGHT*font.height + 2;
+        const rawWidth = this.charWidth*font.width + 2;
+        const rawHeight = this.charHeight*font.height + 2;
         const rawScreenTexture = createIntermediateTexture(gl, rawWidth, rawHeight);
         const renderedTexture = createIntermediateTexture(gl, this.canvas.width, this.canvas.height);
         const horizontallyBlurredTexture = createIntermediateTexture(gl, this.canvas.width, this.canvas.height);
@@ -1204,7 +1234,7 @@ class ConfiguredCanvas {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
         // Make the memory texture.
-        this.memoryTexture = SizedTexture.create(gl, TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_MODEL_1_AND_3_CHAR_HEIGHT);
+        this.memoryTexture = SizedTexture.create(gl, this.charWidth, this.charHeight);
         gl.bindTexture(gl.TEXTURE_2D, this.memoryTexture.texture);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, this.memoryTexture.width, this.memoryTexture.height, 0,
@@ -1267,7 +1297,7 @@ class ConfiguredCanvas {
         if (this.config.displayType === DisplayType.SIMPLE) {
             this.renderPasses = [
                 // Renders video memory (64x16 chars) to a simple on/off pixel grid (with one-pixel padding).
-                new RenderPass(gl, DRAW_CHARS_FRAGMENT_SHADER_SOURCE(font.width, font.height), [
+                new RenderPass(gl, DRAW_CHARS_FRAGMENT_SHADER_SOURCE(this.charWidth, this.charHeight, font.width, font.height), [
                     new NamedTexture("u_fontTexture", this.fontTexture),
                     new NamedTexture("u_memoryTexture", this.memoryTexture),
                 ], [
@@ -1275,7 +1305,8 @@ class ConfiguredCanvas {
                 ], rawScreenTexture),
 
                 // Padding, colors.
-                new RenderPass(gl, RENDER_SIMPLE_SCREEN_FRAGMENT_SHADER_SOURCE, [
+                new RenderPass(gl, RENDER_SIMPLE_SCREEN_FRAGMENT_SHADER_SOURCE(this.charWidth, this.charHeight,
+                    this.charDotWidth, this.charDotHeight), [
                     new NamedTexture("u_inputTexture", rawScreenTexture),
                     this.colorMapNamedTexture,
                 ], [
@@ -1289,7 +1320,7 @@ class ConfiguredCanvas {
             const reflectionBlur = new BlurKernel(REFLECTION_BLUR);
             this.renderPasses = [
                 // Renders video memory (64x16 chars) to a simple on/off pixel grid (with one-pixel padding).
-                new RenderPass(gl, DRAW_CHARS_FRAGMENT_SHADER_SOURCE(font.width, font.height), [
+                new RenderPass(gl, DRAW_CHARS_FRAGMENT_SHADER_SOURCE(this.charWidth, this.charHeight, font.width, font.height), [
                     new NamedTexture("u_fontTexture", this.fontTexture),
                     new NamedTexture("u_memoryTexture", this.memoryTexture),
                 ], [
@@ -1297,7 +1328,8 @@ class ConfiguredCanvas {
                 ], rawScreenTexture),
 
                 // Curvature, scanlines, and scanline bloom.
-                new RenderPass(gl, RENDER_SCREEN_FRAGMENT_SHADER_SOURCE, [
+                new RenderPass(gl, RENDER_SCREEN_FRAGMENT_SHADER_SOURCE(this.charWidth, this.charHeight,
+                    this.charDotWidth, this.charDotHeight), [
                     new NamedTexture("u_inputTexture", rawScreenTexture),
                 ], [
                     this.time,
@@ -1451,7 +1483,7 @@ class ConfiguredCanvas {
                         font = alternateCharacters ? MODEL3_ALT_FONT : MODEL3_FONT;
                         break;
                     case ModelType.MODEL4:
-                        font = alternateCharacters ? MODEL4_ALT_FONT : MODEL4_FONT;
+                        font = alternateCharacters ? MODEL4_ALT_FONT : MODEL4_FONT; // TODO only in 80x24
                         break;
                 }
                 break;
@@ -1517,7 +1549,7 @@ class ConfiguredCanvas {
 
         // Update memory texture.
         gl.bindTexture(gl.TEXTURE_2D, this.memoryTexture.texture);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_MODEL_1_AND_3_CHAR_HEIGHT,
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.charWidth, this.charHeight,
             gl.RED_INTEGER, gl.UNSIGNED_BYTE, this.memory);
 
         // Update reflection image.
@@ -1795,7 +1827,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
      * Update the overlay canvas given the overlay options and the config.
      */
     private updateOverlay(): void {
-        let configuredCanvas = this.configuredCanvas;
+        const configuredCanvas = this.configuredCanvas;
         if (configuredCanvas === undefined) {
             return;
         }
@@ -1847,35 +1879,35 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
             ctx.clearRect(0, 0, width, height);
 
             // Draw columns.
-            for (let x = 0; x <= TRS80_MODEL_1_AND_3_PIXEL_WIDTH; x++) {
+            for (let x = 0; x <= configuredCanvas.pixelWidth; x++) {
                 const highlighted = isHighlighted(options.showHighlight, options.highlightPixelColumn, x);
                 const isCharLine = options.showCharGrid && x % TRS80_CHAR_PIXEL_WIDTH === 0;
                 if (highlighted || options.showPixelGrid || isCharLine) {
                     ctx.lineWidth = isCharLine && !highlighted ? 2 : 1;
                     ctx.strokeStyle = highlighted ? GRID_HIGHLIGHT_COLOR : GRID_COLOR;
                     ctx.beginPath();
-                    this.drawCurvedGridLine(ctx, x, 0, x, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT);
+                    this.drawCurvedGridLine(ctx, x, 0, x, configuredCanvas.pixelHeight);
                     ctx.stroke();
                 }
             }
 
             // Draw rows.
-            for (let y = 0; y <= TRS80_MODEL_1_AND_3_PIXEL_HEIGHT; y++) {
+            for (let y = 0; y <= configuredCanvas.pixelHeight; y++) {
                 const highlighted = isHighlighted(options.showHighlight, options.highlightPixelRow, y);
                 const isCharLine = options.showCharGrid && y % TRS80_CHAR_PIXEL_HEIGHT === 0;
                 if (highlighted || options.showPixelGrid || isCharLine) {
                     ctx.lineWidth = isCharLine && !highlighted ? 2 : 1;
                     ctx.strokeStyle = highlighted ? GRID_HIGHLIGHT_COLOR : GRID_COLOR;
                     ctx.beginPath();
-                    this.drawCurvedGridLine(ctx, 0, y, TRS80_MODEL_1_AND_3_PIXEL_WIDTH, y);
+                    this.drawCurvedGridLine(ctx, 0, y, configuredCanvas.pixelWidth, y);
                     ctx.stroke();
                 }
             }
 
             // Draw cursor.
-            if (options.showCursor && options.cursorPosition >= 0 && options.cursorPosition < TRS80_MODEL_1_AND_3_SCREEN_SIZE) {
-                const x = options.cursorPosition % TRS80_MODEL_1_AND_3_CHAR_WIDTH;
-                const y = Math.floor(options.cursorPosition / TRS80_MODEL_1_AND_3_CHAR_WIDTH);
+            if (options.showCursor && options.cursorPosition >= 0 && options.cursorPosition < configuredCanvas.screenSize) {
+                const x = options.cursorPosition % configuredCanvas.charWidth;
+                const y = Math.floor(options.cursorPosition / configuredCanvas.charWidth);
 
                 ctx.fillStyle = GRID_HIGHLIGHT_COLOR;
                 const pos1 = this.straightPosToCurvedPos(x * 8 * this.scale, y * 24 * this.scale);
@@ -1934,13 +1966,14 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
      * Convert curved (by CRT curvature) XY position to the original rectangular position.
      */
     private curvedPosToStraightPos(x: number, y: number): {x: number, y: number} {
-        if (this.configuredCanvas === undefined) {
+        const configuredCanvas = this.configuredCanvas;
+        if (configuredCanvas === undefined) {
             throw new Error("Screen is not visible");
         }
         // Correct for CRT curvature.
-        const width = TRS80_MODEL_1_AND_3_PIXEL_WIDTH*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale;
-        const height = TRS80_MODEL_1_AND_3_PIXEL_HEIGHT*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale;
-        const curvature = this.configuredCanvas.getCrtCurvature();
+        const width = configuredCanvas.pixelWidth*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale;
+        const height = configuredCanvas.pixelHeight*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale;
+        const curvature = configuredCanvas.getCrtCurvature();
         x -= width/2;
         y -= height/2;
         const r2 = 4*(x*x + y*y)/(width*width + height*height);
@@ -1957,15 +1990,16 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
      * curvature) position (device pixels, relative to the canvas).
      */
     private straightPosToCurvedPos(x: number, y: number): {x: number, y: number} {
-        if (this.configuredCanvas === undefined) {
+        const configuredCanvas = this.configuredCanvas;
+        if (configuredCanvas === undefined) {
             throw new Error("Screen is not visible");
         }
         const devicePixelRatio = this.devicePixelRatio;
         x *= devicePixelRatio;
         y *= devicePixelRatio;
-        const width = TRS80_MODEL_1_AND_3_PIXEL_WIDTH*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale*devicePixelRatio;
-        const height = TRS80_MODEL_1_AND_3_PIXEL_HEIGHT*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale*devicePixelRatio;
-        const curvature = this.configuredCanvas.getCrtCurvature();
+        const width = configuredCanvas.pixelWidth*GRAPHIC_TO_CRT_PIXEL_WIDTH*this.scale*devicePixelRatio;
+        const height = configuredCanvas.pixelHeight*GRAPHIC_TO_CRT_PIXEL_HEIGHT*this.scale*devicePixelRatio;
+        const curvature = configuredCanvas.getCrtCurvature();
 
         // I don't know how to invert this math, so build an inverse map. Make it on demand.
         if (this.straightPosToCurvedPosMap.length === 0 || this.straightPosToCurvedPosMapCurvature !== curvature) {
@@ -2011,8 +2045,8 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         const rectRFract = rectR - rectRFloor;
         const r = this.straightPosToCurvedPosMap[rectRFloor]*(1 - rectRFract) + this.straightPosToCurvedPosMap[rectRFloor + 1]*rectRFract;
         const ratio = rectR === 0 ? 1 : r/rectR;
-        x = x*ratio + width/2 + this.configuredCanvas.cssPaddingX*devicePixelRatio;
-        y = y*ratio + height/2 + this.configuredCanvas.cssPaddingY*devicePixelRatio;
+        x = x*ratio + width/2 + configuredCanvas.cssPaddingX*devicePixelRatio;
+        y = y*ratio + height/2 + configuredCanvas.cssPaddingY*devicePixelRatio;
         return {x, y};
     }
 
@@ -2060,18 +2094,19 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
      * Send a new mouse event to listeners.
      */
     private emitMouseActivity(type: ScreenMouseEventType, event: MouseEvent, shiftKey: boolean): void {
-        if (this.configuredCanvas === undefined) {
+        const configuredCanvas = this.configuredCanvas;
+        if (configuredCanvas === undefined) {
             return;
         }
         // Screen pixel, relative to upper-left.
         const {x, y} = this.curvedPosToStraightPos(
-            event.offsetX - this.configuredCanvas.cssPaddingX,
-            event.offsetY - this.configuredCanvas.cssPaddingY);
+            event.offsetX - configuredCanvas.cssPaddingX,
+            event.offsetY - configuredCanvas.cssPaddingY);
 
         // Convert to TRS-80 pixels.
-        const pixelX = Math.min(TRS80_MODEL_1_AND_3_PIXEL_WIDTH - 1, Math.max(0, Math.floor(x / this.scale / GRAPHIC_TO_CRT_PIXEL_WIDTH)));
-        const pixelY = Math.min(TRS80_MODEL_1_AND_3_PIXEL_HEIGHT - 1, Math.max(0, Math.floor(y / this.scale / GRAPHIC_TO_CRT_PIXEL_HEIGHT)));
-        const position = new ScreenMousePosition(pixelX, pixelY);
+        const pixelX = Math.min(configuredCanvas.pixelWidth - 1, Math.max(0, Math.floor(x / this.scale / GRAPHIC_TO_CRT_PIXEL_WIDTH)));
+        const pixelY = Math.min(configuredCanvas.pixelHeight - 1, Math.max(0, Math.floor(y / this.scale / GRAPHIC_TO_CRT_PIXEL_HEIGHT)));
+        const position = new ScreenMousePosition(pixelX, pixelY, configuredCanvas.charWidth);
         this.mouseActivity.dispatch(new ScreenMouseEvent(type, position, shiftKey));
     }
 
@@ -2205,7 +2240,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
     /**
      * Update the screen from the config and other state.
      */
-    private updateFromConfig(force?: boolean): void {
+    private updateFromConfig(force = false): void {
         if (this.visible) {
             // Remember old values.
             const oldScreenSize = this.configuredCanvas === undefined ? undefined : this.getScreenSize();

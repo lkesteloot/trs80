@@ -67,7 +67,10 @@ function computeVideoBit6(value: number): number {
  * Base class for displaying a screen.
  */
 export class Trs80Screen implements Configurable {
-    protected memory = new Uint8Array(MODEL_1_AND_3_VIDEO_MEMORY_SIZE);
+    /** Display memory (distinct from system RAM). We can't ever reassign this because a reference
+     * to it is kept in a shader in CanvasScreen. So allocate the most we'll need from it. */
+    protected readonly memory = new Uint8Array(
+        Math.max(MODEL_1_AND_3_VIDEO_MEMORY_SIZE, MODEL_4_VIDEO_MEMORY_SIZE));
     protected config = Config.makeDefault();
     private expanded = false;
     private alternate = false;
@@ -95,7 +98,7 @@ export class Trs80Screen implements Configurable {
                 size = MODEL_4_VIDEO_MEMORY_SIZE;
                 break;
         }
-        this.memory = new Uint8Array(size);
+        // this.memory = new Uint8Array(size); // TODO
     }
 
     /**
@@ -116,7 +119,7 @@ export class Trs80Screen implements Configurable {
      * Restore state saved by {@link #save()}.
      */
     public restore(state: Trs80ScreenState): void {
-        this.memory = state.memory;
+        this.memory.set(state.memory);
         this.expanded = state.expanded;
         this.alternate = state.alternate;
         this.screenMode = state.screenMode;
