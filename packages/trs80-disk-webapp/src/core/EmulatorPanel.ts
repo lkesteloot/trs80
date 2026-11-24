@@ -91,7 +91,7 @@ class Machine {
             .withBezel(true)
             .withDisplayType(DisplayType.AUTHENTIC)
             .build());
-        const screen = new CanvasScreen(1.5);
+        const screen = new CanvasScreen(768);
         const keyboard = new WebKeyboard();
         const soundPlayer = new WebSoundPlayer();
         this.trs80 = new Trs80(config, screen, keyboard, new CassettePlayer(), soundPlayer);

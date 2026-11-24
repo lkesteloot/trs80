@@ -480,7 +480,7 @@ export class FileInfoTab extends PageTab {
             }
             this.screenshotsDiv.append(screenshotDiv);
 
-            withCanvasScreen(1, async canvasScreen => {
+            withCanvasScreen(512, async canvasScreen => {
                 canvasScreen.displayScreenshot(screenshot);
                 screenshotDiv.append(await canvasScreen.asImageAsync());
             });

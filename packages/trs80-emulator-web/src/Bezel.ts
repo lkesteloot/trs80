@@ -142,12 +142,8 @@ const MODEL4_PHOTO: BezelPhoto = {
     ledsLitInPhoto: true,
 };
 
-// Width of the text area in TRS-80 CRT pixels (64 characters of 8 pixels). The CanvasScreen
-// scale is the number of CSS pixels per CRT pixel.
-const TEXT_CRT_WIDTH = 512;
-
-// Size of the text area as a fraction of the photo's maxTextWidth, leaving a margin to the
-// curved edge. The authentic display can be bigger because its curvature pulls the corners
+// Width of the text area (the screen's raster) as a fraction of the photo's maxTextWidth,
+// leaving a margin to the curved edge. The authentic display can be bigger because its curvature pulls the corners
 // in. Both leave the text at least 3% of the hole's width from its edge, for every photo.
 const SIMPLE_TEXT_FILL = 0.95;
 const AUTHENTIC_TEXT_FILL = 1.02;
@@ -155,8 +151,8 @@ const AUTHENTIC_TEXT_FILL = 1.02;
 // Fraction of the available area that the photo can use.
 const PHOTO_FILL = 0.95;
 
-// Scale of the screen when there's no bezel.
-const PLAIN_SCALE = 1.5;
+// Text width of the screen in CSS pixels when there's no bezel.
+const PLAIN_TEXT_WIDTH = 768;
 
 // How long to wait after the last resize before re-making the screen at the new size.
 const RESIZE_DELAY_MS = 150;
@@ -217,7 +213,7 @@ export class Bezel {
     // Drive with the motor on, if any.
     private activeDrive: number | undefined = undefined;
     // What we last gave the screen.
-    private appliedScale = 0;
+    private appliedTextWidth = 0;
     private appliedFrame: ScreenFrame | undefined = undefined;
     private resizeTimer: number | undefined = undefined;
 
@@ -332,7 +328,7 @@ export class Bezel {
     private layout(now: boolean): void {
         const photo = this.photo;
         if (photo === undefined) {
-            this.setScreenScale(PLAIN_SCALE, undefined, now);
+            this.setScreenTextWidth(PLAIN_TEXT_WIDTH, undefined, now);
             return;
         }
 
@@ -360,21 +356,21 @@ export class Bezel {
         }
 
         const textFill = this.displayType === DisplayType.AUTHENTIC ? AUTHENTIC_TEXT_FILL : SIMPLE_TEXT_FILL;
-        const scale = photo.maxTextWidth*textFill*k/TEXT_CRT_WIDTH;
+        const textWidth = photo.maxTextWidth*textFill*k;
         const frame: ScreenFrame = {
             width: (photo.holeRight - photo.holeLeft)*k,
             height: (photo.holeBottom - photo.holeTop)*k,
         };
-        this.setScreenScale(scale, frame, now, k);
+        this.setScreenTextWidth(textWidth, frame, now, k);
     }
 
     /**
-     * Set the screen's scale and frame. Re-making the screen is slow, so while the
-     * window is being resized, stretch the old one and re-make it when resizing stops.
+     * Set the screen's text width (in CSS pixels) and frame. Re-making the screen is slow, so
+     * while the window is being resized, stretch the old one and re-make it when resizing stops.
      *
      * @param k CSS pixels per image pixel, if a photo is shown.
      */
-    private setScreenScale(scale: number, frame: ScreenFrame | undefined, now: boolean, k?: number): void {
+    private setScreenTextWidth(textWidth: number, frame: ScreenFrame | undefined, now: boolean, k?: number): void {
         if (this.resizeTimer !== undefined) {
             window.clearTimeout(this.resizeTimer);
             this.resizeTimer = undefined;
@@ -390,10 +386,10 @@ export class Bezel {
                 this.flipCardNode.style.setProperty("--bezel-mask-position",
                     `${-photo.holeLeft*k}px ${-photo.holeTop*k}px`);
             }
-            if (scale !== this.appliedScale || !framesEqual(frame, this.appliedFrame)) {
-                this.appliedScale = scale;
+            if (textWidth !== this.appliedTextWidth || !framesEqual(frame, this.appliedFrame)) {
+                this.appliedTextWidth = textWidth;
                 this.appliedFrame = frame;
-                this.screen.setScale(scale, frame);
+                this.screen.setTextWidth(textWidth, frame);
             }
         };
 

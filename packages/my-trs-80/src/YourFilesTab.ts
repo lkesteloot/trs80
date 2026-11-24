@@ -328,7 +328,7 @@ export class YourFilesTab extends PageTab {
         const screenshotsDiv = document.createElement("div");
         screenshotsDiv.classList.add("screenshots");
         fileDiv.append(screenshotsDiv);
-        withCanvasScreen(1, async canvasScreen => {
+        withCanvasScreen(512, async canvasScreen => {
             if (file.screenshots.length > 0) {
                 canvasScreen.displayScreenshot(file.screenshots[0]);
             } else {

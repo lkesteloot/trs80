@@ -181,7 +181,7 @@ export function main() {
         .withBezel(true)
         .withDisplayType(DisplayType.AUTHENTIC)
         .build());
-    const screen = new CanvasScreen(1.5);
+    const screen = new CanvasScreen(768);
     const keyboard = new WebKeyboard();
     const cassettePlayer = new AudioFileCassettePlayer();
     const soundPlayer = new WebSoundPlayer();

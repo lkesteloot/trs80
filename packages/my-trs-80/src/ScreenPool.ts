@@ -36,18 +36,18 @@ class ScreenPoolEntry {
     }
 }
 
-// Map from scale to entry.
+// Map from text width to entry.
 const gPool = new Map<number,ScreenPoolEntry>();
 
 /**
- * Given a scale, requests a canvas screen to be given to the callback. The screen must be used
- * entirely within the lifetime of the callback.
+ * Given a text width in CSS pixels (see CanvasScreen), requests a canvas screen to be given
+ * to the callback. The screen must be used entirely within the lifetime of the callback.
  */
-export function withCanvasScreen(scale: number, callback: Callback): void {
-    let entry = gPool.get(scale);
+export function withCanvasScreen(textWidth: number, callback: Callback): void {
+    let entry = gPool.get(textWidth);
     if (entry === undefined) {
-        entry = new ScreenPoolEntry(new CanvasScreen(scale));
-        gPool.set(scale, entry);
+        entry = new ScreenPoolEntry(new CanvasScreen(textWidth));
+        gPool.set(textWidth, entry);
     }
 
     entry.waiters.push({callback});

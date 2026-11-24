@@ -92,6 +92,8 @@ export class Trs80Screen implements Configurable {
             case ModelType.MODEL1:
             case ModelType.MODEL3:
                 size = MODEL_1_AND_3_VIDEO_MEMORY_SIZE;
+                // Only the Model 4 has 80x24, so leave it if we were a Model 4 in that mode.
+                this.screenMode = ScreenMode.TEXT_64_BY_16;
                 break;
 
             case ModelType.MODEL4:

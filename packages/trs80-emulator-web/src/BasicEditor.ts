@@ -33,7 +33,7 @@ export class BasicEditor extends FlipCardSideAdapter {
             this.textarea.style.height = screenSize.height + "px";
             this.textarea.style.padding = screenSize.paddingY + "px " + screenSize.paddingX + "px";
             this.textarea.style.borderRadius = screen.getBorderRadius() + "px";
-            const fontSize = Math.round(24*screen.scale);
+            const fontSize = Math.round(screen.getCharHeightInCssPixels());
             this.textarea.style.fontSize = fontSize + "px";
             this.textarea.style.lineHeight = fontSize + "px";
         });

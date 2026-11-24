@@ -115,7 +115,7 @@ export class Emulator {
         this.settings = settings;
         const config = loadTrs80Config(LOCAL_STORAGE_CONFIG_KEY);
         const screenSize = SCREEN_SIZES_MAP.get(settings.screenSize) ?? DEFAULT_SCREEN_SIZE;
-        this.screen = new CanvasScreen(screenSize.scale);
+        this.screen = new CanvasScreen(screenSize.textWidth);
         const keyboard = new WebKeyboard();
         const cassettePlayer = new CassettePlayer();
         const soundPlayer = new WebSoundPlayer();
@@ -207,10 +207,10 @@ export class Emulator {
     }
 
     /**
-     * Update the scale of the emulator display.
+     * Update the text width of the emulator display.
      */
     public setScreenSize(size: ScreenSize): void {
-        this.screen.setScale(size.scale);
+        this.screen.setTextWidth(size.textWidth);
         this.settings.screenSize = size.label;
         this.updateBodyDataset();
         saveSettings(this.settings);
