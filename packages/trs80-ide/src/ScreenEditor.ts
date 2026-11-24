@@ -1,7 +1,7 @@
 import {EditorView} from "@codemirror/view";
 import {ChangeSpec} from "@codemirror/state";
 import {TRS80_MODEL_3_BLINK_PERIOD_MS,
-    TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT, TRS80_MODEL_1_AND_3_PIXEL_WIDTH, TRS80_MODEL_1_AND_3_SCREEN_SIZE} from 'trs80-base';
+    TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS, TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS, TRS80_MODEL_1_AND_3_SCREEN_SIZE} from 'trs80-base';
 import {RunningState, Trs80} from 'trs80-emulator';
 import {CanvasScreen, FULL_SCREEN_SELECTION, OverlayOptions, ScreenMouseEvent, ScreenMousePosition, Selection} from 'trs80-emulator-web';
 import {toHexByte} from 'z80-base';
@@ -55,12 +55,12 @@ enum Subtool {
 class Clipboard {
     public readonly width: number;
     public readonly height: number;
-    public readonly pixels: boolean[];
+    public readonly blocks: boolean[];
 
-    constructor(width: number, height: number, pixels: boolean[]) {
+    constructor(width: number, height: number, blocks: boolean[]) {
         this.width = width;
         this.height = height;
-        this.pixels = pixels;
+        this.blocks = blocks;
     }
 }
 
@@ -294,7 +294,7 @@ export class ScreenEditor {
     };
     private blinkHandle: number | undefined = undefined;
     private antsHandle: number | undefined = undefined;
-    private pixelStatus = "";
+    private blockStatus = "";
     private clipboard: Clipboard | undefined = undefined;
     private selMoving = false;
     private selMoveDx = 0;
@@ -352,7 +352,7 @@ export class ScreenEditor {
 
         makeCheckboxButtons(this.controlPanelDiv2, [
             { label: "Pixel Grid", icon: pixelGridIcon, checked: false, onChange: value => {
-                    this.overlayOptions.showPixelGrid = value;
+                    this.overlayOptions.showBlockGrid = value;
                     this.screen.setOverlayOptions(this.overlayOptions);
                 }},
             { label: "Char Grid", icon: charGridIcon, checked: false, onChange: value => {
@@ -557,11 +557,11 @@ export class ScreenEditor {
     private copy(): void {
         this.exitPasting();
         const sel = this.getSelectionOrScreen();
-        const pixels: boolean[] = [];
+        const blocks: boolean[] = [];
 
         for (let y = sel.y1; y < sel.y2; y++) {
             for (let x = sel.x1; x < sel.x2; x++) {
-                pixels.push(this.getPixel(x, y));
+                blocks.push(this.getBlock(x, y));
             }
         }
 
@@ -583,7 +583,7 @@ export class ScreenEditor {
             }
         });
 
-        this.clipboard = new Clipboard(sel.width, sel.height, pixels);
+        this.clipboard = new Clipboard(sel.width, sel.height, blocks);
     }
 
     /**
@@ -614,17 +614,17 @@ export class ScreenEditor {
      */
     private updatePaste(transparent: boolean): void {
         this.raster.set(this.rasterBackup);
-        const x1 = this.overlayOptions.highlightPixelColumn ?? 0;
-        const y1 = this.overlayOptions.highlightPixelRow ?? 0;
+        const x1 = this.overlayOptions.highlightBlockColumn ?? 0;
+        const y1 = this.overlayOptions.highlightBlockRow ?? 0;
         const cb = this.clipboard;
         if (cb !== undefined) {
             let i = 0;
             for (let y = 0; y < cb.height; y++) {
                 for (let x = 0; x < cb.width; x++) {
-                    if (cb.pixels[i]) {
-                        this.setPixel(x1 + x, y1 + y, true, FULL_SCREEN_SELECTION);
+                    if (cb.blocks[i]) {
+                        this.setBlock(x1 + x, y1 + y, true, FULL_SCREEN_SELECTION);
                     } else if (!transparent) {
-                        this.setPixel(x1 + x, y1 + y, false, FULL_SCREEN_SELECTION);
+                        this.setBlock(x1 + x, y1 + y, false, FULL_SCREEN_SELECTION);
                     }
                     i++;
                 }
@@ -681,7 +681,7 @@ export class ScreenEditor {
     }
 
     /**
-     * Get the pixel selection, if available.
+     * Get the block selection, if available.
      */
     private getSelection(): Selection | undefined {
         let sel = this.overlayOptions.selection;
@@ -709,7 +709,7 @@ export class ScreenEditor {
         if (sel !== undefined) {
             for (let y = sel.y1; y < sel.y2; y++) {
                 for (let x = sel.x1; x < sel.x2; x++) {
-                    this.setPixel(x, y, false, sel);
+                    this.setBlock(x, y, false, sel);
                 }
             }
         } else {
@@ -727,7 +727,7 @@ export class ScreenEditor {
         if (sel !== undefined) {
             for (let y = sel.y1; y < sel.y2; y++) {
                 for (let x = sel.x1; x < sel.x2; x++) {
-                    this.setPixel(x, y, !this.getPixel(x, y), sel);
+                    this.setBlock(x, y, !this.getBlock(x, y), sel);
                 }
             }
         } else {
@@ -752,10 +752,10 @@ export class ScreenEditor {
             for (let x = 0; x < width; x++) {
                 const x1 = sel.x1 + x;
                 const x2 = sel.x2 - 1 - x;
-                const p1 = this.getPixel(x1, y);
-                const p2 = this.getPixel(x2, y);
-                this.setPixel(x1, y, p2, sel);
-                this.setPixel(x2, y, p1, sel);
+                const p1 = this.getBlock(x1, y);
+                const p2 = this.getBlock(x2, y);
+                this.setBlock(x1, y, p2, sel);
+                this.setBlock(x2, y, p1, sel);
             }
         }
     }
@@ -771,10 +771,10 @@ export class ScreenEditor {
             for (let y = 0; y < height; y++) {
                 const y1 = sel.y1 + y;
                 const y2 = sel.y2 - 1 - y;
-                const p1 = this.getPixel(x, y1);
-                const p2 = this.getPixel(x, y2);
-                this.setPixel(x, y1, p2, sel);
-                this.setPixel(x, y2, p1, sel);
+                const p1 = this.getBlock(x, y1);
+                const p2 = this.getBlock(x, y2);
+                this.setBlock(x, y1, p2, sel);
+                this.setBlock(x, y2, p1, sel);
             }
         }
     }
@@ -893,10 +893,10 @@ export class ScreenEditor {
      */
     private handleMouse(e: ScreenMouseEvent) {
         let position = e.position;
-        const statusText: string[] = [`(${position.pixelX}, ${position.pixelY})`];
+        const statusText: string[] = [`(${position.blockX}, ${position.blockY})`];
 
-        this.overlayOptions.highlightPixelColumn = position.pixelX;
-        this.overlayOptions.highlightPixelRow = position.pixelY;
+        this.overlayOptions.highlightBlockColumn = position.blockX;
+        this.overlayOptions.highlightBlockRow = position.blockY;
         this.screen.setOverlayOptions(this.overlayOptions);
         const sel = this.getSelectionOrScreen();
 
@@ -933,13 +933,13 @@ export class ScreenEditor {
                 case Tool.SELECT:
                     if (this.subtool === Subtool.MOVE_SELECTION) {
                         this.selMoving = true;
-                        this.selMoveDx = position.pixelX - sel.x1;
-                        this.selMoveDy = position.pixelY - sel.y1;
+                        this.selMoveDx = position.blockX - sel.x1;
+                        this.selMoveDy = position.blockY - sel.y1;
                         this.selMoveWidth = sel.width;
                         this.selMoveHeight = sel.height;
                     } else {
                         this.selMoving = false;
-                        this.overlayOptions.selection = new Selection(position.pixelX, position.pixelY, 0, 0);
+                        this.overlayOptions.selection = new Selection(position.blockX, position.blockY, 0, 0);
                         this.mouseDownPosition = position;
                     }
                     break;
@@ -964,17 +964,17 @@ export class ScreenEditor {
                     this.rasterToScreen();
                     this.byteCount = this.byteCountBackup;
                     if (e.shiftKey) {
-                        let x = position.pixelX;
-                        let y = position.pixelY;
-                        let dx = x - this.mouseDownPosition.pixelX;
-                        let dy = y - this.mouseDownPosition.pixelY;
+                        let x = position.blockX;
+                        let y = position.blockY;
+                        let dx = x - this.mouseDownPosition.blockX;
+                        let dy = y - this.mouseDownPosition.blockY;
 
-                        // Double dy because pixels are twice as tall as they are wide.
+                        // Double dy because blocks are twice as tall as they are wide.
                         // This angle is visual, and is from -180 to 180.
                         const a = Math.atan2(dy*2, dx)*180/Math.PI;
 
-                        // We allow both pixel 45 degrees and visual 45 degrees. Since
-                        // our computed angle is visual, the pixel 45 degrees will be
+                        // We allow both block 45 degrees and visual 45 degrees. Since
+                        // our computed angle is visual, the block 45 degrees will be
                         // at 63 degrees.
                         if (Math.abs(a) < 27 || Math.abs(a) > 180 - 27) {
                             // Snap to horizontal.
@@ -991,7 +991,7 @@ export class ScreenEditor {
                             // X must always be an odd distance away horizontally.
                             dx = Math.sign(dx)*Math.abs(dy*2 + Math.sign(dy));
                         } else {
-                            // Pixel 45 degrees.
+                            // Block 45 degrees.
                             if (Math.abs(dx) < Math.abs(dy*2)) {
                                 // X is shorter, clamp Y.
                                 dy = Math.sign(dy)*Math.abs(dx);
@@ -1000,8 +1000,8 @@ export class ScreenEditor {
                                 dx = Math.sign(dx)*Math.abs(dy);
                             }
                         }
-                        x = this.mouseDownPosition.pixelX + dx;
-                        y = this.mouseDownPosition.pixelY + dy;
+                        x = this.mouseDownPosition.blockX + dx;
+                        y = this.mouseDownPosition.blockY + dy;
                         position = new ScreenMousePosition(x, y);
                     }
                     statusText.push(this.drawLine(this.mouseDownPosition, position, value, sel));
@@ -1013,10 +1013,10 @@ export class ScreenEditor {
                     this.rasterToScreen();
                     this.byteCount = this.byteCountBackup;
                     if (e.shiftKey) {
-                        let x = position.pixelX;
-                        let y = position.pixelY;
-                        let dx = x - this.mouseDownPosition.pixelX;
-                        let dy = y - this.mouseDownPosition.pixelY;
+                        let x = position.blockX;
+                        let y = position.blockY;
+                        let dx = x - this.mouseDownPosition.blockX;
+                        let dy = y - this.mouseDownPosition.blockY;
 
                         // Snap to visual square.
                         if (Math.abs(dx) < Math.abs(dy*2)) {
@@ -1026,8 +1026,8 @@ export class ScreenEditor {
                         // X must always be an odd distance away horizontally.
                         dx = Math.sign(dx)*Math.abs(dy*2 + Math.sign(dy));
 
-                        x = this.mouseDownPosition.pixelX + dx;
-                        y = this.mouseDownPosition.pixelY + dy;
+                        x = this.mouseDownPosition.blockX + dx;
+                        y = this.mouseDownPosition.blockY + dy;
                         position = new ScreenMousePosition(x, y);
                     }
                     statusText.push(this.drawRectangle(this.mouseDownPosition, position, value, sel));
@@ -1040,10 +1040,10 @@ export class ScreenEditor {
                     this.byteCount = this.byteCountBackup;
 
                     if (e.shiftKey) {
-                        let x = position.pixelX;
-                        let y = position.pixelY;
-                        let dx = x - this.mouseDownPosition.pixelX;
-                        let dy = y - this.mouseDownPosition.pixelY;
+                        let x = position.blockX;
+                        let y = position.blockY;
+                        let dx = x - this.mouseDownPosition.blockX;
+                        let dy = y - this.mouseDownPosition.blockY;
 
                         // Snap to square.
                         if (Math.abs(dx) < Math.abs(dy*2)) {
@@ -1053,13 +1053,13 @@ export class ScreenEditor {
                         // X must always be an odd distance away horizontally.
                         dx = Math.sign(dx)*Math.abs(dy*2 + Math.sign(dy));
 
-                        x = this.mouseDownPosition.pixelX + dx;
-                        y = this.mouseDownPosition.pixelY + dy;
+                        x = this.mouseDownPosition.blockX + dx;
+                        y = this.mouseDownPosition.blockY + dy;
                         position = new ScreenMousePosition(x, y);
                     }
 
-                    const dx = Math.abs(position.pixelX - this.mouseDownPosition.pixelX);
-                    const dy = Math.abs(position.pixelY - this.mouseDownPosition.pixelY);
+                    const dx = Math.abs(position.blockX - this.mouseDownPosition.blockX);
+                    const dy = Math.abs(position.blockY - this.mouseDownPosition.blockY);
                     statusText.push(this.drawEllipse(this.mouseDownPosition, dx, dy, value, sel));
                 }
                 break;
@@ -1070,10 +1070,10 @@ export class ScreenEditor {
                 if (this.mouseDownPosition !== undefined) {
                     // Only update selection when moving, so that a normal click clears the selection.
                     if (e.type === "mousemove") {
-                        const x1 = this.mouseDownPosition.pixelX;
-                        const y1 = this.mouseDownPosition.pixelY;
-                        const x2 = position.pixelX;
-                        const y2 = position.pixelY;
+                        const x1 = this.mouseDownPosition.blockX;
+                        const y1 = this.mouseDownPosition.blockY;
+                        const x2 = position.blockX;
+                        const y2 = position.blockY;
                         const width = Math.abs(x1 - x2) + 1;
                         const height = Math.abs(y1 - y2) + 1;
                         this.overlayOptions.selection = new Selection(
@@ -1081,14 +1081,14 @@ export class ScreenEditor {
                         statusText.push(`${width}×${height}`);
                     }
                 } else if (this.selMoving) {
-                    let x1 = position.pixelX - this.selMoveDx;
-                    let y1 = position.pixelY - this.selMoveDy;
+                    let x1 = position.blockX - this.selMoveDx;
+                    let y1 = position.blockY - this.selMoveDy;
                     let x2 = x1 + this.selMoveWidth; // Exclusive
                     let y2 = y1 + this.selMoveHeight;
                     x1 = Math.max(x1, 0);
                     y1 = Math.max(y1, 0);
-                    x2 = Math.min(x2, TRS80_MODEL_1_AND_3_PIXEL_WIDTH);
-                    y2 = Math.min(y2, TRS80_MODEL_1_AND_3_PIXEL_HEIGHT);
+                    x2 = Math.min(x2, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS);
+                    y2 = Math.min(y2, TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS);
                     this.overlayOptions.selection = new Selection(x1, y1, x2 - x1, y2 - y1);
                     statusText.push(`${sel.width}×${sel.height}`);
                 }
@@ -1100,7 +1100,7 @@ export class ScreenEditor {
             this.updatePaste(e.shiftKey);
         }
 
-        this.pixelStatus = statusText.filter(s => s.length > 0).join(", ");
+        this.blockStatus = statusText.filter(s => s.length > 0).join(", ");
         this.updateStatus();
         this.updateSubtool();
         this.updateCursor();
@@ -1113,8 +1113,8 @@ export class ScreenEditor {
         this.subtool = Subtool.NORMAL;
 
         const sel = this.getSelection();
-        const x = this.overlayOptions.highlightPixelColumn ?? 0;
-        const y = this.overlayOptions.highlightPixelRow ?? 0;
+        const x = this.overlayOptions.highlightBlockColumn ?? 0;
+        const y = this.overlayOptions.highlightBlockRow ?? 0;
         if (this.tool === Tool.SELECT && sel !== undefined && sel.contains(x, y)) {
             this.subtool = Subtool.MOVE_SELECTION;
         }
@@ -1210,10 +1210,10 @@ export class ScreenEditor {
                     this.setCursorPosition((pos + 1) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 case "ArrowUp":
-                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_SCREEN_SIZE - TRS80_MODEL_1_AND_3_CHAR_WIDTH) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
+                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_SCREEN_SIZE - TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 case "ArrowDown":
-                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_CHAR_WIDTH) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
+                    this.setCursorPosition((pos + TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS) % TRS80_MODEL_1_AND_3_SCREEN_SIZE);
                     break;
                 default:
                     // Something else, ignore.
@@ -1236,14 +1236,14 @@ export class ScreenEditor {
      * @return text to show in the status bar.
      */
     private drawLine(p1: ScreenMousePosition, p2: ScreenMousePosition, value: boolean, sel: Selection): string {
-        let dx = p2.pixelX - p1.pixelX;
-        let dy = p2.pixelY - p1.pixelY;
+        let dx = p2.blockX - p1.blockX;
+        let dy = p2.blockY - p1.blockY;
 
         if (Math.abs(dx) >= Math.abs(dy)) {
             // More across than vertical.
 
             // Order left-to-right.
-            if (p1.pixelX > p2.pixelX) {
+            if (p1.blockX > p2.blockX) {
                 [p1, p2] = [p2, p1];
                 dx = -dx;
                 dy = -dy;
@@ -1251,16 +1251,16 @@ export class ScreenEditor {
 
             const slope = dy/dx;
 
-            let y = p1.pixelY;
-            for (let x = p1.pixelX; x <= p2.pixelX; x++) {
-                this.setPixel(x, Math.round(y), value, sel);
+            let y = p1.blockY;
+            for (let x = p1.blockX; x <= p2.blockX; x++) {
+                this.setBlock(x, Math.round(y), value, sel);
                 y += slope;
             }
         } else {
             // More vertical than across.
 
             // Order top-to-bottom.
-            if (p1.pixelY > p2.pixelY) {
+            if (p1.blockY > p2.blockY) {
                 [p1, p2] = [p2, p1];
                 dx = -dx;
                 dy = -dy;
@@ -1268,9 +1268,9 @@ export class ScreenEditor {
 
             const slope = dx/dy;
 
-            let x = p1.pixelX;
-            for (let y = p1.pixelY; y <= p2.pixelY; y++) {
-                this.setPixel(Math.round(x), y, value, sel);
+            let x = p1.blockX;
+            for (let y = p1.blockY; y <= p2.blockY; y++) {
+                this.setBlock(Math.round(x), y, value, sel);
                 x += slope;
             }
         }
@@ -1283,18 +1283,18 @@ export class ScreenEditor {
      * @return text to show in the status bar.
      */
     private drawRectangle(p1: ScreenMousePosition, p2: ScreenMousePosition, value: boolean, sel: Selection): string {
-        const x1 = Math.min(p1.pixelX, p2.pixelX);
-        const y1 = Math.min(p1.pixelY, p2.pixelY);
-        const x2 = Math.max(p1.pixelX, p2.pixelX);
-        const y2 = Math.max(p1.pixelY, p2.pixelY);
+        const x1 = Math.min(p1.blockX, p2.blockX);
+        const y1 = Math.min(p1.blockY, p2.blockY);
+        const x2 = Math.max(p1.blockX, p2.blockX);
+        const y2 = Math.max(p1.blockY, p2.blockY);
 
         for (let x = x1; x <= x2; x++) {
-            this.setPixel(x, y1, value, sel);
-            this.setPixel(x, y2, value, sel);
+            this.setBlock(x, y1, value, sel);
+            this.setBlock(x, y2, value, sel);
         }
         for (let y = y1; y <= y2; y++) {
-            this.setPixel(x1, y, value, sel);
-            this.setPixel(x2, y, value, sel);
+            this.setBlock(x1, y, value, sel);
+            this.setBlock(x2, y, value, sel);
         }
 
         return `${x2 - x1 + 1}×${y2 - y1 + 1}`;
@@ -1305,15 +1305,15 @@ export class ScreenEditor {
      * @return text to show in the status bar.
      */
     private drawEllipse(c: ScreenMousePosition, rx: number, ry: number, value: boolean, sel: Selection): string {
-        const cx = c.pixelX;
-        const cy = c.pixelY;
+        const cx = c.blockX;
+        const cy = c.blockY;
 
         // Draw a 4-way symmetric point.
         const plot = (x: number, y: number) => {
-            this.setPixel(cx + x, cy + y, value, sel);
-            this.setPixel(cx - x, cy + y, value, sel);
-            this.setPixel(cx + x, cy - y, value, sel);
-            this.setPixel(cx - x, cy - y, value, sel);
+            this.setBlock(cx + x, cy + y, value, sel);
+            this.setBlock(cx - x, cy + y, value, sel);
+            this.setBlock(cx + x, cy - y, value, sel);
+            this.setBlock(cx - x, cy - y, value, sel);
         };
 
         // Use the midpoint ellipse drawing algorithm.
@@ -1362,10 +1362,10 @@ export class ScreenEditor {
     }
 
     /**
-     * Turn the specified pixel on or off.
+     * Turn the specified block on or off.
      */
-    private setPixel(x: number, y: number, value: boolean, sel: Selection): void {
-        if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_PIXEL_WIDTH && y < TRS80_MODEL_1_AND_3_PIXEL_HEIGHT) {
+    private setBlock(x: number, y: number, value: boolean, sel: Selection): void {
+        if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS && y < TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS) {
             this.setPosition(new ScreenMousePosition(x, y), value, sel);
         }
     }
@@ -1374,8 +1374,8 @@ export class ScreenEditor {
      * Turn the specified position on or off.
      */
     private setPosition(position: ScreenMousePosition, value: boolean, sel: Selection): void {
-        if (position.pixelX < sel.x1 || position.pixelY < sel.y1 ||
-            position.pixelX >= sel.x2 || position.pixelY >= sel.y2) {
+        if (position.blockX < sel.x1 || position.blockY < sel.y1 ||
+            position.blockX >= sel.x2 || position.blockY >= sel.y2) {
 
             return;
         }
@@ -1398,30 +1398,30 @@ export class ScreenEditor {
      * Flood fill from the given position with the given value.
      */
     private floodFill(position: ScreenMousePosition, value: boolean, sel: Selection): void {
-        const pixels: ScreenMousePosition[] = [position];
+        const blocks: ScreenMousePosition[] = [position];
 
-        while (pixels.length > 0) {
-            position = pixels.pop() as ScreenMousePosition;
+        while (blocks.length > 0) {
+            position = blocks.pop() as ScreenMousePosition;
 
-            const pixelValue = this.getPosition(position);
-            if (pixelValue !== value) {
+            const blockValue = this.getPosition(position);
+            if (blockValue !== value) {
                 this.setPosition(position, value, sel);
 
-                const x = position.pixelX;
-                const y = position.pixelY;
-                if (x > sel.x1) pixels.push(new ScreenMousePosition(x - 1, y));
-                if (x < sel.x2 - 1) pixels.push(new ScreenMousePosition(x + 1, y));
-                if (y > sel.y1) pixels.push(new ScreenMousePosition(x, y - 1));
-                if (y < sel.y2 - 1) pixels.push(new ScreenMousePosition(x, y + 1));
+                const x = position.blockX;
+                const y = position.blockY;
+                if (x > sel.x1) blocks.push(new ScreenMousePosition(x - 1, y));
+                if (x < sel.x2 - 1) blocks.push(new ScreenMousePosition(x + 1, y));
+                if (y > sel.y1) blocks.push(new ScreenMousePosition(x, y - 1));
+                if (y < sel.y2 - 1) blocks.push(new ScreenMousePosition(x, y + 1));
             }
         }
     }
 
     /**
-     * Get the specified pixel value.
+     * Get the specified block value.
      */
-    private getPixel(x: number, y: number): boolean {
-        if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_PIXEL_WIDTH && y < TRS80_MODEL_1_AND_3_PIXEL_HEIGHT) {
+    private getBlock(x: number, y: number): boolean {
+        if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS && y < TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS) {
             return this.getPosition(new ScreenMousePosition(x, y));
         } else {
             return false;
@@ -1429,7 +1429,7 @@ export class ScreenEditor {
     }
 
     /**
-     * Get the pixel value at the given position.
+     * Get the block value at the given position.
      */
     private getPosition(position: ScreenMousePosition): boolean {
         const ch = this.raster[position.offset];
@@ -1457,7 +1457,7 @@ export class ScreenEditor {
      * Update the status bar based on the current state.
      */
     private updateStatus(): void {
-        const parts = [this.pixelStatus];
+        const parts = [this.blockStatus];
 
         if (this.tool === Tool.TEXT) {
             const cursor = this.overlayOptions.cursorPosition ?? 0;

@@ -8,7 +8,7 @@ import {
     model1ScreenCodeToModel3, NullTrs80Screen
 } from "trs80-emulator";
 import {connectXray} from "./xray.js";
-import {FloppyDisk, TRS80_MODEL_1_AND_3_CHAR_HEIGHT, TRS80_MODEL_1_AND_3_CHAR_WIDTH, TRS80_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
+import {FloppyDisk, TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_CHARS, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS, TRS80_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
 import { readTrs80File, wrapText, writeOutputFile } from "./utils.js";
@@ -16,8 +16,8 @@ import { word } from "z80-base";
 import {LogLevel, TRS80_FLOPPY_LOGGER, MAIN_SINK, makeBatchingSink } from "z80-logger";
 
 // Size of screen.
-const WIDTH = TRS80_MODEL_1_AND_3_CHAR_WIDTH;
-const HEIGHT = TRS80_MODEL_1_AND_3_CHAR_HEIGHT;
+const WIDTH = TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS;
+const HEIGHT = TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_CHARS;
 
 // Indent of the continuation lines of a wrapped log message.
 const LOG_WRAP_INDENT = 4;

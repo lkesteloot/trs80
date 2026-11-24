@@ -20,7 +20,7 @@ import {
     isFloppy,
     Level1Program,
     SystemProgram,
-    TRS80_MODEL_1_AND_3_CHAR_WIDTH,
+    TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS,
     TRS80_MODEL_1_AND_3_SCREEN_BEGIN,
     TRS80_MODEL_1_AND_3_SCREEN_END,
     TRS80_MODEL_1_AND_3_SCREEN_SIZE,
@@ -1576,7 +1576,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         if (this.config.modelType === ModelType.MODEL4) {
             throw new Error("Not tested on the Model 4");
         }
-        const address = TRS80_MODEL_1_AND_3_SCREEN_BEGIN + row*TRS80_MODEL_1_AND_3_CHAR_WIDTH + col;
+        const address = TRS80_MODEL_1_AND_3_SCREEN_BEGIN + row*TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS + col;
 
         // This works on Model III, not sure if it works on Model I or in wide mode.
         this.writeMemory(0x4020, lo(address));
