@@ -5,6 +5,7 @@ import {
     TRS80_MODEL_4_SCREEN_BEGIN,
     TRS80_MODEL_4_SCREEN_END
 } from "trs80-base";
+import {word} from "z80-base";
 
 // How much memory in the video system.
 const MODEL_1_AND_3_VIDEO_MEMORY_SIZE = 1024;
@@ -79,6 +80,7 @@ export class Trs80Screen implements Configurable {
     // Motorola MC6835 (Model 4):
     private crtcAddress = 0;
     private crtcRegisters = new Uint8Array(16);
+    protected displayOffset = 0;
 
     /**
      * Set the config for this screen.
@@ -221,8 +223,20 @@ export class Trs80Screen implements Configurable {
      * Set the Motorola MC6835 value for the address set by {@link setCrtcAddress}.
      */
     public setCrtcRegister(value: number): void {
+        // Most of these are ignored by us, and, in fact, on a MC6835 (Model 4),
+        // are fixed at the factory.
         this.crtcRegisters[this.crtcAddress] = value;
-        console.log(`CRTC [${this.crtcAddress}] = ${value}`); // TODO remove
+        if (this.crtcAddress === 12 || this.crtcAddress === 13) {
+            this.setDisplayOffset(word(this.crtcRegisters[12], this.crtcRegisters[13]) & 0x7FF);
+        }
+    }
+
+    /**
+     * Set the character display offset as an 11-bit value (2 kB). Defaults to 0. The
+     * upper-left of the screen should show the character at this.memory[offset].
+     */
+    protected setDisplayOffset(offset: number): void {
+        this.displayOffset = offset;
     }
 
     /**

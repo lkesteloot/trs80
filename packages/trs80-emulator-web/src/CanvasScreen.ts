@@ -252,6 +252,7 @@ function DRAW_CHARS_FRAGMENT_SHADER_SOURCE(screenWidthInChars: number, screenHei
 precision highp float;
 precision highp usampler2D;
 
+uniform float u_displayOffset;
 uniform sampler2D u_fontTexture;
 uniform ivec2 u_fontTextureSize;
 uniform usampler2D u_memoryTexture;
@@ -281,6 +282,19 @@ void main() {
     // Every other memory location for expanded mode.
     if (u_expanded) {
         c.x *= 2;
+    }
+    
+    int displayOffset = int(u_displayOffset);
+    if (displayOffset != 0) {
+        // Convert to linear.
+        int i = c.y*g_screenSizeInChars.x + c.x;
+        
+        // Offset, wrap around at 2 kB.
+        i = (i + displayOffset) & 0x7FF;
+
+        // Back to 2D.
+        c.x = i % g_screenSizeInChars.x;
+        c.y = i / g_screenSizeInChars.x;
     }
 
     if (c.x >= 0 && c.x < g_screenSizeInChars.x && c.y >= 0 && c.y < g_screenSizeInChars.y) {
@@ -1206,6 +1220,7 @@ class ConfiguredCanvas {
     public readonly dotHorizontalBlurMaxInCanvasPixels: number;
     public readonly dotVerticalBlurMaxInCanvasPixels: number;
     public readonly expandedVariable: NamedVariable;
+    public readonly displayOffsetVariable: NamedVariable;
     public readonly paddingVariable: NamedVariable;
     public readonly crtCurvature: NamedVariable;
     public readonly scanlines: NamedVariable;
@@ -1233,7 +1248,8 @@ class ConfiguredCanvas {
                        expandedCharacters: boolean,
                        alternateCharacters: boolean,
                        screenMode: ScreenMode,
-                       inverseVideo: boolean) {
+                       inverseVideo: boolean,
+                       displayOffset: number) {
 
         this.alternateCharacters = alternateCharacters;
         this.inverseVideo = inverseVideo;
@@ -1398,6 +1414,7 @@ class ConfiguredCanvas {
 
         this.time = new NamedVariable("u_time", [0], true);
         this.expandedVariable = new NamedVariable("u_expanded", [expandedCharacters ? 1 : 0]);
+        this.displayOffsetVariable = new NamedVariable("u_displayOffset", [displayOffset]);
         this.paddingVariable = new NamedVariable("u_paddingInDots", [this.paddingWidthInDots, this.paddingHeightInDots]);
         this.crtCurvature = new NamedVariable("u_crtCurvature", [DEFAULT_CRT_CURVATURE]);
         this.scanlines = new NamedVariable("u_scanlines", [DEFAULT_SCANLINES]);
@@ -1424,6 +1441,7 @@ class ConfiguredCanvas {
                     new NamedTexture("u_memoryTexture", this.memoryTexture),
                 ], [
                     this.expandedVariable,
+                    this.displayOffsetVariable,
                 ], rawScreenTexture),
 
                 // Padding, colors.
@@ -1447,6 +1465,7 @@ class ConfiguredCanvas {
                     new NamedTexture("u_memoryTexture", this.memoryTexture),
                 ], [
                     this.expandedVariable,
+                    this.displayOffsetVariable,
                 ], rawScreenTexture),
 
                 // Curvature, scanlines, and scanline bloom.
@@ -1589,6 +1608,11 @@ class ConfiguredCanvas {
     public setInverseVideo(inverseVideo: boolean): void {
         this.inverseVideo = inverseVideo;
         this.configureFont();
+        this.needRedraw = true;
+    }
+
+    public setDisplayOffset(offset: number): void {
+        this.displayOffsetVariable.values[0] = offset;
         this.needRedraw = true;
     }
 
@@ -1881,7 +1905,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         if (this.visible) {
             this.configuredCanvas = new ConfiguredCanvas(this.config, this.textWidth, this.frame, this.devicePixelRatio,
                 this.memory, this.isExpandedCharacters(), this.isAlternateCharacters(), this.getScreenMode(),
-                this.getInverseVideo());
+                this.getInverseVideo(), this.displayOffset);
             this.node.append(this.configuredCanvas.canvas);
             this.configuredCanvas.canvas.addEventListener("mousemove", (event) => this.onMouseEvent("mousemove", event));
             this.configuredCanvas.canvas.addEventListener("mousedown", (event) => this.onMouseEvent("mousedown", event));
@@ -2419,7 +2443,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
                 this.configuredCanvas?.getContext().getExtension("WEBGL_lose_context")?.loseContext();
                 this.configuredCanvas = new ConfiguredCanvas(this.config, this.textWidth, this.frame, this.devicePixelRatio,
                     this.memory, this.isExpandedCharacters(), this.isAlternateCharacters(), this.getScreenMode(),
-                    this.getInverseVideo());
+                    this.getInverseVideo(), this.displayOffset);
                 if (oldCanvas !== undefined) {
                     oldCanvas.replaceWith(this.configuredCanvas.canvas);
                 } else {
@@ -2531,6 +2555,13 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         if (inverseVideo !== this.getInverseVideo()) {
             super.setInverseVideo(inverseVideo);
             this.configuredCanvas?.setInverseVideo(inverseVideo);
+        }
+    }
+
+    protected setDisplayOffset(offset: number) {
+        if (offset !== this.displayOffset) {
+            super.setDisplayOffset(offset);
+            this.configuredCanvas?.setDisplayOffset(offset);
         }
     }
 
