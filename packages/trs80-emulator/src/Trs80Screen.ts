@@ -26,7 +26,9 @@ export class Trs80ScreenState {
                        public readonly expanded: boolean,
                        public readonly alternate: boolean,
                        public readonly screenMode: ScreenMode,
-                       public readonly inverseVideo: boolean) {
+                       public readonly inverseVideo: boolean,
+                       public readonly crtcAddress: number,
+                       public readonly crtcRegisters: Uint8Array<ArrayBuffer>) {
 
         // Nothing.
     }
@@ -200,7 +202,10 @@ export class Trs80Screen implements Configurable {
      * Return a state structure for later restoring with {@link #restore()}.
      */
     public save(): Trs80ScreenState {
-        return new Trs80ScreenState(this.memory, this.expanded, this.alternate, this.screenMode, this.inverseVideo);
+        // Copy the arrays, since they keep changing as the program runs. The display offset is
+        // derived from the CRTC registers.
+        return new Trs80ScreenState(this.memory.slice(), this.expanded, this.alternate, this.screenMode,
+            this.inverseVideo, this.crtcAddress, this.crtcRegisters.slice());
     }
 
     /**
@@ -211,7 +216,10 @@ export class Trs80Screen implements Configurable {
         this.expanded = state.expanded;
         this.alternate = state.alternate;
         this.screenMode = state.screenMode;
-        this.inverseVideo = state.inverseVideo
+        this.inverseVideo = state.inverseVideo;
+        this.crtcAddress = state.crtcAddress;
+        this.crtcRegisters.set(state.crtcRegisters);
+        this.setDisplayOffset(this.computeDisplayOffset());
     }
 
     /**
@@ -311,8 +319,16 @@ export class Trs80Screen implements Configurable {
         // are fixed at the factory.
         this.crtcRegisters[this.crtcAddress] = value;
         if (this.crtcAddress === 12 || this.crtcAddress === 13) {
-            this.setDisplayOffset(word(this.crtcRegisters[12], this.crtcRegisters[13]) % VIDEO_MEMORY_SIZE);
+            this.setDisplayOffset(this.computeDisplayOffset());
         }
+    }
+
+    /**
+     * Compute the display start offset within video memory from the CRTC's start address
+     * registers, R12 (high) and R13 (low).
+     */
+    private computeDisplayOffset(): number {
+        return word(this.crtcRegisters[12], this.crtcRegisters[13]) % VIDEO_MEMORY_SIZE;
     }
 
     /**
