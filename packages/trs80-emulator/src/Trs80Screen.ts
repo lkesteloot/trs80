@@ -209,14 +209,15 @@ export class Trs80Screen implements Configurable {
     }
 
     /**
-     * Restore state saved by {@link #save()}.
+     * Restore state saved by {@link #save()}. The modes go through their setters, so that
+     * subclasses can react to them (for example by resizing their display).
      */
     public restore(state: Trs80ScreenState): void {
         this.memory.set(state.memory);
-        this.expanded = state.expanded;
-        this.alternate = state.alternate;
-        this.screenMode = state.screenMode;
-        this.inverseVideo = state.inverseVideo;
+        this.setExpandedCharacters(state.expanded);
+        this.setAlternateCharacters(state.alternate);
+        this.setScreenMode(state.screenMode);
+        this.setInverseVideo(state.inverseVideo);
         this.crtcAddress = state.crtcAddress;
         this.crtcRegisters.set(state.crtcRegisters);
         this.setDisplayOffset(this.computeDisplayOffset());

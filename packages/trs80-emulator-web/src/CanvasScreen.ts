@@ -105,18 +105,38 @@ interface ScreenGeometry {
 }
 
 /**
+ * The model whose monitor and character generator show the specified mode. Only a Model 4 has
+ * the 80x24 mode, so a screen configured as another model (such as a thumbnail showing a Model 4
+ * screenshot) is drawn as a Model 4 while it's in that mode.
+ */
+function getDisplayModelType(modelType: ModelType, screenMode: ScreenMode): ModelType {
+    switch (screenMode) {
+        case ScreenMode.TEXT_64_BY_16:
+            return modelType;
+
+        case ScreenMode.TEXT_80_BY_24:
+            return ModelType.MODEL4;
+
+        default:
+            assertNever(screenMode);
+    }
+}
+
+/**
  * Compute the screen geometry. Each model's monitor scans a fixed raster (512x384 dots for
  * the Model I and III, 640x480 for the Model 4), which the model's native mode fills. Other
  * modes are centered in the raster: the Model 4's 64x16 mode has chars that are 10 dots wide
  * (stretched, like the Model I's) and 24 tall, so it's 640x384 dots with a margin above and below.
- * The text area is always the full width of the raster.
+ * The text area is always the full width of the raster. The raster is that of the model that
+ * displays the mode (see {@link getDisplayModelType}).
  *
  * @throws Error if the raster width isn't a multiple of the screen width in chars.
  */
 function computeScreenGeometry(modelType: ModelType, screenMode: ScreenMode): ScreenGeometry {
     let rasterWidthInDots: number;
     let rasterHeightInDots: number;
-    switch (modelType) {
+    const displayModelType = getDisplayModelType(modelType, screenMode);
+    switch (displayModelType) {
         case ModelType.MODEL1:
         case ModelType.MODEL3:
             rasterWidthInDots = 512;
@@ -129,7 +149,7 @@ function computeScreenGeometry(modelType: ModelType, screenMode: ScreenMode): Sc
             break;
 
         default:
-            assertNever(modelType);
+            assertNever(displayModelType);
     }
 
     let screenWidthInChars: number;
@@ -1234,6 +1254,8 @@ class ConfiguredCanvas {
     // What the font texture currently holds.
     private alternateCharacters: boolean;
     private inverseVideo: boolean;
+    // The model whose font we draw with, which is a Model 4 in 80x24 whatever the config says.
+    private readonly displayModelType: ModelType;
     public needRedraw = true;
 
     public constructor(public readonly config: Config,
@@ -1249,6 +1271,7 @@ class ConfiguredCanvas {
 
         this.alternateCharacters = alternateCharacters;
         this.inverseVideo = inverseVideo;
+        this.displayModelType = getDisplayModelType(config.modelType, screenMode);
         this.canvas = document.createElement("canvas");
         // Make it block so we don't have any weird text margins on the bottom.
         this.canvas.style.display = "block";
@@ -1631,6 +1654,8 @@ class ConfiguredCanvas {
 
     /**
      * Get the font for the current config and the specified setting of alternate characters.
+     * The model comes from the screen mode as well as the config (see {@link getDisplayModelType}),
+     * so 80x24 uses the Model 4's font unless the config has the Model I's original character generator.
      */
     private getFont(alternateCharacters: boolean) {
         let font;
@@ -1640,7 +1665,7 @@ class ConfiguredCanvas {
                 break;
             case CGChip.LOWER_CASE:
             default:
-                switch (this.config.modelType) {
+                switch (this.displayModelType) {
                     case ModelType.MODEL1:
                         font = MODEL1B_FONT;
                         break;
@@ -2568,9 +2593,15 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         }
     }
 
+    /**
+     * The setters that the base class calls take care of the modes, so only redraw the
+     * restored video memory.
+     */
     restore(state: Trs80ScreenState): void {
         super.restore(state);
-        this.updateFromConfig();
+        if (this.configuredCanvas !== undefined) {
+            this.configuredCanvas.needRedraw = true;
+        }
     }
 
     /**
