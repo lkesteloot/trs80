@@ -6,7 +6,7 @@ import {BasicLevel, CGChip, Config, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {Trs80} from "./Trs80.js";
-import {NullTrs80Screen} from "./Trs80Screen.js";
+import {Trs80Screen} from "./Trs80Screen.js";
 
 // Tests for the machine itself: save and restore, reset, timers.
 
@@ -14,7 +14,7 @@ import {NullTrs80Screen} from "./Trs80Screen.js";
  * Make a headless machine with the given config.
  */
 function makeMachine(config = Config.makeDefault()): Trs80 {
-    return new Trs80(config, new NullTrs80Screen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
+    return new Trs80(config, new Trs80Screen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
 }
 
 describe("save and restore", () => {

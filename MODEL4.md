@@ -31,10 +31,12 @@ strong evidence but not proof. Facts from the web are marked as such.
   things it programs the CRTC at boot (an `OUT (C),B` / `OUT (0x89),A` loop
   near `0x340C`).
 - The clock is fixed at 4.05504 MHz and the timer at 60 Hz.
-- Port `0x84` (memory map, 80 columns, video page, inverse video, RAM banks),
-  `0x88`-`0x8B` (CRTC) and `0x90` (sound) aren't decoded; writes only log
-  "unknown port". Bit 6 of port `0xEC` (FAST) is stored and read back on port
-  `0xFF`, but doesn't change the speed.
+- Port `0x84` (memory map, 80 columns, video page, inverse video, RAM banks)
+  and the CRTC ports `0x88`-`0x8B` are decoded: the CRTC's start address
+  (R12 and R13) moves what's displayed, and the other registers are stored but
+  ignored. Port `0x90` (sound) isn't decoded; writes only log "unknown port".
+  Bit 6 of port `0xEC` (FAST) is stored and read back on port `0xFF`, but
+  doesn't change the speed.
 - RAM tops out at 48 KB (`RamSize.RAM_48_KB`), video RAM is the 1 KB at
   `0x3C00`, the keyboard is fixed at `0x3800`, and the screen is 64×16.
 - The keyboard has no CTRL, CAPS, F1, F2 or F3.
@@ -220,7 +222,21 @@ depends on it.
   64×16 (HW85 page 11). The display page and the CPU's page (port `0x84` bit 7)
   are independent. The start address wraps within the 2 KB. Both the Model 4
   ROM and the 4P boot ROM program the CRTC, so it must at least accept the
-  writes.
+  writes. **Done:** the start address (R12/R13) is decoded on ports
+  `0x88`-`0x8B` for the Model 4 only (the Model I and III ignore them). The
+  canvas, the text readers (`asString()`, the MCP `screen` tool, the terminal
+  screen), the screenshots, and `save()`/`restore()` all go through it, and
+  `Model4Video.spec.ts` tests it. R0-R11, R14, and R15 are stored but have no
+  effect, which matches the hardware: the MC6835 is mask-programmed with the
+  timings.
+  - LS-DOS 6.3.1's boot code writes all 16 registers: R0-R11 to 80×24 timing
+    values (which the mask-programmed chip ignores), and R12-R15 to 0 (web).
+  - The only software we know that uses the start address is a tip on the
+    trs-80.com Model 4 Tips & Tricks page: in Model III mode, `OUT 136,12 :
+    OUT 137,4` shows page 2 in 64×16, and `OUT 137,0` shows page 1 (web).
+  - trs80gp latches the start address once per frame, at the top of the
+    visible area. We apply it immediately, which only cycle-exact software
+    could tell apart.
 - **Four text modes**: 64×16, 32×16, 80×24, 40×24, from port `0x84` bit 2 and
   port `0xEC` bit 2 (HW85 page 59). The 80×24 mode uses a different dot clock
   (12.672 MHz instead of 10.1376 MHz) and character cells 10 scan lines tall
@@ -238,14 +254,16 @@ depends on it.
   `0xC0`-`0xFF`, to differ. We need a dump of the 4P/4D character ROM. In
   Model 4 mode, `0x00`-`0x1F` are special characters shown with a `0x00` prefix
   (SW85 page 202).
-- **Screen interface**: `Trs80Screen.writeChar(address, value)` assumes the
-  `0x3C00` window. It needs to address the 2 KB video RAM, and to hear about
-  mode changes (columns, rows, double width, inverse, start address). Affected
+- **Screen interface**: `Trs80Screen.writeChar(index, value)` now takes an
+  index into the 2 KB video RAM, and the screen hears about mode changes
+  (columns, rows, double width, inverse, start address). Affected
   code: `Trs80Screen.ts`, `CanvasScreen.ts` and `Trs80WebScreen.ts` in
   trs80-emulator-web (canvas size, cell height, the authentic display's
   geometry), `HeadlessScreen`, rendering, and recording in trs80-tool's
   `mcp.ts` (fixed 64 columns, 16 lines, 512×384 frames), `getScreenshot()`
-  (format `0:` is 64×16; add a versioned format with the mode), `cls()`,
+  (done: format `0:` is 64×16, and format `1:` adds the mode, inverse, and
+  alternate flags; the screenshot holds the displayed characters, so it doesn't
+  record the start address), `cls()`,
   `positionCursor()`, `screenShows()` (all `0x3C00`-based, used for injecting
   programs and waiting on the ROM), and the IDE's `ScreenEditor.ts`.
 - **Video wait states**: when the CPU touches video RAM during active display,
@@ -422,7 +440,8 @@ loads `COM/DVR` on request, and its interrupts share `0xE0` (bits 4-6). A
 ### 15. Saving state
 
 `Trs80State` must add the port `0x84` value (and `0x9C`), the 128 KB RAM,
-the 2 KB video RAM, the CRTC registers, the CPU speed, and the sound bit.
+the 2 KB video RAM, the CPU speed, and the sound bit. (The screen's saved state
+now has the CRTC address and registers, and a copy of the video RAM.)
 Saved states from before the change must still restore.
 
 ## Suggested order
