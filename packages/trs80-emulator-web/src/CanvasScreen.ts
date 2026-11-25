@@ -180,6 +180,11 @@ const BORDER_RADIUS_FRACTION = 8/512;
 const SIMPLE_PADDING_FRACTION = 10/512;
 const AUTHENTIC_PADDING_FRACTION = 30/512;
 
+// Size of the texture holding video memory. It's all of the Model 4's 2 KB, since the CRTC's
+// start address can show any part of it. Characters are in memory order, 64 per row.
+const MEMORY_TEXTURE_WIDTH = 64;
+const MEMORY_TEXTURE_HEIGHT = 32;
+
 const DEFAULT_CRT_CURVATURE = 0.06;
 const DEFAULT_SCANLINES = 1;
 const DEFAULT_SCANLINE_BLOOM = 0.55;
@@ -256,7 +261,6 @@ uniform float u_displayOffset;
 uniform sampler2D u_fontTexture;
 uniform ivec2 u_fontTextureSize;
 uniform usampler2D u_memoryTexture;
-uniform ivec2 u_memoryTextureSize;
 uniform bool u_expanded;
 in vec2 v_texcoord;
 out vec4 outColor;
@@ -283,27 +287,19 @@ void main() {
     if (u_expanded) {
         c.x *= 2;
     }
-    
-    int displayOffset = int(u_displayOffset);
-    if (displayOffset != 0) {
-        // Convert to linear.
-        int i = c.y*g_screenSizeInChars.x + c.x;
-        
-        // Offset, wrap around at 2 kB.
-        i = (i + displayOffset) & 0x7FF;
-
-        // Back to 2D.
-        c.x = i % g_screenSizeInChars.x;
-        c.y = i / g_screenSizeInChars.x;
-    }
 
     if (c.x >= 0 && c.x < g_screenSizeInChars.x && c.y >= 0 && c.y < g_screenSizeInChars.y) {
         // Character sub-position.
         ivec2 s = t % g_charSizeInFontTexels;
 
+        // Index of the character in video memory. Our c.y counts up from the bottom of the
+        // screen, and memory goes down from the top. The display offset (the CRTC's start
+        // address) wraps around within the video memory.
+        int row = g_screenSizeInChars.y - 1 - c.y;
+        int i = (row*g_screenSizeInChars.x + c.x + int(u_displayOffset)) & ${MEMORY_TEXTURE_WIDTH*MEMORY_TEXTURE_HEIGHT - 1};
+
         // Character to draw.
-        vec2 memoryCoord = vec2(ivec2(c.x, g_screenSizeInChars.y - 1 - c.y))/vec2(u_memoryTextureSize);
-        int ch = int(texture(u_memoryTexture, memoryCoord).r);
+        int ch = int(texelFetch(u_memoryTexture, ivec2(i % ${MEMORY_TEXTURE_WIDTH}, i / ${MEMORY_TEXTURE_WIDTH}), 0).r);
 
         // Where to look in the font texture.
         vec2 fontCoord = vec2(ch*g_charSizeInFontTexels.x + s.x, g_charSizeInFontTexels.y - 1 - s.y)/vec2(u_fontTextureSize);
@@ -1372,7 +1368,7 @@ class ConfiguredCanvas {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
         // Make the memory texture.
-        this.memoryTexture = SizedTexture.create(gl, this.screenWidthInChars, this.screenHeightInChars);
+        this.memoryTexture = SizedTexture.create(gl, MEMORY_TEXTURE_WIDTH, MEMORY_TEXTURE_HEIGHT);
         gl.bindTexture(gl.TEXTURE_2D, this.memoryTexture.texture);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, this.memoryTexture.width, this.memoryTexture.height, 0,
@@ -1611,6 +1607,10 @@ class ConfiguredCanvas {
         this.needRedraw = true;
     }
 
+    /**
+     * Set the display offset (the CRTC's start address), the index in video memory of the
+     * character at the upper-left of the screen.
+     */
     public setDisplayOffset(offset: number): void {
         this.displayOffsetVariable.values[0] = offset;
         this.needRedraw = true;
@@ -1715,7 +1715,7 @@ class ConfiguredCanvas {
 
         // Update memory texture.
         gl.bindTexture(gl.TEXTURE_2D, this.memoryTexture.texture);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.screenWidthInChars, this.screenHeightInChars,
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MEMORY_TEXTURE_WIDTH, MEMORY_TEXTURE_HEIGHT,
             gl.RED_INTEGER, gl.UNSIGNED_BYTE, this.memory);
 
         // Update reflection image.
@@ -2558,7 +2558,10 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
         }
     }
 
-    protected setDisplayOffset(offset: number) {
+    /**
+     * Also tell the canvas, so that it redraws with the new offset.
+     */
+    protected setDisplayOffset(offset: number): void {
         if (offset !== this.displayOffset) {
             super.setDisplayOffset(offset);
             this.configuredCanvas?.setDisplayOffset(offset);

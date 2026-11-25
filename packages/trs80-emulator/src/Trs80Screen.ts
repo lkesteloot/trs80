@@ -96,6 +96,10 @@ export class Trs80Screen implements Configurable {
                 size = MODEL_1_AND_3_VIDEO_MEMORY_SIZE;
                 // Only the Model 4 has 80x24, so leave it if we were a Model 4 in that mode.
                 this.screenMode = ScreenMode.TEXT_64_BY_16;
+                // We only emulate the Model 4's CRTC, so forget its start address.
+                this.crtcAddress = 0;
+                this.crtcRegisters.fill(0);
+                this.setDisplayOffset(0);
                 break;
 
             case ModelType.MODEL4:
