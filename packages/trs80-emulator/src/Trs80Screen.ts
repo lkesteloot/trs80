@@ -1,10 +1,4 @@
 import {CGChip, Config, Configurable, ModelType} from "./Config.js";
-import {
-    TRS80_MODEL_1_AND_3_SCREEN_BEGIN,
-    TRS80_MODEL_1_AND_3_SCREEN_END,
-    TRS80_MODEL_4_SCREEN_BEGIN,
-    TRS80_MODEL_4_SCREEN_END
-} from "trs80-base";
 import {assertNever, word} from "z80-base";
 
 // How much memory in the video system.
@@ -67,6 +61,82 @@ function computeVideoBit6(value: number): number {
     const bit6 = (bit5 | bit7) ^ 1;
 
     return (value & 0xBF) | (bit6 << 6);
+}
+
+/**
+ * Number of characters on the screen in the given mode.
+ */
+function getScreenModeSize(screenMode: ScreenMode): number {
+    switch (screenMode) {
+        case ScreenMode.TEXT_64_BY_16:
+            return 64*16;
+        case ScreenMode.TEXT_80_BY_24:
+            return 80*24;
+        default:
+            assertNever(screenMode);
+    }
+}
+
+// Flag bits in a version-1 screenshot.
+const SCREENSHOT_FLAG_EXPANDED = 1;
+const SCREENSHOT_FLAG_INVERSE_VIDEO = 2;
+const SCREENSHOT_FLAG_ALTERNATE = 4;
+
+/**
+ * Convert a screen mode to the byte stored in a version-1 screenshot.
+ */
+function screenModeToByte(screenMode: ScreenMode): number {
+    switch (screenMode) {
+        case ScreenMode.TEXT_64_BY_16:
+            return 0;
+        case ScreenMode.TEXT_80_BY_24:
+            return 1;
+        default:
+            assertNever(screenMode);
+    }
+}
+
+/**
+ * Convert a byte from a version-1 screenshot to a screen mode. Throws on an unknown value.
+ */
+function byteToScreenMode(value: number): ScreenMode {
+    switch (value) {
+        case 0:
+            return ScreenMode.TEXT_64_BY_16;
+        case 1:
+            return ScreenMode.TEXT_80_BY_24;
+        default:
+            throw new Error("Invalid screenshot screen mode " + value);
+    }
+}
+
+/**
+ * Run-length encode characters for a screenshot, as (value,count) pairs with a max count
+ * of 255. Bytes in the range 33 to 127 inclusive have an implicit count of 1.
+ */
+function encodeRunLengths(chars: Uint8Array): number[] {
+    const buf: number[] = [];
+
+    // Index in buf of the count of the run we're in, or undefined if the last entry was
+    // a byte without a count. We can't just look at the last two bytes of buf, since they
+    // might not be a (value,count) pair.
+    let runCountIndex: number | undefined = undefined;
+    for (const value of chars) {
+        if (value > 32 && value < 128) {
+            // Bytes in this range don't store a count.
+            buf.push(value);
+            runCountIndex = undefined;
+        } else if (runCountIndex !== undefined && buf[runCountIndex - 1] === value && buf[runCountIndex] < 255) {
+            // Increment existing count.
+            buf[runCountIndex] += 1;
+        } else {
+            // New entry.
+            buf.push(value, 1);
+            runCountIndex = buf.length - 1;
+        }
+    }
+
+    return buf;
 }
 
 /**
@@ -251,18 +321,7 @@ export class Trs80Screen implements Configurable {
      * around within video memory. Returns a copy, which the caller may keep.
      */
     public getDisplayedChars(): Uint8Array {
-        // Get the number of displayed characters.
-        let size: number;
-        switch (this.screenMode) {
-            case ScreenMode.TEXT_64_BY_16:
-                size = 64*16;
-                break;
-            case ScreenMode.TEXT_80_BY_24:
-                size = 80*24;
-                break;
-            default:
-                assertNever(this.screenMode);
-        }
+        const size = getScreenModeSize(this.screenMode);
 
         // Common case, no wrap-around. The display offset is always 0 on the Model I and III.
         const begin = this.displayOffset;
@@ -305,111 +364,153 @@ export class Trs80Screen implements Configurable {
     }
 
     /**
-     * Fill the screen with the screenshot.
+     * Fill the screen with the screenshot, which was made by {@link getScreenshot}. Sets the
+     * screen mode, the expanded, inverse video, and alternate character modes, and the
+     * display start address (to 0), then writes the characters.
      */
     public displayScreenshot(screenshot: string): void {
-        const begin = this.config.modelType === ModelType.MODEL4
-            ? TRS80_MODEL_4_SCREEN_BEGIN
-            : TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
-        const end = this.config.modelType === ModelType.MODEL4
-            ? TRS80_MODEL_4_SCREEN_END
-            : TRS80_MODEL_1_AND_3_SCREEN_END;
+        let screenMode = ScreenMode.TEXT_64_BY_16;
+        let expanded = false;
+        let inverseVideo = false;
+        let alternate = false;
+        // Index into the decoded string where the run-length-encoded data starts, or
+        // undefined for a blank screen.
+        let dataStart: number | undefined = undefined;
+        let s = "";
 
-        // Make it blank if screenshot string is blank.
-        if (screenshot === "") {
-            for (let address = begin; address < end; address++) {
-                this.writeChar(address, 32);
+        if (screenshot !== "") {
+            let headerSize: number;
+            if (screenshot.startsWith("0:")) {
+                headerSize = 1;
+            } else if (screenshot.startsWith("1:")) {
+                headerSize = 2;
+            } else {
+                throw new Error("Invalid screenshot version number");
             }
-            return;
+
+            // Decode screenshot.
+            s = atob(screenshot.substring(2));
+            if (s.length < headerSize) {
+                throw new Error("Screenshot string is empty");
+            }
+
+            if (headerSize === 1) {
+                // Version 0: 64x16, with only the expanded flag.
+                expanded = s.charCodeAt(0) === 1;
+            } else {
+                screenMode = byteToScreenMode(s.charCodeAt(0));
+                const flags = s.charCodeAt(1);
+                expanded = (flags & SCREENSHOT_FLAG_EXPANDED) !== 0;
+                inverseVideo = (flags & SCREENSHOT_FLAG_INVERSE_VIDEO) !== 0;
+                alternate = (flags & SCREENSHOT_FLAG_ALTERNATE) !== 0;
+            }
+            dataStart = headerSize;
         }
 
-        if (!screenshot.startsWith("0:")) {
-            throw new Error("Invalid screenshot version number");
-        }
+        this.setScreenMode(screenMode);
+        this.setExpandedCharacters(expanded);
+        this.setInverseVideo(inverseVideo);
+        this.setAlternateCharacters(alternate);
+        this.resetDisplayStart();
 
-        // Decode screenshot.
-        const s = atob(screenshot.substring(2));
-        if (s.length === 0) {
-            throw new Error("Screenshot string is empty");
-        }
+        const size = getScreenModeSize(screenMode);
 
-        // Set expanded mode.
-        this.setExpandedCharacters(s.charCodeAt(0) === 1);
-
-        // Until October 2026 the encoder in Trs80.getScreenshot() could corrupt the
-        // run-length encoding, so some saved screenshots decode to the wrong length.
+        // Until October 2026 the encoder could corrupt the run-length encoding, so some
+        // saved screenshots decode to the wrong length.
         // Rather than throw, show what we can: drop anything past the end of the screen
         // and pad a short one with spaces.
-        let address = begin;
-        for (let i = 1; i < s.length && address < end; i++) {
-            const value = s.charCodeAt(i);
-            let count = 1;
-            if (value > 32 && value < 128) {
-                // Implicit count of 1.
-            } else {
-                i++;
-                if (i === s.length) {
-                    // Missing count, stop here and pad below.
-                    break;
+        let index = 0;
+        if (dataStart !== undefined) {
+            for (let i = dataStart; i < s.length && index < size; i++) {
+                const value = s.charCodeAt(i);
+                let count = 1;
+                if (value > 32 && value < 128) {
+                    // Implicit count of 1.
+                } else {
+                    i++;
+                    if (i === s.length) {
+                        // Missing count, stop here and pad below.
+                        break;
+                    }
+                    count = s.charCodeAt(i);
                 }
-                count = s.charCodeAt(i);
-            }
 
-            // Emit "count" values.
-            while (count-- > 0 && address < end) {
-                this.writeChar(address++, value);
+                // Emit "count" values.
+                while (count-- > 0 && index < size) {
+                    this.writeChar(index++, value);
+                }
             }
         }
 
         // Pad a short screenshot.
-        while (address < end) {
-            this.writeChar(address++, 32);
+        while (index < size) {
+            this.writeChar(index++, 32);
         }
+    }
+
+    /**
+     * Make the screen show video memory from its start, clearing the CRTC's start address.
+     */
+    private resetDisplayStart(): void {
+        this.crtcRegisters[12] = 0;
+        this.crtcRegisters[13] = 0;
+        this.setDisplayOffset(0);
     }
 
     /**
      * Get an opaque string that represents the state of the screen.
      *
+     * There are two formats, both a version number and a colon, followed by a base-64 encoding
+     * of binary data. Version 0 is the original format, still written whenever it can describe
+     * the screen (64x16, with inverse video and alternate characters either off or not
+     * affecting any character on the screen), because older code reads only that. Its data is one byte that's 1 if the characters are expanded and 0
+     * otherwise, then the run-length-encoded characters (see {@link encodeRunLengths}).
+     * Version 1 has a screen mode byte (0 for 64x16, 1 for 80x24), a flags byte (bit 0 is
+     * expanded, bit 1 is inverse video, bit 2 is alternate characters), and then the
+     * run-length-encoded characters.
+     *
+     * The characters are the displayed ones, so the CRTC's start address is not recorded.
+     *
      * Might want to also call flashNode() in the trs80-emulator-web project.
      */
     public getScreenshot(): string {
+        let displayedChars = this.getDisplayedChars();
+        const screenMode = this.getScreenMode();
+        const expanded = this.isExpandedCharacters();
+        const inverseVideo = this.getInverseVideo();
+        const alternate = this.isAlternateCharacters();
+
+        if (this.config.modelType === ModelType.MODEL1) {
+            // Screenshots are drawn later on a Model III screen, so use the codes that look the same there.
+            displayedChars = displayedChars.map(model1ScreenCodeToModel3);
+        }
+
+        // Inverse video changes how 128 to 255 look, and alternate characters how 192 to 255
+        // look, but only without inverse video, which draws them as 64 to 127.
+        const inverseVideoMatters = inverseVideo && displayedChars.some(ch => ch >= 128);
+        const alternateMatters = alternate && !inverseVideo && displayedChars.some(ch => ch >= 192);
+
+        const runs = encodeRunLengths(displayedChars);
         const buf: number[] = [];
-        const displayedChars = this.getDisplayedChars();
-
-        // First byte is screen mode, where 0 means normal (64 columns) and 1 means wide (32 columns).
-        buf.push(this.isExpandedCharacters() ? 1 : 0);
-
-        // Run-length encode bytes with (value,count) pairs, with a max count of 255. Bytes
-        // in the range 33 to 127 inclusive have an implicit count of 1.
-        // Index in buf of the count of the run we're in, or undefined if the last entry was
-        // a byte without a count. We can't just look at the last two bytes of buf, since they
-        // might not be a (value,count) pair.
-        let runCountIndex: number | undefined = undefined;
-        const isModel1 = this.config.modelType === ModelType.MODEL1;
-        for (let i = 0; i < displayedChars.length; i++) {
-            let value = displayedChars[i];
-            if (isModel1) {
-                // Screenshots are drawn later on a Model III screen, so use the codes that look the same there.
-                value = model1ScreenCodeToModel3(value);
-            }
-            if (value > 32 && value < 128) {
-                // Bytes in this range don't store a count.
-                buf.push(value);
-                runCountIndex = undefined;
-            } else if (runCountIndex !== undefined && buf[runCountIndex - 1] === value && buf[runCountIndex] < 255) {
-                // Increment existing count.
-                buf[runCountIndex] += 1;
-            } else {
-                // New entry.
-                buf.push(value, 1);
-                runCountIndex = buf.length - 1;
-            }
+        let version: number;
+        if (screenMode === ScreenMode.TEXT_64_BY_16 && !inverseVideoMatters && !alternateMatters) {
+            version = 0;
+            buf.push(expanded ? 1 : 0);
+        } else {
+            version = 1;
+            buf.push(screenModeToByte(screenMode));
+            buf.push((expanded ? SCREENSHOT_FLAG_EXPANDED : 0)
+                | (inverseVideo ? SCREENSHOT_FLAG_INVERSE_VIDEO : 0)
+                | (alternate ? SCREENSHOT_FLAG_ALTERNATE : 0));
+        }
+        for (const n of runs) {
+            buf.push(n);
         }
 
         // Convert to a binary string.
-        let s = buf.map(n => String.fromCharCode(n)).join("");
+        const s = buf.map(n => String.fromCharCode(n)).join("");
 
         // Base-64 encode and prefix with version number.
-        return "0:" + btoa(s);
+        return version + ":" + btoa(s);
     }
 }

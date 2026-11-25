@@ -264,7 +264,7 @@ export function main() {
     const screenshotButton = controlPanel.addScreenshotButton(() => {
         if (context.runningFile !== undefined) {
             let file = context.runningFile;
-            const screenshot = trs80.getScreenshot();
+            const screenshot = screen.getScreenshot();
             flashNode(screen.getNode());
             const screenshots = [...file.screenshots, screenshot]; // Don't modify original array.
             file = file.builder()

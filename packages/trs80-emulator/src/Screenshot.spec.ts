@@ -1,57 +1,60 @@
 import {describe, expect, it} from "vitest";
-import {TRS80_SCREEN_BEGIN, TRS80_SCREEN_END} from "trs80-base";
+import {TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_SIZE} from "trs80-base";
 import {CassettePlayer} from "./CassettePlayer.js";
 import {Config, ModelType} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {Trs80} from "./Trs80.js";
-import {model1ScreenCodeToModel3, Trs80Screen} from "./Trs80Screen.js";
+import {model1ScreenCodeToModel3, ScreenMode, Trs80Screen} from "./Trs80Screen.js";
 
-// Tests for Trs80.getScreenshot() and Trs80Screen.displayScreenshot().
+// Tests for Trs80Screen.getScreenshot() and Trs80Screen.displayScreenshot().
 
-const SCREEN_SIZE = TRS80_SCREEN_END - TRS80_SCREEN_BEGIN;
+const SCREEN_SIZE = TRS80_MODEL_1_AND_3_SCREEN_SIZE;
+const MODEL_4_SCREEN_SIZE = 80*24;
+const model4Config = Config.makeDefault().edit().withModelType(ModelType.MODEL4).build();
 
 /**
- * Screen that records what's written to it.
+ * Make a machine with a fresh screen.
  */
-class RecordingScreen extends Trs80Screen {
-    public readonly chars = new Array<number>(SCREEN_SIZE).fill(-1);
-
-    writeChar(address: number, value: number): void {
-        // TODO can remove this entire function.
-        const index = address - TRS80_SCREEN_BEGIN;
-        if (index < 0 || index >= SCREEN_SIZE) {
-            throw new Error("wrote outside the screen at " + address);
-        }
-        this.chars[index] = value;
-    }
+function makeMachine(config: Config): {trs80: Trs80, screen: Trs80Screen} {
+    const screen = new Trs80Screen();
+    const trs80 = new Trs80(config, screen, new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
+    return {trs80, screen};
 }
 
 /**
  * Put the screen contents into a machine, take a screenshot, and return it.
  */
 function makeScreenshot(screen: number[], expanded = false, config = Config.makeDefault()): string {
-    const trs80 = new Trs80(config, new RecordingScreen(), new Keyboard(),
-        new CassettePlayer(), new SilentSoundPlayer());
+    const machine = makeMachine(config);
     for (let i = 0; i < SCREEN_SIZE; i++) {
-        trs80.writeMemory(TRS80_SCREEN_BEGIN + i, screen[i]);
+        machine.trs80.writeMemory(TRS80_MODEL_1_AND_3_SCREEN_BEGIN + i, screen[i]);
     }
-    // Set the screen mode the way a program would.
+    // Set the screen mode the way a program would. On the Model III, bit 3 clear selects the
+    // alternate (Katakana) characters, so set it to stay in the normal ones.
     if (config.modelType === ModelType.MODEL1) {
-        trs80.writePort(0xFF, expanded ? 0x08 : 0x00);
+        machine.trs80.writePort(0xFF, expanded ? 0x08 : 0x00);
     } else {
-        trs80.writePort(0xEC, expanded ? 0x04 : 0x00);
+        machine.trs80.writePort(0xEC, expanded ? 0x0C : 0x08);
     }
-    return trs80.getScreenshot();
+    return machine.screen.getScreenshot();
 }
 
 /**
  * Decode the screenshot into a fresh screen.
  */
-function displayScreenshot(screenshot: string): RecordingScreen {
-    const screen = new RecordingScreen();
+function displayScreenshot(screenshot: string, config = Config.makeDefault()): Trs80Screen {
+    const screen = new Trs80Screen();
+    screen.setConfig(config);
     screen.displayScreenshot(screenshot);
     return screen;
+}
+
+/**
+ * Get the characters shown on the screen, as an array.
+ */
+function chars(screen: Trs80Screen): number[] {
+    return Array.from(screen.getDisplayedChars());
 }
 
 /**
@@ -59,7 +62,7 @@ function displayScreenshot(screenshot: string): RecordingScreen {
  */
 function expectRoundTrip(screen: number[], expanded = false): void {
     const decoded = displayScreenshot(makeScreenshot(screen, expanded));
-    expect(decoded.chars).to.eql(screen);
+    expect(chars(decoded)).to.eql(screen);
     expect(decoded.isExpandedCharacters()).to.equal(expanded);
 }
 
@@ -142,19 +145,19 @@ describe("screenshot round trip", () => {
 
 describe("screenshot decoding", () => {
     it("empty string is blank", () => {
-        expect(displayScreenshot("").chars).to.eql(makeScreen([]));
+        expect(chars(displayScreenshot(""))).to.eql(makeScreen([]));
     });
     it("short screenshot is padded", () => {
         const screenshot = "0:" + btoa(String.fromCharCode(0, 65, 66));
-        expect(displayScreenshot(screenshot).chars).to.eql(makeScreen([[65, 1], [66, 1]]));
+        expect(chars(displayScreenshot(screenshot))).to.eql(makeScreen([[65, 1], [66, 1]]));
     });
     it("missing count is padded", () => {
         const screenshot = "0:" + btoa(String.fromCharCode(0, 65, 0x80));
-        expect(displayScreenshot(screenshot).chars).to.eql(makeScreen([[65, 1]]));
+        expect(chars(displayScreenshot(screenshot))).to.eql(makeScreen([[65, 1]]));
     });
     it("long screenshot is clipped", () => {
         const screenshot = "0:" + btoa(String.fromCharCode(0, 0x80, 255, 0x80, 255, 0x80, 255, 0x80, 255, 0x80, 255));
-        expect(displayScreenshot(screenshot).chars).to.eql(makeScreen([[0x80, SCREEN_SIZE]]));
+        expect(chars(displayScreenshot(screenshot))).to.eql(makeScreen([[0x80, SCREEN_SIZE]]));
     });
 });
 
@@ -165,21 +168,116 @@ describe("Model I screenshots", () => {
         const screen = makeScreen([[0x00, 1], [0x08, 1], [0x1F, 1], [0x20, 1], [0x41, 1], [0x7F, 1],
             [0x80, 1], [0xBF, 1], [0xC0, 1], [0xFF, 1]]);
         const decoded = displayScreenshot(makeScreenshot(screen, false, model1));
-        expect(decoded.chars.slice(0, 10)).to.eql([0x40, 0x48, 0x5F, 0x20, 0x41, 0x7F, 0x80, 0xBF, 0x80, 0xBF]);
+        expect(chars(decoded).slice(0, 10)).to.eql([0x40, 0x48, 0x5F, 0x20, 0x41, 0x7F, 0x80, 0xBF, 0x80, 0xBF]);
     });
     it("leaves a Model III screen alone", () => {
         const screen = makeScreen([[0x00, 1], [0xC0, 1]]);
-        expect(displayScreenshot(makeScreenshot(screen)).chars).to.eql(screen);
+        expect(chars(displayScreenshot(makeScreenshot(screen)))).to.eql(screen);
     });
     it("keeps the expanded mode flag", () => {
         const decoded = displayScreenshot(makeScreenshot(makeScreen([[0x01, 3]]), true, model1));
         expect(decoded.isExpandedCharacters()).to.equal(true);
-        expect(decoded.chars.slice(0, 3)).to.eql([0x41, 0x41, 0x41]);
+        expect(chars(decoded).slice(0, 3)).to.eql([0x41, 0x41, 0x41]);
     });
     it("converts single codes", () => {
         expect(model1ScreenCodeToModel3(0x1F)).to.equal(0x5F);
         expect(model1ScreenCodeToModel3(0x20)).to.equal(0x20);
         expect(model1ScreenCodeToModel3(0xBF)).to.equal(0xBF);
         expect(model1ScreenCodeToModel3(0xC0)).to.equal(0x80);
+    });
+});
+
+describe("screenshot versions", () => {
+    it("writes version 0 for a plain 64x16 screen", () => {
+        const screenshot = makeScreenshot(makeScreen([[65, 3]]));
+        expect(screenshot.startsWith("0:")).to.equal(true);
+        expect(atob(screenshot.substring(2)).charCodeAt(0)).to.equal(0);
+    });
+    it("writes version 0 for an expanded 64x16 screen", () => {
+        const screenshot = makeScreenshot(makeScreen([[65, 3]]), true);
+        expect(screenshot.startsWith("0:")).to.equal(true);
+        expect(atob(screenshot.substring(2)).charCodeAt(0)).to.equal(1);
+    });
+    it("round trips an 80x24 Model 4 screen", () => {
+        const {screen} = makeMachine(model4Config);
+        const expected: number[] = [];
+        for (let i = 0; i < MODEL_4_SCREEN_SIZE; i++) {
+            const value = 33 + i % 95;
+            expected.push(value);
+            screen.writeChar(i, value);
+        }
+        screen.setScreenMode(ScreenMode.TEXT_80_BY_24);
+        const screenshot = screen.getScreenshot();
+        expect(screenshot.startsWith("1:")).to.equal(true);
+
+        const decoded = displayScreenshot(screenshot, model4Config);
+        expect(decoded.getScreenMode()).to.equal(ScreenMode.TEXT_80_BY_24);
+        expect(chars(decoded)).to.eql(expected);
+        expect(decoded.isExpandedCharacters()).to.equal(false);
+        expect(decoded.getInverseVideo()).to.equal(false);
+        expect(decoded.isAlternateCharacters()).to.equal(false);
+    });
+    it("round trips inverse video", () => {
+        const {screen} = makeMachine(model4Config);
+        screen.writeChar(0, 0xC1);
+        screen.setInverseVideo(true);
+        const screenshot = screen.getScreenshot();
+        expect(screenshot.startsWith("1:")).to.equal(true);
+
+        const decoded = displayScreenshot(screenshot, model4Config);
+        expect(decoded.getInverseVideo()).to.equal(true);
+        expect(decoded.isAlternateCharacters()).to.equal(false);
+        expect(decoded.getScreenMode()).to.equal(ScreenMode.TEXT_64_BY_16);
+        expect(chars(decoded)[0]).to.equal(0xC1);
+    });
+    it("writes version 0 when inverse video and alternate characters change nothing", () => {
+        const {screen} = makeMachine(model4Config);
+        screen.writeChar(0, 0x41);
+        screen.writeChar(1, 0x81);
+        screen.setAlternateCharacters(true);
+        expect(screen.getScreenshot().startsWith("0:")).to.equal(true);
+        screen.writeChar(1, 0x41);
+        screen.setInverseVideo(true);
+        expect(screen.getScreenshot().startsWith("0:")).to.equal(true);
+    });
+    it("round trips alternate characters and expanded mode", () => {
+        const {screen} = makeMachine(model4Config);
+        screen.writeChar(0, 0xC1);
+        screen.setAlternateCharacters(true);
+        screen.setExpandedCharacters(true);
+        const screenshot = screen.getScreenshot();
+        expect(screenshot.startsWith("1:")).to.equal(true);
+
+        const decoded = displayScreenshot(screenshot, model4Config);
+        expect(decoded.isAlternateCharacters()).to.equal(true);
+        expect(decoded.isExpandedCharacters()).to.equal(true);
+        expect(decoded.getInverseVideo()).to.equal(false);
+    });
+    it("captures what's displayed when the start address is not zero", () => {
+        const {trs80, screen} = makeMachine(model4Config);
+        for (let i = 0; i < 1024; i++) {
+            screen.writeChar(i, 65);
+            screen.writeChar(1024 + i, 66);
+        }
+        trs80.writePort(0x88, 12);
+        trs80.writePort(0x89, 4);
+        const screenshot = screen.getScreenshot();
+
+        const decoded = displayScreenshot(screenshot, model4Config);
+        expect(chars(decoded)).to.eql(new Array<number>(1024).fill(66));
+        // The start address is back at 0, so the characters are at the start of video memory.
+        expect(decoded.readChar(0)).to.equal(66);
+        expect(decoded.readChar(1023)).to.equal(66);
+    });
+    it("resets the start address when displaying a screenshot", () => {
+        const {trs80, screen} = makeMachine(model4Config);
+        const screenshot = makeScreenshot(makeScreen([[65, 1]]));
+        trs80.writePort(0x88, 12);
+        trs80.writePort(0x89, 4);
+        screen.displayScreenshot(screenshot);
+        expect(chars(screen)).to.eql(makeScreen([[65, 1]]));
+    });
+    it("throws on an unknown version", () => {
+        expect(() => displayScreenshot("2:" + btoa(String.fromCharCode(0, 65)))).to.throw();
     });
 });

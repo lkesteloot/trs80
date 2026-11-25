@@ -816,7 +816,7 @@ export class TapeBrowser {
         }
         if (program !== undefined) {
             controlPanel.addScreenshotButton(() => {
-                const screenshot = trs80.getScreenshot();
+                const screenshot = screen.getScreenshot();
                 flashNode(screen.getNode());
                 program.setScreenshot(screenshot);
                 this.tape.saveUserData();
