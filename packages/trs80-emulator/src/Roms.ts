@@ -1,8 +1,16 @@
-import {BasicLevel, ModelType} from "./Config";
+import {assertNever} from "z80-base";
+import {BasicLevel, ModelType} from "./ModelType.js";
 import {model1Level1Rom} from "./Model1Level1Rom.js";
 import {model1Level2Rom} from "./Model1Level2Rom.js";
 import {model3Rom} from "./Model3Rom.js";
-import {model1CompiledRom, model3CompiledRom, model4CompiledRom} from "./CompiledRoms.js";
+import {
+    model1CompiledRam,
+    model1CompiledRom,
+    model3CompiledRam,
+    model3CompiledRom,
+    model4CompiledRam,
+    model4CompiledRom,
+} from "./CompiledRoms.js";
 import {model4Rom} from "./Model4Rom.js";
 
 // Convert these from strings to byte arrays on demand.
@@ -13,6 +21,9 @@ let gModel3Rom: Uint8Array | undefined = undefined;
 let gModel3CompiledRom: Uint8Array | undefined = undefined;
 let gModel4Rom: Uint8Array | undefined = undefined;
 let gModel4CompiledRom: Uint8Array | undefined = undefined;
+let gModel1CompiledRam: Uint8Array | undefined = undefined;
+let gModel3CompiledRam: Uint8Array | undefined = undefined;
+let gModel4CompiledRam: Uint8Array | undefined = undefined;
 
 /**
  * Convert a ROM from a string to a byte array. Pads the ROM with nuls if
@@ -31,6 +42,19 @@ function convertRom(romString: string, length: number): Uint8Array {
     }
 
     return rom;
+}
+
+/**
+ * Convert a string of raw bytes to a byte array.
+ */
+function stringToBytes(s: string): Uint8Array {
+    const bytes = new Uint8Array(s.length);
+
+    for (let i = 0; i < s.length; i++) {
+        bytes[i] = s.charCodeAt(i);
+    }
+
+    return bytes;
 }
 
 /**
@@ -92,6 +116,40 @@ export function getStockRom(modelType: ModelType, basicLevel: BasicLevel): Uint8
                     }
                     return gModel4CompiledRom;
             }
+    }
+}
+
+/**
+ * Return what the stock ROM for the specified configuration expects in RAM at boot, starting
+ * at address 0x4000, or undefined if it expects nothing. Only the compiled Basic ROM has this:
+ * its variables and sample programs.
+ */
+export function getStockRamImage(modelType: ModelType, basicLevel: BasicLevel): Uint8Array | undefined {
+    if (basicLevel !== BasicLevel.COMPILED) {
+        return undefined;
+    }
+
+    switch (modelType) {
+        case ModelType.MODEL1:
+            if (gModel1CompiledRam === undefined) {
+                gModel1CompiledRam = stringToBytes(model1CompiledRam);
+            }
+            return gModel1CompiledRam;
+
+        case ModelType.MODEL3:
+            if (gModel3CompiledRam === undefined) {
+                gModel3CompiledRam = stringToBytes(model3CompiledRam);
+            }
+            return gModel3CompiledRam;
+
+        case ModelType.MODEL4:
+            if (gModel4CompiledRam === undefined) {
+                gModel4CompiledRam = stringToBytes(model4CompiledRam);
+            }
+            return gModel4CompiledRam;
+
+        default:
+            assertNever(modelType);
     }
 }
 

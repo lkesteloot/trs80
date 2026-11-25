@@ -34,7 +34,7 @@ import {EventScheduler} from "./EventScheduler.js";
 import {SoundPlayer} from "./SoundPlayer.js";
 import {SignalDispatcher, SimpleEventDispatcher} from "strongly-typed-events";
 import {ConsolePrinter, Printer} from "./Printer.js";
-import {isSameRom} from "./Roms";
+import {getStockRamImage, isSameRom} from "./Roms.js";
 
 // IRQs
 const M1_TIMER_IRQ_MASK = 0x80;
@@ -316,6 +316,14 @@ export class Trs80 implements Hal, Machine, Configurable {
      */
     private updateFromConfig(): void {
         this.ram = new Uint8Array(this.config.getRamSize());
+
+        // Some ROMs (compiled Basic) expect data in RAM at boot, starting at RAM_START. Map
+        // that address the way readMemory() does for the Model III memory map.
+        const ramImage = getStockRamImage(this.config.modelType, this.config.basicLevel);
+        if (ramImage !== undefined) {
+            const ramIndex = this.ram.length + RAM_START > 64*1024 ? RAM_START : 0;
+            this.ram.set(ramImage.subarray(0, this.ram.length - ramIndex), ramIndex);
+        }
 
         this.fdc.setChip(getFdcChip(this.config.modelType));
         this.keyboard.setModelType(this.config.modelType);
