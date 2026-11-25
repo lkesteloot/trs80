@@ -1220,6 +1220,9 @@ class ConfiguredCanvas {
     public readonly zoom: NamedVariable;
     public readonly zoomPoint: NamedVariable;
     private readonly renderPasses: RenderPass[] = [];
+    // What the font texture currently holds.
+    private alternateCharacters: boolean;
+    private inverseVideo: boolean;
     public needRedraw = true;
 
     public constructor(public readonly config: Config,
@@ -1232,6 +1235,8 @@ class ConfiguredCanvas {
                        screenMode: ScreenMode,
                        inverseVideo: boolean) {
 
+        this.alternateCharacters = alternateCharacters;
+        this.inverseVideo = inverseVideo;
         this.canvas = document.createElement("canvas");
         // Make it block so we don't have any weird text margins on the bottom.
         this.canvas.style.display = "block";
@@ -1344,10 +1349,7 @@ class ConfiguredCanvas {
 
         // Make the font texture.
         this.fontTexture = SizedTexture.create(gl, 256 * font.width, font.height);
-        gl.bindTexture(gl.TEXTURE_2D, this.fontTexture.texture);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, this.fontTexture.width, this.fontTexture.height, 0,
-            gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(font.makeFontSheet(inverseVideo)));
+        this.configureFont();
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1539,6 +1541,12 @@ class ConfiguredCanvas {
             ];
         }
 
+        // Draw now rather than waiting for the first animation frame. The caller usually
+        // puts this canvas on the page from within an animation frame callback (the
+        // emulator's tick), and a callback requested then runs only in the next frame,
+        // so this frame would show the blank (transparent) canvas.
+        this.needRedraw = false;
+        this.refresh();
         this.scheduleRefresh();
     }
 
@@ -1569,18 +1577,32 @@ class ConfiguredCanvas {
      * Enable or disable alternate (Katakana) character mode.
      */
     public setAlternateCharacters(alternateCharacters: boolean): void {
-        this.configureFont(alternateCharacters);
+        this.alternateCharacters = alternateCharacters;
+        this.configureFont();
         this.needRedraw = true;
     }
 
     /**
-     * Configure the texture for the current config and the specified setting of alternate characters.
+     * Enable or disable inverse video, where characters 128 to 255 are drawn as the
+     * inverse of characters 0 to 127.
      */
-    private configureFont(alternateCharacters: boolean) {
+    public setInverseVideo(inverseVideo: boolean): void {
+        this.inverseVideo = inverseVideo;
+        this.configureFont();
+        this.needRedraw = true;
+    }
+
+    /**
+     * Fill the font texture for the current config, alternate characters, and inverse video.
+     * Leaves the texture bound.
+     */
+    private configureFont(): void {
         const gl = this.getContext();
         gl.bindTexture(gl.TEXTURE_2D, this.fontTexture.texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, this.fontTexture.width, this.fontTexture.height, 0,
-            gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(this.getFont(alternateCharacters).makeFontSheet()));
+            gl.RED, gl.UNSIGNED_BYTE,
+            new Uint8Array(this.getFont(this.alternateCharacters).makeFontSheet(this.inverseVideo)));
     }
 
     /**
@@ -2508,7 +2530,7 @@ export class CanvasScreen extends Trs80WebScreen implements FlipCardSide, Screen
     setInverseVideo(inverseVideo: boolean) {
         if (inverseVideo !== this.getInverseVideo()) {
             super.setInverseVideo(inverseVideo);
-            this.updateFromConfig(true);
+            this.configuredCanvas?.setInverseVideo(inverseVideo);
         }
     }
 
