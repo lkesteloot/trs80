@@ -1,11 +1,11 @@
 import {CGChip, Config, Configurable, ModelType} from "./Config.js";
 import {
     TRS80_MODEL_1_AND_3_SCREEN_BEGIN,
-    TRS80_MODEL_1_AND_3_SCREEN_END, TRS80_MODEL_1_AND_3_SCREEN_SIZE,
+    TRS80_MODEL_1_AND_3_SCREEN_END,
     TRS80_MODEL_4_SCREEN_BEGIN,
     TRS80_MODEL_4_SCREEN_END
 } from "trs80-base";
-import {word} from "z80-base";
+import {assertNever, word} from "z80-base";
 
 // How much memory in the video system.
 const MODEL_1_AND_3_VIDEO_MEMORY_SIZE = 1024;
@@ -244,16 +244,38 @@ export class Trs80Screen implements Configurable {
     }
 
     /**
-     * The number of bytes used to store a screen.
-     * @private
+     * Get the characters on the screen, in row-major order: 64×16 or 80×24 of them,
+     * depending on the screen mode, starting at the CRTC's start address and wrapping
+     * around within video memory. Returns a copy, which the caller may keep.
      */
-    private memorySize(): number {
-        if (this.config.modelType === ModelType.MODEL4) {
-            // TODO wrong, should take Model 4 mode into account.
-            return 80 * 24;
-        } else {
-            return TRS80_MODEL_1_AND_3_SCREEN_SIZE;
+    public getDisplayedChars(): Uint8Array {
+        // Get the number of displayed characters.
+        let size: number;
+        switch (this.screenMode) {
+            case ScreenMode.TEXT_64_BY_16:
+                size = 64*16;
+                break;
+            case ScreenMode.TEXT_80_BY_24:
+                size = 80*24;
+                break;
+            default:
+                assertNever(this.screenMode);
         }
+
+        // Common case, no wrap-around. The display offset is always 0 on the Model I and III.
+        const begin = this.displayOffset;
+        const end = begin + size;
+        if (end <= MODEL_4_VIDEO_MEMORY_SIZE) {
+            return this.memory.slice(begin, end);
+        }
+
+        // Wraps around the end of video memory.
+        const displayedChars = new Uint8Array(size);
+        const firstPart = this.memory.subarray(begin, MODEL_4_VIDEO_MEMORY_SIZE);
+        displayedChars.set(firstPart, 0);
+        displayedChars.set(this.memory.subarray(0, size - firstPart.length), firstPart.length);
+
+        return displayedChars;
     }
 
     /**
@@ -270,11 +292,11 @@ export class Trs80Screen implements Configurable {
      */
     public asString(): string {
         const isModel1 = this.config.modelType === ModelType.MODEL1;
-        const end = this.memorySize();
+        const displayedChars = this.getDisplayedChars();
 
         let contents = "";
-        for (let address = 0; address < end; address++) {
-            const value = this.memory[address];
+        for (let i = 0; i < displayedChars.length; i++) {
+            const value = displayedChars[i];
             contents += String.fromCharCode(isModel1 ? model1ScreenCodeToModel3(value) : value);
         }
         return contents;
@@ -350,7 +372,7 @@ export class Trs80Screen implements Configurable {
      */
     public getScreenshot(): string {
         const buf: number[] = [];
-        const end = this.memorySize();
+        const displayedChars = this.getDisplayedChars();
 
         // First byte is screen mode, where 0 means normal (64 columns) and 1 means wide (32 columns).
         buf.push(this.isExpandedCharacters() ? 1 : 0);
@@ -362,8 +384,8 @@ export class Trs80Screen implements Configurable {
         // might not be a (value,count) pair.
         let runCountIndex: number | undefined = undefined;
         const isModel1 = this.config.modelType === ModelType.MODEL1;
-        for (let address = 0; address < end; address++) {
-            let value = this.memory[address];
+        for (let i = 0; i < displayedChars.length; i++) {
+            let value = displayedChars[i];
             if (isModel1) {
                 // Screenshots are drawn later on a Model III screen, so use the codes that look the same there.
                 value = model1ScreenCodeToModel3(value);
