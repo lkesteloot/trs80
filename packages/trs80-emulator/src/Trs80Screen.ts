@@ -10,6 +10,9 @@ import {assertNever, word} from "z80-base";
 // How much memory in the video system.
 const MODEL_1_AND_3_VIDEO_MEMORY_SIZE = 1024;
 const MODEL_4_VIDEO_MEMORY_SIZE = 2048;
+// What we allocate, the most that any model needs. The CRTC's start address wraps around
+// within it.
+const VIDEO_MEMORY_SIZE = Math.max(MODEL_1_AND_3_VIDEO_MEMORY_SIZE, MODEL_4_VIDEO_MEMORY_SIZE);
 
 /**
  * What mode the screen is in right now.
@@ -70,8 +73,7 @@ function computeVideoBit6(value: number): number {
 export class Trs80Screen implements Configurable {
     /** Display memory (distinct from system RAM). We can't ever reassign this because a reference
      * to it is kept in a shader in CanvasScreen. So allocate the most we'll need from it. */
-    protected readonly memory = new Uint8Array(
-        Math.max(MODEL_1_AND_3_VIDEO_MEMORY_SIZE, MODEL_4_VIDEO_MEMORY_SIZE));
+    protected readonly memory = new Uint8Array(VIDEO_MEMORY_SIZE);
     protected config = Config.makeDefault();
     private expanded = false;
     private alternate = false;
@@ -88,12 +90,9 @@ export class Trs80Screen implements Configurable {
     public setConfig(config: Config): void {
         this.config = config;
 
-        // Update size of display memory.
-        let size: number;
         switch (this.config.modelType) {
             case ModelType.MODEL1:
             case ModelType.MODEL3:
-                size = MODEL_1_AND_3_VIDEO_MEMORY_SIZE;
                 // Only the Model 4 has 80x24, so leave it if we were a Model 4 in that mode.
                 this.screenMode = ScreenMode.TEXT_64_BY_16;
                 // We only emulate the Model 4's CRTC, so forget its start address.
@@ -103,10 +102,11 @@ export class Trs80Screen implements Configurable {
                 break;
 
             case ModelType.MODEL4:
-                size = MODEL_4_VIDEO_MEMORY_SIZE;
                 break;
+
+            default:
+                assertNever(this.config.modelType);
         }
-        // this.memory = new Uint8Array(size); // TODO
     }
 
     /**
@@ -231,7 +231,7 @@ export class Trs80Screen implements Configurable {
         // are fixed at the factory.
         this.crtcRegisters[this.crtcAddress] = value;
         if (this.crtcAddress === 12 || this.crtcAddress === 13) {
-            this.setDisplayOffset(word(this.crtcRegisters[12], this.crtcRegisters[13]) & 0x7FF);
+            this.setDisplayOffset(word(this.crtcRegisters[12], this.crtcRegisters[13]) % VIDEO_MEMORY_SIZE);
         }
     }
 
@@ -265,13 +265,13 @@ export class Trs80Screen implements Configurable {
         // Common case, no wrap-around. The display offset is always 0 on the Model I and III.
         const begin = this.displayOffset;
         const end = begin + size;
-        if (end <= MODEL_4_VIDEO_MEMORY_SIZE) {
+        if (end <= VIDEO_MEMORY_SIZE) {
             return this.memory.slice(begin, end);
         }
 
         // Wraps around the end of video memory.
         const displayedChars = new Uint8Array(size);
-        const firstPart = this.memory.subarray(begin, MODEL_4_VIDEO_MEMORY_SIZE);
+        const firstPart = this.memory.subarray(begin, VIDEO_MEMORY_SIZE);
         displayedChars.set(firstPart, 0);
         displayedChars.set(this.memory.subarray(0, size - firstPart.length), firstPart.length);
 
