@@ -5,19 +5,18 @@ import {colors} from "./colors.js";
 import {
     BasicLevel, Config, ConsolePrinter, FLOPPY_DRIVE_COUNT, Keyboard,
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
-    model1ScreenCodeToModel3, NullTrs80Screen
+    ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3
 } from "trs80-emulator";
 import {connectXray} from "./xray.js";
-import {FloppyDisk, TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_CHARS, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS, TRS80_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
+import {FloppyDisk, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
 import { readTrs80File, wrapText, writeOutputFile } from "./utils.js";
-import { word } from "z80-base";
+import { assertNever, word } from "z80-base";
 import {LogLevel, TRS80_FLOPPY_LOGGER, MAIN_SINK, makeBatchingSink } from "z80-logger";
 
-// Size of screen.
-const WIDTH = TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS;
-const HEIGHT = TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_CHARS;
+// Size of the largest screen we draw, for the cache of what's drawn.
+const MAX_SCREEN_SIZE = 80*24;
 
 // Indent of the continuation lines of a wrapped log message.
 const LOG_WRAP_INDENT = 4;
@@ -100,9 +99,12 @@ class Vt100Control {
  * Screen implementation for an ANSI TTY.
  */
 class TtyScreen extends Trs80Screen {
+    // Reads CPU memory, for the cursor position that the ROM keeps in RAM.
     private readonly readMemory: (address: number) => number;
+    // The screen mode that the frame and the cache of what's drawn are for.
+    private drawnMode = ScreenMode.TEXT_64_BY_16;
     // Cache of what we've drawn already.
-    private readonly drawnScreen = new Uint8Array(WIDTH*HEIGHT);
+    private readonly drawnScreen = new Uint8Array(MAX_SCREEN_SIZE);
     private readonly vt100Control = new Vt100Control();
     private readonly logMessages: { level: LogLevel, message: string }[] = [];
     // The console's methods before captureConsole() replaced them, for exit() to restore.
@@ -137,7 +139,7 @@ class TtyScreen extends Trs80Screen {
         this.readMemory = readMemory;
         this.config = config;
         this.drawFrame();
-        this.vt100Control.saveCursorPositionAs(HEIGHT + 3, 1);
+        this.vt100Control.saveCursorPositionAs(this.height + 3, 1);
         this.captureConsole();
 
         // Update cursor periodically. Have to do this on a timer since the memory location
@@ -146,6 +148,20 @@ class TtyScreen extends Trs80Screen {
 
         // Resizing the window might require redrawing the log.
         process.stdout.on("resize", this.resizeListener);
+    }
+
+    /**
+     * Width of the screen in the current screen mode, in characters.
+     */
+    private get width(): number {
+        return getScreenModeDimensions(this.getScreenMode()).width;
+    }
+
+    /**
+     * Height of the screen in the current screen mode, in characters.
+     */
+    private get height(): number {
+        return getScreenModeDimensions(this.getScreenMode()).height;
     }
 
     /**
@@ -159,7 +175,7 @@ class TtyScreen extends Trs80Screen {
         this.active = false;
         clearInterval(this.cursorTimer);
         process.stdout.off("resize", this.resizeListener);
-        this.vt100Control.moveTo(HEIGHT + 3, 1);
+        this.vt100Control.moveTo(this.height + 3, 1);
         Object.assign(console, this.savedConsole);
     }
 
@@ -180,20 +196,45 @@ class TtyScreen extends Trs80Screen {
     private drawFrame(): void {
         // Draw frame.
         const color = colors.frame;
-        process.stdout.write(color("+" + "-".repeat(WIDTH) + "+\n"));
-        for (let row = 0; row < HEIGHT; row++) {
-            process.stdout.write(color("|" + " ".repeat(WIDTH) + "|\n"));
+        process.stdout.write(color("+" + "-".repeat(this.width) + "+\n"));
+        for (let row = 0; row < this.height; row++) {
+            process.stdout.write(color("|" + " ".repeat(this.width) + "|\n"));
         }
-        process.stdout.write(color("+" + "-".repeat(WIDTH) + "+\n"));
+        process.stdout.write(color("+" + "-".repeat(this.width) + "+\n"));
         // Clear line below the screen, in case it got garbled.
         this.vt100Control.clearToEndOfLine();
-        this.vt100Control.advancedRow(HEIGHT + 2);
+        this.vt100Control.advancedRow(this.height + 2);
     }
 
-    writeChar(address: number, value: number) {
-        // TODO update for address being zero-based.
-        const index = address - TRS80_SCREEN_BEGIN;
-        if (index >= 0 && index < WIDTH * HEIGHT) {
+    /**
+     * Also draw the character if it's visible.
+     */
+    writeChar(address: number, value: number): void {
+        super.writeChar(address, value);
+        this.updateScreenIfActive();
+    }
+
+    /**
+     * Also redraw, since the start address moves what's shown.
+     */
+    protected setDisplayOffset(offset: number): void {
+        super.setDisplayOffset(offset);
+        this.updateScreenIfActive();
+    }
+
+    /**
+     * Also redraw, since the mode changes the size of the screen.
+     */
+    setScreenMode(screenMode: ScreenMode): void {
+        super.setScreenMode(screenMode);
+        this.updateScreenIfActive();
+    }
+
+    /**
+     * Redraw what's changed, unless we've exited and nothing more should be drawn.
+     */
+    private updateScreenIfActive(): void {
+        if (this.active) {
             this.updateScreen(false);
         }
     }
@@ -210,7 +251,7 @@ class TtyScreen extends Trs80Screen {
         for (const line of message.split(/\r?\n/)) {
             this.logMessages.push({level, message: line.replace(/[\x00-\x1F\x7F]/g, " ")});
         }
-        while (this.logMessages.length > HEIGHT + 2) {
+        while (this.logMessages.length > this.height + 2) {
             this.logMessages.shift();
         }
         this.redrawLogMessages();
@@ -228,12 +269,20 @@ class TtyScreen extends Trs80Screen {
      * Redraw any characters that have changed since the old screen.
      */
     private updateScreen(force: boolean): void {
+        if (this.getScreenMode() !== this.drawnMode) {
+            // The size changed, so the frame and everything in it has to be redrawn.
+            this.redraw();
+            return;
+        }
+
+        const width = this.width;
+        const displayedChars = this.getDisplayedChars();
         let row = 1;
         let col = 1;
 
-        for (let i = 0; i < WIDTH*HEIGHT; i++) {
+        for (let i = 0; i < displayedChars.length; i++) {
             // Draw a space at the current cursor.
-            let value = i === this.lastCursorIndex ? 32 : this.readMemory(i + TRS80_SCREEN_BEGIN);
+            let value = i === this.lastCursorIndex ? 32 : displayedChars[i];
             if (this.config.modelType === ModelType.MODEL1) {
                 // Level 2 used the letters from values 0 to 31. (With the original character
                 // generator the machine's video RAM reads back with bit 6 computed, so it never
@@ -263,7 +312,7 @@ class TtyScreen extends Trs80Screen {
             }
 
             col += 1;
-            if (col === WIDTH + 1) {
+            if (col === width + 1) {
                 col = 1;
                 row += 1;
             }
@@ -274,7 +323,7 @@ class TtyScreen extends Trs80Screen {
         for (let drive = 0; drive < FLOPPY_DRIVE_COUNT; drive++) {
             const ch = drive === this.drive ? "\u2022" : "|";
             const color = drive === this.drive ? colors.frameActive : colors.frame;
-            this.vt100Control.moveTo(HEIGHT - drive + 1, WIDTH + 2);
+            this.vt100Control.moveTo(this.height - drive + 1, this.width + 2);
             process.stdout.write(color(ch));
             this.vt100Control.advancedCol();
         }
@@ -284,9 +333,19 @@ class TtyScreen extends Trs80Screen {
      * Redraw from memory.
      */
     public redraw(): void {
+        const sizeChanged = this.getScreenMode() !== this.drawnMode;
+        this.drawnMode = this.getScreenMode();
         this.vt100Control.restoreCursorPosition();
         this.vt100Control.moveTo(1, 1);
+        if (sizeChanged) {
+            // Erase the old, differently-sized frame.
+            process.stdout.write("\x1B[J");
+        }
         this.drawFrame();
+        if (sizeChanged) {
+            // The cursor is now below the new frame.
+            this.vt100Control.saveCursorPositionAs(this.height + 3, 1);
+        }
         this.updateScreen(true);
         this.redrawLogMessages();
         this.redrawDrive();
@@ -300,18 +359,31 @@ class TtyScreen extends Trs80Screen {
     private checkCursorPosition(forceUpdate: boolean): void {
         // Figure out where the cursor is.
         let cursorIndex;
-        if (this.config.basicLevel === BasicLevel.LEVEL1) {
-            // We don't know where the cursor position is stored in Level 1. Guess based on the last
-            // underscore we saw.
-            cursorIndex = this.lastUnderscoreIndex;
-        } else {
-            // Get cursor position from RAM.
-            const cursorAddress = word(this.readMemory(0x4021), this.readMemory(0x4020));
-            cursorIndex = cursorAddress - TRS80_SCREEN_BEGIN;
+        switch (this.config.modelType) {
+            case ModelType.MODEL1:
+            case ModelType.MODEL3:
+                if (this.config.basicLevel === BasicLevel.LEVEL1) {
+                    // We don't know where the cursor position is stored in Level 1. Guess based on the last
+                    // underscore we saw.
+                    cursorIndex = this.lastUnderscoreIndex;
+                } else {
+                    // Get cursor position from RAM.
+                    const cursorAddress = word(this.readMemory(0x4021), this.readMemory(0x4020));
+                    cursorIndex = cursorAddress - TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
+                }
+                break;
+
+            case ModelType.MODEL4:
+                // We don't know where the Model 4 keeps the cursor, so show none.
+                return;
+
+            default:
+                assertNever(this.config.modelType);
         }
 
         // Ignore bad values.
-        if (cursorIndex < 0 || cursorIndex >= WIDTH*HEIGHT) {
+        const width = this.width;
+        if (cursorIndex < 0 || cursorIndex >= width*this.height) {
             return;
         }
 
@@ -319,8 +391,8 @@ class TtyScreen extends Trs80Screen {
         this.updateScreen(false);
 
         // 1-based.
-        const row = Math.floor(cursorIndex / WIDTH) + 1;
-        const col = cursorIndex % WIDTH + 1;
+        const row = Math.floor(cursorIndex / width) + 1;
+        const col = cursorIndex % width + 1;
 
         // Adjust for frame.
         this.vt100Control.moveTo(row + 1, col + 1);
@@ -332,7 +404,7 @@ class TtyScreen extends Trs80Screen {
      */
     public redrawLogMessages(): void {
         const terminalColumns = process.stdout.columns ?? 80;
-        const messageColumn = WIDTH + 2;
+        const messageColumn = this.width + 2;
         const maxMessageLength = Math.max(terminalColumns - messageColumn - 1, 0);
 
         // Wrap each message, leaving room for the space that separates it from the frame.
@@ -342,9 +414,9 @@ class TtyScreen extends Trs80Screen {
                 lines.push({level: logEvent.level, text});
             }
         }
-        const visibleLines = lines.slice(-(HEIGHT + 2));
+        const visibleLines = lines.slice(-(this.height + 2));
 
-        for (let i = 0; i < HEIGHT + 2; i++) {
+        for (let i = 0; i < this.height + 2; i++) {
             let message = "";
 
             if (i < visibleLines.length) {
@@ -622,7 +694,7 @@ export function run(programFilename: string | undefined,
     let showDrive: (drive: number | undefined) => void;
     let printer: LinePrinter;
     if (xray) {
-        screen = new NullTrs80Screen();
+        screen = new Trs80Screen();
         exitScreen = () => {};
         showDrive = (drive: number | undefined) => undefined;
         printer = new ConsolePrinter();

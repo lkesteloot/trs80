@@ -64,17 +64,25 @@ function computeVideoBit6(value: number): number {
 }
 
 /**
- * Number of characters on the screen in the given mode.
+ * Width and height, in characters, of the screen in the given mode.
  */
-function getScreenModeSize(screenMode: ScreenMode): number {
+export function getScreenModeDimensions(screenMode: ScreenMode): {width: number, height: number} {
     switch (screenMode) {
         case ScreenMode.TEXT_64_BY_16:
-            return 64*16;
+            return {width: 64, height: 16};
         case ScreenMode.TEXT_80_BY_24:
-            return 80*24;
+            return {width: 80, height: 24};
         default:
             assertNever(screenMode);
     }
+}
+
+/**
+ * Number of characters on the screen in the given mode.
+ */
+function getScreenModeSize(screenMode: ScreenMode): number {
+    const {width, height} = getScreenModeDimensions(screenMode);
+    return width*height;
 }
 
 // Flag bits in a version-1 screenshot.

@@ -6,7 +6,7 @@ import {
     SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
-    BasicLevel, CassettePlayer, Config, Keyboard, ModelType, model1ScreenCodeToModel3, SilentSoundPlayer, Trs80, Trs80Screen,
+    BasicLevel, CassettePlayer, Config, getScreenModeDimensions, Keyboard, ModelType, model1ScreenCodeToModel3, SilentSoundPlayer, Trs80, Trs80Screen,
 } from "trs80-emulator";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {pressTerminalKey} from "../run.js";
@@ -18,38 +18,25 @@ import {chooseBootModel, DiskSession, type DiskShellTerminal} from "trs80-disk";
 import {runDiskLine} from "./DiskShell.js";
 import {openDiskSession, saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 
-/** The width and height of the TRS-80 screen in characters. */
-const SCREEN_WIDTH = 64;
-const SCREEN_HEIGHT = 16;
-/** The first address of video memory. */
-const SCREEN_BEGIN = 0x3C00;
-
 /**
- * A screen that remembers the text written to it, so that a test can read it back.
+ * A screen that lets a test read back the displayed text.
  */
 class TextScreen extends Trs80Screen {
-    private readonly mem = new Uint8Array(SCREEN_WIDTH*SCREEN_HEIGHT).fill(32);
-
     /**
-     * Remember the character, as a Model III code (the Model I's are different for capitals).
-     */
-    writeChar(address: number, value: number): void {
-        // TODO can remove this entire function.
-        const offset = address - SCREEN_BEGIN;
-        if (offset >= 0 && offset < this.mem.length) {
-            this.mem[offset] = this.config.modelType === ModelType.MODEL1 ? model1ScreenCodeToModel3(value) : value;
-        }
-    }
-
-    /**
-     * The screen as one string, a line per row, with graphics characters as "#".
+     * The screen as one string, a line per row, with graphics characters as "#". The characters
+     * are the displayed ones, as Model III codes (the Model I's are different for capitals).
      */
     text(): string {
+        const {width, height} = getScreenModeDimensions(this.getScreenMode());
+        const chars = this.getDisplayedChars();
         const lines: string[] = [];
-        for (let row = 0; row < SCREEN_HEIGHT; row++) {
+        for (let row = 0; row < height; row++) {
             let line = "";
-            for (let col = 0; col < SCREEN_WIDTH; col++) {
-                const ch = this.mem[row*SCREEN_WIDTH + col];
+            for (let col = 0; col < width; col++) {
+                let ch = chars[row*width + col];
+                if (this.config.modelType === ModelType.MODEL1) {
+                    ch = model1ScreenCodeToModel3(ch);
+                }
                 line += ch >= 32 && ch < 128 ? String.fromCharCode(ch) : ch >= 128 ? "#" : " ";
             }
             lines.push(line.trimEnd());
