@@ -1,5 +1,5 @@
 import {Trs80WebScreen} from "./Trs80WebScreen.js";
-import {CGChip, Config, DisplayType, ModelType, Phosphor, ScreenMode, Trs80ScreenState} from "trs80-emulator";
+import {CGChip, Config, DisplayType, ModelType, Phosphor, ScreenMode, Trs80ScreenState, VIDEO_MEMORY_SIZE} from "trs80-emulator";
 import {assertNever, toHexByte} from "z80-base";
 import {
     MODEL1A_FONT,
@@ -180,10 +180,10 @@ const BORDER_RADIUS_FRACTION = 8/512;
 const SIMPLE_PADDING_FRACTION = 10/512;
 const AUTHENTIC_PADDING_FRACTION = 30/512;
 
-// Size of the texture holding video memory. It's all of the Model 4's 2 KB, since the CRTC's
-// start address can show any part of it. Characters are in memory order, 64 per row.
+// Size of the texture holding video memory. It's all of it, since the CRTC's start address
+// can show any part. Characters are in memory order, 64 per row (which divides the size).
 const MEMORY_TEXTURE_WIDTH = 64;
-const MEMORY_TEXTURE_HEIGHT = 32;
+const MEMORY_TEXTURE_HEIGHT = VIDEO_MEMORY_SIZE/MEMORY_TEXTURE_WIDTH;
 
 const DEFAULT_CRT_CURVATURE = 0.06;
 const DEFAULT_SCANLINES = 1;
@@ -296,7 +296,7 @@ void main() {
         // screen, and memory goes down from the top. The display offset (the CRTC's start
         // address) wraps around within the video memory.
         int row = g_screenSizeInChars.y - 1 - c.y;
-        int i = (row*g_screenSizeInChars.x + c.x + int(u_displayOffset)) & ${MEMORY_TEXTURE_WIDTH*MEMORY_TEXTURE_HEIGHT - 1};
+        int i = (row*g_screenSizeInChars.x + c.x + int(u_displayOffset)) % ${VIDEO_MEMORY_SIZE};
 
         // Character to draw.
         int ch = int(texelFetch(u_memoryTexture, ivec2(i % ${MEMORY_TEXTURE_WIDTH}, i / ${MEMORY_TEXTURE_WIDTH}), 0).r);

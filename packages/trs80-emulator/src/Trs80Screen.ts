@@ -10,9 +10,11 @@ import {assertNever, word} from "z80-base";
 // How much memory in the video system.
 const MODEL_1_AND_3_VIDEO_MEMORY_SIZE = 1024;
 const MODEL_4_VIDEO_MEMORY_SIZE = 2048;
-// What we allocate, the most that any model needs. The CRTC's start address wraps around
-// within it.
-const VIDEO_MEMORY_SIZE = Math.max(MODEL_1_AND_3_VIDEO_MEMORY_SIZE, MODEL_4_VIDEO_MEMORY_SIZE);
+/**
+ * Bytes of video memory we allocate, the most that any model needs. The CRTC's start
+ * address wraps around within it.
+ */
+export const VIDEO_MEMORY_SIZE = Math.max(MODEL_1_AND_3_VIDEO_MEMORY_SIZE, MODEL_4_VIDEO_MEMORY_SIZE);
 
 /**
  * What mode the screen is in right now.

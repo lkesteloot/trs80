@@ -1,7 +1,7 @@
 export * from "./Config.js";
 export {CassettePlayer} from "./CassettePlayer.js";
 export {Trs80, Trs80State, RunningState} from "./Trs80.js";
-export {Trs80Screen, Trs80ScreenState, model1ScreenCodeToModel3, ScreenMode} from "./Trs80Screen.js";
+export {Trs80Screen, Trs80ScreenState, model1ScreenCodeToModel3, ScreenMode, VIDEO_MEMORY_SIZE} from "./Trs80Screen.js";
 export type {SoundPlayer, Mutable} from "./SoundPlayer.js";
 export * from "./SoundPlayer.js";
 export {Keyboard} from "./Keyboard.js";
