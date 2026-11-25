@@ -4,7 +4,7 @@ import {version} from "./version.js";
 import {HexFormat} from "z80-disasm";
 import {colors, honorNoColor, setColorLevel} from "./colors.js";
 import {HELP_OUTPUT_COLORS, HELP_STYLE} from "./helpStyle.js";
-import {BasicLevel, basicLevelFromString, Config, ModelType, modelTypeFromString,} from "trs80-emulator";
+import {BasicLevel, basicLevelFromString, Config, getDefaultRamSize, ModelType, modelTypeFromString,} from "trs80-emulator";
 import {dir} from "./dir.js";
 import {info} from "./info.js";
 import {convert} from "./convert.js";
@@ -403,6 +403,7 @@ async function main(): Promise<void> {
                 .edit()
                 .withModelType(modelType)
                 .withBasicLevel(basicLevel)
+                .withRamSize(getDefaultRamSize(modelType, basicLevel))
                 .build();
             if (!config.isValid()) {
                 // Kinda generic!

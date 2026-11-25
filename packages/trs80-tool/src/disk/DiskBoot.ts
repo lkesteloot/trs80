@@ -1,4 +1,4 @@
-import {BasicLevel, Config, ModelType} from "trs80-emulator";
+import {BasicLevel, Config, getDefaultRamSize, ModelType} from "trs80-emulator";
 import {densityToString, type FloppyDisk} from "trs80-base";
 import {type BootModel, type BootModelChoice, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -122,6 +122,7 @@ export const BOOT_COMMAND: DiskCommand = {
         const config = Config.makeDefault().edit()
             .withModelType(bootModelToModelType(choice.model))
             .withBasicLevel(BasicLevel.LEVEL2)
+            .withRamSize(getDefaultRamSize(bootModelToModelType(choice.model), BasicLevel.LEVEL2))
             .build();
         if (!config.isValid()) {
             throw new ToolError("Can't make a Model " + choice.model + " to boot on");

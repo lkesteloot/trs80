@@ -36,6 +36,30 @@ export enum RamSize {
 }
 
 /**
+ * The RAM to give a machine when the user hasn't picked an amount: 48 KB, the most that a
+ * Model I or III takes, and 64 KB on the Model 4, as every disk Model 4 had. The Model 4's
+ * DOSes need it, since they run in the memory maps that put RAM at the bottom of memory.
+ * Compiled Basic needs exactly 48 KB (see {@link Config.isValid}).
+ */
+export function getDefaultRamSize(modelType: ModelType, basicLevel: BasicLevel): RamSize {
+    if (basicLevel === BasicLevel.COMPILED) {
+        return RamSize.RAM_48_KB;
+    }
+
+    switch (modelType) {
+        case ModelType.MODEL1:
+        case ModelType.MODEL3:
+            return RamSize.RAM_48_KB;
+
+        case ModelType.MODEL4:
+            return RamSize.RAM_64_KB;
+
+        default:
+            assertNever(modelType);
+    }
+}
+
+/**
  * Display type.
  *
  * This is serialized. Do not modify existing values.

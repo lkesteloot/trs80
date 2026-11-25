@@ -317,11 +317,10 @@ export class Trs80 implements Hal, Machine, Configurable {
     private updateFromConfig(): void {
         this.ram = new Uint8Array(this.config.getRamSize());
 
-        // Some ROMs (compiled Basic) expect data in RAM at boot, starting at RAM_START. Map
-        // that address the way readMemory() does for the Model III memory map.
+        // Some ROMs (compiled Basic) expect data in RAM at boot, starting at RAM_START.
         const ramImage = getStockRamImage(this.config.modelType, this.config.basicLevel);
         if (ramImage !== undefined) {
-            const ramIndex = this.ram.length + RAM_START > 64*1024 ? RAM_START : 0;
+            const ramIndex = this.getRamIndex(RAM_START) ?? 0;
             this.ram.set(ramImage.subarray(0, this.ram.length - ramIndex), ramIndex);
         }
 
@@ -723,12 +722,8 @@ export class Trs80 implements Hal, Machine, Configurable {
                     return this.screen.readChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset);
                 }
 
-                const ramAddress = this.ram.length + RAM_START > 64*1024 ? address : address - RAM_START;
-                if (ramAddress >= 0 && ramAddress < this.ram.length) {
-                    return this.ram[ramAddress];
-                }
-
-                return 0xFF;
+                const ramIndex = this.getRamIndex(address);
+                return ramIndex === undefined ? 0xFF : this.ram[ramIndex];
             }
 
             case MemoryMap.MODEL_III_NO_ROM: {
@@ -742,17 +737,15 @@ export class Trs80 implements Hal, Machine, Configurable {
                     return this.screen.readChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset);
                 }
 
-                if (address >= 0 && address < this.ram.length) {
-                    return this.ram[address];
-                }
-
-                return 0xFF;
+                const ramIndex = this.getRamIndex(address);
+                return ramIndex === undefined ? 0xFF : this.ram[ramIndex];
             }
 
             case MemoryMap.MODEL_4: {
                 if (address < TRS80_MODEL_4_KEYBOARD_BEGIN) {
                     // RAM.
-                    return address < this.ram.length ? this.ram[address] : 0xFF;
+                    const ramIndex = this.getRamIndex(address);
+                    return ramIndex === undefined ? 0xFF : this.ram[ramIndex];
                 }
 
                 if (address < TRS80_MODEL_4_KEYBOARD_END) {
@@ -763,8 +756,10 @@ export class Trs80 implements Hal, Machine, Configurable {
                 return this.screen.readChar(videoAddress);
             }
 
-            case MemoryMap.ALL_RAM:
-                return address < this.ram.length ? this.ram[address] : 0xFF;
+            case MemoryMap.ALL_RAM: {
+                const ramIndex = this.getRamIndex(address);
+                return ramIndex === undefined ? 0xFF : this.ram[ramIndex];
+            }
         }
     }
 
@@ -1105,12 +1100,10 @@ export class Trs80 implements Hal, Machine, Configurable {
                     return;
                 }
 
-                const ramAddress = this.ram.length + RAM_START > 64*1024 ? address : address - RAM_START;
-                if (ramAddress >= 0 && ramAddress < this.ram.length) {
-                    this.ram[ramAddress] = value;
-                    return;
+                const ramIndex = this.getRamIndex(address);
+                if (ramIndex !== undefined) {
+                    this.ram[ramIndex] = value;
                 }
-
                 return;
             }
 
@@ -1127,20 +1120,19 @@ export class Trs80 implements Hal, Machine, Configurable {
                     return;
                 }
 
-                if (address >= 0 && address < this.ram.length) {
-                    this.ram[address] = value;
-                    return;
+                const ramIndex = this.getRamIndex(address);
+                if (ramIndex !== undefined) {
+                    this.ram[ramIndex] = value;
                 }
-
                 return;
             }
 
             case MemoryMap.MODEL_4: {
                 if (address < TRS80_MODEL_4_KEYBOARD_BEGIN) {
                     // RAM.
-                    if (address < this.ram.length) {
-                        this.ram[address] = value;
-                        // console.log(`Model 4: Writing ${toHexByte(value)} to ${toHexWord(address)} in RAM`); // TODO remove
+                    const ramIndex = this.getRamIndex(address);
+                    if (ramIndex !== undefined) {
+                        this.ram[ramIndex] = value;
                     }
                 } else if (address < TRS80_MODEL_4_KEYBOARD_END) {
                     this.warnOnce("Writing to keyboard location 0x" + toHexWord(address) + ": " + toHexByte(value));
@@ -1153,12 +1145,26 @@ export class Trs80 implements Hal, Machine, Configurable {
                 break;
             }
 
-            case MemoryMap.ALL_RAM:
-                if (address < this.ram.length) {
-                    this.ram[address] = value;
+            case MemoryMap.ALL_RAM: {
+                const ramIndex = this.getRamIndex(address);
+                if (ramIndex !== undefined) {
+                    this.ram[ramIndex] = value;
                 }
                 break;
+            }
         }
+    }
+
+    /**
+     * Where a CPU address that the memory map gives to RAM is in our RAM array, or undefined
+     * if no RAM is installed there. This is a physical address, the same in every memory map.
+     * 48 KB or less is installed from RAM_START up, where the Model I and III have it. A Model 4
+     * with 64 KB or more has RAM at every address, the low 14 KB hidden behind the ROM in the
+     * Model III map. (We don't do the 128 KB banking yet, so the upper 64 KB is unused.)
+     */
+    private getRamIndex(address: number): number | undefined {
+        const ramIndex = this.ram.length + RAM_START > 64*1024 ? address : address - RAM_START;
+        return ramIndex >= 0 && ramIndex < this.ram.length ? ramIndex : undefined;
     }
 
     /**
@@ -1205,12 +1211,12 @@ export class Trs80 implements Hal, Machine, Configurable {
                 const begin = this.getVideoBank() * 1024;
                 this.screen.readChars(memory, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, begin, TRS80_MODEL_1_AND_3_SCREEN_SIZE);
 
-                memory.set(this.ram, RAM_START);
+                this.copyRam(memory, RAM_START);
                 break;
             }
 
             case MemoryMap.MODEL_III_NO_ROM: {
-                memory.set(this.ram);
+                this.copyRam(memory, 0);
 
                 // Only applies to the Model 4, but only it can change this value from 0.
                 const begin = this.getVideoBank() * 1024;
@@ -1219,7 +1225,7 @@ export class Trs80 implements Hal, Machine, Configurable {
             }
 
             case MemoryMap.MODEL_4: {
-                memory.set(this.ram);
+                this.copyRam(memory, 0);
 
                 if (this.getVideoBank() === 0) {
                     this.screen.readChars(memory, TRS80_MODEL_4_SCREEN_BEGIN, 1024, 1024);
@@ -1232,11 +1238,24 @@ export class Trs80 implements Hal, Machine, Configurable {
             }
 
             case MemoryMap.ALL_RAM:
-                memory.set(this.ram);
+                this.copyRam(memory, 0);
                 break;
         }
 
         return memory;
+    }
+
+    /**
+     * Copy the RAM that's installed from the begin address to the top of memory into the
+     * CPU's view of memory.
+     */
+    private copyRam(memory: Uint8Array, begin: number): void {
+        for (let address = begin; address < memory.length; address++) {
+            const ramIndex = this.getRamIndex(address);
+            if (ramIndex !== undefined) {
+                memory[address] = this.ram[ramIndex];
+            }
+        }
     }
 
     /**
@@ -1875,7 +1894,9 @@ export class Trs80 implements Hal, Machine, Configurable {
         // Put together the binary of just the program.
         const binary = new Uint8Array(endAddr - beginAddr + 1);
         binary[0] = BASIC_HEADER_BYTE;
-        binary.set(this.ram.subarray(beginAddr, endAddr), 1);
+        for (let address = beginAddr; address < endAddr; address++) {
+            binary[address - beginAddr + 1] = this.readMemory(address);
+        }
 
         // Decode the program.
         const basic = decodeBasicProgram(binary);

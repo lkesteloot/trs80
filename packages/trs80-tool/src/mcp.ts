@@ -35,7 +35,7 @@ import os from "os";
 import path from "path";
 import {spawnSync} from "child_process";
 import {
-    BasicLevel, CassettePlayer, Config, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen,
+    BasicLevel, CassettePlayer, Config, getDefaultRamSize, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
@@ -348,7 +348,8 @@ class Machine {
         // poked into RAM once we've booted.
         const configBuilder = Config.makeDefault().edit()
             .withModelType(modelType)
-            .withBasicLevel(basicLevel);
+            .withBasicLevel(basicLevel)
+            .withRamSize(getDefaultRamSize(modelType, basicLevel));
         const romSize = configBuilder.build().romSize;
         let customRom: string | undefined = undefined;
         const ramBlocks: {address: number, data: Uint8Array}[] = [];
