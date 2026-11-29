@@ -5,14 +5,14 @@ import {colors} from "./colors.js";
 import {
     BasicLevel, Config, ConsolePrinter, FLOPPY_DRIVE_COUNT, Keyboard,
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
-    ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3
+    ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
 import {connectXray} from "./xray.js";
-import {FloppyDisk, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, isFloppy, isGzipName } from "trs80-base";
+import {findCursorVideoIndex} from "./cursor.js";
+import {FloppyDisk, isFloppy, isGzipName } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
 import { readTrs80File, wrapText, writeOutputFile } from "./utils.js";
-import { assertNever, word } from "z80-base";
 import {LogLevel, TRS80_FLOPPY_LOGGER, MAIN_SINK, makeBatchingSink } from "z80-logger";
 
 // Size of the largest screen we draw, for the cache of what's drawn.
@@ -99,8 +99,8 @@ class Vt100Control {
  * Screen implementation for an ANSI TTY.
  */
 class TtyScreen extends Trs80Screen {
-    // Reads CPU memory, for the cursor position that the ROM keeps in RAM.
-    private readonly readMemory: (address: number) => number;
+    // The machine we draw, for finding its cursor, or undefined before it's made.
+    private readonly getTrs80: () => Trs80 | undefined;
     // The screen mode that the frame and the cache of what's drawn are for.
     private drawnMode = ScreenMode.TEXT_64_BY_16;
     // Cache of what we've drawn already.
@@ -134,9 +134,9 @@ class TtyScreen extends Trs80Screen {
     // False after exit(), when nothing more should be drawn.
     private active = true;
 
-    constructor(readMemory: (address: number) => number, config: Config) {
+    constructor(getTrs80: () => Trs80 | undefined, config: Config) {
         super();
-        this.readMemory = readMemory;
+        this.getTrs80 = getTrs80;
         this.config = config;
         this.drawFrame();
         this.vt100Control.saveCursorPositionAs(this.height + 3, 1);
@@ -357,28 +357,20 @@ class TtyScreen extends Trs80Screen {
      * @param forceUpdate force the position update even if it hasn't changed in simulation.
      */
     private checkCursorPosition(forceUpdate: boolean): void {
-        // Figure out where the cursor is.
-        let cursorIndex;
-        switch (this.config.modelType) {
-            case ModelType.MODEL1:
-            case ModelType.MODEL3:
-                if (this.config.basicLevel === BasicLevel.LEVEL1) {
-                    // We don't know where the cursor position is stored in Level 1. Guess based on the last
-                    // underscore we saw.
-                    cursorIndex = this.lastUnderscoreIndex;
-                } else {
-                    // Get cursor position from RAM.
-                    const cursorAddress = word(this.readMemory(0x4021), this.readMemory(0x4020));
-                    cursorIndex = cursorAddress - TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
-                }
-                break;
-
-            case ModelType.MODEL4:
-                // We don't know where the Model 4 keeps the cursor, so show none.
+        // Figure out where the cursor is on the screen.
+        let cursorIndex: number;
+        if (this.config.basicLevel === BasicLevel.LEVEL1) {
+            // We don't know where the cursor position is stored in Level 1. Guess based on the last
+            // underscore we saw.
+            cursorIndex = this.lastUnderscoreIndex;
+        } else {
+            const trs80 = this.getTrs80();
+            const videoIndex = trs80 === undefined ? undefined : findCursorVideoIndex(trs80);
+            if (videoIndex === undefined) {
                 return;
-
-            default:
-                assertNever(this.config.modelType);
+            }
+            // The screen starts at the CRTC's start address.
+            cursorIndex = (videoIndex - this.displayOffset + VIDEO_MEMORY_SIZE) % VIDEO_MEMORY_SIZE;
         }
 
         // Ignore bad values.
@@ -700,7 +692,7 @@ export function run(programFilename: string | undefined,
         printer = new ConsolePrinter();
         keyboard = new Keyboard();
     } else {
-        const ttyScreen = new TtyScreen(readMemory, config);
+        const ttyScreen = new TtyScreen(getTrs80, config);
         exitScreen = () => ttyScreen.exit();
         showDrive =  (drive: number | undefined) => ttyScreen.showDrive(drive);
         printer = ttyScreen.printer;
@@ -732,10 +724,10 @@ export function run(programFilename: string | undefined,
     /**
      * The trs80 and (tty) screen variables are mutually dependent on each other, so break
      * that with this function, which is hoisted above the TtyScreen() constructor call but can
-     * access the trs80 variable.
+     * access the trs80 variable. The screen only calls it from a timer, after trs80 is set.
      */
-    function readMemory(address: number): number {
-        return trs80.readMemory(address);
+    function getTrs80(): Trs80 {
+        return trs80;
     }
 
     // Run the program if specified.
@@ -816,7 +808,7 @@ export function runInTerminal(config: Config, setUp: (trs80: Trs80) => void): Pr
         let stopped = false;
         let unsubscribeMotor: (() => void) | undefined = undefined;
 
-        const screen = new TtyScreen(address => trs80?.readMemory(address) ?? 0, config);
+        const screen = new TtyScreen(() => trs80, config);
         const keyboard = new TtyKeyboard(screen, () => stop());
         MAIN_SINK.delegatedSinks.shift();
         MAIN_SINK.delegatedSinks.unshift(makeBatchingSink(screen.logSink.bind(screen)));

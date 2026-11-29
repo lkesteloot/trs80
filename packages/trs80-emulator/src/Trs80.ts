@@ -77,7 +77,7 @@ const PRINTER_STATUS = 0x30;
  * How the CPU sees memory and various peripherals (printer, keyboard, and screen).
  * The values match the low two bits of port 0x84 on the Model 4.
  */
-enum MemoryMap {
+export enum MemoryMap {
     /**
      * Model III mode. ROM at 0x0000–0x37FF (write-protected), printer at 0x37xx,
      * keyboard at 0x3800–0x3BFF, and 1 KB of video RAM at 0x3C00. Bit 7 of port 0x84
@@ -717,9 +717,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                 }
 
                 if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
-                    // Only applies to the Model 4, but only it can change this value from 0.
-                    const offset = this.getVideoBank() * 1024;
-                    return this.screen.readChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset);
+                    return this.screen.readChar(this.getModel3VideoIndex(address));
                 }
 
                 const ramIndex = this.getRamIndex(address);
@@ -732,9 +730,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                 }
 
                 if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
-                    // Only applies to the Model 4, but only it can change this value from 0.
-                    const offset = this.getVideoBank() * 1024;
-                    return this.screen.readChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset);
+                    return this.screen.readChar(this.getModel3VideoIndex(address));
                 }
 
                 const ramIndex = this.getRamIndex(address);
@@ -752,8 +748,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                     return this.keyboard.readKeyboard(address - TRS80_MODEL_4_KEYBOARD_BEGIN, this.tStateCount);
                 }
 
-                const videoAddress = (address - TRS80_MODEL_4_SCREEN_BEGIN) ^ ((this.getVideoBank() ^ 1) << 10);
-                return this.screen.readChar(videoAddress);
+                return this.screen.readChar(this.getModel4VideoIndex(address));
             }
 
             case MemoryMap.ALL_RAM: {
@@ -1094,9 +1089,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                 }
 
                 if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
-                    // Only applies to the Model 4, but only it can change this value from 0.
-                    const offset = this.getVideoBank() * 1024;
-                    this.screen.writeChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset, value);
+                    this.screen.writeChar(this.getModel3VideoIndex(address), value);
                     return;
                 }
 
@@ -1114,9 +1107,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                 }
 
                 if (address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END) {
-                    // Only applies to the Model 4, but only it can change this value from 0.
-                    const offset = this.getVideoBank() * 1024;
-                    this.screen.writeChar(address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + offset, value);
+                    this.screen.writeChar(this.getModel3VideoIndex(address), value);
                     return;
                 }
 
@@ -1137,9 +1128,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                 } else if (address < TRS80_MODEL_4_KEYBOARD_END) {
                     this.warnOnce("Writing to keyboard location 0x" + toHexWord(address) + ": " + toHexByte(value));
                 } else {
-                    const videoAddress = (address - TRS80_MODEL_4_SCREEN_BEGIN) ^ ((this.getVideoBank() ^ 1) << 10);
-                    // console.log(`Model 4: Writing ${toHexByte(value)} to ${toHexWord(address)} in memory, ${toHexWord(videoAddress)} in video`); // TODO remove
-                    this.screen.writeChar(videoAddress, value);
+                    this.screen.writeChar(this.getModel4VideoIndex(address), value);
                 }
 
                 break;
@@ -1170,8 +1159,50 @@ export class Trs80 implements Hal, Machine, Configurable {
     /**
      * The current Model 4 memory map. Works for Models 1 and 3 too (always returns MODEL_III).
      */
-    private getMemoryMap(): MemoryMap {
+    public getMemoryMap(): MemoryMap {
         return this.model4Config & 0x03;
+    }
+
+    /**
+     * Where a CPU address is in video memory (an index for {@link Trs80Screen.readChar}) in the
+     * given memory map, with the video page that port 0x84 currently selects. Returns undefined
+     * if the address isn't video memory in that map.
+     */
+    public getVideoIndex(address: number, memoryMap: MemoryMap): number | undefined {
+        switch (memoryMap) {
+            case MemoryMap.MODEL_III:
+            case MemoryMap.MODEL_III_NO_ROM:
+                return address >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && address < TRS80_MODEL_1_AND_3_SCREEN_END
+                    ? this.getModel3VideoIndex(address)
+                    : undefined;
+
+            case MemoryMap.MODEL_4:
+                return address >= TRS80_MODEL_4_SCREEN_BEGIN && address < 64*1024
+                    ? this.getModel4VideoIndex(address)
+                    : undefined;
+
+            case MemoryMap.ALL_RAM:
+                return undefined;
+
+            default:
+                assertNever(memoryMap);
+        }
+    }
+
+    /**
+     * Where an address in the Model III memory map's 1 KB of video memory is in video memory.
+     * Port 0x84's bit 7 picks the page, which only the Model 4 can change from 0.
+     */
+    private getModel3VideoIndex(address: number): number {
+        return address - TRS80_MODEL_1_AND_3_SCREEN_BEGIN + this.getVideoBank() * 1024;
+    }
+
+    /**
+     * Where an address in the Model 4 memory map's 2 KB of video memory is in video memory.
+     * Port 0x84's bit 7 swaps the two pages (see {@link MemoryMap.MODEL_4}).
+     */
+    private getModel4VideoIndex(address: number): number {
+        return (address - TRS80_MODEL_4_SCREEN_BEGIN) ^ ((this.getVideoBank() ^ 1) << 10);
     }
 
     /**
