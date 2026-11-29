@@ -23,7 +23,7 @@ strong evidence but not proof. Facts from the web are marked as such.
 
 ## Where we are
 
-`ModelType.MODEL4` exists, but the machine is a Model III with a faster clock:
+`ModelType.MODEL4` boots TRSDOS 6 and LS-DOS 6 to their prompts, in 80×24:
 
 - The ROM is the standard (original, non-gate-array) Model 4 ROM, 14 KB,
   CRC32 `1a92d54d`. It differs from the Model III ROM mostly in
@@ -31,32 +31,34 @@ strong evidence but not proof. Facts from the web are marked as such.
   things it programs the CRTC at boot (an `OUT (C),B` / `OUT (0x89),A` loop
   near `0x340C`).
 - The clock is fixed at 4.05504 MHz and the timer at 60 Hz.
-- Port `0x84` (memory map, 80 columns, video page, inverse video, RAM banks)
-  and the CRTC ports `0x88`-`0x8B` are decoded: the CRTC's start address
-  (R12 and R13) moves what's displayed, and the other registers are stored but
-  ignored. Port `0x90` (sound) isn't decoded; writes only log "unknown port".
-  Bit 6 of port `0xEC` (FAST) is stored and read back on port `0xFF`, but
-  doesn't change the speed.
-- RAM tops out at 48 KB (`RamSize.RAM_48_KB`), video RAM is the 1 KB at
-  `0x3C00`, the keyboard is fixed at `0x3800`, and the screen is 64×16.
+- Port `0x84` is decoded: the four memory maps, 80×24, inverse video, and the
+  video page. The banking bits (4-6) are read but ignored. See section 1.
+- A Model 4 gets 64 KB by default (`getDefaultRamSize()`); `RAM_64_KB` and
+  `RAM_128_KB` exist, but nothing banks the second 64 KB.
+- Video RAM is 2 KB, and the CRTC ports `0x88`-`0x8B` are decoded: the start
+  address (R12 and R13) moves what's displayed, and the other registers are
+  stored but ignored. The web canvas, trs80-tool's `run`, and the MCP `screen`
+  tool show 80×24; the MCP `screenshot` and recording tools don't yet.
+- Port `0x90` (sound) isn't decoded; writes only log "unknown port". Bit 6 of
+  port `0xEC` (FAST) is stored and read back on port `0xFF`, but doesn't
+  change the speed.
 - The keyboard has no CTRL, CAPS, F1, F2 or F3.
+- Saved states don't record port `0x84`, so a state saved in Model 4 mode
+  restores in map 0 (section 15).
 
-Tested on 2026-10-13 with the trs80-tool MCP server:
+Tested with trs80-tool's `run` and the MCP server:
 
 - **Model III mode works.** `telanoc/model3/m3_ld53_ss_dd_40_system.hfe`
-  (LDOS 5.3.1) boots to `LDOS Ready`.
-- **Model 4 mode doesn't.** `simple/ls-dos-6.3.1-ssdd.jv3` loads its boot
-  sector at `0x4300`, which immediately does `OUT (0x84),0x86` (memory map 2,
-  80 columns, video page 1), stores that in `0x0078`, clears `0xF800`-`0xFF7F`,
-  and loads the rest of the loader starting at `0x0200`. With no map switch,
-  those writes hit ROM, and the loader ends up in its error loop (`JR $` at
-  `0x4394`) with a blank screen.
-- Every Model 4 system disk we checked writes port `0x84` on its boot track:
-  TRSDOS 6.0.0 and 6.2.1 and DOSPLUS IV write `0x86` like LS-DOS, and
-  Montezuma CP/M 2.32 writes `0x82`, `0x03` and `0x02` (maps 2 and 3).
-
-So the memory map is the first thing in the way, and nearly everything below
-only matters once that works.
+  (LDOS 5.3.1) boots to `LDOS Ready` (2026-10-13).
+- **Model 4 mode works.** `simple/trsdos-6.2-ssdd-crc-weird-version.dmk`
+  (TRSDOS 6.2.0) boots to `TRSDOS Ready`, and `simple/ls-dos-6.3-ssdd.dmk`
+  (LS-DOS 6.3) to its date prompt (2026-11-29). LS-DOS's boot sector loads at
+  `0x4300` and immediately does `OUT (0x84),0x86` (map 2, 80 columns, video
+  page 1), then clears `0xF800`-`0xFF7F` and loads the rest of the loader from
+  `0x0200`, so RAM must stay at the same addresses across the switch. `run`
+  puts the terminal's cursor where the DOS's is (section 13).
+- Not tried yet: DOSPLUS IV, which also writes `0x86`, and Montezuma CP/M
+  2.32, which writes `0x82`, `0x03` and `0x02` (maps 2 and 3).
 
 ## Model 4 disks in the regression suite
 
@@ -171,8 +173,9 @@ The four maps (HW85 pages 10-11, and Table 2-1 on page 31):
   the decode is "in Model III mode").
 - In map 2, trs80gp shows the 2 KB of video RAM split by the PAGE bit: with
   PAGE = 0, the 1 KB that map 0 shows as page 1 is at `0xF800` and page 0 is
-  at `0xFC00`; PAGE = 1 swaps them. That's the reverse of what you'd guess.
-  Verify with LS-DOS, which boots with PAGE = 1.
+  at `0xFC00`; PAGE = 1 swaps them. That's the reverse of what you'd guess,
+  but we do the same, and LS-DOS 6.3 and TRSDOS 6.2, which boot with
+  PAGE = 1, display correctly.
 - Writes to the keyboard range do nothing.
 - Banking (bits 4-6) only matters with 128 KB; with 64 KB, ignore it. On the
   original Model 4 a 128 KB upgrade needed an extra PAL (HW85 page 10;
@@ -187,28 +190,34 @@ The four maps (HW85 pages 10-11, and Table 2-1 on page 31):
   `IY+12` (MODOUT) and `IY+14` (OPREG$) (SW85 page 85; PG). The boot sector
   also stores it at `0x0078`.
 
-Implementation: today `Trs80` keeps ROM, screen and RAM in one 64 KB
-`Uint8Array` and decides by address range in `readMemory()`/`writeMemory()`.
-That needs to become separate ROM, RAM (up to 128 KB) and video RAM (2 KB)
-arrays, and a page table rebuilt on every write to `0x84` (and `0x9C` on the
-4P). Pages of 1 KB fit every boundary (`0x3800`, `0x3C00`, `0xF400`,
-`0xF800`); the printer status bytes at `0x37E8` stay a special case.
-`readMemory()` is the hottest path in the emulator, so keep the lookup cheap.
-`getMemory()`, the debugger views, `Trs80State`, `save()`/`restore()`,
-`writeMemoryBlock()` (used to inject programs), and the MCP `read_memory`,
-`write_memory` and `search_memory` tools all assume a flat 64 KB; decide
-whether they see the CPU's current view (probably) and add a way to read the
-physical RAM.
+**Done**, except banking. `readMemory()` and `writeMemory()` switch on the
+map (`MemoryMap`, from `getMemoryMap()`). ROM, RAM, and video RAM are separate:
+the ROM is in the config, video RAM is the screen's (`Trs80Screen`, 2 KB), and
+`getRamIndex()` places a CPU address in the RAM array. With 48 KB or less the
+array starts at `0x4000`; with more it starts at `0x0000`, so a 64 KB machine
+has RAM under the ROM. An address stays at the same place in RAM in every map,
+which LS-DOS needs (`Model4Memory.spec.ts`). `getVideoIndex()` places a CPU
+address in video RAM for a given map, and trs80-tool's cursor tracking uses
+it. `getMemory()`, and so the debugger views and the MCP `read_memory` and
+`search_memory` tools, show the CPU's current view; nothing yet reads physical
+RAM that the current map hides.
 
 ### 2. RAM size [boot]
 
 The Model 4 came with 16 KB (diskless, 4116 chips), 64 KB, or 128 KB (HW85
-page 11). Model 4 mode needs 64 KB. `RamSize` stops at `RAM_48_KB`, so add
-`RAM_64_KB` and `RAM_128_KB` (the enum is serialized, so append), and make
-`Config` allow them only on the Model 4. In Model III mode, 64 KB looks like a
-48 KB Model III. trs80gp fills Model 4 RAM at power-on with a pattern that
-depends on address bit 0; ours is all zeros, which is fine unless software
-depends on it.
+page 11). Model 4 mode needs 64 KB. **Done**: `RamSize` has `RAM_64_KB` and
+`RAM_128_KB`, and `getDefaultRamSize()` gives a Model 4 64 KB (and the Model I
+and III 48 KB). trs80-tool's `run`, the MCP server, and trs80-disk-webapp use
+it. Left to do:
+
+- `Config.isValid()` doesn't limit 64 and 128 KB to the Model 4.
+- The settings panel offers nothing above 48 KB, and my-trs-80 doesn't use
+  `getDefaultRamSize()`, so a Model 4 there has 48 KB and can't run its own
+  DOSes (section 14).
+- With 128 KB the upper 64 KB is allocated but unreachable, until banking.
+- trs80gp fills Model 4 RAM at power-on with a pattern that depends on
+  address bit 0; ours is all zeros, which is fine unless software depends on
+  it.
 
 ### 3. Video [boot]
 
@@ -219,16 +228,16 @@ depends on it.
   write it (HW85 pages 9, 86). The 64×16 and 80×24 timings are built in and
   selected by port `0x84` bit 2. Software only uses the start address (R12,
   R13), for hardware scrolling and to choose which 1 KB page is displayed in
-  64×16 (HW85 page 11). The display page and the CPU's page (port `0x84` bit 7)
-  are independent. The start address wraps within the 2 KB. Both the Model 4
-  ROM and the 4P boot ROM program the CRTC, so it must at least accept the
-  writes. **Done:** the start address (R12/R13) is decoded on ports
-  `0x88`-`0x8B` for the Model 4 only (the Model I and III ignore them). The
-  canvas, the text readers (`asString()`, the MCP `screen` tool, the terminal
-  screen), the screenshots, and `save()`/`restore()` all go through it, and
-  `Model4Video.spec.ts` tests it. R0-R11, R14, and R15 are stored but have no
-  effect, which matches the hardware: the MC6835 is mask-programmed with the
-  timings.
+  64×16 (HW85 page 11). The display page and the CPU's page (port `0x84` bit
+  7) are independent. The start address wraps within the 2 KB. Both the Model
+  4 ROM and the 4P boot ROM program the CRTC, so it must at least accept the
+  writes. **Done**, and 2 KB video RAM too: the start address (R12/R13) is
+  decoded on ports `0x88`-`0x8B` for the Model 4 only (the Model I and III
+  ignore them). The canvas, the text readers (`asString()`, the MCP `screen`
+  tool, the terminal screen), the screenshots, and `save()`/`restore()` all go
+  through it, and `Model4Video.spec.ts` tests it. R0-R11, R14, and R15 are
+  stored but have no effect, which matches the hardware: the MC6835 is
+  mask-programmed with the timings.
   - LS-DOS 6.3.1's boot code writes all 16 registers: R0-R11 to 80×24 timing
     values (which the mask-programmed chip ignores), and R12-R15 to 0 (web).
   - The only software we know that uses the start address is a tip on the
@@ -242,9 +251,12 @@ depends on it.
   (12.672 MHz instead of 10.1376 MHz) and character cells 10 scan lines tall
   instead of 12 (trs80gp). In 80×24, trs80gp draws the 2×3 graphics blocks as
   4, 4 and 2 scan lines, cutting off the bottom; check against a photo.
+  **80×24 is done** (`ScreenMode.TEXT_80_BY_24`), and the canvas keeps the
+  same size in every mode. Expanded characters (port `0xEC` bit 2) are decoded
+  in both modes, but 40×24 hasn't been checked.
 - **Inverse video** (port `0x84` bit 3): characters `0x80`-`0xFF` show
   `0x00`-`0x7F` inverted instead of graphics. TRSDOS 6's display codes
-  `0x10` and `0x11` control it (SW85 page 202).
+  `0x10` and `0x11` control it (SW85 page 202). **Done.**
 - **Alternate character set** (port `0xEC` bit 3) works as on the Model III,
   which we already do. The 4P's table of how it combines with bit 7 is on
   HW85 page 87.
@@ -254,18 +266,21 @@ depends on it.
   `0xC0`-`0xFF`, to differ. We need a dump of the 4P/4D character ROM. In
   Model 4 mode, `0x00`-`0x1F` are special characters shown with a `0x00` prefix
   (SW85 page 202).
-- **Screen interface**: `Trs80Screen.writeChar(index, value)` now takes an
-  index into the 2 KB video RAM, and the screen hears about mode changes
-  (columns, rows, double width, inverse, start address). Affected
-  code: `Trs80Screen.ts`, `CanvasScreen.ts` and `Trs80WebScreen.ts` in
-  trs80-emulator-web (canvas size, cell height, the authentic display's
-  geometry), `HeadlessScreen`, rendering, and recording in trs80-tool's
-  `mcp.ts` (fixed 64 columns, 16 lines, 512×384 frames), `getScreenshot()`
-  (done: screenshots are now a JSON object with the model, the modes that
-  aren't at their defaults, and the displayed characters, so they don't record
-  the start address; the old `0:` format is still read), `cls()`,
-  `positionCursor()`, `screenShows()` (all `0x3C00`-based, used for injecting
-  programs and waiting on the ROM), and the IDE's `ScreenEditor.ts`.
+- **Screen interface**: **mostly done.** `Trs80Screen.writeChar(index, value)`
+  takes an index into the 2 KB video RAM, and the screen hears about mode
+  changes (columns and rows, expanded, alternate, inverse, start address).
+  `getDisplayedChars()` returns what's on the screen in display order, and
+  the readers below go through it.
+  - Done: the canvas (`CanvasScreen.ts`),
+    trs80-tool's `run` (`TtyScreen` redraws when the mode changes), the MCP
+    `screen` tool, `asString()` and so `screenShows()`, and screenshots.
+    Screenshots are a JSON object with the model, the modes that aren't at
+    their defaults, and the displayed characters, so they don't record the
+    start address; the old `0:` format is still read.
+  - Left: the MCP `screenshot` and recording tools draw only 64×16
+    (`HeadlessScreen` in `mcp.ts`, with fixed 512×384 frames).
+    `positionCursor()`, which the program injectors use, throws on a Model 4.
+    The IDE's `ScreenEditor.ts` assumes 64×16 at `0x3C00`.
 - **Video wait states**: when the CPU touches video RAM during active display,
   the hardware holds it in WAIT so the screen doesn't show "hash" (HW85
   page 7). Port `0xEC` bit 5 enables this. It only affects timing. The two
@@ -279,8 +294,8 @@ depends on it.
 ### 4. Keyboard [boot]
 
 - In map 2 the keyboard is at `0xF400`-`0xF7FF` instead of
-  `0x3800`-`0x3BFF`. `Keyboard.readKeyboard()` takes the offset into the
-  range, so the change is in the memory map.
+  `0x3800`-`0x3BFF`. **Done**, in the memory map: `Keyboard.readKeyboard()`
+  takes the offset into the range.
 - The Model 4 has 70 keys. Row 7 (address bit 7, `0x3880`) holds, from bit 0:
   left Shift, right Shift, CTRL, CAPS, F1, F2, F3 (this matches trs80gp, and
   the 4P boot ROM's key codes `0x82`-`0x88` on HW85 page 73 are in the same
@@ -423,37 +438,54 @@ loads `COM/DVR` on request, and its interrupts share `0xE0` (bits 4-6). A
   believe it tokenizes programs differently from Level II, so
   `decodeBasicProgram()` probably can't read Model 4 `/BAS` files. Check with
   a disk from the suite.
+- trs80-tool's `run` puts the terminal's cursor on the emulated one
+  (`cursor.ts`). In map 0 it reads the ROM's pointer at `0x4020`, as on the
+  Model III. In maps 2 and 3 it follows TRSDOS 6's `*DO` device: the DCB at
+  `0x0210` points to the `$DO` driver, whose data holds the cursor address
+  (PG pages 13, 14, and 25). PG doesn't say where the DCBs are; `0x0210` is
+  where TRSDOS 6.2 and LS-DOS 6.3 put `*DO`, after `*KI` at `0x0208`. With a
+  filter on `*DO`, another DOS, or map 1, there's no cursor. PG asks programs
+  to use the `@VDCTL` SVC instead, which we can't call from outside.
 - `xray.ts` and other ModelType switches in trs80-tool and the web apps need
   checking once the variants exist; with `assertNever()` the compiler will
   find most of them.
 
 ### 14. User interface
 
-- Config: the variant, 64/128 KB RAM, and possibly the original board's
-  wait-state revision, in `SettingsPanel.ts`, my-trs-80's `FileInfoTab.ts`
-  and `RetroStoreTab.ts` (RetroStore's only Model 4 kind is `MODEL_4P`),
-  and the MCP `boot` tool (`model: 4` plus a variant).
+- Config: the variant, 64/128 KB RAM (the settings panel stops at 48 KB, and
+  my-trs-80 should default a Model 4 to 64 KB with `getDefaultRamSize()`), and
+  possibly the original board's wait-state revision, in `SettingsPanel.ts`,
+  my-trs-80's `FileInfoTab.ts` and `RetroStoreTab.ts` (RetroStore's only Model
+  4 kind is `MODEL_4P`), and the MCP `boot` tool (`model: 4` plus a variant;
+  it already gives a Model 4 64 KB).
 - Bezel: the 4P and the green-screen gate-array and 4D look different.
 - The MCP server's instructions and the tool site's "mcp" section and change
   log (`site/index.html`) need updating as tools change.
 
 ### 15. Saving state
 
-`Trs80State` must add the port `0x84` value (and `0x9C`), the 128 KB RAM,
-the 2 KB video RAM, the CPU speed, and the sound bit. (The screen's saved state
-now has the CRTC address and registers, and a copy of the video RAM.)
-Saved states from before the change must still restore.
+`Trs80State` has the RAM at whatever size it is, so 64 and 128 KB are saved,
+and the port `0xEC` image. The screen's saved state has the 2 KB video RAM,
+the modes, and the CRTC address and registers. It still lacks the port `0x84`
+value (`model4Config` in `Trs80`; there's a TODO in `save()`), so a state
+saved in Model 4 mode restores in map 0, with the screen still in 80×24. Add
+it, then `0x9C`, the CPU speed, and the sound bit as those arrive. Saved
+states from before the change must still restore.
 
 ## Suggested order
 
 1. Memory map 0-3 with 64 KB, 2 KB video RAM, the keyboard in map 2, the
    CRTC start address, and an 80×24 headless screen. Goal: LS-DOS 6.3.1 and
    TRSDOS 6.2.1 (`simple/trs80gp/`) reach their prompts, `DIR` works, and
-   DOSPLUS IV and Montezuma CP/M boot.
+   DOSPLUS IV and Montezuma CP/M boot. **Mostly done**: TRSDOS 6.2.0 and
+   LS-DOS 6.3 reach their prompts. Left: try the other disks, save port
+   `0x84`, and 64 KB in my-trs-80.
 2. CPU speed and the RTC rate. Goal: the DOS `TIME` keeps pace with emulated
    seconds in both `SYSTEM (SLOW)` and `SYSTEM (FAST)`, and Model III software
    on a Model 4 runs at 2 MHz.
 3. The web screen: 80×24, 40×24 and 32×16, inverse video, CRTC scrolling.
+   80×24, inverse video, and the start address are done; check 40×24 and
+   32×16.
 4. Keyboard extras (CTRL, CAPS, F1-F3) and sound.
 5. 128 KB banking. Goal: an LS-DOS `MEMDISK` in banks 1 and 2 survives
    heavy use, and a 128 KB CP/M (CP/M 3, if we find one) boots.
