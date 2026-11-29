@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_SIZE} from "trs80-base";
 import {CassettePlayer} from "./CassettePlayer.js";
-import {Config, ModelType} from "./Config.js";
+import {CGChip, Config, ModelType} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {Trs80} from "./Trs80.js";
@@ -161,21 +161,36 @@ describe("screenshot decoding", () => {
     });
 });
 
+/**
+ * Parse a screenshot's JSON.
+ */
+function parse(screenshot: string): Record<string, unknown> {
+    return JSON.parse(screenshot) as Record<string, unknown>;
+}
+
 describe("Model I screenshots", () => {
     const model1 = Config.makeDefault().edit().withModelType(ModelType.MODEL1).build();
 
-    it("converts the Level II ROM's capitals and the high graphics", () => {
+    it("keeps the screen codes and the model", () => {
         const screen = makeScreen([[0x00, 1], [0x08, 1], [0x1F, 1], [0x20, 1], [0x41, 1], [0x7F, 1],
             [0x80, 1], [0xBF, 1], [0xC0, 1], [0xFF, 1]]);
         const decoded = displayScreenshot(makeScreenshot(screen, false, model1));
-        expect(chars(decoded).slice(0, 10)).to.eql([0x40, 0x48, 0x5F, 0x20, 0x41, 0x7F, 0x80, 0xBF, 0x80, 0xBF]);
+        expect(decoded.getConfig().modelType).to.equal(ModelType.MODEL1);
+        expect(chars(decoded)).to.eql(screen);
     });
-    it("leaves a Model III screen alone", () => {
-        const screen = makeScreen([[0x00, 1], [0xC0, 1]]);
-        expect(chars(displayScreenshot(makeScreenshot(screen)))).to.eql(screen);
+    it("records the lower case character generator, which is not the Model I's stock one", () => {
+        const screenshot = makeScreenshot(makeScreen([]), false, model1);
+        expect(parse(screenshot).characterGenerator).to.equal("lowerCase");
+        expect(displayScreenshot(screenshot).getConfig().cgChip).to.equal(CGChip.LOWER_CASE);
+    });
+    it("leaves out the original character generator", () => {
+        const original = model1.edit().withCGChip(CGChip.ORIGINAL).build();
+        const screenshot = makeScreenshot(makeScreen([]), false, original);
+        expect(parse(screenshot).characterGenerator).to.equal(undefined);
+        expect(displayScreenshot(screenshot).getConfig().cgChip).to.equal(CGChip.ORIGINAL);
     });
     it("keeps the expanded mode flag", () => {
-        const decoded = displayScreenshot(makeScreenshot(makeScreen([[0x01, 3]]), true, model1));
+        const decoded = displayScreenshot(makeScreenshot(makeScreen([[0x41, 3]]), true, model1));
         expect(decoded.isExpandedCharacters()).to.equal(true);
         expect(chars(decoded).slice(0, 3)).to.eql([0x41, 0x41, 0x41]);
     });
@@ -187,16 +202,16 @@ describe("Model I screenshots", () => {
     });
 });
 
-describe("screenshot versions", () => {
-    it("writes version 0 for a plain 64x16 screen", () => {
-        const screenshot = makeScreenshot(makeScreen([[65, 3]]));
-        expect(screenshot.startsWith("0:")).to.equal(true);
-        expect(atob(screenshot.substring(2)).charCodeAt(0)).to.equal(0);
+describe("screenshot format", () => {
+    it("writes only the model and characters for a plain Model III screen", () => {
+        const json = parse(makeScreenshot(makeScreen([[65, 3]])));
+        expect(Object.keys(json)).to.eql(["model", "chars"]);
+        expect(json.model).to.equal("3");
     });
-    it("writes version 0 for an expanded 64x16 screen", () => {
-        const screenshot = makeScreenshot(makeScreen([[65, 3]]), true);
-        expect(screenshot.startsWith("0:")).to.equal(true);
-        expect(atob(screenshot.substring(2)).charCodeAt(0)).to.equal(1);
+    it("records expanded mode", () => {
+        const json = parse(makeScreenshot(makeScreen([[65, 3]]), true));
+        expect(Object.keys(json)).to.eql(["model", "expanded", "chars"]);
+        expect(json.expanded).to.equal(true);
     });
     it("round trips an 80x24 Model 4 screen", () => {
         const {screen} = makeMachine(model4Config);
@@ -208,9 +223,12 @@ describe("screenshot versions", () => {
         }
         screen.setScreenMode(ScreenMode.TEXT_80_BY_24);
         const screenshot = screen.getScreenshot();
-        expect(screenshot.startsWith("1:")).to.equal(true);
+        expect(parse(screenshot).model).to.equal("4");
+        expect(parse(screenshot).mode).to.equal("80x24");
 
-        const decoded = displayScreenshot(screenshot, model4Config);
+        // Shown on a Model III screen, as the thumbnails are.
+        const decoded = displayScreenshot(screenshot);
+        expect(decoded.getConfig().modelType).to.equal(ModelType.MODEL4);
         expect(decoded.getScreenMode()).to.equal(ScreenMode.TEXT_80_BY_24);
         expect(chars(decoded)).to.eql(expected);
         expect(decoded.isExpandedCharacters()).to.equal(false);
@@ -222,23 +240,13 @@ describe("screenshot versions", () => {
         screen.writeChar(0, 0xC1);
         screen.setInverseVideo(true);
         const screenshot = screen.getScreenshot();
-        expect(screenshot.startsWith("1:")).to.equal(true);
+        expect(parse(screenshot).inverse).to.equal(true);
 
-        const decoded = displayScreenshot(screenshot, model4Config);
+        const decoded = displayScreenshot(screenshot);
         expect(decoded.getInverseVideo()).to.equal(true);
         expect(decoded.isAlternateCharacters()).to.equal(false);
         expect(decoded.getScreenMode()).to.equal(ScreenMode.TEXT_64_BY_16);
         expect(chars(decoded)[0]).to.equal(0xC1);
-    });
-    it("writes version 0 when inverse video and alternate characters change nothing", () => {
-        const {screen} = makeMachine(model4Config);
-        screen.writeChar(0, 0x41);
-        screen.writeChar(1, 0x81);
-        screen.setAlternateCharacters(true);
-        expect(screen.getScreenshot().startsWith("0:")).to.equal(true);
-        screen.writeChar(1, 0x41);
-        screen.setInverseVideo(true);
-        expect(screen.getScreenshot().startsWith("0:")).to.equal(true);
     });
     it("round trips alternate characters and expanded mode", () => {
         const {screen} = makeMachine(model4Config);
@@ -246,12 +254,21 @@ describe("screenshot versions", () => {
         screen.setAlternateCharacters(true);
         screen.setExpandedCharacters(true);
         const screenshot = screen.getScreenshot();
-        expect(screenshot.startsWith("1:")).to.equal(true);
+        expect(parse(screenshot).alternate).to.equal(true);
 
-        const decoded = displayScreenshot(screenshot, model4Config);
+        const decoded = displayScreenshot(screenshot);
         expect(decoded.isAlternateCharacters()).to.equal(true);
         expect(decoded.isExpandedCharacters()).to.equal(true);
         expect(decoded.getInverseVideo()).to.equal(false);
+    });
+    it("shows an old screenshot as a Model III, even on a screen that showed a Model 4 one", () => {
+        const {screen} = makeMachine(model4Config);
+        screen.setScreenMode(ScreenMode.TEXT_80_BY_24);
+        const decoded = displayScreenshot(screen.getScreenshot());
+        decoded.displayScreenshot("0:" + btoa(String.fromCharCode(0, 65)));
+        expect(decoded.getConfig().modelType).to.equal(ModelType.MODEL3);
+        expect(decoded.getScreenMode()).to.equal(ScreenMode.TEXT_64_BY_16);
+        expect(chars(decoded)).to.eql(makeScreen([[65, 1]]));
     });
     it("captures what's displayed when the start address is not zero", () => {
         const {trs80, screen} = makeMachine(model4Config);
@@ -263,7 +280,7 @@ describe("screenshot versions", () => {
         trs80.writePort(0x89, 4);
         const screenshot = screen.getScreenshot();
 
-        const decoded = displayScreenshot(screenshot, model4Config);
+        const decoded = displayScreenshot(screenshot);
         expect(chars(decoded)).to.eql(new Array<number>(1024).fill(66));
         // The start address is back at 0, so the characters are at the start of video memory.
         expect(decoded.readChar(0)).to.equal(66);
@@ -277,7 +294,41 @@ describe("screenshot versions", () => {
         screen.displayScreenshot(screenshot);
         expect(chars(screen)).to.eql(makeScreen([[65, 1]]));
     });
-    it("throws on an unknown version", () => {
-        expect(() => displayScreenshot("2:" + btoa(String.fromCharCode(0, 65)))).to.throw();
+});
+
+describe("invalid screenshots", () => {
+    const encoded = btoa(String.fromCharCode(65));
+
+    it("throws on an unknown format", () => {
+        expect(() => displayScreenshot("1:" + btoa(String.fromCharCode(0, 0, 65)))).to.throw();
+    });
+    it("throws on bad JSON", () => {
+        expect(() => displayScreenshot("{model")).to.throw();
+    });
+    it("throws on a missing or unknown model", () => {
+        expect(() => displayScreenshot(JSON.stringify({chars: encoded}))).to.throw();
+        expect(() => displayScreenshot(JSON.stringify({model: "2", chars: encoded}))).to.throw();
+        expect(() => displayScreenshot(JSON.stringify({model: 3, chars: encoded}))).to.throw();
+    });
+    it("accepts the model as the command line does", () => {
+        expect(displayScreenshot(JSON.stringify({model: "III", chars: encoded})).getConfig().modelType)
+            .to.equal(ModelType.MODEL3);
+    });
+    it("throws on missing characters", () => {
+        expect(() => displayScreenshot(JSON.stringify({model: "3"}))).to.throw();
+    });
+    it("throws on a bad field", () => {
+        expect(() => displayScreenshot(JSON.stringify({model: "3", mode: "40x24", chars: encoded}))).to.throw();
+        expect(() => displayScreenshot(JSON.stringify({model: "3", expanded: "yes", chars: encoded}))).to.throw();
+        expect(() => displayScreenshot(JSON.stringify({model: "1", characterGenerator: "katakana", chars: encoded}))).to.throw();
+    });
+    it("throws on a combination the model doesn't have", () => {
+        expect(() => displayScreenshot(JSON.stringify({model: "3", mode: "80x24", chars: encoded}))).to.throw();
+        expect(() => displayScreenshot(JSON.stringify({model: "3", characterGenerator: "original", chars: encoded}))).to.throw();
+    });
+    it("ignores unknown fields", () => {
+        const decoded = displayScreenshot(JSON.stringify({model: "3", future: 1, chars: encoded}));
+        expect(chars(decoded)[0]).to.equal(65);
     });
 });
+

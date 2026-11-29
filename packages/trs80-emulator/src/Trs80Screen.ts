@@ -1,5 +1,6 @@
 import {CGChip, Config, Configurable, ModelType} from "./Config.js";
 import {assertNever, word} from "z80-base";
+import {modelTypeFromString, modelTypeToNumber} from "./ModelType.js";
 
 // How much memory in the video system.
 const MODEL_1_AND_3_VIDEO_MEMORY_SIZE = 1024;
@@ -87,37 +88,130 @@ function getScreenModeSize(screenMode: ScreenMode): number {
     return width*height;
 }
 
-// Flag bits in a version-1 screenshot.
-const SCREENSHOT_FLAG_EXPANDED = 1;
-const SCREENSHOT_FLAG_INVERSE_VIDEO = 2;
-const SCREENSHOT_FLAG_ALTERNATE = 4;
+/**
+ * The character generator that a model came with, which a screenshot leaves out.
+ */
+function getStockCgChip(modelType: ModelType): CGChip {
+    switch (modelType) {
+        case ModelType.MODEL1:
+            return CGChip.ORIGINAL;
+
+        case ModelType.MODEL3:
+        case ModelType.MODEL4:
+            return CGChip.LOWER_CASE;
+
+        default:
+            assertNever(modelType);
+    }
+}
 
 /**
- * Convert a screen mode to the byte stored in a version-1 screenshot.
+ * The name of a character generator in a screenshot.
  */
-function screenModeToByte(screenMode: ScreenMode): number {
+function cgChipToScreenshotString(cgChip: CGChip): string {
+    switch (cgChip) {
+        case CGChip.ORIGINAL:
+            return "original";
+
+        case CGChip.LOWER_CASE:
+            return "lowerCase";
+
+        default:
+            assertNever(cgChip);
+    }
+}
+
+/**
+ * Parse the name of a character generator from a screenshot. Throws on an unknown name.
+ */
+function screenshotStringToCgChip(name: string): CGChip {
+    switch (name) {
+        case "original":
+            return CGChip.ORIGINAL;
+
+        case "lowerCase":
+            return CGChip.LOWER_CASE;
+
+        default:
+            throw new Error("Invalid screenshot character generator " + name);
+    }
+}
+
+/**
+ * The name of a screen mode in a screenshot.
+ */
+function screenModeToScreenshotString(screenMode: ScreenMode): string {
     switch (screenMode) {
         case ScreenMode.TEXT_64_BY_16:
-            return 0;
+            return "64x16";
+
         case ScreenMode.TEXT_80_BY_24:
-            return 1;
+            return "80x24";
+
         default:
             assertNever(screenMode);
     }
 }
 
 /**
- * Convert a byte from a version-1 screenshot to a screen mode. Throws on an unknown value.
+ * Parse the name of a screen mode from a screenshot. Throws on an unknown name.
  */
-function byteToScreenMode(value: number): ScreenMode {
-    switch (value) {
-        case 0:
+function screenshotStringToScreenMode(name: string): ScreenMode {
+    switch (name) {
+        case "64x16":
             return ScreenMode.TEXT_64_BY_16;
-        case 1:
+
+        case "80x24":
             return ScreenMode.TEXT_80_BY_24;
+
         default:
-            throw new Error("Invalid screenshot screen mode " + value);
+            throw new Error("Invalid screenshot screen mode " + name);
     }
+}
+
+/**
+ * A screenshot as JSON. Only the model and the characters are always there. The other fields
+ * are left out when they have their default value, which is the stock character generator
+ * for the model, 64x16, and false.
+ */
+interface ScreenshotJson {
+    // The model's number as a string ("1", "3", or "4"), as the command line's --model takes.
+    model: string;
+    // See cgChipToScreenshotString().
+    characterGenerator?: string;
+    // See screenModeToScreenshotString().
+    mode?: string;
+    expanded?: boolean;
+    alternate?: boolean;
+    inverse?: boolean;
+    // Base-64 encoding of the run-length-encoded displayed characters (see encodeRunLengths()).
+    chars: string;
+}
+
+/**
+ * Get an optional boolean field from a parsed screenshot, defaulting to false. Throws if it's
+ * there but isn't a boolean.
+ */
+function getScreenshotBoolean(json: Record<string, unknown>, name: string): boolean {
+    const value = json[name];
+    if (value === undefined) {
+        return false;
+    }
+    if (typeof value !== "boolean") {
+        throw new Error(`Invalid screenshot ${name} value ${value}`);
+    }
+    return value;
+}
+
+/**
+ * Get an optional string field from a parsed screenshot. Throws if it's there but isn't a string.
+ */
+function getScreenshotString(json: Record<string, unknown>, name: string): string | undefined {
+    const value = json[name];
+    if (value !== undefined && typeof value !== "string") {
+        throw new Error(`Invalid screenshot ${name} value ${value}`);
+    }
+    return value;
 }
 
 /**
@@ -390,80 +484,113 @@ export class Trs80Screen implements Configurable {
 
     /**
      * Fill the screen with the screenshot, which was made by {@link getScreenshot}. Sets the
-     * screen mode, the expanded, inverse video, and alternate character modes, and the
-     * display start address (to 0), then writes the characters.
+     * config's model and character generator, the screen mode, the expanded, inverse video,
+     * and alternate character modes, and the display start address (to 0), then writes the
+     * characters. An empty string is a blank screen.
+     *
+     * Also reads the original format, version 0, which is "0:" and a base-64 encoding of one
+     * byte that's 1 if the characters are expanded and 0 otherwise, then the run-length-encoded
+     * characters. These were always drawn on a Model III, with Model I screen codes converted
+     * to the ones that look the same there, so they're shown on a Model III.
+     *
+     * @throws Error if the screenshot is in neither format, or a field is invalid.
      */
     public displayScreenshot(screenshot: string): void {
+        let modelType = ModelType.MODEL3;
+        let cgChip = CGChip.LOWER_CASE;
         let screenMode = ScreenMode.TEXT_64_BY_16;
         let expanded = false;
         let inverseVideo = false;
         let alternate = false;
-        // Index into the decoded string where the run-length-encoded data starts, or
-        // undefined for a blank screen.
-        let dataStart: number | undefined = undefined;
-        let s = "";
+        // The run-length-encoded characters, as a binary string.
+        let runs = "";
 
-        if (screenshot !== "") {
-            let headerSize: number;
-            if (screenshot.startsWith("0:")) {
-                headerSize = 1;
-            } else if (screenshot.startsWith("1:")) {
-                headerSize = 2;
-            } else {
-                throw new Error("Invalid screenshot version number");
+        if (screenshot.startsWith("{")) {
+            const json: unknown = JSON.parse(screenshot);
+            if (typeof json !== "object" || json === null || Array.isArray(json)) {
+                throw new Error("Screenshot is not a JSON object");
             }
+            const fields = json as Record<string, unknown>;
 
-            // Decode screenshot.
-            s = atob(screenshot.substring(2));
-            if (s.length < headerSize) {
+            const modelName = getScreenshotString(fields, "model");
+            const parsedModelType = modelName === undefined ? undefined : modelTypeFromString(modelName);
+            if (parsedModelType === undefined) {
+                throw new Error("Invalid screenshot model " + modelName);
+            }
+            modelType = parsedModelType;
+
+            const cgChipName = getScreenshotString(fields, "characterGenerator");
+            cgChip = cgChipName === undefined ? getStockCgChip(modelType) : screenshotStringToCgChip(cgChipName);
+
+            const modeName = getScreenshotString(fields, "mode");
+            screenMode = modeName === undefined ? ScreenMode.TEXT_64_BY_16 : screenshotStringToScreenMode(modeName);
+
+            expanded = getScreenshotBoolean(fields, "expanded");
+            alternate = getScreenshotBoolean(fields, "alternate");
+            inverseVideo = getScreenshotBoolean(fields, "inverse");
+
+            const chars = getScreenshotString(fields, "chars");
+            if (chars === undefined) {
+                throw new Error("Screenshot has no characters");
+            }
+            runs = atob(chars);
+        } else if (screenshot.startsWith("0:")) {
+            const s = atob(screenshot.substring(2));
+            if (s.length === 0) {
                 throw new Error("Screenshot string is empty");
             }
-
-            if (headerSize === 1) {
-                // Version 0: 64x16, with only the expanded flag.
-                expanded = s.charCodeAt(0) === 1;
-            } else {
-                screenMode = byteToScreenMode(s.charCodeAt(0));
-                const flags = s.charCodeAt(1);
-                expanded = (flags & SCREENSHOT_FLAG_EXPANDED) !== 0;
-                inverseVideo = (flags & SCREENSHOT_FLAG_INVERSE_VIDEO) !== 0;
-                alternate = (flags & SCREENSHOT_FLAG_ALTERNATE) !== 0;
-            }
-            dataStart = headerSize;
+            expanded = s.charCodeAt(0) === 1;
+            runs = s.substring(1);
+        } else if (screenshot !== "") {
+            throw new Error("Invalid screenshot format");
         }
 
+        const config = this.config.edit().withModelType(modelType).withCGChip(cgChip).build();
+        if (!config.isValid()) {
+            throw new Error("Invalid screenshot character generator for the model");
+        }
+        if (screenMode === ScreenMode.TEXT_80_BY_24 && modelType !== ModelType.MODEL4) {
+            throw new Error("Screenshot is 80x24 but not from a Model 4");
+        }
+
+        // Set the config first, since for a Model I or III it puts the screen back in 64x16.
+        this.setConfig(config);
         this.setScreenMode(screenMode);
         this.setExpandedCharacters(expanded);
         this.setInverseVideo(inverseVideo);
         this.setAlternateCharacters(alternate);
         this.resetDisplayStart();
+        this.writeRunLengths(runs, getScreenModeSize(screenMode));
+    }
 
-        const size = getScreenModeSize(screenMode);
-
-        // Until October 2026 the encoder could corrupt the run-length encoding, so some
-        // saved screenshots decode to the wrong length.
-        // Rather than throw, show what we can: drop anything past the end of the screen
-        // and pad a short one with spaces.
+    /**
+     * Write run-length-encoded characters (see {@link encodeRunLengths}) to the start of video
+     * memory. Until October 2026 the encoder could corrupt the run-length encoding, so some
+     * saved screenshots decode to the wrong length. Rather than throw, show what we can: drop
+     * anything past the end of the screen and pad a short one with spaces.
+     *
+     * @param runs the encoded characters, as a binary string.
+     * @param size the number of characters on the screen.
+     */
+    private writeRunLengths(runs: string, size: number): void {
         let index = 0;
-        if (dataStart !== undefined) {
-            for (let i = dataStart; i < s.length && index < size; i++) {
-                const value = s.charCodeAt(i);
-                let count = 1;
-                if (value > 32 && value < 128) {
-                    // Implicit count of 1.
-                } else {
-                    i++;
-                    if (i === s.length) {
-                        // Missing count, stop here and pad below.
-                        break;
-                    }
-                    count = s.charCodeAt(i);
+        for (let i = 0; i < runs.length && index < size; i++) {
+            const value = runs.charCodeAt(i);
+            let count = 1;
+            if (value > 32 && value < 128) {
+                // Implicit count of 1.
+            } else {
+                i++;
+                if (i === runs.length) {
+                    // Missing count, stop here and pad below.
+                    break;
                 }
+                count = runs.charCodeAt(i);
+            }
 
-                // Emit "count" values.
-                while (count-- > 0 && index < size) {
-                    this.writeChar(index++, value);
-                }
+            // Emit "count" values.
+            while (count-- > 0 && index < size) {
+                this.writeChar(index++, value);
             }
         }
 
@@ -483,59 +610,42 @@ export class Trs80Screen implements Configurable {
     }
 
     /**
-     * Get an opaque string that represents the state of the screen.
-     *
-     * There are two formats, both a version number and a colon, followed by a base-64 encoding
-     * of binary data. Version 0 is the original format, still written whenever it can describe
-     * the screen (64x16, with inverse video and alternate characters either off or not
-     * affecting any character on the screen), because older code reads only that. Its data is one byte that's 1 if the characters are expanded and 0
-     * otherwise, then the run-length-encoded characters (see {@link encodeRunLengths}).
-     * Version 1 has a screen mode byte (0 for 64x16, 1 for 80x24), a flags byte (bit 0 is
-     * expanded, bit 1 is inverse video, bit 2 is alternate characters), and then the
-     * run-length-encoded characters.
-     *
-     * The characters are the displayed ones, so the CRTC's start address is not recorded.
+     * Get a string that records what the screen shows, for {@link displayScreenshot}. It's a
+     * JSON object (see {@link ScreenshotJson}) with the model, the characters as displayed
+     * (so the CRTC's start address isn't recorded), and whatever modes aren't at their defaults.
      *
      * Might want to also call flashNode() in the trs80-emulator-web project.
      */
     public getScreenshot(): string {
-        let displayedChars = this.getDisplayedChars();
+        const modelType = this.config.modelType;
         const screenMode = this.getScreenMode();
-        const expanded = this.isExpandedCharacters();
-        const inverseVideo = this.getInverseVideo();
-        const alternate = this.isAlternateCharacters();
 
-        if (this.config.modelType === ModelType.MODEL1) {
-            // Screenshots are drawn later on a Model III screen, so use the codes that look the same there.
-            displayedChars = displayedChars.map(model1ScreenCodeToModel3);
+        const runs = encodeRunLengths(this.getDisplayedChars());
+        // Everything but the characters, which go last, after the short fields, for whoever
+        // reads the database.
+        const json: Omit<ScreenshotJson, "chars"> = {
+            model: modelTypeToNumber(modelType).toString(),
+        };
+        if (this.config.cgChip !== getStockCgChip(modelType)) {
+            json.characterGenerator = cgChipToScreenshotString(this.config.cgChip);
         }
-
-        // Inverse video changes how 128 to 255 look, and alternate characters how 192 to 255
-        // look, but only without inverse video, which draws them as 64 to 127.
-        const inverseVideoMatters = inverseVideo && displayedChars.some(ch => ch >= 128);
-        const alternateMatters = alternate && !inverseVideo && displayedChars.some(ch => ch >= 192);
-
-        const runs = encodeRunLengths(displayedChars);
-        const buf: number[] = [];
-        let version: number;
-        if (screenMode === ScreenMode.TEXT_64_BY_16 && !inverseVideoMatters && !alternateMatters) {
-            version = 0;
-            buf.push(expanded ? 1 : 0);
-        } else {
-            version = 1;
-            buf.push(screenModeToByte(screenMode));
-            buf.push((expanded ? SCREENSHOT_FLAG_EXPANDED : 0)
-                | (inverseVideo ? SCREENSHOT_FLAG_INVERSE_VIDEO : 0)
-                | (alternate ? SCREENSHOT_FLAG_ALTERNATE : 0));
+        if (screenMode !== ScreenMode.TEXT_64_BY_16) {
+            json.mode = screenModeToScreenshotString(screenMode);
         }
-        for (const n of runs) {
-            buf.push(n);
+        if (this.isExpandedCharacters()) {
+            json.expanded = true;
         }
+        if (this.isAlternateCharacters()) {
+            json.alternate = true;
+        }
+        if (this.getInverseVideo()) {
+            json.inverse = true;
+        }
+        const screenshot: ScreenshotJson = {
+            ...json,
+            chars: btoa(runs.map(n => String.fromCharCode(n)).join("")),
+        };
 
-        // Convert to a binary string.
-        const s = buf.map(n => String.fromCharCode(n)).join("");
-
-        // Base-64 encode and prefix with version number.
-        return version + ":" + btoa(s);
+        return JSON.stringify(screenshot);
     }
 }

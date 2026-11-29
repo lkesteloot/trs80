@@ -261,9 +261,9 @@ depends on it.
   trs80-emulator-web (canvas size, cell height, the authentic display's
   geometry), `HeadlessScreen`, rendering, and recording in trs80-tool's
   `mcp.ts` (fixed 64 columns, 16 lines, 512×384 frames), `getScreenshot()`
-  (done: format `0:` is 64×16, and format `1:` adds the mode, inverse, and
-  alternate flags; the screenshot holds the displayed characters, so it doesn't
-  record the start address), `cls()`,
+  (done: screenshots are now a JSON object with the model, the modes that
+  aren't at their defaults, and the displayed characters, so they don't record
+  the start address; the old `0:` format is still read), `cls()`,
   `positionCursor()`, `screenShows()` (all `0x3C00`-based, used for injecting
   programs and waiting on the ROM), and the IDE's `ScreenEditor.ts`.
 - **Video wait states**: when the CPU touches video RAM during active display,
