@@ -22,7 +22,7 @@
             can then work on it in the same run.</p>
             <div><pre><code>% trs80-tool disk games.dmk create ldos-5.3 : add *.bas</code></pre>
             </div>
-            <p>Most commands only read the disk; <code>add</code>, <code>kill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>,
+            <p>Most commands only read the disk; <code>add</code>, <code>import</code>, <code>kill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>,
             <code>create</code> and <code>format</code> change it. Commands that change the disk do
             so in memory, and the image is written once, after the last command: if any
             command in the chain or any line of a script fails, nothing is saved.</p>
@@ -57,6 +57,7 @@
                         <li><a href="#extract"><code>extract</code></a></li>
                         <li><a href="#list"><code>list</code></a></li>
                         <li><a href="#add"><code>add</code></a></li>
+                        <li><a href="#import"><code>import</code></a></li>
                         <li><a href="#kill"><code>kill</code></a></li>
                         <li><a href="#rename"><code>rename</code></a></li>
                         <li><a href="#attrib"><code>attrib</code></a></li>
@@ -243,16 +244,23 @@
             <code>.txt</code>, <code>.asm</code>, <code>.jcl</code>, <code>.doc</code>, <code>.hlp</code>,
             <code>.lst</code>, <code>.fix</code>, and <code>.src</code> files become CR
             (<code class="wrap">Converted line endings of notes.txt.</code>). Every other file is copied byte for
-            byte. The host names may have wildcards. Each file’s TRSDOS name is made
+            byte. The host names may have <a href="index.html#wildcards">wildcards</a>; the disk image itself is
+            never added, even when a wildcard such as <code>*.*</code> matches it. Each file’s TRSDOS name is made
             from its host name, upper-cased, with other characters dropped and the name cut to
             8 letters and a 3-letter extension, and the command says when that changed it
             (<code class="wrap">hello-world.bas will be HELLOWOR/BAS.</code>).
             Nothing is added unless every file
-            can be: a name that is already on the disk (unless you give <code>--overwrite</code>),
-            two files with the same TRSDOS name, or too little room is an error. A file that would
-            need more than four fragments of free space can’t be added yet. It prints
-            <code>Added HELLO/BAS (1,234 bytes).</code> for each file. Also called
-            <code>import</code> and <code>put</code>.</p>
+            can be: a file that can’t be read, a name that is already on the disk (unless you give
+            <code>--overwrite</code>), two files with the same TRSDOS name, or too little room is an error, which
+            suggests <code>--keep-going</code>. With <code>--keep-going</code> the files that can’t be added are
+            skipped instead, each with a warning
+            (<code class="wrap">Can’t add HUGE/DAT: not enough room: the file needs 9 granules and the disk has 3 free; skipped it.</code>),
+            and the rest are added, so that a file that doesn’t fit doesn’t stop the smaller ones after it. The command
+            then succeeds even though it skipped files, and one <a href="#undo"><code>undo</code></a> takes back the
+            whole add. A file that would
+            need more than four fragments of free space can’t be added yet. Also called
+            <code>put</code>. (To copy files from another disk image, use
+            <a href="#import"><code>import</code></a>.)</p>
             <p>On a CP/M disk the files are converted differently. A <code>.bas</code> file is text, and is copied
             as text, unless its first byte is 0xFF (tokenized MBASIC), when it’s copied as it is; the text extensions
             above, and <code>--text</code>, give CR LF line endings and a Ctrl-Z at the end; and everything else,
@@ -315,7 +323,67 @@
                         written to free space first and the old copy freed afterward, so the new copy never
                         lands on the old one’s sectors; only if it wouldn’t fit that way does it take over the
                         old copy’s space, and the command warns when that happens. As with every change, nothing
-                        is saved unless every file can be added or replaced.</td>
+                        is saved unless every file can be added or replaced (or <code>--keep-going</code> skips
+                        it).</td>
+                </tr>
+                <tr>
+                    <td><code>--keep-going</code></td>
+                    <td>Skip each file that can’t be added, with a warning, and add the rest.</td>
+                </tr>
+            </table>
+
+            <h3 id="import"><code>import</code></h3>
+            <div><pre><code>import IMAGE [PATTERN...]</code></pre>
+            </div>
+            <p>Copy files from another disk image onto the disk, such as to move the files of a NEWDOS/80 disk to
+            a new TRSDOS 1.3 disk without extracting them to your computer first. IMAGE can be anything that
+            <a href="./#extract"><code>extract</code></a> reads: a floppy image, a hard disk image, a
+            <code>.cas</code> file, or a <code>.wav</code> file. The patterns choose the files the way
+            <code>extract</code>’s names do; with none, every file is copied except the system files. A wildcard
+            never matches a system file; to copy one, give its name. A pattern that matches no file is an error, and
+            nothing is copied.</p>
+            <p>The files are copied byte for byte, with one exception: a tokenized BASIC program is converted when the two disks run different BASICs (e.g., Model III and Model 4).</p>
+            <p>A system file stays a system file, and a hidden file stays hidden. Protection levels and passwords are not
+            copied. Each copy gets the original’s date, if the disk’s DOS can represent it.</p>
+            <p>Nothing is copied unless every file can be: a problem with any file, a name that’s already on the disk
+            (unless you give <code>--overwrite</code>), or too little room is an error. With
+            <code>--keep-going</code> the files that can’t be copied are skipped instead,
+            and the rest are copied.</p>
+            <p>This converts a NEWDOS/80 disk to a TRSDOS 1.3 disk:</p>
+            <div><pre><code>trs80-tool disk new.dmk create trsdos-1.3 : import old.dmk : dir</code></pre>
+            </div>
+
+            <table class="flags">
+                <tr>
+                    <td><code>--as NAME</code></td>
+                    <td>Give the TRSDOS (or CP/M) name of the one file selected, instead of making it from its name in
+                        the image.</td>
+                </tr>
+                <tr>
+                    <td><code>--binary</code></td>
+                    <td>Copy every file byte for byte, even BASIC between Model III and Model 4 BASIC, and the programs
+                        in a <code>.cas</code> or <code>.wav</code> file.</td>
+                </tr>
+                <tr>
+                    <td><code>--system</code></td>
+                    <td>Make every copy a system file.</td>
+                </tr>
+                <tr>
+                    <td><code>--invisible</code></td>
+                    <td>Hide every copy from directory listings.
+                        On a CP/M disk this and <code>--system</code> both set the SYS attribute.</td>
+                </tr>
+                <tr>
+                    <td><code>--date YYYY-MM-DD</code></td>
+                    <td>Record this date on the copies instead of the files’ own. It’s an error on a CP/M disk.</td>
+                </tr>
+                <tr>
+                    <td><code>--overwrite</code></td>
+                    <td>Replace the files that are already on the disk.</td>
+                </tr>
+                <tr>
+                    <td><code>--keep-going</code></td>
+                    <td>Skip each file that can’t be copied, with a warning, and copy the rest.</td>
                 </tr>
             </table>
 
@@ -325,14 +393,8 @@
             <p>Remove files from the disk, freeing the space they used. The names may have wildcards,
             as in <code>dir</code>; every name must match a file, or nothing is removed.
             A wildcard never matches a system file; to remove one, give its name.
-            <code>BOOT/SYS</code> and <code>DIR/SYS</code> can’t be removed at all. It prints
-            <code>Removed HELLO/BAS.</code> for each file. Also called <code>rm</code>,
+            <code>BOOT/SYS</code> and <code>DIR/SYS</code> can’t be removed at all. Also called <code>rm</code>,
             <code>del</code>, <code>delete</code>, and <code>remove</code>.</p>
-            <p>The directory entry is changed the way the disk’s own DOS’s KILL changes it. TRSDOS 1.3 and
-            TRSDOS 2.x zero the whole entry; the others only mark it free and leave the rest, so that
-            their UNKILL or an undelete utility can bring the file back (until its space is reused). A CP/M
-            disk’s entries are only marked free, as CP/M’s own ERA does, and its names are shown
-            as <code>HELLO.TXT</code>.</p>
 
             <h3 id="rename"><code>rename</code></h3>
             <div><pre><code>rename OLDNAME NEWNAME</code></pre>
@@ -340,10 +402,8 @@
             <p>Rename a file on the disk. Both names are single TRSDOS names, with no wildcards, and
             either <code>/</code> or <code>.</code> may come before the extension. The new name
             must not belong to another file. System files can be renamed, but
-            <code>BOOT/SYS</code> and <code>DIR/SYS</code> can’t be. Only the name changes, not the file’s contents, dates or attributes.
-            It prints <code class="wrap">Renamed HELLO/BAS to GREET/BAS.</code> Also called <code>mv</code>,
-            <code>ren</code>, and <code>move</code>. On a CP/M disk the names are CP/M names
-            (<code>HELLO.TXT</code>), and the file’s attributes are kept.</p>
+            <code>BOOT/SYS</code> and <code>DIR/SYS</code> can’t be. Also called <code>mv</code>,
+            <code>ren</code>, and <code>move</code>.</p>
 
             <h3 id="attrib"><code>attrib</code></h3>
             <div><pre><code>attrib PATTERN...</code></pre>
@@ -351,7 +411,6 @@
             <p>Change the attributes of files, or with no attribute options show them. The patterns
             may have wildcards, as in <code>dir</code>; every pattern must match a file, or nothing
             is changed. A wildcard never matches a system file; to change one, give its name.
-            It prints <code class="wrap">Changed HELLO/BAS: invisible, protection READ.</code> for each file.
             Also called <code>attr</code>.</p>
 
             <table class="flags">
@@ -419,8 +478,7 @@
             stores it, whether the master password is <code>PASSWORD</code> (the usual one), blank,
             or something else (shown as its hash, since the password itself isn’t stored), and the
             AUTO command, which is the command the DOS runs when it boots. The options each change one
-            field and leave the others alone. It prints what changed, such as <code class="wrap">Name is now GAMES. AUTO
-            command is now BASIC RUN"MENU".</code></p>
+            field and leave the others alone.</p>
 
             <table class="flags">
                 <tr>
@@ -633,9 +691,7 @@ partition --delete [N|NAME] [--force]</code></pre>
             <p>Fix the damage that <code>check</code> finds, where it can be fixed without guessing, in
             the GAT, the HIT and the directory only: granules that a file uses and the GAT says are free
             are marked used, HIT bytes that aren’t the hash of the file’s name are set to it, and
-            extended directory entries that no file reaches are deleted. It prints what it changed,
-            then the damage it can’t fix (files that share granules, extents past the end of the disk,
-            damaged files), and says whether the disk is now safe to write. It works on a disk that
+            extended directory entries that no file reaches are deleted. It works on a disk that
             is damaged but otherwise sound, which is the only kind of write that such a disk allows, so
             <code>repair : add FILE</code> works. It refuses a disk that can’t be written for another
             reason, such as an uncertain layout, even with <code>--force</code>. It also refuses, even
