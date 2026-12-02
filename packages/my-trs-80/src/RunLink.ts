@@ -20,6 +20,22 @@ interface RunnableFile {
 }
 
 /**
+ * Options for {@link runFromUrl}.
+ */
+export interface RunFromUrlOptions {
+    /** Approximate size in bytes, if known, for progress and the large-file warning. */
+    approximateSize?: number | undefined;
+    /** Analytics event name, like "run_link" or "archive_run". */
+    eventName: string;
+}
+
+/** How long a load must take before we show its progress, in milliseconds. */
+const PROGRESS_DIALOG_DELAY_MS = 500;
+
+/** Size above which we ask the visitor before loading, in bytes. */
+const LARGE_FILE_BYTES = 10_000_000;
+
+/**
  * Fetch the program at the URL, pick the runnable files out of it, and run one (asking the
  * visitor if there are several). Errors are reported to the visitor. Does not touch the page's
  * URL fragment or the running file.
@@ -36,9 +52,66 @@ export function runLink(context: Context, url: string, modelArg: string | undefi
     const modelType = modelFromArg ?? context.trs80.getConfig().modelType;
     const basicLevel = levelArg === "1" ? BasicLevel.LEVEL1 : BasicLevel.LEVEL2;
 
-    runLinkAsync(context, url, modelType, basicLevel).catch(error => {
-        reportError("Couldn't run the program.", error);
+    runFromUrl(context, url, modelType, basicLevel, {eventName: "run_link"});
+}
+
+/**
+ * Fetch the program at the URL, pick the runnable files out of it, and run one (asking the
+ * visitor if there are several). Errors are reported to the visitor. Does not touch the page's
+ * URL fragment or the running file.
+ *
+ * @param context the app's context.
+ * @param url the address to fetch, used exactly as given.
+ * @param modelType the model to run on.
+ * @param basicLevel the Basic level to run with.
+ * @param options the size hint and the analytics event name.
+ */
+export function runFromUrl(context: Context, url: string, modelType: ModelType,
+                           basicLevel: BasicLevel, options: RunFromUrlOptions): void {
+
+    const start = () => {
+        runLinkAsync(context, url, modelType, basicLevel, options).catch(error => {
+            reportError("Couldn't run the program.", error);
+        });
+    };
+
+    const size = options.approximateSize;
+    if (size !== undefined && size > LARGE_FILE_BYTES) {
+        confirmLargeFile(size, start);
+    } else {
+        start();
+    }
+}
+
+/**
+ * Ask the visitor whether to load a large program. Calls onLoad only if they choose Load.
+ */
+function confirmLargeFile(size: number, onLoad: () => void): void {
+    const content = document.createElement("div");
+
+    const message = document.createElement("div");
+    message.classList.add("run-link-picker-intro");
+    message.innerText = `This program is about ${Math.round(size / 1_000_000)} MB and may take a while to load.`;
+    content.append(message);
+
+    const buttons = document.createElement("div");
+    buttons.classList.add("run-link-picker-list");
+    content.append(buttons);
+
+    const dialog = new DialogBox("Large Program", content, "run-link-picker");
+
+    const loadButton = document.createElement("button");
+    loadButton.innerText = "Load";
+    loadButton.addEventListener("click", () => {
+        dialog.close();
+        onLoad();
     });
+    buttons.append(loadButton);
+
+    const cancelButton = document.createElement("button");
+    cancelButton.innerText = "Cancel";
+    cancelButton.addEventListener("click", () => dialog.close());
+    buttons.append(cancelButton);
 }
 
 /**
@@ -84,11 +157,19 @@ function httpErrorMessage(response: Response): string {
 /**
  * Fetch the URL, showing progress in a dialog box. Returns the bytes, or undefined after reporting
  * an error.
+ *
+ * @param url the address to fetch.
+ * @param approximateSize the approximate size in bytes, if known, to show in the progress.
  */
-async function fetchWithProgress(url: string): Promise<Uint8Array | undefined> {
+async function fetchWithProgress(url: string, approximateSize: number | undefined): Promise<Uint8Array | undefined> {
     const content = document.createElement("div");
     content.innerText = "Loading…";
-    const dialog = new DialogBox("Loading Program", content);
+    // Most programs load in a fraction of a second, so only show progress if it's taking a while,
+    // rather than flashing a dialog box.
+    let dialog: DialogBox | undefined = undefined;
+    const dialogTimer = window.setTimeout(() => {
+        dialog = new DialogBox("Loading Program", content);
+    }, PROGRESS_DIALOG_DELAY_MS);
 
     try {
         let response: Response;
@@ -120,7 +201,14 @@ async function fetchWithProgress(url: string): Promise<Uint8Array | undefined> {
                 }
                 chunks.push(result.value);
                 length += result.value.length;
-                content.innerText = `Loaded ${Math.ceil(length / 1024)} KB`;
+                const loadedKb = Math.ceil(length / 1024);
+                if (approximateSize === undefined) {
+                    content.innerText = `Loaded ${loadedKb} KB`;
+                } else {
+                    // The estimate can be slightly low, so never show a count above it.
+                    const totalKb = Math.max(loadedKb, Math.ceil(approximateSize / 1024));
+                    content.innerText = `Loaded ${loadedKb} KB of about ${totalKb} KB`;
+                }
             }
         } catch (e) {
             reportError("Couldn't fetch the program.", e);
@@ -135,7 +223,9 @@ async function fetchWithProgress(url: string): Promise<Uint8Array | undefined> {
         }
         return bytes;
     } finally {
-        dialog.close();
+        window.clearTimeout(dialogTimer);
+        // TypeScript can't see the timer's assignment, so it thinks this is still undefined.
+        (dialog as DialogBox | undefined)?.close();
     }
 }
 
@@ -191,17 +281,17 @@ function decodeIfRunnable(path: string, binary: Uint8Array): RunnableFile | unde
 }
 
 /**
- * Do the work of {@link runLink}.
+ * Do the work of {@link runFromUrl}.
  */
 async function runLinkAsync(context: Context, url: string, modelType: ModelType,
-                            basicLevel: BasicLevel): Promise<void> {
+                            basicLevel: BasicLevel, options: RunFromUrlOptions): Promise<void> {
 
     if (!isHttpUrl(url)) {
         reportError("This link isn't valid.", url);
         return;
     }
 
-    const bytes = await fetchWithProgress(url);
+    const bytes = await fetchWithProgress(url, options.approximateSize);
     if (bytes === undefined) {
         return;
     }
@@ -246,7 +336,7 @@ async function runLinkAsync(context: Context, url: string, modelType: ModelType,
     const run = (runnable: RunnableFile): void => {
         context.runTrs80File(runnable.trs80File, modelType, basicLevel);
         context.panelManager.close();
-        logEvent(context.analytics, "run_link", {
+        logEvent(context.analytics, options.eventName, {
             "value": runnable.path,
             "host": host,
         });
