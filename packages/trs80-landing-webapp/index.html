@@ -2,6 +2,12 @@
 <html lang="en">
 
 <head>
+    <script>
+      // Run links (#!url=...) point at the site's root; the emulator is in /library/.
+      if (location.hash.startsWith("#!")) {
+          location.replace("/library/" + location.hash);
+      }
+    </script>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-PRCQT25RPV"></script>
     <script>

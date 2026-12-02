@@ -455,6 +455,40 @@ button i {
     padding: 20px;
 }
 
+.dialog-box-frame.run-link-picker {
+    max-width: 90vw;
+    max-height: 90vh;
+}
+
+.run-link-picker .run-link-picker-intro {
+    margin-bottom: 10px;
+}
+
+.run-link-picker .run-link-picker-list {
+    max-height: 50vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.run-link-picker .run-link-picker-list button {
+    text-align: left;
+    justify-content: flex-start;
+    padding: 4px 13px;
+    min-height: var(--button-height);
+    font-size: 13px;
+    cursor: pointer;
+    border: 1px solid var(--background-highlights);
+    border-radius: 4px;
+    background-color: var(--background-highlights);
+    color: var(--foreground);
+}
+
+.run-link-picker .run-link-picker-list button:hover {
+    color: var(--accent-color);
+}
+
 /* ----------------------------------------------------------------------------------------------------- */
 
 .page-tabs-container {

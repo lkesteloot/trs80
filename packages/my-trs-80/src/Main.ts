@@ -23,6 +23,7 @@ import {makeGoogleSignInButton, makeIcon, makeIconButton, makeTextButton, report
 import {PanelManager} from "./PanelManager";
 import {LibraryPanel} from "./LibraryPanel";
 import {Context} from "./Context";
+import {runLink} from "./RunLink";
 import {Library} from "./Library";
 import {File, FileBuilder} from "./File";
 import {DialogBox} from "./DialogBox";
@@ -86,6 +87,9 @@ export function main() {
     const args = Context.parseFragment(window.location.hash);
     const runFileId = args.get("runFile")?.[0];
     const userId = args.get("user")?.[0];
+    const runLinkUrl = args.get("url")?.[0];
+    const runLinkModel = args.get("model")?.[0];
+    const runLinkLevel = args.get("level")?.[0];
 
     const body = document.querySelector("body") as HTMLElement;
     body.classList.add("signed-out");
@@ -260,6 +264,11 @@ export function main() {
     reboot();
 
     const context = new Context(firebaseAnalytics, library, trs80, cassettePlayer, db, panelManager);
+
+    // A Run link (#!url=...) runs a program fetched from elsewhere.
+    if (runLinkUrl !== undefined && runFileId === undefined) {
+        runLink(context, runLinkUrl, runLinkModel, runLinkLevel);
+    }
 
     const screenshotButton = controlPanel.addScreenshotButton(() => {
         if (context.runningFile !== undefined) {

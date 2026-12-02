@@ -1,5 +1,5 @@
 import {Analytics, logEvent} from "firebase/analytics";
-import {Trs80} from "trs80-emulator";
+import {BasicLevel, ModelType, Trs80} from "trs80-emulator";
 import {PanelManager} from "./PanelManager";
 import {Library, LibraryModifyEvent, LibraryRemoveEvent} from "./Library";
 import {File} from "./File";
@@ -78,22 +78,31 @@ export class Context {
                 "guest": isGuest,
             });
 
-            // Configure the emulator.
-            this.trs80.setConfig(this.trs80.getConfig().edit()
-                .withModelType(file.modelType)
-                .withBasicLevel(file.basicLevel)
-                .build());
+            this.runTrs80File(trs80File, file.modelType, file.basicLevel);
+        }
+    }
 
-            if (trs80File.className === "Cassette") {
-                // Mount the cassette, skip to the second file, if any, in case it's a data
-                // file that the first file (program) will need.
-                this.cassettePlayer.setCasFile(trs80File, 1);
+    /**
+     * Configure the emulator with the given model and Basic level, then run the file. Cassettes
+     * are mounted in the player (skipped to the second file) and their first file is run. Unlike
+     * {@link runProgram}, this doesn't set the running file, so it doesn't change the URL fragment.
+     */
+    public runTrs80File(trs80File: Trs80File, modelType: ModelType, basicLevel: BasicLevel): void {
+        // Configure the emulator.
+        this.trs80.setConfig(this.trs80.getConfig().edit()
+            .withModelType(modelType)
+            .withBasicLevel(basicLevel)
+            .build());
 
-                // Run the first file.
-                this.trs80.runTrs80File(trs80File.files[0].file);
-            } else {
-                this.trs80.runTrs80File(trs80File);
-            }
+        if (trs80File.className === "Cassette") {
+            // Mount the cassette, skip to the second file, if any, in case it's a data
+            // file that the first file (program) will need.
+            this.cassettePlayer.setCasFile(trs80File, 1);
+
+            // Run the first file.
+            this.trs80.runTrs80File(trs80File.files[0].file);
+        } else {
+            this.trs80.runTrs80File(trs80File);
         }
     }
 
@@ -164,6 +173,7 @@ export class Context {
 
     /**
      * Returns a map of variables in the fragment. Every value array will have at least one element.
+     * Values are URL-decoded; a value that can't be decoded is logged and skipped.
      */
     public static parseFragment(fragment: string): Map<string,string[]> {
         const args = new Map<string,string[]>();
@@ -178,7 +188,13 @@ export class Context {
                     console.error(`Fragment part "${part}" is malformed.`);
                 } else {
                     const key = subparts[0];
-                    const value = subparts[1];
+                    let value: string;
+                    try {
+                        value = decodeURIComponent(subparts[1]);
+                    } catch (e) {
+                        console.error(`Fragment part "${part}" has a malformed value.`);
+                        continue;
+                    }
                     let values = args.get(key);
                     if (values === undefined) {
                         values = [];
