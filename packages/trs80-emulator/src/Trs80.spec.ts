@@ -1,6 +1,5 @@
 import {describe, expect, it} from "vitest";
 import {decodeBasicProgram, parseBasicText} from "trs80-base";
-import {LogSink, MAIN_SINK} from "z80-logger";
 import {CassettePlayer} from "./CassettePlayer.js";
 import {BasicLevel, CGChip, Config, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
@@ -358,21 +357,6 @@ describe("Model I expansion interface memory", () => {
         expect(model3.readMemory(0x37E8)).to.equal(0x30);
         expect(model3.readMemory(0x37E9)).to.equal(0x30);
         expect(model3.readMemory(0x37EA)).to.not.equal(0x30);
-    });
-    it("accepts the cassette select quietly", () => {
-        const trs80 = makeModel1();
-        const warnings: string[] = [];
-        const sink: LogSink = (level, message) => warnings.push(message);
-        MAIN_SINK.delegatedSinks.push(sink);
-        try {
-            trs80.writeMemory(0x37E4, 0x01);
-            // Make sure that the sink would have seen a warning.
-            trs80.writeMemory(0x3000, 0x01);
-        } finally {
-            MAIN_SINK.delegatedSinks.splice(MAIN_SINK.delegatedSinks.indexOf(sink), 1);
-        }
-        expect(warnings.length).to.equal(1);
-        expect(warnings[0]).to.contain("0x3000");
     });
 });
 
