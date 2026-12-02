@@ -44,6 +44,20 @@
       "port": 5193
     },
     {
+      "name": "trs80-cassette-webapp",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "start",
+        "-w",
+        "packages/trs80-cassette-webapp",
+        "--",
+        "--port",
+        "5195",
+        "--strictPort"
+      ],
+      "port": 5195
+    },
+    {
       "name": "site",
       "runtimeExecutable": "python3",
       "runtimeArgs": [

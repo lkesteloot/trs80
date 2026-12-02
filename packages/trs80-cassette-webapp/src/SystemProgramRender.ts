@@ -2,7 +2,9 @@ import jss from './Jss'
 import {toHexByte, toHexWord, word} from "z80-base";
 import {Highlightable} from "./Highlighter";
 import {CanvasScreen} from "trs80-emulator-web";
-import {SystemProgram, TRS80_SCREEN_BEGIN, TRS80_SCREEN_END, disasmForTrs80, disasmForTrs80Program} from "trs80-base";
+import {
+    SystemProgram, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_END, disasmForTrs80, disasmForTrs80Program,
+} from "trs80-base";
 import {ProgramAnnotation} from "trs80-base";
 
 /**
@@ -136,13 +138,16 @@ export function toDiv(systemProgram: SystemProgram, out: HTMLElement): [Highligh
         add(line, text, classes.hex);
 
         // Write explanation.
-        if (chunk.loadAddress >= TRS80_SCREEN_BEGIN && chunk.loadAddress + chunk.data.length <= TRS80_SCREEN_END) {
+        if (chunk.loadAddress >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN &&
+            chunk.loadAddress + chunk.data.length <= TRS80_MODEL_1_AND_3_SCREEN_END) {
             add(line, "Screen", classes.opcodes);
             if (!wroteToScreen) {
                 add(line, " (see screenshot below)", classes.error);
             }
+            // writeChar() takes an index into video memory, not a CPU address.
+            const videoIndex = chunk.loadAddress - TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
             for (let i = 0; i < length; i++) {
-                screen.writeChar(chunk.loadAddress + i, chunk.data[i]);
+                screen.writeChar(videoIndex + i, chunk.data[i]);
             }
             wroteToScreen = true;
         } else if (chunk.loadAddress === 0x4210) {

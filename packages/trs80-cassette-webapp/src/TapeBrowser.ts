@@ -29,7 +29,6 @@ import {
     decodeSystemProgram,
     Level1Program,
     SystemProgram,
-    TRS80_SCREEN_BEGIN,
     TRS80_MODEL_1_AND_3_SCREEN_SIZE,
     Trs80File
 } from "trs80-base";
@@ -735,7 +734,7 @@ export class TapeBrowser {
 
         const screen = new CanvasScreen();
         for (let i = 0; i < screenshot.length; i++) {
-            screen.writeChar(TRS80_SCREEN_BEGIN + i, screenshot[i]);
+            screen.writeChar(i, screenshot[i]);
         }
         screenDiv.append(screen.getNode());
 
