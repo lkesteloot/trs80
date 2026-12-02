@@ -1,7 +1,7 @@
 import {toHexByte, toHexWord} from "z80-base";
 import {PageTab} from "./PageTab";
 import {
-    SystemProgram, TRS80_SCREEN_BEGIN, TRS80_SCREEN_END
+    SystemProgram, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_END
 } from "trs80-base";
 import {clearElement} from "teamten-ts-utils";
 import {CanvasScreen} from "trs80-emulator-web";
@@ -83,13 +83,16 @@ export class SystemProgramTab extends PageTab {
             add(line, text, "system-program-hex");
 
             // Write explanation.
-            if (chunk.loadAddress >= TRS80_SCREEN_BEGIN && chunk.loadAddress + chunk.data.length <= TRS80_SCREEN_END) {
+            if (chunk.loadAddress >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN &&
+                chunk.loadAddress + chunk.data.length <= TRS80_MODEL_1_AND_3_SCREEN_END) {
                 add(line, "Screen", "system-program-explanation");
                 if (!wroteToScreen) {
                     add(line, " (see screenshot above)", "system-program-highlight");
                 }
+                // writeChar() takes an index into video memory, not a CPU address.
+                const videoIndex = chunk.loadAddress - TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
                 for (let i = 0; i < length; i++) {
-                    screen.writeChar(chunk.loadAddress + i, chunk.data[i]);
+                    screen.writeChar(videoIndex + i, chunk.data[i]);
                 }
                 wroteToScreen = true;
             } else if (chunk.loadAddress === 0x4210) {
