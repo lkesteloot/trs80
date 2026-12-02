@@ -18,6 +18,7 @@ import {
     FloppyDisk,
     isFloppy,
     Level1Program,
+    Level1Type,
     SystemProgram,
     TRS80_SCREEN_BEGIN,
     TRS80_SCREEN_END,
@@ -43,6 +44,9 @@ const M3_UART_SED_IRQ_MASK = 0x10;
 const M3_UART_RECEIVE_IRQ_MASK = 0x20;
 const M3_UART_ERROR_IRQ_MASK = 0x40;
 const CASSETTE_IRQ_MASKS = M3_CASSETTE_RISE_IRQ_MASK | M3_CASSETTE_FALL_IRQ_MASK;
+
+// Where Level 1 Basic keeps the address just past the end of the program text.
+const LEVEL1_PROGRAM_END_ADDRESS = 0x406C;
 
 // NMIs
 const RESET_NMI_MASK = 0x20;
@@ -1620,7 +1624,53 @@ export class Trs80 implements Hal, Machine, Configurable {
         });
     }
 
+    /**
+     * Load a Level 1 program into memory and run it: Basic programs with RUN, machine
+     * language ones by jumping to them.
+     */
     public runLevel1Program(level1Program: Level1Program): void {
+        const level1Type = level1Program.guessLevel1Type();
+        switch (level1Type) {
+            case Level1Type.BASIC:
+                this.runLevel1BasicProgram(level1Program);
+                break;
+
+            case Level1Type.SYSTEM:
+            case Level1Type.UNKNOWN:
+                this.runLevel1SystemProgram(level1Program);
+                break;
+
+            default:
+                assertNever(level1Type);
+        }
+    }
+
+    /**
+     * Load a Level 1 Basic program into memory the way CLOAD does, then type RUN.
+     */
+    private runLevel1BasicProgram(level1Program: Level1Program): void {
+        this.reset();
+
+        // Level 1 asks no startup questions, so just wait for its prompt. Clear the screen first,
+        // or the prompt from before the reset would count, and the ROM's startup would then
+        // erase the program.
+        this.cls();
+        this.whenScreenShows("READY", 10, () => {
+            this.writeMemoryBlock(level1Program.startAddress, level1Program.getData());
+
+            // CLOAD (0x0EE9 in the ROM) stores the tape's end address, which is exclusive,
+            // as the end of the program text.
+            this.writeMemory(LEVEL1_PROGRAM_END_ADDRESS, lo(level1Program.endAddress));
+            this.writeMemory(LEVEL1_PROGRAM_END_ADDRESS + 1, hi(level1Program.endAddress));
+
+            this.keyboard.simulateKeyboardText("RUN\n");
+        });
+    }
+
+    /**
+     * Load a Level 1 machine language program into memory and jump to it, as SYSTEM does.
+     */
+    private runLevel1SystemProgram(level1Program: Level1Program): void {
         this.reset();
         this.eventScheduler.add(undefined, this.tStateCount + this.clockHz*0.1, () => {
             this.cls();
