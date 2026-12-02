@@ -1,5 +1,5 @@
 import {adjustColor, CSS_PREFIX, rgbToCss} from "./Utils.js";
-import {BasicLevel, CGChip, Config, Configurable, DisplayType, InkColor, ModelType, Phosphor, PrinterModel, RamSize} from "trs80-emulator";
+import {BasicLevel, CGChip, Config, Configurable, DisplayType, InkColor, ModelType, Phosphor, PrinterModel, RamSize, getRamSizes} from "trs80-emulator";
 import {Trs80} from "trs80-emulator";
 import { inkColorToRgb } from "./WebPrinter.js";
 
@@ -10,6 +10,7 @@ const gShownCssClass = gCssPrefix + "-shown";
 const gAcceptButtonCssClass = gCssPrefix + "-accept";
 const gRebootButtonCssClass = gCssPrefix + "-reboot";
 const gOptionsClass = gCssPrefix + "-options";
+const gFlashCssClass = gCssPrefix + "-flash";
 const gButtonsClass = gCssPrefix + "-buttons";
 const gColorButtonClass = gCssPrefix + "-color-button";
 const gDarkColorButtonClass = gCssPrefix + "-dark-color-button";
@@ -68,6 +69,7 @@ const GLOBAL_CSS = `
 .${gPanelCssClass} .${gOptionsClass} {
     display: flex;
     justify-content: center;
+    gap: 10px;
 }
 
 .${gPanelCssClass} input[type=radio] {
@@ -80,12 +82,27 @@ const GLOBAL_CSS = `
     flex-basis: 0;
     text-align: center;
     padding: 4px 16px;
-    margin-left: 10px;
     border-radius: 3px;
     background-color: #44443A;
     white-space: nowrap;
     user-select: none;
     cursor: pointer;
+}
+
+/* The display: block above would otherwise override the hidden attribute. */
+.${gPanelCssClass} input[type=radio] + label[hidden] {
+    display: none;
+}
+
+/* Briefly ring an option that changed on its own because of what the user clicked. */
+.${gPanelCssClass} input[type=radio] + label.${gFlashCssClass} {
+    animation: ${gFlashCssClass} 0.8s ease-out;
+}
+
+/* The dark gap keeps the ring apart from a selected button, which is the same light gray. */
+@keyframes ${gFlashCssClass} {
+    from { box-shadow: 0 0 0 2px #282828, 0 0 0 4px #ccc; }
+    to { box-shadow: 0 0 0 2px transparent, 0 0 0 4px transparent; }
 }
 
 .${gPanelCssClass} input[type=radio] + label.${gColorButtonClass} {
@@ -111,10 +128,6 @@ const GLOBAL_CSS = `
 
 .${gPanelCssClass} input[type=radio]:checked + label.${gColorButtonClass}.${gDarkColorButtonClass} {
     color: #ccc;
-}
-
-.${gPanelCssClass} input[type=radio] + label:first-of-type {
-    margin-left: 0;
 }
 
 .${gPanelCssClass} input[type=radio]:enabled + label:hover {
@@ -214,6 +227,12 @@ interface OptionBlock<T> {
      * Return a modified config, given that this option was selected by the user.
      */
     updateConfig: (value: T, config: Config) => Config;
+    /**
+     * Whether to show this option at all for this config. It's for options that can't apply
+     * whatever else the user changes (like RAM sizes the model never had), which are hidden
+     * rather than grayed out.
+     */
+    isAvailable?: (value: T, config: Config) => boolean;
     options: Option[];
 }
 
@@ -222,11 +241,13 @@ interface OptionBlock<T> {
  */
 class DisplayedOption<T> {
     public readonly input: HTMLInputElement;
+    public readonly label: HTMLLabelElement;
     public readonly block: OptionBlock<T>;
     public readonly option: Option;
 
-    constructor(input: HTMLInputElement, block: OptionBlock<T>, option: Option) {
+    constructor(input: HTMLInputElement, label: HTMLLabelElement, block: OptionBlock<T>, option: Option) {
         this.input = input;
+        this.label = label;
         this.block = block;
         this.option = option;
     }
@@ -244,6 +265,7 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
             if (modelType !== ModelType.MODEL1) {
                 // The Model III and 4 only had the lower case character generator. Set it so that
                 // these models are always selectable, whatever the Model I was set to.
+                // (withModelType() likewise moves the RAM to a size the new model had.)
                 builder.withCGChip(CGChip.LOWER_CASE);
             }
             return builder.build();
@@ -301,6 +323,7 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
         title: "RAM",
         isChecked: (ramSize: RamSize, config: Config) => ramSize === config.ramSize,
         updateConfig: (ramSize: RamSize, config: Config) => config.edit().withRamSize(ramSize).build(),
+        isAvailable: (ramSize: RamSize, config: Config) => getRamSizes(config.modelType).includes(ramSize),
         options: [
             {
                 label: "4 kB",
@@ -317,6 +340,14 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
             {
                 label: "48 kB",
                 value: RamSize.RAM_48_KB,
+            },
+            {
+                label: "64 kB",
+                value: RamSize.RAM_64_KB,
+            },
+            {
+                label: "128 kB",
+                value: RamSize.RAM_128_KB,
             },
         ]
     },
@@ -567,7 +598,7 @@ export class SettingsPanel {
                 }
                 optionsDiv.appendChild(label);
 
-                const displayedOption = new DisplayedOption(input, block, option);
+                const displayedOption = new DisplayedOption(input, label, block, option);
                 input.addEventListener("change", () => this.optionChanged(displayedOption));
                 this.displayedOptions.push(displayedOption);
             }
@@ -686,19 +717,53 @@ export class SettingsPanel {
     private optionChanged(changedOption: DisplayedOption<any>): void {
         const config = changedOption.block.updateConfig(changedOption.option.value, this.getConfig());
 
+        // Note which option is checked in each block, to see which blocks change on their own.
+        const oldChecked = new Map<OptionBlock<any>, DisplayedOption<any>>();
+        for (const displayedOption of this.displayedOptions) {
+            if (displayedOption.input.checked) {
+                oldChecked.set(displayedOption.block, displayedOption);
+            }
+        }
+
         for (const displayedOption of this.displayedOptions) {
             displayedOption.input.checked = displayedOption.block.isChecked(displayedOption.option.value, config);
+        }
+
+        // Flash the new choice in every other block that moved, so the user sees it.
+        for (const displayedOption of this.displayedOptions) {
+            if (displayedOption.input.checked &&
+                displayedOption.block !== changedOption.block &&
+                oldChecked.get(displayedOption.block) !== displayedOption) {
+
+                SettingsPanel.flash(displayedOption.label);
+            }
         }
 
         this.updateEnabledOptions();
     }
 
     /**
-     * Update which options are enabled based on the current selection.
+     * Briefly ring the label, restarting the animation if it's already running.
+     */
+    private static flash(label: HTMLLabelElement): void {
+        label.classList.remove(gFlashCssClass);
+        // Force a reflow so that adding the class again restarts the animation.
+        void label.offsetWidth;
+        label.classList.add(gFlashCssClass);
+        label.addEventListener("animationend", () => label.classList.remove(gFlashCssClass), {once: true});
+    }
+
+    /**
+     * Update which options are enabled and shown based on the current selection.
      */
     private updateEnabledOptions(): void {
         const config = this.getConfig();
         for (const displayedOption of this.displayedOptions) {
+            const isAvailable = displayedOption.block.isAvailable;
+            const hidden = isAvailable !== undefined && !isAvailable(displayedOption.option.value, config);
+            displayedOption.input.hidden = hidden;
+            displayedOption.label.hidden = hidden;
+
             const enabled = displayedOption.block.updateConfig(displayedOption.option.value, config).isValid();
             displayedOption.input.disabled = !enabled;
         }

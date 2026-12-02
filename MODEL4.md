@@ -131,10 +131,12 @@ An emulator can see only these differences: the opcode wait states (section 5),
 how video RAM access waits for the CRTC (section 3), the WD1773 (section 7),
 the built-in sound (section 8), and possibly the ROM (section 11).
 
-Suggest a config value for the variant (`MODEL4`, `MODEL4_GA`, `MODEL4P`,
-`MODEL4D`), or a separate variant enum next to `ModelType`, since much of the
-code only cares about "Model 4 family". `ModelType` is serialized, so only add
-values.
+Decided: the 4P and 4D become `ModelType.MODEL4P` and `MODEL4D`, five models
+in all, as trs80gp has. The gate array isn't a choice: software can only tell
+it apart by timing, and our timing already matches it. `ModelType` is
+serialized (my-trs-80's database stores it as a number), so append the values.
+Screenshots store the model as a string, so they'd write "4P" and "4D", which
+`modelTypeFromString()` would need to accept.
 
 ## Checklist
 
@@ -203,15 +205,18 @@ RAM that the current map hides.
 ### 2. RAM size [boot]
 
 The Model 4 came with 16 KB (diskless, 4116 chips), 64 KB, or 128 KB (HW85
-page 11). Model 4 mode needs 64 KB. **Done**: `RamSize` has `RAM_64_KB` and
-`RAM_128_KB`, and `getDefaultRamSize()` gives a Model 4 64 KB (and the Model I
-and III 48 KB). trs80-tool's `run`, the MCP server, and trs80-disk-webapp use
-it. Left to do:
+page 11). Model 4 mode needs 64 KB. **Done**: `getRamSizes()` lists the sizes
+each model allows, which are the ones it was sold with (Model I 4, 16, 32, and
+48 KB; Model III 16, 32, and 48 KB; Model 4 64 and 128 KB, leaving out the
+diskless 16 KB machine), and `Config.isValid()` enforces them.
+`getDefaultRamSize()` gives a Model 4 64 KB and the others 48 KB, and
+`ConfigBuilder.withModelType()` moves the RAM to that default when the old
+size doesn't fit the new model, so a program that switches the model (as
+my-trs-80 does when it runs a Model 4 program) never gets a 48 KB Model 4.
+`Config.deserialize()` does the same for configs saved in the browser before
+this rule. Compiled Basic needs at least 48 KB, so it runs on a 64 KB Model 4
+in the Model III memory map, which shows the CPU the same RAM. Left to do:
 
-- `Config.isValid()` doesn't limit 64 and 128 KB to the Model 4.
-- The settings panel offers nothing above 48 KB, and my-trs-80 doesn't use
-  `getDefaultRamSize()`, so a Model 4 there has 48 KB and can't run its own
-  DOSes (section 14).
 - With 128 KB the upper 64 KB is allocated but unreachable, until banking.
 - trs80gp fills Model 4 RAM at power-on with a pattern that depends on
   address bit 0; ours is all zeros, which is fine unless software depends on
@@ -450,12 +455,13 @@ loads `COM/DVR` on request, and its interrupts share `0xE0` (bits 4-6). A
 
 ### 14. User interface
 
-- Config: the variant, 64/128 KB RAM (the settings panel stops at 48 KB, and
-  my-trs-80 should default a Model 4 to 64 KB with `getDefaultRamSize()`), and
-  possibly the original board's wait-state revision, in `SettingsPanel.ts`,
+- The settings panel's RAM row shows only the selected model's sizes, and a
+  row that changes because of a click elsewhere (the RAM, or the character
+  generator) briefly rings its new choice. **Done.**
+- Config: the 4P and 4D as models, in `SettingsPanel.ts`,
   my-trs-80's `FileInfoTab.ts` and `RetroStoreTab.ts` (RetroStore's only Model
-  4 kind is `MODEL_4P`), and the MCP `boot` tool (`model: 4` plus a variant;
-  it already gives a Model 4 64 KB).
+  4 kind is `MODEL_4P`), and the MCP `boot` tool. Add them only once they
+  behave differently from the Model 4.
 - Bezel: the 4P and the green-screen gate-array and 4D look different.
 - The MCP server's instructions and the tool site's "mcp" section and change
   log (`site/index.html`) need updating as tools change.
@@ -475,8 +481,7 @@ today (the IDE keeps one in memory), so new fields need no compatibility code.
    CRTC start address, and an 80×24 headless screen. Goal: LS-DOS 6.3.1 and
    TRSDOS 6.2.1 (`simple/trs80gp/`) reach their prompts, `DIR` works, and
    DOSPLUS IV and Montezuma CP/M boot. **Mostly done**: TRSDOS 6.2.0 and
-   LS-DOS 6.3 reach their prompts. Left: try the other disks, and 64 KB in
-   my-trs-80.
+   LS-DOS 6.3 reach their prompts. Left: try the other disks.
 2. CPU speed and the RTC rate. Goal: the DOS `TIME` keeps pace with emulated
    seconds in both `SYSTEM (SLOW)` and `SYSTEM (FAST)`, and Model III software
    on a Model 4 runs at 2 MHz.

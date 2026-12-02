@@ -349,7 +349,7 @@ class Machine {
         const configBuilder = Config.makeDefault().edit()
             .withModelType(modelType)
             .withBasicLevel(basicLevel)
-            .withRamSize(getDefaultRamSize(modelType, basicLevel));
+            .withRamSize(getDefaultRamSize(modelType));
         const romSize = configBuilder.build().romSize;
         let customRom: string | undefined = undefined;
         const ramBlocks: {address: number, data: Uint8Array}[] = [];

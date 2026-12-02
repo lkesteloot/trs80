@@ -2,7 +2,6 @@ import {describe, expect, it} from "vitest";
 import {CassettePlayer} from "./CassettePlayer.js";
 import {Config, getDefaultRamSize, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
-import {BasicLevel} from "./ModelType.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {MemoryMap, Trs80} from "./Trs80.js";
 import {Trs80Screen} from "./Trs80Screen.js";
@@ -77,7 +76,7 @@ describe("Model 4 memory maps", () => {
     });
 
     it("get 64 KB by default", () => {
-        expect(getDefaultRamSize(ModelType.MODEL4, BasicLevel.LEVEL2)).to.equal(RamSize.RAM_64_KB);
-        expect(getDefaultRamSize(ModelType.MODEL3, BasicLevel.LEVEL2)).to.equal(RamSize.RAM_48_KB);
+        expect(getDefaultRamSize(ModelType.MODEL4)).to.equal(RamSize.RAM_64_KB);
+        expect(getDefaultRamSize(ModelType.MODEL3)).to.equal(RamSize.RAM_48_KB);
     });
 });

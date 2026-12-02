@@ -122,7 +122,7 @@ export const BOOT_COMMAND: DiskCommand = {
         const config = Config.makeDefault().edit()
             .withModelType(bootModelToModelType(choice.model))
             .withBasicLevel(BasicLevel.LEVEL2)
-            .withRamSize(getDefaultRamSize(bootModelToModelType(choice.model), BasicLevel.LEVEL2))
+            .withRamSize(getDefaultRamSize(bootModelToModelType(choice.model)))
             .build();
         if (!config.isValid()) {
             throw new ToolError("Can't make a Model " + choice.model + " to boot on");

@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {BasicLevel, CassettePlayer, Config, getDefaultRamSize, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen} from "trs80-emulator";
+import {CassettePlayer, Config, getDefaultRamSize, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen} from "trs80-emulator";
 import {findCursorVideoIndex} from "./cursor.js";
 
 // Port 0x84 values: the memory map in bits 0 and 1, 80x24 in bit 2, and the video page in bit 7.
@@ -19,7 +19,7 @@ const CURSOR_ADDRESS = 0xF800 + 21*80 + 43;
 function makeTrs80(modelType: ModelType): Trs80 {
     const config = Config.makeDefault().edit()
         .withModelType(modelType)
-        .withRamSize(getDefaultRamSize(modelType, BasicLevel.LEVEL2))
+        .withRamSize(getDefaultRamSize(modelType))
         .build();
     return new Trs80(config, new Trs80Screen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
 }

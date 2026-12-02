@@ -142,7 +142,7 @@ class Machine {
         const config = this.trs80.getConfig().edit()
             .withModelType(bootModelToModelType(model))
             .withBasicLevel(BasicLevel.LEVEL2)
-            .withRamSize(getDefaultRamSize(bootModelToModelType(model), BasicLevel.LEVEL2))
+            .withRamSize(getDefaultRamSize(bootModelToModelType(model)))
             .build();
         if (!config.isValid()) {
             throw new Error("Can't make a Model " + modelName(model) + " to boot on");

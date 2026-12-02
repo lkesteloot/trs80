@@ -403,7 +403,7 @@ async function main(): Promise<void> {
                 .edit()
                 .withModelType(modelType)
                 .withBasicLevel(basicLevel)
-                .withRamSize(getDefaultRamSize(modelType, basicLevel))
+                .withRamSize(getDefaultRamSize(modelType))
                 .build();
             if (!config.isValid()) {
                 // Kinda generic!

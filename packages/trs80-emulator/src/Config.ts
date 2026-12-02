@@ -39,13 +39,9 @@ export enum RamSize {
  * The RAM to give a machine when the user hasn't picked an amount: 48 KB, the most that a
  * Model I or III takes, and 64 KB on the Model 4, as every disk Model 4 had. The Model 4's
  * DOSes need it, since they run in the memory maps that put RAM at the bottom of memory.
- * Compiled Basic needs exactly 48 KB (see {@link Config.isValid}).
+ * Compiled Basic is fine with these too (see {@link Config.isValid}).
  */
-export function getDefaultRamSize(modelType: ModelType, basicLevel: BasicLevel): RamSize {
-    if (basicLevel === BasicLevel.COMPILED) {
-        return RamSize.RAM_48_KB;
-    }
-
+export function getDefaultRamSize(modelType: ModelType): RamSize {
     switch (modelType) {
         case ModelType.MODEL1:
         case ModelType.MODEL3:
@@ -53,6 +49,25 @@ export function getDefaultRamSize(modelType: ModelType, basicLevel: BasicLevel):
 
         case ModelType.MODEL4:
             return RamSize.RAM_64_KB;
+
+        default:
+            assertNever(modelType);
+    }
+}
+
+/**
+ * The RAM sizes that this model was sold with, which are the only ones that a config allows.
+ */
+export function getRamSizes(modelType: ModelType): RamSize[] {
+    switch (modelType) {
+        case ModelType.MODEL1:
+            return [RamSize.RAM_4_KB, RamSize.RAM_16_KB, RamSize.RAM_32_KB, RamSize.RAM_48_KB];
+
+        case ModelType.MODEL3:
+            return [RamSize.RAM_16_KB, RamSize.RAM_32_KB, RamSize.RAM_48_KB];
+
+        case ModelType.MODEL4:
+            return [RamSize.RAM_64_KB, RamSize.RAM_128_KB];
 
         default:
             assertNever(modelType);
@@ -211,6 +226,12 @@ export class Config {
         if (v.inkColor !== undefined) {
             builder.withInkColor(v.inkColor);
         }
+
+        // Configs saved before a model's RAM sizes were restricted (such as a Model 4 with 48 KB)
+        // would be invalid, and callers throw away invalid configs, losing the display settings
+        // with them. We apply the RAM size after the model type, so fix it up at the end.
+        builder.withValidRamSize();
+
         return builder.build();
     }
 
@@ -244,9 +265,15 @@ export class Config {
             return false;
         }
 
-        // The compiled Basic ROM puts its stack at the top of 48K, and its sample programs
-        // above 32K.
-        if (this.basicLevel === BasicLevel.COMPILED && this.ramSize !== RamSize.RAM_48_KB) {
+        // The compiled Basic ROM puts its stack at the top of 48K (0xFFFF) and its programs above
+        // 32K, so it needs at least 48K. A 64K or 128K Model 4 in its Model III memory map shows
+        // the CPU the same RAM at 0x4000-0xFFFF as a 48K Model III does.
+        if (this.basicLevel === BasicLevel.COMPILED && this.getRamSize() < 48 * 1024) {
+            return false;
+        }
+
+        // Only the RAM sizes that this model was sold with.
+        if (!getRamSizes(this.modelType).includes(this.ramSize)) {
             return false;
         }
 
@@ -379,9 +406,27 @@ export class ConfigBuilder {
             this.inkColor);
     }
 
+    /**
+     * Set the model type and its stock ROM. Also moves the RAM size to the model's default if the
+     * current one isn't valid for the new model (see {@link withValidRamSize}), so that callers
+     * that switch models don't end up with, say, a 48 KB Model 4. A size that both models share
+     * (such as 32 KB going from Model III to Model I) is kept.
+     */
     public withModelType(modelType: ModelType): this {
         this.modelType = modelType;
         this.rom = getStockRom(this.modelType, this.basicLevel);
+        this.withValidRamSize();
+        return this;
+    }
+
+    /**
+     * If the RAM size isn't one that the current model was sold with, set it to the model's
+     * default. Otherwise leave it alone.
+     */
+    public withValidRamSize(): this {
+        if (!getRamSizes(this.modelType).includes(this.ramSize)) {
+            this.ramSize = getDefaultRamSize(this.modelType);
+        }
         return this;
     }
 
