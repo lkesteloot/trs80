@@ -4,6 +4,7 @@ import {LogSink, MAIN_SINK} from "z80-logger";
 import {CassettePlayer} from "./CassettePlayer.js";
 import {BasicLevel, CGChip, Config, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
+import {getStockRom} from "./Roms.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
 import {Trs80} from "./Trs80.js";
 import {Trs80Screen} from "./Trs80Screen.js";
@@ -66,19 +67,25 @@ describe("reset", () => {
 });
 
 describe("custom ROM", () => {
-    it("survives a switch to a model with a smaller ROM", () => {
-        // A Model III custom ROM is 14K, the Model I has room for 12K.
+    it("gives way to the stock ROM on a switch to a model with a smaller ROM", () => {
+        // A Model III custom ROM is 14K, the Model I has room for 12K. Changing the model
+        // replaces the custom ROM with the new model's stock ROM.
         const model3 = Config.makeDefault().edit().withModelType(ModelType.MODEL3).build();
-        const rom = "\x3E\x01" + "\x00".repeat(model3.romSize - 3) + "\x42";
+        const rom = new Uint8Array(model3.rom.length);
+        rom.set([0x3E, 0x01]);
+        rom[rom.length - 1] = 0x42;
         const trs80 = makeMachine(model3.edit().withCustomRom(rom).build());
+        expect(trs80.readMemory(0x0000)).to.equal(0x3E);
         let configEvents = 0;
         trs80.onConfig.subscribe(() => configEvents++);
 
         trs80.setConfig(trs80.getConfig().edit().withModelType(ModelType.MODEL1).build());
         expect(trs80.getConfig().modelType).to.equal(ModelType.MODEL1);
         expect(configEvents).to.equal(1);
-        expect(trs80.readMemory(0x0000)).to.equal(0x3E);
-        expect(trs80.readMemory(0x0001)).to.equal(0x01);
+        const stockRom = getStockRom(ModelType.MODEL1, BasicLevel.LEVEL2);
+        expect(trs80.getConfig().rom.length).to.equal(12*1024);
+        expect(trs80.readMemory(0x0000)).to.equal(stockRom[0]);
+        expect(trs80.readMemory(0x0001)).to.equal(stockRom[1]);
     });
 });
 

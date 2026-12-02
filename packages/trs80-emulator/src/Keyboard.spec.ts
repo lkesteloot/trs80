@@ -1,11 +1,11 @@
 import {describe, expect, it} from "vitest";
 import {ModelType} from "./Config.js";
-import {Keyboard, TRS80_KEYBOARD_BEGIN} from "./Keyboard.js";
+import {Keyboard, TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN} from "./Keyboard.js";
 
 // Tests for the keyboard's text simulation.
 
 // Address that reads the keyboard byte holding the Shift key.
-const SHIFT_ADDRESS = TRS80_KEYBOARD_BEGIN + 0x80;
+const SHIFT_ADDRESS = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x80;
 const SHIFT_BIT = 0x01;
 
 /**
@@ -25,7 +25,7 @@ function firstKeyPress(modelType: ModelType, text: string, keyAddress: number): 
 
 describe("simulateKeyboardText", () => {
     // The "D" key is bit 4 of the first keyboard byte.
-    const D_ADDRESS = TRS80_KEYBOARD_BEGIN + 0x01;
+    const D_ADDRESS = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x01;
     const D_BIT = 0x10;
 
     it("presses Shift for capitals on the Model III", () => {
@@ -48,10 +48,10 @@ describe("simulateKeyboardText", () => {
     });
     it("leaves other characters alone on the Model I", () => {
         // "1" is bit 1 of the fifth keyboard byte, unshifted. "!" is the same key shifted.
-        const one = firstKeyPress(ModelType.MODEL1, "1", TRS80_KEYBOARD_BEGIN + 0x10);
+        const one = firstKeyPress(ModelType.MODEL1, "1", TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x10);
         expect(one.keys).to.equal(0x02);
         expect(one.shift).to.equal(false);
-        expect(firstKeyPress(ModelType.MODEL1, "!", TRS80_KEYBOARD_BEGIN + 0x10).shift).to.equal(true);
+        expect(firstKeyPress(ModelType.MODEL1, "!", TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x10).shift).to.equal(true);
     });
     it("doesn't swap keys sent to keyEvent() on the Model I", () => {
         const keyboard = new Keyboard();
@@ -64,9 +64,9 @@ describe("simulateKeyboardText", () => {
 
 describe("key timing", () => {
     // The "D" key is bit 4 of the first keyboard byte. Break is in the row at 0x3840.
-    const D_ADDRESS = TRS80_KEYBOARD_BEGIN + 0x01;
+    const D_ADDRESS = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x01;
     const D_BIT = 0x10;
-    const BREAK_ROW_ADDRESS = TRS80_KEYBOARD_BEGIN + 0x40;
+    const BREAK_ROW_ADDRESS = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x40;
 
     it("holds typed keys until a read of their row sees them", () => {
         const keyboard = new Keyboard();
