@@ -350,8 +350,9 @@ class Machine {
             .withModelType(modelType)
             .withBasicLevel(basicLevel)
             .withRamSize(getDefaultRamSize(modelType));
-        const romSize = configBuilder.build().romSize;
-        let customRom: string | undefined = undefined;
+        // The stock ROM's size is the model's ROM size.
+        const romSize = configBuilder.build().rom.length;
+        let customRom: Uint8Array | undefined = undefined;
         const ramBlocks: {address: number, data: Uint8Array}[] = [];
         if (cmdPathname !== undefined) {
             const file = decodeTrs80File(new Uint8Array(fs.readFileSync(cmdPathname)),
@@ -379,7 +380,7 @@ class Machine {
                 throw new Error(`${cmdPathname} has no data below 0x${romSize.toString(16)}, ` +
                     `so it's not a replacement ROM`);
             }
-            customRom = String.fromCharCode(...rom);
+            customRom = rom;
         }
 
         const config = configBuilder.withCustomRom(customRom).build();
