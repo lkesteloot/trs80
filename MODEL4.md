@@ -43,8 +43,6 @@ strong evidence but not proof. Facts from the web are marked as such.
   port `0xEC` (FAST) is stored and read back on port `0xFF`, but doesn't
   change the speed.
 - The keyboard has no CTRL, CAPS, F1, F2 or F3.
-- Saved states don't record port `0x84`, so a state saved in Model 4 mode
-  restores in map 0 (section 15).
 
 Tested with trs80-tool's `run` and the MCP server:
 
@@ -466,11 +464,10 @@ loads `COM/DVR` on request, and its interrupts share `0xE0` (bits 4-6). A
 
 `Trs80State` has the RAM at whatever size it is, so 64 and 128 KB are saved,
 and the port `0xEC` image. The screen's saved state has the 2 KB video RAM,
-the modes, and the CRTC address and registers. It still lacks the port `0x84`
-value (`model4Config` in `Trs80`; there's a TODO in `save()`), so a state
-saved in Model 4 mode restores in map 0, with the screen still in 80×24. Add
-it, then `0x9C`, the CPU speed, and the sound bit as those arrive. Saved
-states from before the change must still restore.
+the modes, and the CRTC address and registers. It has the port `0x84` value
+too (`model4Config`), for the memory map and video page. Add `0x9C`, the CPU
+speed, and the sound bit as those arrive. Nothing serializes a `Trs80State`
+today (the IDE keeps one in memory), so new fields need no compatibility code.
 
 ## Suggested order
 
@@ -478,8 +475,8 @@ states from before the change must still restore.
    CRTC start address, and an 80×24 headless screen. Goal: LS-DOS 6.3.1 and
    TRSDOS 6.2.1 (`simple/trs80gp/`) reach their prompts, `DIR` works, and
    DOSPLUS IV and Montezuma CP/M boot. **Mostly done**: TRSDOS 6.2.0 and
-   LS-DOS 6.3 reach their prompts. Left: try the other disks, save port
-   `0x84`, and 64 KB in my-trs-80.
+   LS-DOS 6.3 reach their prompts. Left: try the other disks, and 64 KB in
+   my-trs-80.
 2. CPU speed and the RTC rate. Goal: the DOS `TIME` keeps pace with emulated
    seconds in both `SYSTEM (SLOW)` and `SYSTEM (FAST)`, and Model III software
    on a Model 4 runs at 2 MHz.

@@ -4,7 +4,7 @@ import {Config, getDefaultRamSize, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
 import {BasicLevel} from "./ModelType.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
-import {Trs80} from "./Trs80.js";
+import {MemoryMap, Trs80} from "./Trs80.js";
 import {Trs80Screen} from "./Trs80Screen.js";
 
 // Tests for the Model 4's RAM across the memory maps that port 0x84's low two bits select.
@@ -56,6 +56,24 @@ describe("Model 4 memory maps", () => {
         trs80.writePort(0x84, MAP_ALL_RAM);
         trs80.writeMemory(0x0100, 0x56);
         expect(trs80.readMemory(0x0100)).to.equal(0xFF);
+    });
+
+    it("survive a save and restore", () => {
+        const trs80 = makeModel4(RamSize.RAM_64_KB);
+        // Map 2 with 80x24 and video page 1, as LS-DOS boots.
+        trs80.writePort(0x84, 0x86);
+        trs80.writeMemory(0x0100, 0x56);
+        trs80.writeMemory(0xF800, 0x41);
+        const state = trs80.save();
+
+        trs80.reset();
+        expect(trs80.getMemoryMap()).to.equal(MemoryMap.MODEL_III);
+
+        trs80.restore(state);
+        expect(trs80.getMemoryMap()).to.equal(MemoryMap.MODEL_4);
+        expect(trs80.readMemory(0x0100)).to.equal(0x56);
+        expect(trs80.readMemory(0xF800)).to.equal(0x41);
+        expect(trs80.save().model4Config).to.equal(0x86);
     });
 
     it("get 64 KB by default", () => {

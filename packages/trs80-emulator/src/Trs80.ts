@@ -162,6 +162,7 @@ export class Trs80State {
                 public readonly fdcState: FdcState,
                 public readonly screenState: Trs80ScreenState,
                 public readonly modeImage: number,
+                public readonly model4Config: number,
                 public readonly irqMask: number,
                 public readonly irqLatch: number,
                 public readonly nmiMask: number,
@@ -350,13 +351,13 @@ export class Trs80 implements Hal, Machine, Configurable {
     public save(): Trs80State {
         return new Trs80State(
             this.config,  // Immutable, safe to pass in.
-            // TODO add memory map and other Model 4 state.
             this.z80.save(),
             new Uint8Array(this.ram),
             this.printer.save(),
             this.fdc.save(),
             this.screen.save(),
             this.modeImage,
+            this.model4Config,
             this.irqMask,
             this.irqLatch,
             this.nmiMask,
@@ -379,6 +380,9 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.screen.restore(state.screenState);
         // Restore the interrupt and port state, which reset() cleared.
         this.modeImage = state.modeImage;
+        // Not through setModel4Config(), since the screen's state already has the modes that
+        // port 0x84 sets.
+        this.model4Config = state.model4Config;
         this.irqMask = state.irqMask;
         this.irqLatch = state.irqLatch;
         this.nmiMask = state.nmiMask;
