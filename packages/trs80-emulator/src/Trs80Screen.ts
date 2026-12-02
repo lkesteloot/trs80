@@ -603,7 +603,7 @@ export class Trs80Screen implements Configurable {
     /**
      * Make the screen show video memory from its start, clearing the CRTC's start address.
      */
-    private resetDisplayStart(): void {
+    public resetDisplayStart(): void {
         this.crtcRegisters[12] = 0;
         this.crtcRegisters[13] = 0;
         this.setDisplayOffset(0);

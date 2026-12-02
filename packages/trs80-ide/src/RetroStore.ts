@@ -1,4 +1,4 @@
-import {ProgramBuilder, TRS80_SCREEN_BEGIN, TRS80_SCREEN_END, disasmForTrs80} from "trs80-base";
+import {ProgramBuilder, TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_END, disasmForTrs80} from "trs80-base";
 import * as RetroStoreProto from "retrostore-api";
 import {AssemblyResults} from "./AssemblyResults";
 import {instructionsToText} from "z80-disasm";
@@ -114,7 +114,7 @@ export async function downloadFromRetroStore(): Promise<string | undefined> {
 
             const slice = data.slice(0, end - start);
             disasm.addChunk(slice, start);
-            if (firstChunk && !(start >= TRS80_SCREEN_BEGIN && start < TRS80_SCREEN_END)) {
+            if (firstChunk && !(start >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && start < TRS80_MODEL_1_AND_3_SCREEN_END)) {
                 disasm.addEntryPoint(start);
                 firstChunk = false;
             }

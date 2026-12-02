@@ -5,8 +5,8 @@ import {
     FdcState,
     RunningState,
     Trs80,
-    TRS80_KEYBOARD_BEGIN,
-    TRS80_KEYBOARD_END,
+    TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN,
+    TRS80_MODEL_1_AND_3_KEYBOARD_END,
     Trs80State
 } from 'trs80-emulator';
 import {
@@ -29,8 +29,8 @@ import {
     disasmForTrs80,
     HexdumpGenerator,
     ProgramAnnotation,
-    TRS80_SCREEN_BEGIN,
-    TRS80_SCREEN_END
+    TRS80_MODEL_1_AND_3_SCREEN_BEGIN,
+    TRS80_MODEL_1_AND_3_SCREEN_END
 } from 'trs80-base';
 import {saveSettings, Settings} from "./Settings";
 import {DEFAULT_SCREEN_SIZE, SCREEN_SIZES_MAP, ScreenSize} from "./ScreenSize";
@@ -227,7 +227,7 @@ export class Emulator {
             this.trs80.z80.regs.iff2 = 0;
 
             // Blank out screen to get rid of "Cass?".
-            for (let addr = TRS80_SCREEN_BEGIN; addr < TRS80_SCREEN_END; addr++) {
+            for (let addr = TRS80_MODEL_1_AND_3_SCREEN_BEGIN; addr < TRS80_MODEL_1_AND_3_SCREEN_END; addr++) {
                 this.trs80.writeMemory(addr, 0x20);
             }
 
@@ -505,8 +505,8 @@ export class Emulator {
                 lineNode.append(" (", signedNode, ")");
             }
 
-            if (value >= TRS80_SCREEN_BEGIN && value < TRS80_SCREEN_END) {
-                const offset = value - TRS80_SCREEN_BEGIN;
+            if (value >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && value < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                const offset = value - TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
                 const row = Math.floor(offset/64);
                 const col = Math.floor(offset%64);
 
@@ -515,8 +515,8 @@ export class Emulator {
                 const colNode = document.createElement("span");
                 colNode.textContent = col.toString();
 
-                if (oldValue >= TRS80_SCREEN_BEGIN && oldValue < TRS80_SCREEN_END) {
-                    const oldOffset = oldValue - TRS80_SCREEN_BEGIN;
+                if (oldValue >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && oldValue < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                    const oldOffset = oldValue - TRS80_MODEL_1_AND_3_SCREEN_BEGIN;
                     const oldRow = Math.floor(oldOffset/64);
                     const oldCol = Math.floor(oldOffset%64);
 
@@ -766,8 +766,8 @@ export class Emulator {
                     }
                 });
                 // Show screen and keyboard.
-                annotations.push(new ProgramAnnotation("Screen", TRS80_SCREEN_BEGIN, TRS80_SCREEN_END));
-                annotations.push(new ProgramAnnotation("Keyboard", TRS80_KEYBOARD_BEGIN, TRS80_KEYBOARD_END));
+                annotations.push(new ProgramAnnotation("Screen", TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_END));
+                annotations.push(new ProgramAnnotation("Keyboard", TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN, TRS80_MODEL_1_AND_3_KEYBOARD_END));
                 // Show stack if near the end of memory.
                 const sp = this.trs80.z80.regs.sp;
                 if (sp >= memSize - 1024) {
@@ -836,10 +836,10 @@ export class Emulator {
 
             // Aux info about the location itself (symbols it's relative to).
             let location = "";
-            if (value >= TRS80_SCREEN_BEGIN && value < TRS80_SCREEN_END) {
-                location = symbolWithOffset("screen", value - TRS80_SCREEN_BEGIN);
-            } else if (value >= TRS80_KEYBOARD_BEGIN && value < TRS80_KEYBOARD_END) {
-                location = symbolWithOffset("keyboard", value - TRS80_KEYBOARD_BEGIN);
+            if (value >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && value < TRS80_MODEL_1_AND_3_SCREEN_END) {
+                location = symbolWithOffset("screen", value - TRS80_MODEL_1_AND_3_SCREEN_BEGIN);
+            } else if (value >= TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN && value < TRS80_MODEL_1_AND_3_KEYBOARD_END) {
+                location = symbolWithOffset("keyboard", value - TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN);
             } else if (assemblyResults !== undefined) {
                 for (const def of assemblyResults.variableDefinitions) {
                     const symbol = def.symbol;

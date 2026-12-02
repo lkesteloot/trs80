@@ -2,7 +2,7 @@ import {EditorView} from "@codemirror/view";
 import {ChangeSpec} from "@codemirror/state";
 import {TRS80_MODEL_3_BLINK_PERIOD_MS,
     TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS, TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS, TRS80_MODEL_1_AND_3_SCREEN_SIZE} from 'trs80-base';
-import {RunningState, Trs80} from 'trs80-emulator';
+import {RunningState, ScreenMode, Trs80, Trs80ScreenState} from 'trs80-emulator';
 import {CanvasScreen, FULL_SCREEN_SELECTION, OverlayOptions, ScreenMouseEvent, ScreenMousePosition, Selection} from 'trs80-emulator-web';
 import {toHexByte} from 'z80-base';
 import {AssemblyResults} from "./AssemblyResults.js";
@@ -269,6 +269,8 @@ export class ScreenEditor {
     private readonly trs80: Trs80;
     private readonly onClose: () => void;
     private readonly mouseUnsubscribe: () => void;
+    // The screen as the program left it, to put back when the editor closes.
+    private readonly savedScreenState: Trs80ScreenState;
     private readonly raster = new Uint8Array(TRS80_MODEL_1_AND_3_SCREEN_SIZE);
     private readonly rasterBackup = new Uint8Array(TRS80_MODEL_1_AND_3_SCREEN_SIZE);
     private readonly undoStack: UndoInfo[] = [];
@@ -313,6 +315,15 @@ export class ScreenEditor {
         this.mouseUnsubscribe = screen.mouseActivity.subscribe(e => this.handleMouse(e));
 
         trs80.setRunningState(RunningState.STOPPED);
+
+        // We paint on the screen, which holds the program's video memory, so keep what's there
+        // to put back when we close. Then show plain 64x16 from the start of video memory,
+        // which is what our raster is, whatever mode the program left the screen in.
+        this.savedScreenState = screen.save();
+        screen.setScreenMode(ScreenMode.TEXT_64_BY_16);
+        screen.setExpandedCharacters(false);
+        screen.setInverseVideo(false);
+        screen.resetDisplayStart();
 
         this.controlPanelDiv1 = document.createElement("div");
         this.controlPanelDiv1.classList.add(PREFIX + "-control-panel1");
@@ -439,7 +450,7 @@ export class ScreenEditor {
      */
     private close(save: boolean): void {
         this.exitPasting();
-        this.trs80.restoreScreen(); // Take and restore screenshot instead.
+        this.screen.restore(this.savedScreenState);
         if (save) {
             this.rasterToCode();
         }
@@ -884,7 +895,7 @@ export class ScreenEditor {
      */
     private rasterToScreen() {
         for (let i = 0; i < TRS80_MODEL_1_AND_3_SCREEN_SIZE; i++) {
-            this.screen.writeChar(TRS80_SCREEN_BEGIN + i, this.raster[i]);
+            this.screen.writeChar(i, this.raster[i]);
         }
     }
 
@@ -1002,7 +1013,7 @@ export class ScreenEditor {
                         }
                         x = this.mouseDownPosition.blockX + dx;
                         y = this.mouseDownPosition.blockY + dy;
-                        position = new ScreenMousePosition(x, y);
+                        position = new ScreenMousePosition(x, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS);
                     }
                     statusText.push(this.drawLine(this.mouseDownPosition, position, value, sel));
                 }
@@ -1028,7 +1039,7 @@ export class ScreenEditor {
 
                         x = this.mouseDownPosition.blockX + dx;
                         y = this.mouseDownPosition.blockY + dy;
-                        position = new ScreenMousePosition(x, y);
+                        position = new ScreenMousePosition(x, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS);
                     }
                     statusText.push(this.drawRectangle(this.mouseDownPosition, position, value, sel));
                 }
@@ -1055,7 +1066,7 @@ export class ScreenEditor {
 
                         x = this.mouseDownPosition.blockX + dx;
                         y = this.mouseDownPosition.blockY + dy;
-                        position = new ScreenMousePosition(x, y);
+                        position = new ScreenMousePosition(x, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS);
                     }
 
                     const dx = Math.abs(position.blockX - this.mouseDownPosition.blockX);
@@ -1366,7 +1377,7 @@ export class ScreenEditor {
      */
     private setBlock(x: number, y: number, value: boolean, sel: Selection): void {
         if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS && y < TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS) {
-            this.setPosition(new ScreenMousePosition(x, y), value, sel);
+            this.setPosition(new ScreenMousePosition(x, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS), value, sel);
         }
     }
 
@@ -1409,10 +1420,10 @@ export class ScreenEditor {
 
                 const x = position.blockX;
                 const y = position.blockY;
-                if (x > sel.x1) blocks.push(new ScreenMousePosition(x - 1, y));
-                if (x < sel.x2 - 1) blocks.push(new ScreenMousePosition(x + 1, y));
-                if (y > sel.y1) blocks.push(new ScreenMousePosition(x, y - 1));
-                if (y < sel.y2 - 1) blocks.push(new ScreenMousePosition(x, y + 1));
+                if (x > sel.x1) blocks.push(new ScreenMousePosition(x - 1, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS));
+                if (x < sel.x2 - 1) blocks.push(new ScreenMousePosition(x + 1, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS));
+                if (y > sel.y1) blocks.push(new ScreenMousePosition(x, y - 1, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS));
+                if (y < sel.y2 - 1) blocks.push(new ScreenMousePosition(x, y + 1, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS));
             }
         }
     }
@@ -1422,7 +1433,7 @@ export class ScreenEditor {
      */
     private getBlock(x: number, y: number): boolean {
         if (x >= 0 && y >= 0 && x < TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS && y < TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS) {
-            return this.getPosition(new ScreenMousePosition(x, y));
+            return this.getPosition(new ScreenMousePosition(x, y, TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS));
         } else {
             return false;
         }
