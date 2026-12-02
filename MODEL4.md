@@ -55,8 +55,64 @@ Tested with trs80-tool's `run` and the MCP server:
   page 1), then clears `0xF800`-`0xFF7F` and loads the rest of the loader from
   `0x0200`, so RAM must stay at the same addresses across the switch. `run`
   puts the terminal's cursor where the DOS's is (section 13).
+- **In the browser too.** A new LS-DOS 6.3.1 system disk from the disk app
+  (`/disk`) boots in its emulator panel, in 80×24 (2026-12-01).
 - Not tried yet: DOSPLUS IV, which also writes `0x86`, and Montezuma CP/M
   2.32, which writes `0x82`, `0x03` and `0x02` (maps 2 and 3).
+
+## What's left to ship the Model 4
+
+"Ship" means offering the original Model 4 (not the 4P or 4D) in my-trs-80's
+settings and in trs80-tool, with Model 4 and Model III software both running
+the way they would on the real machine. As of 2026-12-02, in order:
+
+**Must have:**
+
+1. **CPU speed** (section 5). Port `0xEC` bit 6 must switch between 2 and
+   4 MHz, and the machine must start at 2 MHz. Today it always runs at 4 MHz,
+   so Model III software on a Model 4 (games especially) runs twice as fast
+   as on the real machine. This is the biggest piece of work left, since
+   `clockHz` is assumed constant all over.
+2. **Timer rate** (section 6). 30 Hz in slow mode, 60 Hz in fast mode, with
+   the speed switch. Otherwise the DOS clocks drift.
+3. **Running programs on a Model 4** (section 13). `runCmdProgram()`,
+   `runSystemProgram()`, and `runBasicProgram()` clear the screen with
+   `cls()`, whose `positionCursor()` throws "Not tested on the Model 4". So in
+   my-trs-80, any program in the library marked as Model 4 (other than a disk)
+   fails to run. In the Model III memory map the ROM keeps its cursor at
+   `0x4020` as on the Model III, so it likely only needs testing. Also decide
+   what my-trs-80 does with a Model 4 `/CMD` that needs TRSDOS 6: refuse it
+   with a message, or boot a DOS disk and run it from there.
+4. **Keyboard extras** (section 4). CTRL, CAPS, F1, F2, and F3 in row 7, and
+   the browser's Control key mapped to CTRL. TRSDOS 6 and its programs use
+   them. The MCP `type` tool needs a way to send control characters.
+5. **Sound** (section 8). Port `0x90` to the `SoundPlayer`. Model 4 Basic's
+   `SOUND` and many games use it.
+6. **128 KB** (sections 1 and 2). Either implement banking (port `0x84` bits
+   4-6), or take 128 kB out of the settings panel until then, since today it
+   allocates memory that nothing can reach.
+7. **A test pass on real disks.** Boot each Model 4 system disk in the suite
+   (the table below), including TRSDOS 6.2.1, LS-DOS 6.3.1, DOSPLUS IV, and
+   Montezuma CP/M; then `DIR`, run Basic and a few programs, format a disk,
+   and switch `SYSTEM (SLOW)`/`(FAST)`. Also check Model III software on a
+   Model 4 (LDOS 5.3.1, a cassette game) and that the Model I and III haven't
+   changed. A "boots to its prompt" mode in `regress.ts` would make this
+   repeatable.
+
+**Should have:**
+
+8. **MCP screenshots and recordings in 80×24** (section 3): `HeadlessScreen`
+   in `mcp.ts` only draws 64×16.
+9. **40×24 and 32×16** (section 3): decoded but never looked at.
+10. **Docs:** the MCP server's instructions, the tool site's "mcp" section,
+    and its change log (`/changelog`) should say what the Model 4 does.
+
+**Can wait:**
+
+- The bezel: the Model 4's case differs from the Model III's.
+- Video and opcode wait states (sections 3 and 5): timing only.
+- RS-232 (section 12), and the 3-second motor timeout (section 7).
+- The IDE's screen editor stays 64×16; the IDE doesn't run Model 4 programs.
 
 ## Model 4 disks in the regression suite
 
@@ -475,27 +531,15 @@ too (`model4Config`), for the memory map and video page. Add `0x9C`, the CPU
 speed, and the sound bit as those arrive. Nothing serializes a `Trs80State`
 today (the IDE keeps one in memory), so new fields need no compatibility code.
 
-## Suggested order
+## After the Model 4
 
-1. Memory map 0-3 with 64 KB, 2 KB video RAM, the keyboard in map 2, the
-   CRTC start address, and an 80×24 headless screen. Goal: LS-DOS 6.3.1 and
-   TRSDOS 6.2.1 (`simple/trs80gp/`) reach their prompts, `DIR` works, and
-   DOSPLUS IV and Montezuma CP/M boot. **Mostly done**: TRSDOS 6.2.0 and
-   LS-DOS 6.3 reach their prompts. Left: try the other disks.
-2. CPU speed and the RTC rate. Goal: the DOS `TIME` keeps pace with emulated
-   seconds in both `SYSTEM (SLOW)` and `SYSTEM (FAST)`, and Model III software
-   on a Model 4 runs at 2 MHz.
-3. The web screen: 80×24, 40×24 and 32×16, inverse video, CRTC scrolling.
-   80×24, inverse video, and the start address are done; check 40×24 and
-   32×16.
-4. Keyboard extras (CTRL, CAPS, F1-F3) and sound.
-5. 128 KB banking. Goal: an LS-DOS `MEMDISK` in banks 1 and 2 survives
-   heavy use, and a 128 KB CP/M (CP/M 3, if we find one) boots.
-6. The 4P: boot ROM, port `0x9C`, the `MODELA/III` path, no cassette, two
-   drives, its character generator.
-7. Gate-array and 4D: WD1773, the later ROM if it differs in ways that
-   matter, no wait states; then the original board's wait states for timing
-   accuracy.
+Once the Model 4 ships (see "What's left to ship the Model 4"):
+
+1. The 4P: boot ROM, port `0x9C`, the `MODELA/III` path, no cassette, two
+   drives, its character generator. It becomes `ModelType.MODEL4P`.
+2. The 4D: its character generator, and the later ROM if it differs in ways
+   that matter. It becomes `ModelType.MODEL4D`.
+3. The original board's wait states, for timing accuracy.
 
 Tests can't use the regression suite's disk images (they're private). For
 each step, add a Vitest check that doesn't need a disk (port `0x84` mapping,
