@@ -64,48 +64,228 @@ Tested with trs80-tool's `run` and the MCP server:
 
 "Ship" means offering the original Model 4 (not the 4P or 4D) in my-trs-80's
 settings and in trs80-tool, with Model 4 and Model III software both running
-the way they would on the real machine. As of 2026-12-02, in order:
+the way they would on the real machine. As of 2026-12-02, in order. Each item
+has a plan: the work, where it goes, the decisions it needs, and how to check
+it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 
 **Must have:**
 
 1. **CPU speed** (section 5). Port `0xEC` bit 6 must switch between 2 and
    4 MHz, and the machine must start at 2 MHz. Today it always runs at 4 MHz,
    so Model III software on a Model 4 (games especially) runs twice as fast
-   as on the real machine. This is the biggest piece of work left, since
-   `clockHz` is assumed constant all over.
+   as on the real machine.
+
+   Plan: keep time in fast-clock units, as trs80gp does, and charge the CPU
+   two of them per t-state in slow mode. Then `clockHz` stays 4.05504 MHz on
+   the Model 4 and everything that converts t-states to time (the
+   `EventScheduler` events, the FDC's delays and its fast-forward through
+   waits, the cassette, sound, the timer, `scheduleNextTick()`, and the MCP
+   tools' seconds) needs no change.
+
+   - `z80-emulator/src/Z80.ts`: add a public `tStateMultiplier = 1`, and have
+     `incTStateCount()` add `count*this.tStateMultiplier`. It's the only place
+     that adds t-states (the generated `Decode.ts` calls it), so nothing else
+     in the CPU changes. The FUSE tests keep the default of 1.
+   - `Trs80.ts`: add `private updateCpuSpeed()`, which sets the multiplier to
+     2 when the model is the Model 4 and `modeImage` bit 6 is 0, and to 1
+     otherwise. Call it from the port `0xEC` write, from `updateFromConfig()`
+     (a model change), and from `restore()`. `reset()` must also set
+     `modeImage` back to its power-on value (bit 6 clear), which it doesn't
+     today, so a reset returns to 2 MHz.
+   - Port `0xFF` already reads bit 6 back from `modeImage` on the Model 4.
+   - Say in the MCP server's instructions (`trs80-tool/src/mcp.ts`, the
+     string at the top) that on a Model 4 a t-state is a 4 MHz clock, so a
+     slow-mode instruction counts double.
+   - Check: a test in `Trs80.spec.ts` that runs a timing loop (a `DJNZ` that
+     counts to a known value between two timer interrupts) in each mode and
+     on the Model III. Then boot LS-DOS 6.3.1 and confirm it switches to fast
+     (its boot code writes port `0xEC`), and that `SYSTEM (SLOW)` and
+     `SYSTEM (FAST)` change the speed. In my-trs-80, a Model III cassette game
+     on a Model 4 should run at the Model III's speed.
+
 2. **Timer rate** (section 6). 30 Hz in slow mode, 60 Hz in fast mode, with
    the speed switch. Otherwise the DOS clocks drift.
+
+   Plan: in `Trs80.ts`, have `updateCpuSpeed()` (item 1) also set `timerHz`
+   to 30 or 60 on the Model 4, and drop the fixed `M4_TIMER_HZ`. The timer
+   reads `timerHz` every time it computes `timerPeriod`, so the change takes
+   effect at the next tick. Check: with the speed done, run TRSDOS 6's
+   `TIME` against `SYSTEM (SLOW)` and `(FAST)` for a minute of emulated time
+   each (the MCP `run` tool with a seconds argument), and check that it
+   advances a minute both times. A unit test can count timer interrupts in a
+   second of emulated time in each mode.
+
 3. **Running programs on a Model 4** (section 13). `runCmdProgram()`,
-   `runSystemProgram()`, and `runBasicProgram()` clear the screen with
+   `runSystemProgram()`, and `runLevel1Program()` clear the screen with
    `cls()`, whose `positionCursor()` throws "Not tested on the Model 4". So in
    my-trs-80, any program in the library marked as Model 4 (other than a disk)
-   fails to run. In the Model III memory map the ROM keeps its cursor at
-   `0x4020` as on the Model III, so it likely only needs testing. Also decide
-   what my-trs-80 does with a Model 4 `/CMD` that needs TRSDOS 6: refuse it
-   with a message, or boot a DOS disk and run it from there.
+   fails to run.
+
+   Plan, in two parts:
+
+   - **Model III programs on a Model 4.** After a reset the machine is in
+     map 0, and its ROM is the Model III's, so it keeps its cursor at
+     `0x4020` too. RAM at `0x4020` is at the same place in every map
+     (section 1), so `positionCursor()`'s two writes work as they are. Remove
+     the throw, then check in my-trs-80 that a `/CMD`, a system tape, and a
+     Basic program each run on a Model 4 and print where the cursor was put.
+     `runBasicProgram()` doesn't call `cls()`; it answers the ROM's startup
+     questions and waits for `READY`, which should already work.
+   - **Model 4 `/CMD` programs.** They need TRSDOS 6 loaded, so they can't be
+     injected after a reset (section 13). **Decide** between refusing them
+     with a message ("This program needs TRSDOS 6; run it from a disk") and
+     running them from a DOS. The second is the better experience and
+     reuses what exists: `trs80-disk` already has LS-DOS 6.3.1 as a system
+     disk template (`findSystemDiskTemplate()` and `loadSystemDiskTemplate()`
+     in `DiskTemplates.ts`, which a browser can fetch), and
+     `DiskFileOperations.ts` can add a file to it. So: copy the template,
+     add the program, mount it in drive 0, boot, wait for the `LS-DOS Ready`
+     prompt with `whenScreenShows()`, and type the file's name. The work is
+     in `runCmdProgram()` (which needs to tell a Model 4 program from a
+     Model III one: a load block below `0x3C00`, where a Model III has
+     its ROM, or the library's model field, which my-trs-80 already has), and in passing the
+     template source to the emulator. Check: a Model 4 program from
+     RetroStore (their only Model 4 kind is `MODEL_4P`) runs in my-trs-80.
+   - Not needed to ship: running Model 4 `/BAS` files (TRSDOS 6 Basic's
+     format, which we probably can't decode yet; section 13).
+
 4. **Keyboard extras** (section 4). CTRL, CAPS, F1, F2, and F3 in row 7, and
    the browser's Control key mapped to CTRL. TRSDOS 6 and its programs use
-   them. The MCP `type` tool needs a way to send control characters.
+   them.
+
+   Plan:
+
+   - `Keyboard.ts`: add right Shift (row 7, bit 1), CTRL (bit 2), CAPS (bit 3),
+     F1, F2, and F3 (bits 4-6) to `keyMap`, as `"Control"`, `"CapsLock"`,
+     `"F1"`, `"F2"`, and `"F3"`, the browser's `event.key` names. The keyboard
+     already knows the model (`setModelType()`); only press these on the
+     Model 4, since the Model III's ROM never reads them. Stop
+     `keyEvent()` from ignoring `"Control"` on the Model 4.
+   - Right Shift has no `event.key` of its own (both Shifts are `"Shift"`).
+     Leave it unmapped unless a program needs it; the 4P's boot ROM uses it,
+     which isn't in scope.
+   - `trs80-emulator-web/src/WebKeyboard.ts`: `keyDownEvent()` returns early
+     on `event.ctrlKey` so that browser shortcuts work. **Decide** how to let
+     Control through on a Model 4: always on a Mac (where the shortcuts use
+     Command), and on Windows and Linux either always (losing Ctrl-C, Ctrl-V,
+     Ctrl-T, Ctrl-W, and Ctrl-R while the emulator has focus) or never, with a
+     different key standing in for CTRL. Suggested: let Control through when
+     the emulator has focus on every platform, since TRSDOS 6 needs it, and
+     keep Command (and Ctrl-Shift, which `CanvasScreen.ts` already uses for
+     its own shortcuts) for the browser.
+   - CapsLock in a browser: a Mac sends `keydown` when the light turns on and
+     `keyup` when it turns off, rather than one per press. Turn every
+     CapsLock event into a short press and release, so that each press of the
+     key toggles the DOS's caps lock once.
+   - The MCP `key` tool calls `keyEvent()`, so once `"Control"` is in the
+     map, a control character is `key Control pressed`, then `type` the
+     letter, then `key Control released`. Mention this in the `key` tool's
+     description; no new tool is needed.
+   - Check: a test in `Keyboard.spec.ts` that each new key sets the right bit
+     in row 7 on a Model 4 and nothing on a Model III. In LS-DOS 6.3.1, F1 and
+     F2 should do what SW85 pages 211-212 say, CAPS should toggle case, and
+     Ctrl-letter should produce the control code (a `KEY` echo program, or
+     Basic's `INKEY$`).
+
 5. **Sound** (section 8). Port `0x90` to the `SoundPlayer`. Model 4 Basic's
    `SOUND` and many games use it.
-6. **128 KB** (sections 1 and 2). Either implement banking (port `0x84` bits
-   4-6), or take 128 kB out of the settings panel until then, since today it
-   allocates memory that nothing can reach.
+
+   Plan: in `Trs80.ts`'s port write switch, add `case 0x90` to `0x93` for the
+   Model 4 only (the Model III has nothing there), and call
+   `this.soundPlayer.setAudioValue(v, v, this.tStateCount, this.clockHz)`
+   with `v` 1 or -1 from bit 0, as `putCassetteByte()` does for the cassette
+   output. The speaker and the cassette output then mix by whichever wrote
+   last, which matches having one audio stream; if a program uses both at
+   once, keep the last value of each and sum them. The bit is output only,
+   so `save()`/`restore()` don't need it. Check: in TRSDOS 6 Basic, `SOUND
+   1,10` beeps in my-trs-80. There's no audio in trs80-tool, so a unit test
+   with a recording `SoundPlayer` checks that the writes reach it.
+
+6. **128 KB** (sections 1 and 2). Today it allocates memory that nothing can
+   reach.
+
+   Plan: implement the banking; it's small. In `setModel4Config()` the three
+   bits are already decoded. Turn them into one number, a bank offset: with
+   bit 5 set and 128 KB of RAM, addresses in the half chosen by bit 6 (1 =
+   `0x0000`-`0x7FFF`, 0 = `0x8000`-`0xFFFF`) go to the second 64 KB, at its
+   lower or upper 32 KB by bit 4. Store the half and the offset in fields, and
+   apply them in `getRamIndex()`, which every RAM access already goes
+   through, so the hot path gains one comparison. The memory map's ROM,
+   keyboard, and video still take precedence over the banked RAM, as they're
+   checked before `getRamIndex()`; check trs80gp for the one unclear case,
+   bit 6 set in map 0 or 1, where the ROM and video overlap the lower half.
+   `model4Config` and the full RAM are already saved. Check: a unit test in
+   `Model4Memory.spec.ts` that writes through each bank and reads it back
+   through the others, and that 64 KB ignores the bits. Then in LS-DOS 6.3.1
+   on 128 KB, `MEMORY` should list banks 1 and 2 as free, and installing the
+   `MEMDISK` driver as a drive (`SYSTEM (DRIVE=4,DRIVER="MEMDISK")`) should
+   give a working RAM disk.
+
+   The alternative is to remove 128 kB from `getRamSizes()` for now, which is
+   a one-line change, but then saved configs with 128 KB move to 64 KB.
+
 7. **A test pass on real disks.** Boot each Model 4 system disk in the suite
-   (the table below), including TRSDOS 6.2.1, LS-DOS 6.3.1, DOSPLUS IV, and
-   Montezuma CP/M; then `DIR`, run Basic and a few programs, format a disk,
-   and switch `SYSTEM (SLOW)`/`(FAST)`. Also check Model III software on a
-   Model 4 (LDOS 5.3.1, a cassette game) and that the Model I and III haven't
-   changed. A "boots to its prompt" mode in `regress.ts` would make this
-   repeatable.
+   (the table below), then `DIR`, run Basic and a few programs, format a
+   disk, and switch speeds. Also check Model III software on a Model 4 (LDOS
+   5.3.1, a cassette game), and that the Model I and III haven't changed.
+
+   Plan: `~/mine/trs80-floppy-regress/boot.ts` already boots disks through
+   trs80-tool's MCP server and saves the screen each settles on in
+   `boot-screens/`, but sends Model 4 disks to trs80gp, since our emulator
+   couldn't boot them when it was written. Add a `--model4 ours` option (or
+   make it the default once this ships) that boots them through the MCP
+   server like the others, with `model: 4`, and compare the screens with the
+   ones trs80gp produced. The settle check works as is, since the MCP
+   `screen` tool returns 80×24. For the rest of the pass, write a checklist
+   in this file and go through it once by hand in my-trs-80, recording what
+   works: the disks above with `DIR`, `FREE`, `BASIC` and `PRINT 2+2`,
+   `FORMAT` of a blank disk in drive 1, `BACKUP`, `SYSTEM (SLOW)`/`(FAST)`,
+   and a game or two from the TRSLink disks. The Model I and III are covered
+   by the existing tests and the boot screens they already have, which
+   should come out unchanged.
 
 **Should have:**
 
 8. **MCP screenshots and recordings in 80×24** (section 3): `HeadlessScreen`
    in `mcp.ts` only draws 64×16.
+
+   Plan: `frameChars()` returns undefined in 80×24, and `renderFrame()`
+   hard-codes 64×16 and 512×384 frames (`SCREEN_WIDTH`, `GRID_WIDTH`,
+   `FRAME_WIDTH`, and friends). Draw what the canvas draws instead:
+   `computeScreenGeometry()` in `trs80-emulator-web/src/CanvasScreen.ts`
+   gives the raster (640×480 on the Model 4) and the character size for each
+   mode, and it has nothing web-specific, so move it to `trs80-emulator`
+   (next to `getScreenModeDimensions()`) and use it in both places. Then
+   `renderFrame()` takes the geometry and draws each character's font rows
+   (doubled, 24 or 20 dots tall) and columns (stretched to 10 dots in the
+   Model 4's 64×16), centered in the raster. A recording keeps one frame
+   size, so fix it at `record_start` from the model's raster, and draw every
+   mode into it, as the canvas does. Check: `screenshot` of LS-DOS's prompt
+   and of the ROM's `Cass?`, compared with the canvas by eye, and a short
+   recording that switches modes.
+
 9. **40×24 and 32×16** (section 3): decoded but never looked at.
-10. **Docs:** the MCP server's instructions, the tool site's "mcp" section,
-    and its change log (`/changelog`) should say what the Model 4 does.
+
+   Plan: the canvas's shader handles expanded characters generically (every
+   other memory location, each glyph doubled), so 40×24 likely works there.
+   The text readers don't: `asString()`, the MCP `screen` tool's `lines()`,
+   the terminal screen (`TtyScreen`), and the screenshots all read every
+   character, so in either expanded mode they show the odd columns too. That
+   bug is as old as 32×16 on the Model I and III. Fix it once in
+   `getDisplayedChars()`'s callers by having the screen report its displayed
+   width (half in expanded mode) and pick the even columns. Check: in Model
+   4 Basic, `PRINT CHR$(23)` switches to 40×24 (SW85 page 202 lists the
+   display codes); compare the canvas with trs80gp's, and check the MCP
+   `screen` text. A unit test can cover the readers.
+
+10. **Docs:** say what the Model 4 does. Plan: in `trs80-tool/src/mcp.ts`, the
+    server's instructions (the 4 MHz t-states from item 1, and the control
+    key from item 4) and the `boot` tool's description; in
+    `trs80-tool/site/index.html`, the "mcp" section if tools changed, and a
+    change log entry made with `/changelog` (which also bumps the version);
+    in `docs/` (the Pages site linked from the IDE's Help menu) and the
+    README, wherever they list the models. Check: read them through once
+    after items 1-9.
 
 **Can wait:**
 
