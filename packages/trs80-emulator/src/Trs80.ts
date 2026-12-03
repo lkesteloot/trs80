@@ -88,6 +88,20 @@ const INITIAL_CLOCKS_PER_TICK = 2000;
 const PRINTER_STATUS = 0x30;
 
 /**
+ * Whether a CMD program is for the Model 4's TRSDOS 6 instead of the Model III. TRSDOS 6 programs load at
+ * 0x3000 and up, and a Model III program can't load below 0x3C00, which is the Model III's ROM and keyboard.
+ */
+export function isModel4CmdProgram(program: CmdProgram): boolean {
+    return program.chunks.some(chunk => chunk.className === "CmdLoadBlockChunk" && chunk.address < 0x3C00);
+}
+
+/**
+ * Makes the disks that run a Model 4 CMD program: a bootable system disk for drive 0, whose AUTO command
+ * runs the program from the disk for drive 1.
+ */
+export type AutoRunDiskMaker = (program: CmdProgram) => {systemDisk: FloppyDisk, programDisk: FloppyDisk};
+
+/**
  * How the CPU sees memory and various peripherals (printer, keyboard, and screen).
  * The values match the low two bits of port 0x84 on the Model 4.
  */
@@ -212,6 +226,9 @@ export class Trs80 implements Hal, Machine, Configurable {
     public tStateCount = 0;
     private readonly screen: Trs80Screen;
     private readonly fdc = new FloppyDiskController(this);
+
+    // Makes the disks that run a Model 4 CMD program, or undefined if the app didn't give us one.
+    private autoRunDiskMaker: AutoRunDiskMaker | undefined = undefined;
     private readonly cassettePlayer: CassettePlayer;
     /** This represents RAM chips. The index is into all the RAM we have and doesn't necessarily equal
      * the address the CPU uses. */
@@ -1681,12 +1698,11 @@ export class Trs80 implements Hal, Machine, Configurable {
      * @param row 0-based text row.
      */
     private positionCursor(col: number, row: number): void {
-        if (this.config.modelType === ModelType.MODEL4) {
-            throw new Error("Not tested on the Model 4");
-        }
         const address = TRS80_MODEL_1_AND_3_SCREEN_BEGIN + row*TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS + col;
 
-        // This works on Model III, not sure if it works on Model I or in wide mode.
+        // This works on Model III, not sure if it works on Model I or in wide mode. After a reset the
+        // Model 4 is in the Model III's memory map with a Model III-style ROM, which keeps its cursor
+        // pointer at the same place. RAM at 0x4020 is in the same place in every memory map.
         this.writeMemory(0x4020, lo(address));
         this.writeMemory(0x4021, hi(address));
     }
@@ -1728,6 +1744,11 @@ export class Trs80 implements Hal, Machine, Configurable {
      * Load a CMD program into memory and run it.
      */
     public runCmdProgram(cmdProgram: CmdProgram): void {
+        if (this.config.modelType === ModelType.MODEL4 && isModel4CmdProgram(cmdProgram)) {
+            this.runModel4CmdProgram(cmdProgram);
+            return;
+        }
+
         this.reset();
         this.eventScheduler.add(undefined, this.tStateCount + this.clockHz*0.1, () => {
             this.cls();
@@ -1747,6 +1768,34 @@ export class Trs80 implements Hal, Machine, Configurable {
                 }
             }
         });
+    }
+
+    /**
+     * Run a TRSDOS 6 program on a Model 4. It needs the DOS loaded, so instead of loading it into memory
+     * we boot a DOS disk whose AUTO command runs it, from a disk in drive 1. The disks come from the
+     * maker that the app set with {@link setAutoRunDiskMaker}.
+     *
+     * @throws Error if the app didn't set a maker.
+     */
+    private runModel4CmdProgram(cmdProgram: CmdProgram): void {
+        const maker = this.autoRunDiskMaker;
+        if (maker === undefined) {
+            throw new Error("Model 4 programs run from an LS-DOS disk, which this app can't make");
+        }
+        const {systemDisk, programDisk} = maker(cmdProgram);
+        this.loadFloppyDisk(systemDisk, 0);
+        this.loadFloppyDisk(programDisk, 1);
+        this.reset();
+    }
+
+    /**
+     * Set the function that makes the disks to run a Model 4 CMD program from. The emulator can't make
+     * them itself without depending on the disk code, so the app that has it passes it in.
+     *
+     * @param maker the function, or undefined for none, which makes running a Model 4 program fail.
+     */
+    public setAutoRunDiskMaker(maker: AutoRunDiskMaker | undefined): void {
+        this.autoRunDiskMaker = maker;
     }
 
     /**

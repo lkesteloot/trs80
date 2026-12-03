@@ -334,7 +334,7 @@ async function runLinkAsync(context: Context, url: string, modelType: ModelType,
 
     const host = new URL(url).hostname;
     const run = (runnable: RunnableFile): void => {
-        context.runTrs80File(runnable.trs80File, modelType, basicLevel);
+        context.runTrs80File(runnable.trs80File, modelType, basicLevel, runnable.path.split("/").pop());
         context.panelManager.close();
         logEvent(context.analytics, options.eventName, {
             "value": runnable.path,

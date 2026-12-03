@@ -7,6 +7,8 @@ import {
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
+import {makeAutoRunDisks} from "trs80-disk";
+import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {connectXray} from "./xray.js";
 import {findCursorVideoIndex} from "./cursor.js";
 import {FloppyDisk, isFloppy, isGzipName } from "trs80-base";
@@ -708,6 +710,9 @@ export function run(programFilename: string | undefined,
     const cassette = new AudioFileCassettePlayer();
     const soundPlayer = new SilentSoundPlayer();
     const trs80 = new Trs80(config, screen, keyboard, cassette, soundPlayer);
+    // A Model 4 program runs from an LS-DOS disk that we make, named after the program's file.
+    const programName = programFilename === undefined ? undefined : path.basename(programFilename);
+    trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
     if (printerPathname !== undefined) {
         trs80.setPrinter(new FilePrinter(printerPathname, msg => {
             exitScreen();
@@ -839,6 +844,7 @@ export function runInTerminal(config: Config, setUp: (trs80: Trs80) => void): Pr
             const machine = new Trs80(config, screen, keyboard, new AudioFileCassettePlayer(),
                 new SilentSoundPlayer());
             trs80 = machine;
+            machine.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, undefined));
             machine.setPrinter(screen.printer);
             unsubscribeMotor = machine.onMotorOn.subscribe(drive => screen.showDrive(drive));
             setUp(machine);

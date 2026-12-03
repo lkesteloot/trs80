@@ -73,7 +73,7 @@ export class TrsdosTab extends PageTab {
                     { filename: dirEntry.getFilename(".")});
                 // Not quite the right file, but makes screenshots go to the floppy.
                 filePanel.context.runningFile = filePanel.file;
-                filePanel.context.trs80.runTrs80File(program);
+                filePanel.context.runLoadedFile(program, dirEntry.getFilename("."));
                 filePanel.context.panelManager.close();
 
             });

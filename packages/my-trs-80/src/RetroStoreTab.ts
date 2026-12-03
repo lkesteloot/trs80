@@ -281,7 +281,9 @@ export class RetroStoreTab extends PageTab {
                 }
                 const cmdProgram = decodeTrs80File(validMediaImage.data, options);
                 // TODO should set context.runningFile
-                this.context.trs80.runTrs80File(cmdProgram);
+                // Run it on the model that the app says it's for.
+                this.context.runTrs80File(cmdProgram, trs80ModelToModelType(app.ext_trs80?.model),
+                    this.context.trs80.getConfig().basicLevel, options.filename);
                 this.context.panelManager.close();
             }
         });

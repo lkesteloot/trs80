@@ -1,3 +1,4 @@
+export * from "./AutoRunDisks.js";
 export * from "./CpmCreate.js";
 export * from "./CpmFormatOption.js";
 export * from "./DiskBoot.js";

@@ -41,7 +41,8 @@ import {
 import {
     type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, MODEL3_FONT, parseBasicText,
 } from "trs80-base";
-import {DiskError, resolveCpmFormat} from "trs80-disk";
+import {DiskError, makeAutoRunDisks, resolveCpmFormat} from "trs80-disk";
+import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {assertNever} from "z80-base";
 import {Disasm} from "z80-disasm";
 import {setColorLevel} from "./colors.js";
@@ -1096,7 +1097,8 @@ TOOLS["key"] = {
 TOOLS["load_program"] = {
     description: "Load and start a program file (.cmd, .cas, .bas and so on) on the running " +
         "machine, the way \"trs80-tool run <program>\" does. For a program that replaces the ROM, " +
-        "use \"boot\" instead.",
+        "use \"boot\" instead. On a Model 4, a TRSDOS 6 program (one that loads below 0x3C00) is " +
+        "run by booting LS-DOS 6.3.1 with the program on a disk in drive 1.",
     inputSchema: {
         type: "object",
         properties: {path: {type: "string", description: "Path to the program file"}},
@@ -1108,6 +1110,8 @@ TOOLS["load_program"] = {
         if ((file as any).error !== undefined) {
             throw new Error(`Can't read ${args.path}: ${(file as any).error}`);
         }
+        const programName = path.basename(args.path);
+        m.trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
         m.trs80.runTrs80File(file as any);
         return `Loaded and started ${args.path} (${(file as any).className}).`;
     },

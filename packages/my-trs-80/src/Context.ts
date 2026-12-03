@@ -1,5 +1,7 @@
 import {Analytics, logEvent} from "firebase/analytics";
-import {BasicLevel, ModelType, Trs80} from "trs80-emulator";
+import {BasicLevel, isModel4CmdProgram, ModelType, Trs80} from "trs80-emulator";
+import {makeAutoRunDisks} from "trs80-disk";
+import {ensureModel4Template, TEMPLATES} from "./DiskTemplates";
 import {PanelManager} from "./PanelManager";
 import {Library, LibraryModifyEvent, LibraryRemoveEvent} from "./Library";
 import {File} from "./File";
@@ -24,6 +26,9 @@ export class Context {
     public readonly db: Database;
     public readonly panelManager: PanelManager;
 
+    // The host name of the file being run, which a Model 4 program's name on its disk comes from. Set
+    // before each run, since the disk maker only gets the program.
+    private runningFilename: string | undefined = undefined;
     private _runningFile: File | undefined = undefined;
     private _user: User | undefined = undefined;
     private userResolved = false;
@@ -42,6 +47,9 @@ export class Context {
         this.cassettePlayer = cassettePlayer;
         this.db = db;
         this.panelManager = panelManager;
+
+        // Model 4 programs run from an LS-DOS disk, which we make.
+        this.trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(TEMPLATES, program, this.runningFilename));
 
         // Listen for changes to the file we're running.
         this.library.onEvent.subscribe(event => {
@@ -78,7 +86,7 @@ export class Context {
                 "guest": isGuest,
             });
 
-            this.runTrs80File(trs80File, file.modelType, file.basicLevel);
+            this.runTrs80File(trs80File, file.modelType, file.basicLevel, file.filename);
         }
     }
 
@@ -86,23 +94,53 @@ export class Context {
      * Configure the emulator with the given model and Basic level, then run the file. Cassettes
      * are mounted in the player (skipped to the second file) and their first file is run. Unlike
      * {@link runProgram}, this doesn't set the running file, so it doesn't change the URL fragment.
+     *
+     * @param trs80File the file to run.
+     * @param modelType the model to run it on.
+     * @param basicLevel the Basic level to run it with.
+     * @param filename the file's host name, if known, which a Model 4 program's name on its disk comes from.
      */
-    public runTrs80File(trs80File: Trs80File, modelType: ModelType, basicLevel: BasicLevel): void {
+    public runTrs80File(trs80File: Trs80File, modelType: ModelType, basicLevel: BasicLevel,
+                        filename?: string | undefined): void {
+
         // Configure the emulator.
         this.trs80.setConfig(this.trs80.getConfig().edit()
             .withModelType(modelType)
             .withBasicLevel(basicLevel)
             .build());
 
+        this.runLoadedFile(trs80File, filename);
+    }
+
+    /**
+     * Run the file on the emulator as it's configured now. Cassettes are mounted in the player (skipped to
+     * the second file) and their first file is run. A Model 4 program needs the LS-DOS system disk, which
+     * is fetched first if we don't have it yet.
+     *
+     * @param trs80File the file to run.
+     * @param filename the file's host name, if known, which a Model 4 program's name on its disk comes from.
+     */
+    public runLoadedFile(trs80File: Trs80File, filename?: string | undefined): void {
+        this.runningFilename = filename;
+
+        let toRun = trs80File;
         if (trs80File.className === "Cassette") {
             // Mount the cassette, skip to the second file, if any, in case it's a data
             // file that the first file (program) will need.
             this.cassettePlayer.setCasFile(trs80File, 1);
 
             // Run the first file.
-            this.trs80.runTrs80File(trs80File.files[0].file);
+            toRun = trs80File.files[0].file;
+        }
+
+        const needsTemplate = this.trs80.getConfig().modelType === ModelType.MODEL4 &&
+            toRun.className === "CmdProgram" && isModel4CmdProgram(toRun);
+        if (needsTemplate) {
+            ensureModel4Template()
+                .then(() => this.trs80.runTrs80File(toRun))
+                .catch(error => console.error("Can't run the Model 4 program", error));
         } else {
-            this.trs80.runTrs80File(trs80File);
+            this.trs80.runTrs80File(toRun);
         }
     }
 
