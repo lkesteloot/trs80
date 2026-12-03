@@ -90,39 +90,43 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 2. **Timer rate** (section 6). **Done** (2026-12-02), with the speed: 30 Hz
    in slow mode and 60 Hz in fast mode.
 
-3. **Running programs on a Model 4** (section 13). `runCmdProgram()`,
-   `runSystemProgram()`, and `runLevel1Program()` clear the screen with
-   `cls()`, whose `positionCursor()` throws "Not tested on the Model 4". So in
-   my-trs-80, any program in the library marked as Model 4 (other than a disk)
-   fails to run.
+3. **Running programs on a Model 4** (section 13). **Done** (2026-12-02).
 
-   Plan, in two parts:
-
-   - **Model III programs on a Model 4.** After a reset the machine is in
-     map 0, and its ROM is the Model III's, so it keeps its cursor at
-     `0x4020` too. RAM at `0x4020` is at the same place in every map
-     (section 1), so `positionCursor()`'s two writes work as they are. Remove
-     the throw, then check in my-trs-80 that a `/CMD`, a system tape, and a
-     Basic program each run on a Model 4 and print where the cursor was put.
-     `runBasicProgram()` doesn't call `cls()`; it answers the ROM's startup
-     questions and waits for `READY`, which should already work.
-   - **Model 4 `/CMD` programs.** They need TRSDOS 6 loaded, so they can't be
-     injected after a reset (section 13). **Decide** between refusing them
-     with a message ("This program needs TRSDOS 6; run it from a disk") and
-     running them from a DOS. The second is the better experience and
-     reuses what exists: `trs80-disk` already has LS-DOS 6.3.1 as a system
-     disk template (`findSystemDiskTemplate()` and `loadSystemDiskTemplate()`
-     in `DiskTemplates.ts`, which a browser can fetch), and
-     `DiskFileOperations.ts` can add a file to it. So: copy the template,
-     add the program, mount it in drive 0, boot, wait for the `LS-DOS Ready`
-     prompt with `whenScreenShows()`, and type the file's name. The work is
-     in `runCmdProgram()` (which needs to tell a Model 4 program from a
-     Model III one: a load block below `0x3C00`, where a Model III has
-     its ROM, or the library's model field, which my-trs-80 already has), and in passing the
-     template source to the emulator. Check: a Model 4 program from
-     RetroStore (their only Model 4 kind is `MODEL_4P`) runs in my-trs-80.
+   - **Model III programs on a Model 4** run as on a Model III:
+     `positionCursor()` no longer throws, since after a reset the Model 4 is
+     in map 0 with the cursor pointer at `0x4020`, which is at the same place
+     in RAM in every map.
+   - **Model 4 `/CMD` programs** run from a booted LS-DOS 6.3.1, started by
+     the DOS's own AUTO command. `isModel4CmdProgram()` (in `Trs80.ts`) tells
+     them apart by a load block below `0x3C00`, where a Model III has its
+     ROM. On a Model 4, `runCmdProgram()` calls the app's `AutoRunDiskMaker`
+     (`setAutoRunDiskMaker()`), mounts the two disks it makes in drives 0 and
+     1, and resets. The emulator doesn't depend on trs80-disk; trs80-tool's
+     `run` and MCP `load_program`, and my-trs-80, pass
+     `makeAutoRunDisks()` (trs80-disk's `AutoRunDisks.ts`). It copies the
+     system disk template with its AUTO command set to `NAME/CMD:1`, and adds
+     the program to a blank LS-DOS data disk, since the system disk has only
+     1.5K free. my-trs-80 fetches the template (`DiskTemplates.ts`) only when
+     it's about to run a Model 4 program, and RetroStore's Run button now
+     switches to the app's model first.
+   - Why AUTO works: TRSDOS 6 and LS-DOS keep the AUTO command in the system
+     information sector (cylinder 0, sector 2, `0x20`-`0x6F`, up to 74
+     characters; PG PDF page 145; `FLOPPY_FORMATS.md`, "The GAT's name, date
+     and AUTO command"), and SYS0 runs it at the end of the boot, as if
+     typed. The same sector's `0xC2` and `0xC3` turn off the date and time
+     prompts (`0xFF` = don't ask), and both Model 4 templates have them off.
+     The DOS's date stays unset. The AUTO command names the extension and
+     drive, since a bare `DIR` runs the DOS's library command even if the
+     disk has a `DIR/CMD`.
+   - Tested: `AutoRun.spec.ts` in trs80-tool boots a tiny program that
+     prints with `@DSPLY` and exits with `@EXIT`; it prints at 1.4 emulated
+     seconds and leaves `LS-DOS Ready`. In my-trs-80, the same program and a
+     Model III one both run from a `#!url=` link on a Model 4. Left: a real
+     Model 4 program from RetroStore (their only Model 4 kind is `MODEL_4P`).
    - Not needed to ship: running Model 4 `/BAS` files (TRSDOS 6 Basic's
      format, which we probably can't decode yet; section 13).
+   - When this ships, the `load_program` description change goes in
+     `trs80-tool/site/index.html`'s "mcp" section and change log (item 10).
 
 4. **Keyboard extras** (section 4). CTRL, CAPS, F1, F2, and F3 in row 7, and
    the browser's Control key mapped to CTRL. TRSDOS 6 and its programs use
@@ -148,6 +152,36 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
      the emulator has focus on every platform, since TRSDOS 6 needs it, and
      keep Command (and Ctrl-Shift, which `CanvasScreen.ts` already uses for
      its own shortcuts) for the browser.
+
+     Our own Ctrl shortcuts that this would take (checked 2026-12-02):
+     - my-trs-80: Ctrl-L toggles the library from anywhere (`PanelManager.ts`).
+       Ctrl-Backspace (pop a panel) and Ctrl-Enter (save in a file's info
+       tab) only act while the library is open, when the emulator doesn't
+       take keys, so they're unaffected.
+     - The canvas: Ctrl-Shift with a key or the mouse is demo mode
+       (`CanvasScreen.ts`), unaffected if Ctrl-Shift stays the browser's.
+     - The IDE: its menu shortcuts are written `Cmd-…` and become Ctrl on
+       Windows and Linux (`Menubar.ts`): Ctrl-O, S, Z, Y, F, D, A, [, ], B, /,
+       and R. The IDE doesn't run Model 4 programs (see "Can wait"), but its
+       machine can be set to a Model 4.
+     - The disk app: its emulator panel stops every key from reaching the
+       page behind it (`EmulatorPanel.ts`), so Ctrl-Z (undo) and the
+       commander's shortcuts are already out of the way.
+
+     trs80gp on Windows maps Ctrl straight to the Model 4's CTRL key. None of
+     its menu accelerators use plain Ctrl: they're Alt (Alt-F5 reset,
+     Alt-Enter full screen, Alt-0 to 9 macros), Ctrl-Alt (Ctrl-Alt-C and V
+     copy and paste, Ctrl-Alt-R run, Ctrl-Alt-L load, Ctrl-Alt-F5 warm
+     restart), Shift-Insert, or Ctrl-Insert. On the Model III it turns Ctrl
+     into Shift-Down Arrow, the Model III's control key by LDOS's convention,
+     and CapsLock into Shift-0. We could do the same on the Model III.
+
+     **Decide:** suggested, on a Model 4 with the emulator taking keys, Ctrl
+     with a letter goes to the machine on every platform, Ctrl-L included,
+     and Ctrl-Shift stays ours. my-trs-80 keeps the library on Ctrl-L for the
+     other models and also offers it on a key that doesn't collide (Ctrl-Alt-L,
+     as trs80gp's load, or the library button). The IDE keeps its Ctrl menu
+     shortcuts on Windows and Linux, since it doesn't run Model 4 software.
    - CapsLock in a browser: a Mac sends `keydown` when the light turns on and
      `keyup` when it turns off, rather than one per press. Turn every
      CapsLock event into a short press and release, so that each press of the
@@ -198,6 +232,8 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 
    The alternative is to remove 128 kB from `getRamSizes()` for now, which is
    a one-line change, but then saved configs with 128 KB move to 64 KB.
+   (Lawrence does not want to remove the 128 kB option, some software we
+   want to run might need it.)
 
 7. **A test pass on real disks.** Boot each Model 4 system disk in the suite
    (the table below), then `DIR`, run Basic and a few programs, format a
@@ -218,6 +254,8 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    and a game or two from the TRSLink disks. The Model I and III are covered
    by the existing tests and the boot screens they already have, which
    should come out unchanged.
+
+   (Lawrence notes: Can we run our CP/M disks?)
 
 **Should have:**
 
@@ -493,7 +531,6 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
     start address; the old `0:` format is still read.
   - Left: the MCP `screenshot` and recording tools draw only 64×16
     (`HeadlessScreen` in `mcp.ts`, with fixed 512×384 frames).
-    `positionCursor()`, which the program injectors use, throws on a Model 4.
     The IDE's `ScreenEditor.ts` assumes 64×16 at `0x3C00`.
 - **Video wait states**: when the CPU touches video RAM during active display,
   the hardware holds it in WAIT so the screen doesn't show "hash" (HW85
@@ -647,9 +684,8 @@ loads `COM/DVR` on request, and its interrupts share `0xE0` (bits 4-6). A
 
 - `runCmdProgram()` resets and writes the CMD into memory under the ROM. Model
   4 programs load at `0x3000` or above and call the DOS through `RST 28H`
-  SVCs (SW85 page 199), so they can't run without a booted DOS. Running a
-  Model 4 `/CMD` needs a DOS disk booted first, then injecting it at the
-  prompt, or a way to `RUN` it from a disk.
+  SVCs (SW85 page 199), so they can't run without a booted DOS. Item 3 of
+  "What's left" runs them from a system disk whose AUTO command starts them.
 - `runBasicProgram()`, `loadBasicProgram()` and `getBasicProgramFromMemory()`
   use the Level II ROM's pointers (`0x40A4`, `0x40F9`); they only work in
   Model III mode. TRSDOS 6's `BASIC/CMD` is a different interpreter, and we
