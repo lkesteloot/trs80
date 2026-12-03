@@ -261,10 +261,8 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    The screens of six DOSes typing the same punctuation are unchanged.
    (Montezuma gives `0` for Shift-0, so `_` comes out as `0` there.)
 
-   Found along the way, not fixed:
-   - The MCP `boot` tool can't choose a RAM size, so it can't boot a 128 KB
-     Model 4; add a `ram` argument.
-   - The MCP `screen` tool's description still says 16 lines (item 10).
+   Found along the way, and fixed in item 10: the MCP `boot` tool's RAM
+   size, and the `screen` tool's description.
 
 **Should have:**
 
@@ -298,14 +296,14 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    in the even columns, spaces between). The 80-column text already on the
    screen shows as every other letter, as it would on the hardware.
 
-10. **Docs:** say what the Model 4 does. Plan: in `trs80-tool/src/mcp.ts`, the
-    server's instructions (the control key from item 4; the 4 MHz t-states
-    from item 1 are done) and the `boot` tool's description; in
-    `trs80-tool/site/index.html`, the "mcp" section if tools changed, and a
-    change log entry made with `/changelog` (which also bumps the version);
-    in `docs/` (the Pages site linked from the IDE's Help menu) and the
-    README, wherever they list the models. Check: read them through once
-    after items 1-9.
+10. **Docs.** **Done.** The MCP server's instructions say that a Model 4's
+    ROM runs in Model III mode and its own software boots from a disk, and
+    name its keys for the `key` tool. `boot` takes `ram` (in KB, among the
+    sizes the model was sold with), so it can make a 128 KB Model 4, and
+    `screen`'s description gives the sizes. The tool site's `run` and `mcp`
+    sections describe the Model 4, its change log has the entry for v5.4.0,
+    and the README, the emulator's README, and `docs/emulator/` (the help
+    page) list the Model 4 and its keys.
 
 **Can wait:**
 

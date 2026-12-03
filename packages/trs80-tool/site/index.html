@@ -776,6 +776,11 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <p>Floppies, including one given as the program to run, are
             write-protected unless you specify <code>--writable</code>.</p>
 
+            <p>With <code>--model 4</code> it’s a Model 4, which boots TRSDOS 6, LS-DOS, and
+            Model 4 CP/M disks and shows their 80×24 screens. A Model 4 program (a
+            <code>/CMD</code> file for TRSDOS 6) runs by booting LS-DOS 6.3.1 with the program
+            on a disk in drive 1.</p>
+
             <table class="flags">
                 <tr>
                     <td><code>--model MODEL</code></td>
@@ -845,11 +850,15 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <p>These are the tools the assistant gets:</p>
 
             <ul>
-                <li><code>boot</code> — start a machine, either with the stock Basic ROM or with a
-                    <code>.cmd</code> file that replaces the ROM. On the stock ROM it answers the
+                <li><code>boot</code> — start a Model I, III, or 4, either with the stock Basic ROM or
+                    with a <code>.cmd</code> file that replaces the ROM, and with any amount of RAM the
+                    model was sold with (a Model 4 has 64 or 128&nbsp;KB). On the stock ROM it answers the
                     <code>Memory Size?</code> question, and <code>Cass?</code> too on the Model III
-                    and 4 (the Model I doesn’t ask it), and waits for <code>READY</code>.</li>
-                <li><code>load_program</code> — load and start a program file on the running machine.</li>
+                    and 4 (the Model I doesn’t ask it), and waits for <code>READY</code>. A Model 4’s
+                    own software boots from a disk with <code>mount_disk</code> and <code>reset</code>.</li>
+                <li><code>load_program</code> — load and start a program file on the running machine.
+                    On a Model 4, a TRSDOS 6 program runs by booting LS-DOS 6.3.1 with the program on a
+                    disk in drive 1.</li>
                 <li><code>mount_disk</code> — put a floppy disk image (optionally gzipped, <code>.gz</code>) in a
                     numbered drive, without rebooting, for programs that need more than one disk.</li>
                 <li><code>reset</code> — reset the machine, keeping the disks mounted, which is how
@@ -867,7 +876,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <li><code>run_until_memory</code> — run until a memory location holds a value, and
                     report exactly how long it took. This is how you time a program precisely, for
                     example by waiting for the first and last bytes of a screen fill.</li>
-                <li><code>screen</code> — read the screen as text.</li>
+                <li><code>screen</code> — read the screen as text, in any of the Model 4’s screen modes.</li>
                 <li><code>read_memory</code>, <code>write_memory</code>, <code>registers</code>.</li>
                 <li><code>search_memory</code> — find a byte sequence, for locating code in ROM.</li>
                 <li><code>disassemble</code> — disassemble straight out of memory, ROM included.</li>
@@ -876,7 +885,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <li><code>call_routine</code> — call a machine-language routine with chosen registers
                     and report exactly how many clock cycles it took, the way another program calling
                     it would see it.</li>
-                <li><code>screenshot</code> — write the screen to a PNG.</li>
+                <li><code>screenshot</code> — write the screen to a PNG, drawn as the web emulator
+                    draws it, in any screen mode.</li>
                 <li><code>record_start</code> and <code>record_stop</code> — record an MP4 of
                     everything the machine does in between. Frames are taken at a fixed interval of
                     emulated time, so the video plays back at true speed and shows honestly how fast
@@ -1022,6 +1032,38 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  changes with its version ("trs80-tool v2.9.0: ..."), web app changes with
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
+
+            <h3 id="2026-12-02">December 2, 2026</h3>
+            <ul>
+                <li>The emulator runs the Model 4: TRSDOS 6, LS-DOS, and Model 4 CP/M (including
+                    CP/M Plus) boot, with the 80×24 screen, inverse video, the 2 and 4&nbsp;MHz
+                    speeds, the speaker, and 128&nbsp;KB of memory. The Model 4’s <code>Ctrl</code>,
+                    <code>F1</code>, <code>F2</code>, and <code>F3</code> keys are the same keys on your
+                    keyboard.</li>
+                <li>Emulator: typed and pasted text gets <code>Shift</code> right in more programs, such
+                    as Model 4 CP/M. A Level 1 Basic program is loaded and run instead of jumped into.
+                    Text is no longer garbled on some graphics cards.</li>
+                <li>My TRS-80:
+                    <ul>
+                        <li>Runs a Model 4 program by booting LS-DOS with the program on a second disk.</li>
+                        <li>The library opens with <code>Alt-L</code> (<code>Option-L</code> on a Mac),
+                            since a Model 4 uses <code>Ctrl</code>.</li>
+                        <li>The library has a new Software Archive tab.</li>
+                        <li>A link to <code>/#!url=</code> followed by a program’s address (and optionally
+                            <code>,model=</code> and <code>,level=</code>) runs that program.</li>
+                    </ul>
+                </li>
+                <li><code>trs80-tool</code> v5.4.0:
+                    <ul>
+                        <li><a href="#run"><code>run --model 4</code></a> runs a Model 4, follows the
+                            cursor in TRSDOS 6 and LS-DOS, and runs Model 4 programs.</li>
+                        <li><code>run</code> and the <a href="#mcp"><code>mcp</code></a> server’s
+                            <code>screen</code> show the 32×16 and 40×24 wide-character modes correctly.</li>
+                        <li>The <code>mcp</code> server’s <code>boot</code> takes the amount of RAM, and its
+                            screenshots and recordings show every Model 4 screen mode.</li>
+                    </ul>
+                </li>
+            </ul>
 
             <h3 id="2026-11-23">November 23, 2026</h3>
             <ul>
