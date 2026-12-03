@@ -960,6 +960,20 @@ export class Trs80 implements Hal, Machine, Configurable {
                 break;
             }
 
+            case 0x90: // Model 4 sound.
+            case 0x91:
+            case 0x92:
+            case 0x93:
+            {
+                // Bit 0 drives the speaker. It shares the sound player with the cassette output,
+                // and whichever was written last is heard; programs don't use both at once.
+                if (this.config.modelType === ModelType.MODEL4) {
+                    const audioValue = (value & 0x01) !== 0 ? 1 : -1;
+                    this.soundPlayer.setAudioValue(audioValue, audioValue, this.tStateCount, this.clockHz);
+                }
+                break;
+            }
+
             case 0xB5: // ORCHESTRA-85
             case 0x75: // ORCHESTRA-90
             {

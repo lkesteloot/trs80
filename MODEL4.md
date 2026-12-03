@@ -169,19 +169,16 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    - trs80gp maps Ctrl to Shift-Down Arrow on the Model III (LDOS's control
      key there) and CapsLock to Shift-0. We could do the same.
 
-5. **Sound** (section 8). Port `0x90` to the `SoundPlayer`. Model 4 Basic's
-   `SOUND` and many games use it.
-
-   Plan: in `Trs80.ts`'s port write switch, add `case 0x90` to `0x93` for the
-   Model 4 only (the Model III has nothing there), and call
-   `this.soundPlayer.setAudioValue(v, v, this.tStateCount, this.clockHz)`
-   with `v` 1 or -1 from bit 0, as `putCassetteByte()` does for the cassette
-   output. The speaker and the cassette output then mix by whichever wrote
-   last, which matches having one audio stream; if a program uses both at
-   once, keep the last value of each and sum them. The bit is output only,
-   so `save()`/`restore()` don't need it. Check: in TRSDOS 6 Basic, `SOUND
-   1,10` beeps in my-trs-80. There's no audio in trs80-tool, so a unit test
-   with a recording `SoundPlayer` checks that the writes reach it.
+5. **Sound** (section 8). **Done** (2026-12-02). An `OUT` to `0x90`-`0x93`
+   on a Model 4 sends bit 0 to the `SoundPlayer` as 1 or -1, like the
+   cassette output, and whichever wrote last is heard (trs80gp does the same).
+   `Model4Sound.spec.ts` checks it with a recording `SoundPlayer`. In LS-DOS
+   6.3.1 Basic, `SOUND` plays a square wave: 605 Hz for tone 0 and 965 Hz for
+   tone 7, lasting 0.32 s for duration 0, 3.5 s for 10, and 10.2 s for 31.
+   That's exactly what @SOUND's code gives (a DJNZ delay per half cycle from
+   an 8-entry table, every count doubled when the DOS's fast flag, bit 3 of
+   `0x7C`, is set), though the TRSDOS 6 programmer's guide says durations run
+   from about 3/32 s to 3 s.
 
 6. **128 KB** (sections 1 and 2). Today it allocates memory that nothing can
    reach.
