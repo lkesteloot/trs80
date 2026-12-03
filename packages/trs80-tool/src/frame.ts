@@ -82,7 +82,7 @@ export class FrameRenderer {
         }
 
         const geometry = computeScreenGeometry(this.modelType, snapshot.screenMode);
-        const font = getScreenFont(this.modelType, this.cgChip, snapshot.alternate);
+        const font = getScreenFont(this.modelType, this.cgChip, snapshot.screenMode, snapshot.alternate);
         const sheet = this.getFontSheet(font, snapshot.inverse);
         const {screenWidthInChars, screenHeightInChars, charWidthInDots, charHeightInDots} = geometry;
         const textHeight = screenHeightInChars*charHeightInDots;

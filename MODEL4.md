@@ -56,12 +56,21 @@ game or two from the TRSLink disks, which needs someone at the keyboard.
 - **The cursor in `run`** follows TRSDOS 6's `*DO` device, through the DCB at
   `0x0210`, where TRSDOS 6.2 and LS-DOS 6.3 put it (PG doesn't say). With a
   filter on `*DO`, another DOS, or memory map 1, there's no cursor.
-- **The Model 4's font in 64×16.** The canvas and the MCP screenshots use the
-  Model 4's character generator (8×20) in every mode, stretched to 24 dots in
-  64×16, so some rows are doubled and others not. Whether the hardware uses a
-  different glyph height there is unchecked (the "TODO only in 80x24" in
-  `getScreenFont()`). In 80×24, trs80gp draws the 2×3 graphics blocks as 4,
-  4, and 2 scan lines, cutting off the bottom; check against a photo.
+- **The 4P's letters may be one line down.** The Model 4 draws letters from
+  the top of the cell (the Model III's glyphs, 8 rows, in 12-line cells in
+  64×16 and 10-line ones in 80×24), so an inverse letter touches the top of
+  its block. trs80gp draws every Model 4 variant that way, the 4P included
+  (seen in its display with `PRINT CHR$(16);"TTTTTT"` under TRSDOS 6, and in
+  its source). HW85 says otherwise for the 4P: a 74LS283 adder subtracts one
+  from the CRTC's row address for text, not graphics, unless a jumper
+  (E14-E15 to E15-E16) turns it off (PDF pages 89 and 135). On the gate-array
+  Model 4 the same adder is off unless jumper JP11 is moved to JP12 (PDF page
+  39), and the original Model 4's section doesn't mention one. xtrs's CG7 is
+  the shifted look: the Model III's glyphs one row lower. When the 4P comes,
+  check a photo of a real one before choosing.
+- **80×24 graphics blocks.** The cell is 10 scan lines, and both we and
+  trs80gp draw the 2×3 blocks as 4, 4, and 2 lines, cutting off the bottom;
+  check against a photo.
 - **CP/M Plus dates.** Radio Shack's CP/M Plus BIOS 01.00.00 reads back some
   dates wrong: 06/30/83 is right, but 01/15/84 comes back as 01/16/84 and
   12/02/86 as 03/21/86. Probably the BIOS's; not checked on real hardware.

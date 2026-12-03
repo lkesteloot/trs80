@@ -1162,7 +1162,7 @@ class ConfiguredCanvas {
                        private readonly memory: Uint8Array,
                        expandedCharacters: boolean,
                        alternateCharacters: boolean,
-                       screenMode: ScreenMode,
+                       private readonly screenMode: ScreenMode,
                        inverseVideo: boolean,
                        displayOffset: number) {
 
@@ -1549,10 +1549,11 @@ class ConfiguredCanvas {
     }
 
     /**
-     * Get the font for the current config and the specified setting of alternate characters.
+     * Get the font for the current config and screen mode, and the specified setting of
+     * alternate characters.
      */
     private getFont(alternateCharacters: boolean) {
-        return getScreenFont(this.config.modelType, this.config.cgChip, alternateCharacters);
+        return getScreenFont(this.config.modelType, this.config.cgChip, this.screenMode, alternateCharacters);
     }
 
     public getScreenSize(): ScreenSize {

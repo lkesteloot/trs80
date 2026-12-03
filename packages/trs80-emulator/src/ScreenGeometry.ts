@@ -85,9 +85,13 @@ export function computeScreenGeometry(modelType: ModelType, screenMode: ScreenMo
 }
 
 /**
- * Get the font for a model, its character generator chip, and the setting of alternate characters.
+ * Get the font for a model, its character generator chip, the screen mode, and the setting
+ * of alternate characters. The Model 4 has the Model III's character generator, and its
+ * font is as tall as its cells, which are 12 lines in 64x16 and 10 in 80x24, so that no
+ * glyph row is stretched.
  */
-export function getScreenFont(modelType: ModelType, cgChip: CGChip, alternateCharacters: boolean): Font {
+export function getScreenFont(modelType: ModelType, cgChip: CGChip, screenMode: ScreenMode,
+                              alternateCharacters: boolean): Font {
     switch (cgChip) {
         case CGChip.ORIGINAL:
             return MODEL1A_FONT;
@@ -101,7 +105,16 @@ export function getScreenFont(modelType: ModelType, cgChip: CGChip, alternateCha
                     return alternateCharacters ? MODEL3_ALT_FONT : MODEL3_FONT;
 
                 case ModelType.MODEL4:
-                    return alternateCharacters ? MODEL4_ALT_FONT : MODEL4_FONT; // TODO only in 80x24
+                    switch (screenMode) {
+                        case ScreenMode.TEXT_64_BY_16:
+                            return alternateCharacters ? MODEL3_ALT_FONT : MODEL3_FONT;
+
+                        case ScreenMode.TEXT_80_BY_24:
+                            return alternateCharacters ? MODEL4_ALT_FONT : MODEL4_FONT;
+
+                        default:
+                            assertNever(screenMode);
+                    }
 
                 default:
                     assertNever(modelType);
