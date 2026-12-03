@@ -33,7 +33,9 @@ export class DialogBox {
 
         contentFrame.append(content);
 
-        // Handler for the ESC key.
+        // Handler for the ESC key. Listen on the window in the capture phase so that we see the key
+        // before the panel manager (which listens on the document) and can keep it from also
+        // closing the panel under the dialog box.
         this.escListener = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
                 e.preventDefault();
@@ -41,7 +43,7 @@ export class DialogBox {
                 this.close();
             }
         };
-        document.addEventListener("keydown", this.escListener);
+        window.addEventListener("keydown", this.escListener, true);
 
         // Wait a bit to let the initial view render, which enables the fade-in animation.
         setTimeout(() => this.backgroundNode?.classList.add("dialog-box-shown"), 10);
@@ -52,7 +54,7 @@ export class DialogBox {
      */
     public close(): void {
         if (this.backgroundNode !== undefined) {
-            document.removeEventListener("keydown", this.escListener);
+            window.removeEventListener("keydown", this.escListener, true);
             const backgroundNode = this.backgroundNode;
             backgroundNode.classList.remove("dialog-box-shown")
             this.backgroundNode = undefined;

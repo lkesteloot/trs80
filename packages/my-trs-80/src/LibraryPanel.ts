@@ -2,6 +2,7 @@
 import {Context} from "./Context";
 import {YourFilesTab} from "./YourFilesTab";
 import {RetroStoreTab} from "./RetroStoreTab";
+import {ArchiveTab} from "./ArchiveTab";
 import {TabbedPanel} from "./TabbedPanel";
 
 /**
@@ -13,5 +14,6 @@ export class LibraryPanel extends TabbedPanel {
 
         this.pageTabs.addTab(new YourFilesTab(context, this.pageTabs));
         this.pageTabs.addTab(new RetroStoreTab(context));
+        this.pageTabs.addTab(new ArchiveTab(context));
     }
 }

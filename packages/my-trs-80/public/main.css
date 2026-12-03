@@ -455,6 +455,40 @@ button i {
     padding: 20px;
 }
 
+.dialog-box-frame.run-link-picker {
+    max-width: 90vw;
+    max-height: 90vh;
+}
+
+.run-link-picker .run-link-picker-intro {
+    margin-bottom: 10px;
+}
+
+.run-link-picker .run-link-picker-list {
+    max-height: 50vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.run-link-picker .run-link-picker-list button {
+    text-align: left;
+    justify-content: flex-start;
+    padding: 4px 13px;
+    min-height: var(--button-height);
+    font-size: 13px;
+    cursor: pointer;
+    border: 1px solid var(--background-highlights);
+    border-radius: 4px;
+    background-color: var(--background-highlights);
+    color: var(--foreground);
+}
+
+.run-link-picker .run-link-picker-list button:hover {
+    color: var(--accent-color);
+}
+
 /* ----------------------------------------------------------------------------------------------------- */
 
 .page-tabs-container {
@@ -719,6 +753,130 @@ button i {
     opacity: .2;
 
     animation: spin 1s infinite linear, rainbow 2s infinite linear;
+}
+
+/* ----------------------------------------------------------------------------------------------------- */
+
+/* ----------------------------------------------------------------------------------------------------- */
+
+.archive-tab {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr); /* archive-form, archive-status, archive-results */
+}
+
+.archive-tab .archive-form {
+    background-color: var(--background);
+    padding: var(--side-padding) var(--side-padding) 0 var(--side-padding);
+
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.archive-tab .archive-form input,
+.archive-tab .archive-form select {
+    box-sizing: border-box;
+    height: var(--button-height);
+    padding: 0 8px;
+    color: var(--foreground-emphasized);
+    background-color: var(--background-highlights);
+    border: none;
+    border-radius: 3px;
+    min-width: 0;
+}
+
+.archive-tab .archive-form .archive-title {
+    flex: 1 1 200px;
+}
+
+.archive-tab .archive-form .archive-author {
+    flex: 0 1 180px;
+}
+
+.archive-tab .archive-form .archive-year {
+    flex: 0 1 80px;
+}
+
+.archive-tab .archive-status {
+    background-color: var(--background);
+    padding: 10px var(--side-padding) 0 var(--side-padding);
+    font-size: 80%;
+    color: var(--foreground-secondary);
+}
+
+.archive-tab .archive-results {
+    background-color: var(--background);
+    overflow: auto;
+    padding: var(--side-padding);
+
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--side-padding);
+    align-content: start;
+}
+
+.archive-tab .archive-tile {
+    cursor: default;
+}
+
+.archive-tab .archive-tile .screenshot {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+    background-color: black;
+    border-radius: 5px;
+    margin-bottom: 8px;
+}
+
+.archive-tab .archive-tile .name {
+    font-weight: 800;
+    color: var(--accent-color);
+    margin-bottom: 3px;
+}
+
+.archive-tab .archive-tile .release-year {
+    font-weight: 100;
+    color: var(--foreground);
+    font-size: 80%;
+    margin-left: 3px;
+}
+
+.archive-tab .archive-tile .author {
+    font-size: 80%;
+    color: var(--foreground-secondary);
+}
+
+.archive-tab .archive-tile .details {
+    font-size: 80%;
+    margin-top: 5px;
+    color: var(--foreground-secondary);
+}
+
+.archive-tab .archive-tile .button-set {
+    margin: 10px 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    font-size: 80%;
+}
+
+.archive-tab .archive-tile .button-set a {
+    color: var(--accent-color);
+}
+
+.dialog-box-frame.archive-image {
+    max-width: 90vw;
+    max-height: 90vh;
+}
+
+.dialog-box-frame.archive-image img {
+    display: block;
+    max-width: 100%;
+    max-height: 75vh;
+    margin: 0 auto;
 }
 
 /* ----------------------------------------------------------------------------------------------------- */
