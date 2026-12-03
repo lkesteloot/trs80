@@ -776,11 +776,6 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <p>Floppies, including one given as the program to run, are
             write-protected unless you specify <code>--writable</code>.</p>
 
-            <p>With <code>--model 4</code> it’s a Model 4, which boots TRSDOS 6, LS-DOS, and
-            Model 4 CP/M disks and shows their 80×24 screens. A Model 4 program (a
-            <code>/CMD</code> file for TRSDOS 6) runs by booting LS-DOS 6.3.1 with the program
-            on a disk in drive 1.</p>
-
             <table class="flags">
                 <tr>
                     <td><code>--model MODEL</code></td>
@@ -1035,34 +1030,13 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 
             <h3 id="2026-12-02">December 2, 2026</h3>
             <ul>
-                <li>The emulator runs the Model 4: TRSDOS 6, LS-DOS, and Model 4 CP/M (including
-                    CP/M Plus) boot, with the 80×24 screen, inverse video, the 2 and 4&nbsp;MHz
+                <li>The emulator supports the Model 4: 80×24 screen, inverse video, the 2 and 4&nbsp;MHz
                     speeds, the speaker, and 128&nbsp;KB of memory. The Model 4’s <code>Ctrl</code>,
                     <code>F1</code>, <code>F2</code>, and <code>F3</code> keys are the same keys on your
                     keyboard.</li>
-                <li>Emulator: typed and pasted text gets <code>Shift</code> right in more programs, such
-                    as Model 4 CP/M. A Level 1 Basic program is loaded and run instead of jumped into.
-                    Text is no longer garbled on some graphics cards.</li>
-                <li>My TRS-80:
-                    <ul>
-                        <li>Runs a Model 4 program by booting LS-DOS with the program on a second disk.</li>
-                        <li>The library opens with <code>Alt-L</code> (<code>Option-L</code> on a Mac),
-                            since a Model 4 uses <code>Ctrl</code>.</li>
-                        <li>The library has a new Software Archive tab.</li>
-                        <li>A link to <code>/#!url=</code> followed by a program’s address (and optionally
-                            <code>,model=</code> and <code>,level=</code>) runs that program.</li>
-                    </ul>
-                </li>
-                <li><code>trs80-tool</code> v5.4.0:
-                    <ul>
-                        <li><a href="#run"><code>run --model 4</code></a> runs a Model 4, follows the
-                            cursor in TRSDOS 6 and LS-DOS, and runs Model 4 programs.</li>
-                        <li><code>run</code> and the <a href="#mcp"><code>mcp</code></a> server’s
-                            <code>screen</code> show the 32×16 and 40×24 wide-character modes correctly.</li>
-                        <li>The <code>mcp</code> server’s <code>boot</code> takes the amount of RAM, and its
-                            screenshots and recordings show every Model 4 screen mode.</li>
-                    </ul>
-                </li>
+                <li>My TRS-80: The library has a new Software Archive tab, which can
+                    search through thousands of titles and run them in the emulator.</li>
+                <li><code>trs80-tool</code> v5.4.0: Support emulation of the Model 4.</li>
             </ul>
 
             <h3 id="2026-11-23">November 23, 2026</h3>
