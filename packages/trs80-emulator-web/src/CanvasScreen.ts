@@ -1,21 +1,14 @@
 import {Trs80WebScreen} from "./Trs80WebScreen.js";
-import {CGChip, Config, DisplayType, ModelType, Phosphor, ScreenMode, Trs80ScreenState, VIDEO_MEMORY_SIZE} from "trs80-emulator";
-import {assertNever, toHexByte} from "z80-base";
 import {
-    MODEL1A_FONT,
-    MODEL1B_FONT,
-    MODEL3_ALT_FONT,
-    MODEL3_FONT,
-    MODEL4_ALT_FONT,
-    MODEL4_FONT,
+    computeScreenGeometry, Config, DisplayType, getScreenFont, Phosphor, ScreenMode,
+    Trs80ScreenState, VIDEO_MEMORY_SIZE,
+} from "trs80-emulator";
+import {toHexByte} from "z80-base";
+import {
     TRS80_CHAR_WIDTH_IN_BLOCKS,
     TRS80_CHAR_HEIGHT_IN_BLOCKS,
-    TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS,
-    TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_CHARS,
     TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_BLOCKS,
     TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_BLOCKS,
-    TRS80_MODEL_4_SCREEN_WIDTH_IN_CHARS,
-    TRS80_MODEL_4_SCREEN_HEIGHT_IN_CHARS,
 } from "trs80-base";
 import {SimpleEventDispatcher} from "strongly-typed-events";
 import {FlipCard, FlipCardSide} from "./FlipCard.js";
@@ -89,84 +82,6 @@ enum DemoMode {
 
     ZOOM,
     ALL,
-}
-
-/**
- * The geometry of the screen for a model and screen mode, in dots and chars.
- */
-interface ScreenGeometry {
-    // The raster is the area that the monitor scans, which is fixed per model and 4:3.
-    rasterWidthInDots: number;
-    rasterHeightInDots: number;
-    screenWidthInChars: number;
-    screenHeightInChars: number;
-    charWidthInDots: number;
-    charHeightInDots: number;
-}
-
-/**
- * Compute the screen geometry. Each model's monitor scans a fixed raster (512x384 dots for
- * the Model I and III, 640x480 for the Model 4), which the model's native mode fills. Other
- * modes are centered in the raster: the Model 4's 64x16 mode has chars that are 10 dots wide
- * (stretched, like the Model I's) and 24 tall, so it's 640x384 dots with a margin above and below.
- * The text area is always the full width of the raster.
- *
- * @throws Error if the raster width isn't a multiple of the screen width in chars.
- */
-function computeScreenGeometry(modelType: ModelType, screenMode: ScreenMode): ScreenGeometry {
-    let rasterWidthInDots: number;
-    let rasterHeightInDots: number;
-    switch (modelType) {
-        case ModelType.MODEL1:
-        case ModelType.MODEL3:
-            rasterWidthInDots = 512;
-            rasterHeightInDots = 384;
-            break;
-
-        case ModelType.MODEL4:
-            rasterWidthInDots = 640;
-            rasterHeightInDots = 480;
-            break;
-
-        default:
-            assertNever(modelType);
-    }
-
-    let screenWidthInChars: number;
-    let screenHeightInChars: number;
-    let charHeightInDots: number;
-    switch (screenMode) {
-        case ScreenMode.TEXT_64_BY_16:
-            screenWidthInChars = TRS80_MODEL_1_AND_3_SCREEN_WIDTH_IN_CHARS;
-            screenHeightInChars = TRS80_MODEL_1_AND_3_SCREEN_HEIGHT_IN_CHARS;
-            charHeightInDots = 24;
-            break;
-
-        case ScreenMode.TEXT_80_BY_24:
-            screenWidthInChars = TRS80_MODEL_4_SCREEN_WIDTH_IN_CHARS;
-            screenHeightInChars = TRS80_MODEL_4_SCREEN_HEIGHT_IN_CHARS;
-            charHeightInDots = 20;
-            break;
-
-        default:
-            assertNever(screenMode);
-    }
-
-    // The shaders bake the char size into an ivec2, so it must be whole.
-    const charWidthInDots = rasterWidthInDots / screenWidthInChars;
-    if (!Number.isInteger(charWidthInDots)) {
-        throw new Error(`Char width of ${charWidthInDots} dots is not an integer (raster width ${rasterWidthInDots}, ` +
-            `${screenWidthInChars} chars)`);
-    }
-
-    return {
-        rasterWidthInDots,
-        rasterHeightInDots,
-        screenWidthInChars,
-        screenHeightInChars,
-        charWidthInDots,
-        charHeightInDots,
-    };
 }
 
 export const AUTHENTIC_BACKGROUND = "#334843";
@@ -1637,28 +1552,7 @@ class ConfiguredCanvas {
      * Get the font for the current config and the specified setting of alternate characters.
      */
     private getFont(alternateCharacters: boolean) {
-        let font;
-        switch (this.config.cgChip) {
-            case CGChip.ORIGINAL:
-                font = MODEL1A_FONT;
-                break;
-            case CGChip.LOWER_CASE:
-            default:
-                switch (this.config.modelType) {
-                    case ModelType.MODEL1:
-                        font = MODEL1B_FONT;
-                        break;
-                    case ModelType.MODEL3:
-                    default:
-                        font = alternateCharacters ? MODEL3_ALT_FONT : MODEL3_FONT;
-                        break;
-                    case ModelType.MODEL4:
-                        font = alternateCharacters ? MODEL4_ALT_FONT : MODEL4_FONT; // TODO only in 80x24
-                        break;
-                }
-                break;
-        }
-        return font;
+        return getScreenFont(this.config.modelType, this.config.cgChip, alternateCharacters);
     }
 
     public getScreenSize(): ScreenSize {

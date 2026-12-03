@@ -268,23 +268,21 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 
 **Should have:**
 
-8. **MCP screenshots and recordings in 80×24** (section 3): `HeadlessScreen`
-   in `mcp.ts` only draws 64×16.
-
-   Plan: `frameChars()` returns undefined in 80×24, and `renderFrame()`
-   hard-codes 64×16 and 512×384 frames (`SCREEN_WIDTH`, `GRID_WIDTH`,
-   `FRAME_WIDTH`, and friends). Draw what the canvas draws instead:
-   `computeScreenGeometry()` in `trs80-emulator-web/src/CanvasScreen.ts`
-   gives the raster (640×480 on the Model 4) and the character size for each
-   mode, and it has nothing web-specific, so move it to `trs80-emulator`
-   (next to `getScreenModeDimensions()`) and use it in both places. Then
-   `renderFrame()` takes the geometry and draws each character's font rows
-   (doubled, 24 or 20 dots tall) and columns (stretched to 10 dots in the
-   Model 4's 64×16), centered in the raster. A recording keeps one frame
-   size, so fix it at `record_start` from the model's raster, and draw every
-   mode into it, as the canvas does. Check: `screenshot` of LS-DOS's prompt
-   and of the ROM's `Cass?`, compared with the canvas by eye, and a short
-   recording that switches modes.
+8. **MCP screenshots and recordings in 80×24** (section 3). **Done.** The
+   canvas's `computeScreenGeometry()` and its font choice (now
+   `getScreenFont()`) moved to `trs80-emulator/src/ScreenGeometry.ts`, and
+   both the canvas and trs80-tool's new `FrameRenderer` (`src/frame.ts`) use
+   them. A frame is the model's raster plus a margin (532×404 on the Model I
+   and III, as before; 664×504 on the Model 4), and every mode is drawn into
+   it as the canvas draws it: 80×24, the Model 4's 64×16 centered with 10-dot
+   characters, expanded characters, the alternate set, inverse video, and the
+   Model I's own fonts. A recording keeps a snapshot of the screen's modes
+   with each frame, so it can switch modes partway. `frame.spec.ts` tests the
+   geometry. Checked through the MCP tools: the Model III's and the Model 4's
+   `Cass?`, LS-DOS Basic in 80×24, and a recording across `PRINT CHR$(23)`
+   ending in 40×24, matching the `screen` text. As on the canvas, the Model
+   4's 64×16 draws its 20-row font stretched to 24 dots, so some rows are
+   doubled and others not (the "TODO only in 80x24" in `getScreenFont()`).
 
 9. **40×24 and 32×16** (section 3). **Done.** The canvas already drew
    expanded characters right (the even columns, each doubled). The text
@@ -539,9 +537,9 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
     Screenshots are a JSON object with the model, the modes that aren't at
     their defaults, and the displayed characters, so they don't record the
     start address; the old `0:` format is still read.
-  - Left: the MCP `screenshot` and recording tools draw only 64×16
-    (`HeadlessScreen` in `mcp.ts`, with fixed 512×384 frames).
-    The IDE's `ScreenEditor.ts` assumes 64×16 at `0x3C00`.
+  - The MCP `screenshot` and recording tools draw every mode (item 8 of
+    "What's left"). Left: the IDE's `ScreenEditor.ts` assumes 64×16 at
+    `0x3C00`.
 - **Video wait states**: when the CPU touches video RAM during active display,
   the hardware holds it in WAIT so the screen doesn't show "hash" (HW85
   page 7). Port `0xEC` bit 5 enables this. It only affects timing. The two

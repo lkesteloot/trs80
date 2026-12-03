@@ -36,50 +36,29 @@ import path from "path";
 import {spawnSync} from "child_process";
 import {
     BasicLevel, CassettePlayer, Config, getDefaultRamSize, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen,
-    ScreenMode, model1ScreenCodeToModel3,
+    model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
-    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, MODEL3_FONT, parseBasicText,
+    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, parseBasicText,
 } from "trs80-base";
 import {DiskError, makeAutoRunDisks, resolveCpmFormat} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
-import {assertNever} from "z80-base";
 import {Disasm} from "z80-disasm";
 import {setColorLevel} from "./colors.js";
 import {dirJsonInfiles} from "./dir.js";
+import {FrameRenderer, type ScreenSnapshot} from "./frame.js";
 import {diskJsonRun} from "./disk/disk.js";
 import {infoJsonInfiles} from "./info.js";
 import {type InfileJson, infilesExitCode} from "./json.js";
 import {sectorsJsonInfiles} from "./sectors.js";
 import {expandInputPattern, expandInputPatterns, ToolExitCode} from "./utils.js";
 
-const SCREEN_WIDTH = 64;
-const SCREEN_HEIGHT = 16;
 const MAX_READ = 1024;
 const PROTOCOL_VERSION = "2024-11-05";
 
-// Model III glyphs are 8 CRT pixels wide and 24 tall, so a whole screen is 512x384.
-const GLYPH_WIDTH = MODEL3_FONT.width;
-const GLYPH_HEIGHT = 24;
-const GRID_WIDTH = SCREEN_WIDTH*GLYPH_WIDTH;
-const GRID_HEIGHT = SCREEN_HEIGHT*GLYPH_HEIGHT;
-
-// Margin around the character grid, in the same CRT pixels, so that text and graphics
-// don't sit flush against the edge. This is what trs80-emulator-web uses for its
-// default display type (the padding for DisplayType.SIMPLE in CanvasScreen's ConfiguredCanvas).
-const SCREEN_PADDING = 10;
-
-const FRAME_WIDTH = GRID_WIDTH + 2*SCREEN_PADDING;
-const FRAME_HEIGHT = GRID_HEIGHT + 2*SCREEN_PADDING;
-
-// What trs80-emulator-web shows by default: white P4 phosphor on a dark green
-// screen (AUTHENTIC_BACKGROUND in CanvasScreen.ts).
-const FOREGROUND = [0xFF, 0xFF, 0xFF];
-const BACKGROUND = [0x33, 0x48, 0x43];
-
 const DEFAULT_FPS = 30;
 const DEFAULT_SCALE = 2;
-// At 30 fps that's two minutes, and 1 KB per frame of memory.
+// At 30 fps that's two minutes, and up to about 2 KB per frame of memory.
 const MAX_FRAMES = 3600;
 
 // Given to the model once, when the session starts. Informational on purpose: it's
@@ -124,20 +103,10 @@ class HeadlessScreen extends Trs80Screen {
     }
 
     /**
-     * The displayed characters, as a copy the caller may keep. On a Model I the bytes are converted to
-     * the Model III character code that looks the same, because the Model I's Level II ROM stores
-     * capitals as 0x00 to 0x1F, which {@link lines()} would show as blanks and which MODEL3_FONT (the
-     * only font we render with) draws as other glyphs. That's fine for the original Model I generator
-     * too: it has no lowercase and the Model III font's capitals are the same shapes, and the graphics
-     * blocks are identical.
-     */
-    private displayedChars(): Uint8Array {
-        return this.toModel3Codes(this.getDisplayedChars());
-    }
-
-    /**
      * The characters the screen shows, as {@link getVisibleChars} gives them (so in expanded mode
-     * only every other one), converted on a Model I as {@link displayedChars} does.
+     * only every other one), converted on a Model I to the Model III codes that look the
+     * same, because the Model I's Level II ROM stores capitals as 0x00 to 0x1F, which {@link lines()}
+     * would show as blanks.
      */
     private visibleChars(): Uint8Array {
         return this.toModel3Codes(this.getVisibleChars());
@@ -155,19 +124,17 @@ class HeadlessScreen extends Trs80Screen {
     }
 
     /**
-     * The characters that renderFrame() needs, as a copy: the 64x16 displayed characters. Returns
-     * undefined in the 80x24 mode, which renderFrame() can't draw yet.
+     * Everything {@link FrameRenderer} needs to draw the screen as it is now, as a copy. The characters
+     * are the raw displayed ones, since the fonts draw each model's own codes.
      */
-    frameChars(): Uint8Array | undefined {
-        const screenMode = this.getScreenMode();
-        switch (screenMode) {
-            case ScreenMode.TEXT_64_BY_16:
-                return this.displayedChars();
-            case ScreenMode.TEXT_80_BY_24:
-                return undefined;
-            default:
-                assertNever(screenMode);
-        }
+    snapshot(): ScreenSnapshot {
+        return {
+            chars: this.getDisplayedChars(),
+            screenMode: this.getScreenMode(),
+            expanded: this.isExpandedCharacters(),
+            alternate: this.isAlternateCharacters(),
+            inverse: this.getInverseVideo(),
+        };
     }
 
     /**
@@ -194,54 +161,22 @@ class HeadlessScreen extends Trs80Screen {
 
 //--- Rendering the screen to pixels.
 
-// Laid out as [row of pixels][character][column of pixels], 0 or 255.
-const FONT_SHEET = new Uint8Array(MODEL3_FONT.makeFontSheet());
-
 /**
- * Rasterize the 64x16 screen into an RGB24 frame, FRAME_WIDTH by FRAME_HEIGHT,
- * with the character grid inset by SCREEN_PADDING on all sides.
- */
-function renderFrame(mem: Uint8Array, out: Uint8Array): void {
-    // The margin, and anything we don't draw over.
-    for (let i = 0; i < FRAME_WIDTH*FRAME_HEIGHT; i++) {
-        out[i*3 + 0] = BACKGROUND[0];
-        out[i*3 + 1] = BACKGROUND[1];
-        out[i*3 + 2] = BACKGROUND[2];
-    }
-
-    for (let row = 0; row < SCREEN_HEIGHT; row++) {
-        for (let y = 0; y < GLYPH_HEIGHT; y++) {
-            const sheetRow = y*256*GLYPH_WIDTH;
-            let o = ((SCREEN_PADDING + row*GLYPH_HEIGHT + y)*FRAME_WIDTH + SCREEN_PADDING)*3;
-            for (let col = 0; col < SCREEN_WIDTH; col++) {
-                const sheetChar = sheetRow + mem[row*SCREEN_WIDTH + col]*GLYPH_WIDTH;
-                for (let x = 0; x < GLYPH_WIDTH; x++) {
-                    const color = FONT_SHEET[sheetChar + x] === 0 ? BACKGROUND : FOREGROUND;
-                    out[o++] = color[0];
-                    out[o++] = color[1];
-                    out[o++] = color[2];
-                }
-            }
-        }
-    }
-}
-
-/**
- * Hand raw RGB24 frames to ffmpeg. Scaling happens here rather than in renderFrame
+ * Hand raw RGB24 frames of width by height dots to ffmpeg. Scaling happens here rather than in FrameRenderer
  * so that the pipe stays small, and it's nearest-neighbor so the pixels stay square
  * and sharp -- a smooth upscale makes H.264 ring badly on this kind of image.
  */
-function runFfmpeg(rawInput: string | Uint8Array, outPathname: string, fps: number,
-                   scale: number, pngFrame: boolean): void {
+function runFfmpeg(rawInput: string | Uint8Array, width: number, height: number, outPathname: string,
+                   fps: number, scale: number, pngFrame: boolean): void {
 
     const args = [
         "-y",
         "-f", "rawvideo",
         "-pixel_format", "rgb24",
-        "-video_size", `${FRAME_WIDTH}x${FRAME_HEIGHT}`,
+        "-video_size", `${width}x${height}`,
         "-framerate", String(fps),
         "-i", typeof rawInput === "string" ? rawInput : "-",
-        "-vf", `scale=${FRAME_WIDTH*scale}:${FRAME_HEIGHT*scale}:flags=neighbor`,
+        "-vf", `scale=${width*scale}:${height*scale}:flags=neighbor`,
     ];
     if (pngFrame) {
         args.push("-frames:v", "1");
@@ -271,17 +206,16 @@ function runFfmpeg(rawInput: string | Uint8Array, outPathname: string, fps: numb
 
 /**
  * Collects screen snapshots at a fixed interval of *emulated* time, so playback is
- * real time no matter how long we take to compute it. Frames are kept as the displayed
- * characters and only rasterized at the end, which keeps a long recording cheap.
+ * real time no matter how long we take to compute it. Frames are kept as screen snapshots
+ * and only rasterized at the end, which keeps a long recording cheap.
  */
 class Recorder {
-    private readonly frames: Uint8Array[] = [];
+    private readonly frames: ScreenSnapshot[] = [];
     private nextFrameTState: number;
     public truncated = false;
-    /** Number of frames that were left blank because the screen was in a mode we can't draw. */
-    public blankFrames = 0;
 
-    constructor(public readonly pathname: string, public readonly fps: number,
+    constructor(private readonly renderer: FrameRenderer, public readonly pathname: string,
+                public readonly fps: number,
                 public readonly scale: number, public readonly startTState: number,
                 private readonly tStatesPerFrame: number) {
 
@@ -294,31 +228,23 @@ class Recorder {
 
     /**
      * Called after every instruction. Emits as many frames as the elapsed time calls
-     * for, so a single long-running tool call still produces a smooth video. getChars returns
-     * the 64x16 displayed characters as a copy, or undefined if the screen is in a mode we can't
-     * draw, in which case the frame is blank. It's a function so that we only copy the screen
-     * when a frame is due, not after every instruction.
+     * for, so a single long-running tool call still produces a smooth video. getSnapshot is a
+     * function so that we only copy the screen when a frame is due, not after every instruction.
      */
-    capture(tStateCount: number, getChars: () => Uint8Array | undefined): void {
+    capture(tStateCount: number, getSnapshot: () => ScreenSnapshot): void {
         while (tStateCount >= this.nextFrameTState) {
             if (this.frames.length >= MAX_FRAMES) {
                 this.truncated = true;
                 return;
             }
-            const chars = getChars();
-            if (chars === undefined) {
-                this.frames.push(new Uint8Array(SCREEN_WIDTH*SCREEN_HEIGHT).fill(32));
-                this.blankFrames++;
-            } else {
-                this.frames.push(chars);
-            }
+            this.frames.push(getSnapshot());
             this.nextFrameTState += this.tStatesPerFrame;
         }
     }
 
     /**
      * Rasterize everything through a temporary file and encode it. The raw frames are
-     * far too big to hold in memory (about 0.6 MB each), but they compress to very
+     * far too big to hold in memory (up to about 1 MB each), but they compress to very
      * little, since this kind of screen barely changes from frame to frame.
      */
     encode(): void {
@@ -328,17 +254,18 @@ class Recorder {
 
         const rawPathname = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trs80-video-")), "frames.rgb");
         try {
-            const frame = new Uint8Array(FRAME_WIDTH*FRAME_HEIGHT*3);
+            const frame = new Uint8Array(this.renderer.width*this.renderer.height*3);
             const fd = fs.openSync(rawPathname, "w");
             try {
-                for (const mem of this.frames) {
-                    renderFrame(mem, frame);
+                for (const snapshot of this.frames) {
+                    this.renderer.render(snapshot, frame);
                     fs.writeSync(fd, frame);
                 }
             } finally {
                 fs.closeSync(fd);
             }
-            runFfmpeg(rawPathname, this.pathname, this.fps, this.scale, false);
+            runFfmpeg(rawPathname, this.renderer.width, this.renderer.height, this.pathname, this.fps, this.scale,
+                false);
         } finally {
             fs.rmSync(path.dirname(rawPathname), {recursive: true, force: true});
         }
@@ -351,6 +278,8 @@ class Recorder {
 class Machine {
     public readonly trs80: Trs80;
     public readonly screen = new HeadlessScreen();
+    // Rasterizes the screen for screenshots and recordings.
+    public readonly renderer: FrameRenderer;
     public readonly keyboard = new Keyboard();
     // In the stock Level II ROM, "rst 08" is followed by an inline byte: the
     // character the syntax checker expects next in the Basic text.
@@ -402,6 +331,7 @@ class Machine {
         }
 
         const config = configBuilder.withCustomRom(customRom).build();
+        this.renderer = new FrameRenderer(config.modelType, config.cgChip);
         this.rst8IsSyntaxCheck = customRom === undefined && basicLevel === BasicLevel.LEVEL2;
         this.trs80 = new Trs80(config, this.screen, this.keyboard,
             new CassettePlayer(), new SilentSoundPlayer());
@@ -427,7 +357,7 @@ class Machine {
      */
     step(): void {
         this.trs80.step();
-        this.recorder?.capture(this.trs80.tStateCount, () => this.screen.frameChars());
+        this.recorder?.capture(this.trs80.tStateCount, () => this.screen.snapshot());
     }
 
     /**
@@ -1322,7 +1252,7 @@ TOOLS["record_start"] = {
             path: {type: "string", description: "Where to write the .mp4"},
             fps: {type: "integer", description: "Frames per second, defaults to 30"},
             scale: {type: "integer",
-                description: "Whole-number pixel scale, defaults to 2 (so 1024x768)"},
+                description: "Whole-number pixel scale, defaults to 2"},
         },
         required: ["path"],
     },
@@ -1340,9 +1270,9 @@ TOOLS["record_start"] = {
             throw new Error("scale must be between 1 and 8");
         }
         const tStatesPerFrame = Math.round(m.clockHz/fps);
-        m.recorder = new Recorder(args.path, fps, scale, m.tStateCount, tStatesPerFrame);
+        m.recorder = new Recorder(m.renderer, args.path, fps, scale, m.tStateCount, tStatesPerFrame);
         return `Recording to ${args.path} at ${fps} fps, ` +
-            `${FRAME_WIDTH*scale}x${FRAME_HEIGHT*scale}, ` +
+            `${m.renderer.width*scale}x${m.renderer.height*scale}, ` +
             `one frame every ${tStatesPerFrame.toLocaleString()} t-states. ` +
             `Run the machine, then call record_stop.`;
     },
@@ -1369,9 +1299,7 @@ TOOLS["record_stop"] = {
         return `Wrote ${recorder.pathname}: ${recorder.frameCount} frames, ` +
             `${seconds.toFixed(1)}s at ${recorder.fps} fps, ` +
             `${(bytes/1024).toFixed(0)} KB.` +
-            (recorder.truncated ? ` Stopped early at the ${MAX_FRAMES} frame limit.` : "") +
-            (recorder.blankFrames > 0 ? ` ${recorder.blankFrames} frames were left blank because the screen ` +
-                `was in the 80x24 mode, which isn't rendered to pixels yet.` : "");
+            (recorder.truncated ? ` Stopped early at the ${MAX_FRAMES} frame limit.` : "");
     },
 };
 
@@ -1382,7 +1310,7 @@ TOOLS["screenshot"] = {
         properties: {
             path: {type: "string", description: "Where to write the .png"},
             scale: {type: "integer",
-                description: "Whole-number pixel scale, defaults to 2 (so 1024x768)"},
+                description: "Whole-number pixel scale, defaults to 2"},
         },
         required: ["path"],
     },
@@ -1392,19 +1320,11 @@ TOOLS["screenshot"] = {
         if (scale < 1 || scale > 8) {
             throw new Error("scale must be between 1 and 8");
         }
-        const chars = m.screen.frameChars();
-        if (chars === undefined) {
-            return {
-                text: "The screen is in the 80x24 mode, which isn't rendered to pixels yet. " +
-                    "Use the screen tool to read it as text.",
-                isError: true,
-            };
-        }
-        const frame = new Uint8Array(FRAME_WIDTH*FRAME_HEIGHT*3);
-        renderFrame(chars, frame);
-        runFfmpeg(frame, args.path, 1, scale, true);
+        const frame = new Uint8Array(m.renderer.width*m.renderer.height*3);
+        m.renderer.render(m.screen.snapshot(), frame);
+        runFfmpeg(frame, m.renderer.width, m.renderer.height, args.path, 1, scale, true);
         const bytes = fs.statSync(args.path).size;
-        return `Wrote ${args.path}: ${FRAME_WIDTH*scale}x${FRAME_HEIGHT*scale}, ` +
+        return `Wrote ${args.path}: ${m.renderer.width*scale}x${m.renderer.height*scale}, ` +
             `${(bytes/1024).toFixed(0)} KB.`;
     },
 };

@@ -13,3 +13,4 @@ export {
 } from "./Keyboard.js";
 export * from "./Printer.js";
 export {FLOPPY_DRIVE_COUNT, FdcChip, fdcChipToString, FdcState} from "./FloppyDiskController.js";
+export {type ScreenGeometry, computeScreenGeometry, getScreenFont} from "./ScreenGeometry.js";
