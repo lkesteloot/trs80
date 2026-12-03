@@ -149,9 +149,7 @@ precision highp float;
 precision highp usampler2D;
 
 uniform sampler2D u_fontTexture;
-uniform ivec2 u_fontTextureSize;
 uniform usampler2D u_memoryTexture;
-uniform ivec2 u_memoryTextureSize;
 uniform bool u_expanded;
 in vec2 v_texcoord;
 out vec4 outColor;
@@ -183,13 +181,17 @@ void main() {
         // Character sub-position.
         ivec2 s = t % g_charCrtPixelSize;
 
+        // Both lookups use texelFetch(), which takes integer texel coordinates. Sampling
+        // with texture() at i/size lands on the edge between two texels, and when size
+        // isn't a power of two, some GPUs round that to the texel before, garbling the
+        // glyphs.
+
         // Character to draw.
-        vec2 memoryCoord = vec2(ivec2(c.x, g_charSize.y - 1 - c.y))/vec2(u_memoryTextureSize);
-        int ch = int(texture(u_memoryTexture, memoryCoord).r);
+        int ch = int(texelFetch(u_memoryTexture, ivec2(c.x, g_charSize.y - 1 - c.y), 0).r);
 
         // Where to look in the font texture.
-        vec2 fontCoord = vec2(ch*g_charCrtPixelSize.x + s.x, g_charCrtPixelSize.y - 1 - s.y)/vec2(u_fontTextureSize);
-        vec4 fontPixel = texture(u_fontTexture, fontCoord);
+        ivec2 fontCoord = ivec2(ch*g_charCrtPixelSize.x + s.x, g_charCrtPixelSize.y - 1 - s.y);
+        vec4 fontPixel = texelFetch(u_fontTexture, fontCoord, 0);
         if (fontPixel.r > 0.5) {
             outColor = vec4(1.0, 1.0, 1.0, 1.0);
         } else {
