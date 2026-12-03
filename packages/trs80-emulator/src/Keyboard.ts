@@ -171,7 +171,8 @@ keyMap.set("ArrowLeft", new KeyInfo(6, 5, ShiftState.NEUTRAL));
 keyMap.set("Backspace", new KeyInfo(6, 5, ShiftState.NEUTRAL)); // Left arrow
 keyMap.set("ArrowRight", new KeyInfo(6, 6, ShiftState.NEUTRAL));
 keyMap.set(" ", new KeyInfo(6, 7, ShiftState.NEUTRAL));
-keyMap.set("Shift", new KeyInfo(7, 0, ShiftState.NEUTRAL));
+const SHIFT_KEY_INFO = new KeyInfo(7, 0, ShiftState.NEUTRAL);
+keyMap.set("Shift", SHIFT_KEY_INFO);
 
 export class Keyboard {
     // We queue up keystrokes so that we don't overwhelm the ROM polling routines.
@@ -334,14 +335,54 @@ export class Keyboard {
         return keyActivity.isPressed ? KEY_PRESS_HOLD_CLOCK_CYCLES : KEY_RELEASE_HOLD_CLOCK_CYCLES;
     }
 
-    /** Dequeue the next key and set its bit. Return the key activity, or undefined if the queue was empty. */
+    /**
+     * Whether the machine would see Shift down under this shift force, given the keys
+     * currently pressed.
+     */
+    private isShiftVisible(shiftForce: ShiftState): boolean {
+        switch (shiftForce) {
+            case ShiftState.NEUTRAL:
+                return (this.keys[SHIFT_KEY_INFO.byteIndex] & (1 << SHIFT_KEY_INFO.bitNumber)) !== 0;
+
+            case ShiftState.FORCE_UP:
+                return false;
+
+            case ShiftState.FORCE_DOWN:
+                return true;
+
+            default:
+                assertNever(shiftForce);
+        }
+    }
+
+    /**
+     * Take the next step of the key queue and return it, or undefined if the queue was empty.
+     * Usually that's dequeuing the next key and setting or clearing its bit. But if a key press
+     * needs a different Shift than the machine sees now, the first step changes only Shift,
+     * and the key itself comes on the next step. Some keyboard drivers (Montezuma CP/M's, for
+     * one) take Shift from a scan before the one that finds the key, so changing both at once
+     * gives the wrong character. Releasing a key that forces Shift leaves Shift as it is, so
+     * that typing a run of shifted characters doesn't change Shift between them. Releasing any
+     * other key, the host's Shift among them, goes back to the host's Shift.
+     */
     private processKeyQueue(): KeyActivity | undefined {
-        const keyActivity = this.keyQueue.shift();
+        const keyActivity = this.keyQueue[0];
         if (keyActivity === undefined) {
             return undefined;
         }
 
-        this.shiftForce = keyActivity.keyInfo.shiftForce;
+        const newShiftForce = keyActivity.keyInfo.shiftForce;
+        if (keyActivity.isPressed) {
+            const shiftChanges = this.isShiftVisible(newShiftForce) !== this.isShiftVisible(this.shiftForce);
+            this.shiftForce = newShiftForce;
+            if (shiftChanges) {
+                return new KeyActivity(SHIFT_KEY_INFO, true, false);
+            }
+        } else if (newShiftForce === ShiftState.NEUTRAL) {
+            this.shiftForce = ShiftState.NEUTRAL;
+        }
+
+        this.keyQueue.shift();
         const bit = 1 << keyActivity.keyInfo.bitNumber;
         if (keyActivity.isPressed) {
             this.keys[keyActivity.keyInfo.byteIndex] |= bit;

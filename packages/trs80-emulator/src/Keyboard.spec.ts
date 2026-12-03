@@ -17,9 +17,15 @@ function firstKeyPress(modelType: ModelType, text: string, keyAddress: number): 
     keyboard.setModelType(modelType);
     keyboard.simulateKeyboardText(text);
 
-    // Reading dequeues the first press.
-    const keys = keyboard.readKeyboard(keyAddress, 1);
-    const shift = (keyboard.readKeyboard(SHIFT_ADDRESS, 1) & SHIFT_BIT) !== 0;
+    // Reading dequeues the first press, which may come after a step that only changes Shift.
+    // Each read here is past the previous step's hold time.
+    let clock = 1;
+    let keys = keyboard.readKeyboard(keyAddress, clock);
+    while (keys === 0 && keyboard.keyQueue.length > 0) {
+        clock += 200_000;
+        keys = keyboard.readKeyboard(keyAddress, clock);
+    }
+    const shift = (keyboard.readKeyboard(SHIFT_ADDRESS, clock) & SHIFT_BIT) !== 0;
     return {shift, keys};
 }
 
@@ -86,6 +92,63 @@ describe("key timing", () => {
         keyboard.readKeyboard(BREAK_ROW_ADDRESS, 1);
         // The press timed out unseen, so this read takes the release.
         expect(keyboard.readKeyboard(D_ADDRESS, 200_000)).to.equal(0);
+    });
+});
+
+describe("forced Shift", () => {
+    // The "D" key is bit 4 of row 0, and ":" is bit 2 of row 5.
+    const D_ADDRESS = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x01;
+    const D_BIT = 0x10;
+    const COLON_ADDRESS = TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN + 0x20;
+    const COLON_BIT = 0x04;
+
+    /** Whether the machine sees Shift down at this clock. */
+    function isShiftDown(keyboard: Keyboard, clock: number): boolean {
+        return (keyboard.readKeyboard(SHIFT_ADDRESS, clock) & SHIFT_BIT) !== 0;
+    }
+
+    it("presses Shift before a key that needs it", () => {
+        const keyboard = new Keyboard();
+        keyboard.simulateKeyboardText("D");
+        // The first step only presses Shift.
+        expect(isShiftDown(keyboard, 1)).to.equal(true);
+        expect(keyboard.readKeyboard(D_ADDRESS, 1)).to.equal(0);
+        // The next one presses the key, with Shift still down.
+        expect(keyboard.readKeyboard(D_ADDRESS, 200_000)).to.equal(D_BIT);
+        expect(isShiftDown(keyboard, 200_000)).to.equal(true);
+    });
+    it("lifts a held Shift before a key that needs it up", () => {
+        // On a PC keyboard ":" is Shift-semicolon, but on the TRS-80 it's unshifted.
+        const keyboard = new Keyboard();
+        keyboard.keyEvent("Shift", true);
+        keyboard.keyEvent(":", true);
+        expect(isShiftDown(keyboard, 1)).to.equal(true);
+        // The next step only lifts Shift.
+        expect(isShiftDown(keyboard, 200_000)).to.equal(false);
+        expect(keyboard.readKeyboard(COLON_ADDRESS, 200_000)).to.equal(0);
+        // Then the key goes down, with Shift still up.
+        expect(keyboard.readKeyboard(COLON_ADDRESS, 400_000)).to.equal(COLON_BIT);
+        expect(isShiftDown(keyboard, 400_000)).to.equal(false);
+    });
+    it("lets go of a forced Shift when the host's Shift is released", () => {
+        const keyboard = new Keyboard();
+        keyboard.keyEvent("Shift", true);
+        keyboard.keyEvent("D", true);
+        keyboard.keyEvent("D", false);
+        keyboard.keyEvent("Shift", false);
+        expect(keyboard.readKeyboard(D_ADDRESS, 1)).to.equal(0);
+        expect(keyboard.readKeyboard(D_ADDRESS, 200_000)).to.equal(D_BIT);
+        // Releasing the letter keeps Shift down.
+        expect(keyboard.readKeyboard(D_ADDRESS, 400_000)).to.equal(0);
+        expect(isShiftDown(keyboard, 400_000)).to.equal(true);
+        // Releasing Shift lets go of it.
+        expect(isShiftDown(keyboard, 600_000)).to.equal(false);
+    });
+    it("takes no extra step when Shift is already right", () => {
+        const keyboard = new Keyboard();
+        keyboard.simulateKeyboardText("d");
+        expect(keyboard.readKeyboard(D_ADDRESS, 1)).to.equal(D_BIT);
+        expect(isShiftDown(keyboard, 1)).to.equal(false);
     });
 });
 
