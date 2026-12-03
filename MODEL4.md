@@ -41,7 +41,8 @@ strong evidence but not proof. Facts from the web are marked as such.
   stored but ignored. The web canvas, trs80-tool's `run`, and the MCP `screen`
   tool show 80×24; the MCP `screenshot` and recording tools don't yet.
 - Port `0x90` (sound) isn't decoded; writes only log "unknown port".
-- The keyboard has no CTRL, CAPS, F1, F2 or F3.
+- The keyboard has CTRL, CAPS, F1, F2, and F3, and Ctrl goes to the machine
+  (section 4).
 
 Tested with trs80-tool's `run` and the MCP server:
 
@@ -128,73 +129,45 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    - When this ships, the `load_program` description change goes in
      `trs80-tool/site/index.html`'s "mcp" section and change log (item 10).
 
-4. **Keyboard extras** (section 4). CTRL, CAPS, F1, F2, and F3 in row 7, and
-   the browser's Control key mapped to CTRL. TRSDOS 6 and its programs use
-   them.
+4. **Keyboard extras** (section 4). **Done** (2026-12-02).
 
-   Plan:
-
-   - `Keyboard.ts`: add right Shift (row 7, bit 1), CTRL (bit 2), CAPS (bit 3),
-     F1, F2, and F3 (bits 4-6) to `keyMap`, as `"Control"`, `"CapsLock"`,
-     `"F1"`, `"F2"`, and `"F3"`, the browser's `event.key` names. The keyboard
-     already knows the model (`setModelType()`); only press these on the
-     Model 4, since the Model III's ROM never reads them. Stop
-     `keyEvent()` from ignoring `"Control"` on the Model 4.
-   - Right Shift has no `event.key` of its own (both Shifts are `"Shift"`).
-     Leave it unmapped unless a program needs it; the 4P's boot ROM uses it,
-     which isn't in scope.
-   - `trs80-emulator-web/src/WebKeyboard.ts`: `keyDownEvent()` returns early
-     on `event.ctrlKey` so that browser shortcuts work. **Decide** how to let
-     Control through on a Model 4: always on a Mac (where the shortcuts use
-     Command), and on Windows and Linux either always (losing Ctrl-C, Ctrl-V,
-     Ctrl-T, Ctrl-W, and Ctrl-R while the emulator has focus) or never, with a
-     different key standing in for CTRL. Suggested: let Control through when
-     the emulator has focus on every platform, since TRSDOS 6 needs it, and
-     keep Command (and Ctrl-Shift, which `CanvasScreen.ts` already uses for
-     its own shortcuts) for the browser.
-
-     Our own Ctrl shortcuts that this would take (checked 2026-12-02):
-     - my-trs-80: Ctrl-L toggles the library from anywhere (`PanelManager.ts`).
-       Ctrl-Backspace (pop a panel) and Ctrl-Enter (save in a file's info
-       tab) only act while the library is open, when the emulator doesn't
-       take keys, so they're unaffected.
-     - The canvas: Ctrl-Shift with a key or the mouse is demo mode
-       (`CanvasScreen.ts`), unaffected if Ctrl-Shift stays the browser's.
-     - The IDE: its menu shortcuts are written `Cmd-…` and become Ctrl on
-       Windows and Linux (`Menubar.ts`): Ctrl-O, S, Z, Y, F, D, A, [, ], B, /,
-       and R. The IDE doesn't run Model 4 programs (see "Can wait"), but its
-       machine can be set to a Model 4.
-     - The disk app: its emulator panel stops every key from reaching the
-       page behind it (`EmulatorPanel.ts`), so Ctrl-Z (undo) and the
-       commander's shortcuts are already out of the way.
-
-     trs80gp on Windows maps Ctrl straight to the Model 4's CTRL key. None of
-     its menu accelerators use plain Ctrl: they're Alt (Alt-F5 reset,
-     Alt-Enter full screen, Alt-0 to 9 macros), Ctrl-Alt (Ctrl-Alt-C and V
-     copy and paste, Ctrl-Alt-R run, Ctrl-Alt-L load, Ctrl-Alt-F5 warm
-     restart), Shift-Insert, or Ctrl-Insert. On the Model III it turns Ctrl
-     into Shift-Down Arrow, the Model III's control key by LDOS's convention,
-     and CapsLock into Shift-0. We could do the same on the Model III.
-
-     **Decide:** suggested, on a Model 4 with the emulator taking keys, Ctrl
-     with a letter goes to the machine on every platform, Ctrl-L included,
-     and Ctrl-Shift stays ours. my-trs-80 keeps the library on Ctrl-L for the
-     other models and also offers it on a key that doesn't collide (Ctrl-Alt-L,
-     as trs80gp's load, or the library button). The IDE keeps its Ctrl menu
-     shortcuts on Windows and Linux, since it doesn't run Model 4 software.
-   - CapsLock in a browser: a Mac sends `keydown` when the light turns on and
-     `keyup` when it turns off, rather than one per press. Turn every
-     CapsLock event into a short press and release, so that each press of the
-     key toggles the DOS's caps lock once.
-   - The MCP `key` tool calls `keyEvent()`, so once `"Control"` is in the
-     map, a control character is `key Control pressed`, then `type` the
-     letter, then `key Control released`. Mention this in the `key` tool's
-     description; no new tool is needed.
-   - Check: a test in `Keyboard.spec.ts` that each new key sets the right bit
-     in row 7 on a Model 4 and nothing on a Model III. In LS-DOS 6.3.1, F1 and
-     F2 should do what SW85 pages 211-212 say, CAPS should toggle case, and
-     Ctrl-letter should produce the control code (a `KEY` echo program, or
-     Basic's `INKEY$`).
+   - `Keyboard.ts` has the Model 4's own keys in row 7, on the Model 4
+     only: CTRL (bit 2), CAPS (bit 3), F1, F2, and F3 (bits 4-6), as
+     `"Control"`, `"CapsLock"`, `"F1"`, `"F2"`, and `"F3"`. Right Shift (bit 1)
+     stays unmapped, since the browser can't tell the two Shifts apart by
+     `event.key`. Letters force only bits 0-1 of row 7, so CTRL held with a
+     letter stays pressed.
+   - **Ctrl on a Model 4** (`WebKeyboard.ts`): while the emulator takes keys,
+     Ctrl and Ctrl with a key go to the machine on every platform. Ctrl-Shift
+     (the canvas's demo mode, and Ctrl-Shift-V to paste), every Alt key, and
+     Cmd stay the page's. On the Model I and III every Ctrl key stays the
+     browser's, as before. On Windows and Linux the browser keeps Ctrl-W,
+     Ctrl-T, and Ctrl-N whatever the page does, so those never reach the
+     machine.
+   - **my-trs-80's library** moved from Ctrl-L to Alt-L (Option-L on a Mac),
+     on every model, and the button's tooltip says so. No TRS-80 has an Alt
+     key, so `WebKeyboard` leaves every Alt key to the page (Alt-letter used
+     to type the letter). Ctrl-Alt-L was rejected: many Linux desktops lock
+     the screen with it, Windows reports AltGr as Ctrl-Alt (AltGr-L is "ł" on
+     a Polish layout), and Ctrl-Option is VoiceOver's. The IDE needed nothing:
+     its menu shortcuts (Ctrl on Windows and Linux) are caught in the capture
+     phase before the emulator sees them. The disk app's emulator panel
+     already keeps every key from the page behind it.
+   - **Caps Lock isn't forwarded from the browser,** unlike the first plan.
+     The browser already applies the host's Caps Lock to `event.key`, and
+     LS-DOS starts with its own caps lock off and echoes case as typed, so
+     forwarding it would flip the case twice. `"CapsLock"` is mapped so that
+     the MCP `key` tool can press the machine's CAPS key; its description
+     says how to type a control character.
+   - Checked: `Keyboard.spec.ts` tests each key's bit on a Model 4 and
+     nothing on a Model III. In LS-DOS 6.3.1's Basic, `ASC(INKEY$)` reads
+     Ctrl-A as 1, Ctrl-Z as 26, F1, F2, and F3 as 129, 130, and 131 (SW85
+     pages 211-212), and "a" as 97, or 65 after CAPS. In my-trs-80, on a
+     running Model 4 the emulator takes Ctrl-A, Ctrl-L, and F1, and leaves
+     Ctrl-Shift-A, Cmd-A, Caps Lock, and Alt-L, which opens the library. On a
+     Model III, Ctrl-A is the browser's and Alt-L opens the library.
+   - trs80gp maps Ctrl to Shift-Down Arrow on the Model III (LDOS's control
+     key there) and CapsLock to Shift-0. We could do the same.
 
 5. **Sound** (section 8). Port `0x90` to the `SoundPlayer`. Model 4 Basic's
    `SOUND` and many games use it.
@@ -550,7 +523,7 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
 - The Model 4 has 70 keys. Row 7 (address bit 7, `0x3880`) holds, from bit 0:
   left Shift, right Shift, CTRL, CAPS, F1, F2, F3 (this matches trs80gp, and
   the 4P boot ROM's key codes `0x82`-`0x88` on HW85 page 73 are in the same
-  order). Add these to `keyMap`; today the browser's Control key is ignored.
+  order). **Done** (item 4 of "What's left").
   The numeric keypad shares the main keys' matrix positions.
 - TRSDOS 6's keyboard driver maps keys to codes (SW85 pages 211-212), including
   CAPS lock, and CTRL with letters. `simulateKeyboardText()` and the MCP `type`
