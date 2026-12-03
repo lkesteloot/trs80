@@ -22,7 +22,7 @@
             can then work on it in the same run.</p>
             <div><pre><code>% trs80-tool disk games.dmk create ldos-5.3 : add *.bas</code></pre>
             </div>
-            <p>Most commands only read the disk; <code>add</code>, <code>import</code>, <code>kill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>,
+            <p>Most commands only read the disk; <code>add</code>, <code>import</code>, <code>kill</code>, <code>unkill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>,
             <code>create</code> and <code>format</code> change it. Commands that change the disk do
             so in memory, and the image is written once, after the last command: if any
             command in the chain or any line of a script fails, nothing is saved.</p>
@@ -59,6 +59,7 @@
                         <li><a href="#add"><code>add</code></a></li>
                         <li><a href="#import"><code>import</code></a></li>
                         <li><a href="#kill"><code>kill</code></a></li>
+                        <li><a href="#unkill"><code>unkill</code></a></li>
                         <li><a href="#rename"><code>rename</code></a></li>
                         <li><a href="#attrib"><code>attrib</code></a></li>
                         <li><a href="#label"><code>label</code></a></li>
@@ -395,6 +396,22 @@
             A wildcard never matches a system file; to remove one, give its name.
             <code>BOOT/SYS</code> and <code>DIR/SYS</code> can’t be removed at all. Also called <code>rm</code>,
             <code>del</code>, <code>delete</code>, and <code>remove</code>.</p>
+
+            <h3 id="unkill"><code>unkill</code></h3>
+            <div><pre><code>unkill NAME...</code></pre>
+            </div>
+            <p>Restore deleted files whose data is still there, as TRSDOS 2.7’s <code>UNKILL</code> does: it sets
+            the in-use bit of the file’s directory entries, puts the name’s hash back in the directory’s index,
+            and marks its granules used. <a href="index.html#dir"><code>dir --deleted</code></a> lists the deleted files
+            and says which can be restored; with <code>--json</code>, <code>unkillRefusal</code> gives the reason
+            for one that can’t. A name must be of a file that can be restored, or nothing is restored. A wildcard
+            restores the files it matches that can be, skips the others with the reason, and never matches a
+            system file. Where several deleted files have one name, add <code>@</code> and the directory slot that
+            <code>dir --deleted --json</code> shows, as in <code>HELLO/BAS@37</code>. A file can’t be restored if a
+            live file has its name or its space, or if its entry is damaged. Files with extended directory entries
+            can’t be restored under TRSDOS 2.x, TRSDOS 2.7, or MultiDOS, whose extended entries we don’t write.
+            CP/M disks aren’t supported yet. Also called <code>undelete</code> and
+            <code>restore</code>.</p>
 
             <h3 id="rename"><code>rename</code></h3>
             <div><pre><code>rename OLDNAME NEWNAME</code></pre>
@@ -1142,7 +1159,7 @@ Type "help" for a list of commands, and "quit" to leave.
             <p><code>disk</code> opens HDV hard disk images (the format of xtrs, sdltrs, and FreHD) and works on
             their LDOS 5 and LS-DOS 6 (TRSDOS 6) partitions, with the same commands, checks, and safeguards as a
             floppy: <code>dir</code>, <code>extract</code>, <code>list</code>, <code>add</code>, <code>kill</code>,
-            <code>rename</code>, <code>attrib</code>, <code>label</code>, <code>info</code>, <code>free</code>,
+            <code>unkill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>, <code>info</code>, <code>free</code>,
             <code>check</code>, <code>repair</code>, <code>undo</code>, <code>redo</code>, <code>revert</code>, and
             <code>save</code>. Changes are made in memory, checked by decoding the partition again, and written once at the
             end (or to <code>--output</code>, or not at all with <code>--dry-run</code>), and only the sectors of the

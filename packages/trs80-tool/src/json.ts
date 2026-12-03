@@ -551,6 +551,12 @@ export interface DeletedFileJson {
      * unknown. Present only when true.
      */
     sizeUnknown?: true;
+    /**
+     * Why "disk IMAGE unkill" would refuse this file, from the file and the directory alone (not write protection or
+     * read-only partitions, which "info" reports). Missing if it would restore it. TRSToolGui greys out its Unkill
+     * command with this.
+     */
+    unkillRefusal?: string;
     /** Where the file's primary directory entry is. */
     directorySlot: {
         /** The entry's number in the directory (the DEC, or position in the index). */
@@ -677,6 +683,9 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
         }
         if (deleted.sizeUnknown) {
             json.deleted.sizeUnknown = true;
+        }
+        if (deleted.unkillRefusal !== undefined) {
+            json.deleted.unkillRefusal = deleted.unkillRefusal;
         }
     }
 

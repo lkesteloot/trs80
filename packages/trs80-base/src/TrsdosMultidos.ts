@@ -11,6 +11,24 @@ import {ruleSetForDosName, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 export const MULTIDOS_MARKER_RAW_FILENAME = "NoDOS   Ind";
 
 /**
+ * The raw names of the files that can't be deleted, renamed, or restored, because the DOS needs them where they are.
+ */
+const PROTECTED_RAW_FILENAMES = ["BOOT    SYS", "DIR     SYS"];
+
+/**
+ * Whether a file must stay as it is, because the DOS needs it where it is: BOOT/SYS and DIR/SYS, and under
+ * MultiDOS's rules the NoDOS/Ind marker entry that its FORMAT writes, which isn't a user file (see
+ * {@link MULTIDOS_MARKER_RAW_FILENAME}).
+ *
+ * @param ruleSet the rules the disk is written under.
+ * @param rawFilename the file's 11-character name as stored in its directory entry.
+ */
+export function isTrsdosProtectedRawFilename(ruleSet: TrsdosRuleSet, rawFilename: string): boolean {
+    return PROTECTED_RAW_FILENAMES.includes(rawFilename) ||
+        (ruleSet === TrsdosRuleSet.MULTIDOS && rawFilename === MULTIDOS_MARKER_RAW_FILENAME);
+}
+
+/**
  * The most lumps that MultiDOS's GAT holds: bytes 0x00-0xBF. MultiDOS 1.6 keeps its retry count at
  * 0xC4, and later releases fill 0xC0-0xCB with 0xFF on floppies.
  */

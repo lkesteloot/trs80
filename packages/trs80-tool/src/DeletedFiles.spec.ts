@@ -3,10 +3,11 @@ import os from "os";
 import path from "path";
 import {FileDamage, formatTrsdosDataDisk, SectorPosition, TrsdosFormatDos} from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {parseDeletedFileSpec} from "trs80-disk";
 import {dirListingLines} from "./dir.js";
 import {disk} from "./disk/disk.js";
 import {extractInputFiles, makeExtractDeletedOptions} from "./extract.js";
-import {deletedFileIsExtractable, deletedFileNote, type InputFile, loadInputFile, parseDeletedFileSpec, type DeletedFileInfo, type TrsdosInputFile} from "./InputFile.js";
+import {deletedFileIsExtractable, deletedFileNote, type InputFile, loadInputFile, type DeletedFileInfo, type TrsdosInputFile} from "./InputFile.js";
 import {damageToJson, filesInfileJson, fileToJson} from "./json.js";
 
 describe("deleted files", () => {
@@ -418,5 +419,149 @@ describe("deleted files", () => {
         expect("overwrittenSectors" in damageToJson(damage)).to.eql(false);
         damage.overwrittenSectors.push(SectorPosition.make(1, 0, 3));
         expect(damageToJson(damage).overwrittenSectors?.length).to.eql(1);
+    });
+
+    describe("unkill", () => {
+        /**
+         * Run the "disk" command on an image with these words after it, and return what it printed.
+         */
+        async function runDiskLines(imagePathname: string, ...words: string[]): Promise<string[]> {
+            const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+            try {
+                await disk([imagePathname, ...words]);
+                return spy.mock.calls.map(args => args.join(" "));
+            } finally {
+                spy.mockRestore();
+            }
+        }
+
+        /**
+         * The names of the image's live files, in directory order.
+         */
+        function liveNames(image: string): string[] {
+            return loadInputFile(image, false, false, undefined, false).inFiles.map(inFile => inFile.filename);
+        }
+
+        /**
+         * The bytes of one of the image's live files.
+         */
+        function liveBytes(image: string, name: string): Uint8Array {
+            const inFile = loadInputFile(image, false, false, undefined, false).inFiles.find(f => f.filename === name);
+            if (inFile === undefined) {
+                throw new Error("No file " + name);
+            }
+            return inFile.binary;
+        }
+
+        /**
+         * The directory slot of the deleted file with this name and the given contents.
+         */
+        function slotsOf(image: string, name: string): number[] {
+            return loadInputFile(image, false, false, undefined, true).inFiles
+                .filter(inFile => inFile.deleted !== undefined && inFile.filename === name)
+                .map(inFile => inFile.deleted?.directorySlot.hitIndex as number);
+        }
+
+        it("gives back the bytes that kill took, and undo takes it back again", async () => {
+            const image = makeImage();
+            await addFile(image, "HELLO.BAS", makeContents(1000, 1));
+            await addFile(image, "WORLD.DAT", makeContents(3000, 2));
+            const original = fs.readFileSync(image);
+
+            await runDisk(image, "kill", "HELLO.BAS");
+            const killed = fs.readFileSync(image);
+            expect(Buffer.compare(killed, original)).not.to.eql(0);
+            expect(liveNames(image)).to.eql(["WORLD.DAT"]);
+
+            const lines = await runDiskLines(image, "unkill", "HELLO/BAS");
+            expect(lines[0]).to.eql("Restored HELLO/BAS.");
+            expect(liveNames(image)).to.eql(["HELLO.BAS", "WORLD.DAT"]);
+            expect(liveBytes(image, "HELLO.BAS")).to.eql(makeContents(1000, 1));
+            expect(Buffer.compare(fs.readFileSync(image), original)).to.eql(0);
+
+            // Chained with undo, nothing is left to save but the killed state.
+            await runDisk(image, "kill", "HELLO.BAS");
+            await runDisk(image, "unkill", "HELLO.BAS", ":", "undo");
+            expect(liveNames(image)).to.eql(["WORLD.DAT"]);
+            expect(Buffer.compare(fs.readFileSync(image), killed)).to.eql(0);
+        });
+
+        it("has the aliases undelete and restore, and a JSON result", async () => {
+            const image = makeImage();
+            await addFile(image, "A.DAT", makeContents(500, 1));
+            await addFile(image, "B.DAT", makeContents(500, 2));
+            await runDisk(image, "kill", "A.DAT", "B.DAT");
+            const first = await runDiskLines(image, "undelete", "A.DAT");
+            expect(first[0]).to.eql("Restored A/DAT.");
+            const lines = await runDiskLines(image, "--json", "restore", "B.DAT");
+            const run = JSON.parse(lines[0]);
+            expect(run.commands[0].name).to.eql("unkill");
+            expect(run.commands[0].result).to.eql({restored: ["B.DAT"], skipped: []});
+        });
+
+        it("refuses a name that can't be restored, and changes nothing", async () => {
+            const image = await makePartlyOverwrittenImage();
+            const before = fs.readFileSync(image);
+            await expect(runDisk(image, "unkill", "P.DAT")).rejects.toThrow("Can't restore P/DAT: it's partly overwritten by N/DAT");
+            expect(Buffer.compare(fs.readFileSync(image), before)).to.eql(0);
+            await expect(runDisk(image, "unkill", "NOSUCH.DAT")).rejects.toThrow("No deleted file matches \"NOSUCH.DAT\"");
+        });
+
+        it("skips with a wildcard the files that can't be restored, and restores the rest", async () => {
+            const image = makeImage();
+            await addFile(image, "Q.DAT", makeContents(1000, 1));
+            await addFile(image, "P.DAT", makeContents(2000, 2));
+            await addFile(image, "R.DAT", makeContents(500, 4));
+            await runDisk(image, "kill", "Q.DAT");
+            await runDisk(image, "kill", "P.DAT");
+            await addFile(image, "N.DAT", makeContents(2000, 3));
+            await runDisk(image, "kill", "R.DAT");
+            const lines = await runDiskLines(image, "unkill", "*.DAT");
+            expect(lines.some(line => line.startsWith("Restored R/DAT."))).to.eql(true);
+            expect(lines.some(line => line.startsWith("Skipped P/DAT: it's partly overwritten by N/DAT"))).to.eql(true);
+            expect(liveNames(image)).to.contain("R.DAT");
+            expect(liveNames(image)).not.to.contain("P.DAT");
+        });
+
+        it("asks for NAME@SLOT where two deleted files have one name", async () => {
+            const image = makeImage();
+            await addFile(image, "X.DAT", makeContents(2000, 9));
+            await addFile(image, "A.DAT", makeContents(500, 1));
+            await runDisk(image, "kill", "A.DAT");
+            await runDisk(image, "kill", "X.DAT");
+            await addFile(image, "A.DAT", makeContents(500, 2));
+            await runDisk(image, "kill", "A.DAT");
+            const slots = slotsOf(image, "A.DAT");
+            expect(slots.length).to.eql(2);
+
+            await expect(runDisk(image, "unkill", "A.DAT")).rejects.toThrow(
+                `2 deleted files are named A/DAT, in directory slots ${slots[0]} and ${slots[1]}`);
+            await expect(runDisk(image, "unkill", "A.DAT@" + (slots[1] + 100))).rejects.toThrow("No deleted file matches");
+
+            // Whichever of the two is restorable can be named by its slot.
+            const infos = loadInputFile(image, false, false, undefined, true).inFiles.filter(f => f.filename === "A.DAT");
+            const restorable = infos.find(f => f.deleted?.unkillRefusal === undefined);
+            expect(restorable).not.to.be.undefined;
+            const slot = restorable?.deleted?.directorySlot.hitIndex as number;
+            const lines = await runDiskLines(image, "unkill", "A.DAT@" + slot);
+            expect(lines[0]).to.eql("Restored A/DAT.");
+            expect(liveNames(image)).to.contain("A.DAT");
+        });
+
+        it("says in dir's JSON why it would refuse a file, and says nothing for a file it would restore", async () => {
+            const image = await makePartlyOverwrittenImage();
+            const files = loadInputFile(image, false, false, undefined, true).inFiles;
+            const partial = files.find(f => f.filename === "P.DAT");
+            expect(fileToJson(partial as InputFile, undefined).deleted?.unkillRefusal)
+                .to.eql("it's partly overwritten by N/DAT");
+
+            const image2 = makeImage();
+            await addFile(image2, "A.DAT", makeContents(500, 1));
+            await runDisk(image2, "kill", "A.DAT");
+            const killed = loadInputFile(image2, false, false, undefined, true).inFiles.find(f => f.filename === "A.DAT");
+            const json = fileToJson(killed as InputFile, undefined).deleted;
+            expect(json?.extractable).to.eql(true);
+            expect("unkillRefusal" in (json ?? {})).to.eql(false);
+        });
     });
 });

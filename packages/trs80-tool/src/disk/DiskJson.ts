@@ -106,6 +106,7 @@ export interface DiskCommandResultsJson {
     add: AddResultJson;
     import: ImportResultJson;
     kill: KillResultJson;
+    unkill: UnkillResultJson;
     rename: RenameResultJson;
     attrib: AttribChangeResultJson | AttribShowResultJson;
     label: LabelResultJson;
@@ -276,6 +277,26 @@ export interface ImportResultJson {
 export interface KillResultJson {
     /** The names of the files removed, such as "HELLO.BAS", in directory order. */
     removed: string[];
+}
+
+/**
+ * A deleted file that "unkill" left alone because a wildcard matched it but it can't be restored.
+ */
+export interface UnkillSkippedJson {
+    /** The file's name, such as "HELLO.BAS". */
+    name: string;
+    /** Why it can't be restored, such as "it's partly overwritten by LABELS/BAS". */
+    reason: string;
+}
+
+/**
+ * The result of "unkill".
+ */
+export interface UnkillResultJson {
+    /** The names of the files restored, such as "HELLO.BAS", in directory order. */
+    restored: string[];
+    /** The deleted files that a wildcard matched but that can't be restored, in directory order. */
+    skipped: UnkillSkippedJson[];
 }
 
 /**

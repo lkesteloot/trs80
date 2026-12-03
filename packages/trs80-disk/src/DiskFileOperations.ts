@@ -1,5 +1,5 @@
 import {
-    type BasicDialect, Cpm, type CpmAddResult, CpmFile, type CpmFilename, cpmFilenameFromHost, cpmFilenameToString,
+    type BasicDialect, Cpm, findTrsdosDeletedFiles, type TrsdosDeletedFile, type CpmAddResult, CpmFile, type CpmFilename, cpmFilenameFromHost, cpmFilenameToString,
     knownTrsdosPassword, parseCpmFilename, parseTrsdosFilename, parseTrsdosProtectionLevel, readTrsdosDiskInfo,
     Trsdos, trsdosBlankPasswordHash, type TrsdosVersion, type TrsdosAttributeChanges, type TrsdosDirEntry, type TrsdosDiskInfo,
     type TrsdosAddResult, type TrsdosDiskInfoChanges, type TrsdosFilename, trsdosFilenameFromHost,
@@ -9,7 +9,7 @@ import {
 import {DiskError, DiskErrorKind} from "./DiskError.js";
 import {checkImportOptions, importCpmHostFile, importHostFile, type ImportOptions, stemOf} from "./DiskImport.js";
 import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
-import {selectByPatterns, systemWildcardHint} from "./Patterns.js";
+import {parseDeletedFileSpec, patternHasWildcards, selectByPatterns, systemWildcardHint} from "./Patterns.js";
 import {pluralizeWithCount} from "./Plural.js";
 
 // The operations behind the disk commands that change files and labels ("kill", "rename", "attrib", "add"
@@ -117,6 +117,139 @@ export function killFiles(session: DiskSession, patterns: string[]): string[] {
     });
 
     return removedNames;
+}
+
+/**
+ * What unkillFiles() did.
+ */
+export interface UnkillResult {
+    /** The names of the restored files as the disk shows them (such as "HELLO/BAS"), in directory order. */
+    restored: string[];
+
+    /**
+     * The deleted files that a wildcard matched but that can't be restored, in directory order, each with the
+     * reason (such as "it's partly overwritten by LABELS/BAS").
+     */
+    skipped: {name: string, reason: string}[];
+}
+
+/**
+ * Restore deleted files whose data is still there, as TRSDOS 2.7/2.8's UNKILL does (see
+ * {@link TrsdosWriter.restoreFile}). Each pattern is a name pattern as the other commands take, and may end in "@"
+ * and the file's directory slot (as in "HELLO/BAS@37") to pick one of several deleted files with the same name
+ * (see {@link parseDeletedFileSpec}). Wildcards don't select system files, as with "kill", but a name does.
+ *
+ * - A pattern without wildcards names files that must all be restorable, or nothing is restored.
+ * - A pattern with wildcards selects only the restorable deleted files that it matches. The others are in
+ *   the result's skipped list.
+ * - Every pattern must match at least one deleted file, or nothing is restored.
+ * - Two chosen files with the same name are an error that asks for a slot.
+ *
+ * All the files are restored in one change, so that undo reverses them together. TRSDOS-family disks only.
+ *
+ * @param session the open disk.
+ * @param patterns the TRS-80 name patterns, each with an optional slot, that select the files to restore.
+ * @return the restored and skipped files.
+ * @throws DiskError if a pattern matches no deleted file, a named file can't be restored, a name is ambiguous, the
+ * disk isn't TRSDOS-family, or the disk can't be written.
+ */
+export function unkillFiles(session: DiskSession, patterns: string[]): UnkillResult {
+    if (!(session.fileSystem instanceof Trsdos)) {
+        throw new DiskError("Restoring deleted files isn't supported for " +
+            (session.fileSystem?.nameAndVersion ?? "this kind of") + " disks yet.");
+    }
+    if (patterns.length === 0) {
+        throw new DiskError("Name the deleted files to restore.");
+    }
+
+    const result: UnkillResult = {restored: [], skipped: []};
+    session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
+        // Reset in case the change runs again.
+        result.restored = [];
+        result.skipped = [];
+
+        const deletedFiles = findTrsdosDeletedFiles(writer.trsdos).files;
+        const chosen = new Set<TrsdosDeletedFile>();
+        const skipped = new Set<TrsdosDeletedFile>();
+        const reasons = new Map<TrsdosDeletedFile, string>();
+        for (const file of deletedFiles) {
+            const reason = writer.whyFileCantBeRestored(file);
+            if (reason !== undefined) {
+                reasons.set(file, reason);
+            }
+        }
+
+        for (const userPattern of patterns) {
+            const {pattern, slot} = parseDeletedFileSpec(userPattern);
+            const candidates = slot === undefined ? deletedFiles :
+                deletedFiles.filter(file => file.hitIndex === slot);
+            const {selected, unmatchedPattern, unmatchedOnlySystem} = selectByPatterns<TrsdosDeletedFile>(
+                candidates, [pattern], {
+                    name: file => file.dirEntry.getFilename("."),
+                    hasDirectories: () => false,
+                    isSystem: file => file.dirEntry.isSystemFile(),
+                }, false);
+            if (unmatchedPattern !== undefined) {
+                throw new DiskError("No deleted file matches \"" + userPattern + "\"" +
+                    systemWildcardHint(unmatchedOnlySystem), DiskErrorKind.NOT_FOUND);
+            }
+
+            if (patternHasWildcards(pattern)) {
+                for (const file of selected) {
+                    if (reasons.has(file)) {
+                        skipped.add(file);
+                    } else {
+                        chosen.add(file);
+                    }
+                }
+            } else {
+                if (selected.length > 1) {
+                    throw new DiskError(describeAmbiguousDeletedName(selected));
+                }
+                for (const file of selected) {
+                    const reason = reasons.get(file);
+                    if (reason !== undefined) {
+                        throw new DiskError("Can't restore " + file.dirEntry.getFilename("/") + ": " + reason);
+                    }
+                    chosen.add(file);
+                }
+            }
+        }
+
+        // Wildcards can choose two files of one name.
+        const chosenFiles = deletedFiles.filter(file => chosen.has(file));
+        for (const file of chosenFiles) {
+            const sameName = chosenFiles.filter(other => other.dirEntry.getFilename("/").toUpperCase() ===
+                file.dirEntry.getFilename("/").toUpperCase());
+            if (sameName.length > 1) {
+                throw new DiskError(describeAmbiguousDeletedName(sameName));
+            }
+        }
+
+        for (const file of chosenFiles) {
+            writer.restoreFile(file);
+            result.restored.push(file.dirEntry.getFilename("/"));
+        }
+        for (const file of deletedFiles.filter(file => skipped.has(file) && !chosen.has(file))) {
+            result.skipped.push({name: file.dirEntry.getFilename("/"), reason: reasons.get(file) ?? ""});
+        }
+    });
+
+    return result;
+}
+
+/**
+ * The error text for deleted files that have one name and can't be told apart by it.
+ *
+ * @param files the deleted files with the same name, in directory order.
+ */
+function describeAmbiguousDeletedName(files: TrsdosDeletedFile[]): string {
+    const name = files[0].dirEntry.getFilename("/");
+    const slots = files.map(file => file.hitIndex);
+    const slotList = slots.length === 2 ? slots.join(" and ") : slots.slice(0, -1).join(", ") + ", and " +
+        slots[slots.length - 1];
+    return `${files.length} deleted files are named ${name}, in directory slots ${slotList}. ` +
+        `Choose one with ${name}@${slots[0]}, for example.`;
 }
 
 /**

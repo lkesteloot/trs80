@@ -2,7 +2,10 @@ import {assertNever} from "z80-base";
 import {checkDeletedFileContent, type ContentCheck, ContentCheckResult} from "./DeletedFileContent.js";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {type SectorPosition} from "./FloppyDisk.js";
-import {identifyTrsdosRuleSet, trsdosKillZeroesEntry} from "./TrsdosRuleSet.js";
+import {isTrsdosProtectedRawFilename} from "./TrsdosMultidos.js";
+import {
+    identifyTrsdosRuleSet, trsdosExtendedEntriesUnsupported, trsdosKillZeroesEntry, type TrsdosRuleSet,
+} from "./TrsdosRuleSet.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {type Trsdos, type TrsdosDirEntry, type TrsdosDeletedDirSlot, type TrsdosDeletedKind} from "./Trsdos.js";
 
@@ -252,6 +255,96 @@ export function isDeletedFileExtractable(file: TrsdosDeletedFile, damaged: boole
         default:
             assertNever(file.status);
     }
+}
+
+/**
+ * Why a deleted file isn't extractable (see {@link isDeletedFileExtractable}), in the words that "dir --deleted"
+ * uses, such as "it's partly overwritten by LABELS/BAS", or undefined if it is extractable.
+ *
+ * @param file the deleted file.
+ * @param damaged whether reading the file reported damage, as for {@link isDeletedFileExtractable}.
+ */
+function whyDeletedFileIsntExtractable(file: TrsdosDeletedFile, damaged: boolean): string | undefined {
+    if (isDeletedFileExtractable(file, damaged)) {
+        return undefined;
+    }
+
+    // The live files that hold the file's granules, and the locked-out granules, as one list.
+    const owners = file.overwrittenBy.map(dirEntry => dirEntry.getFilename("/"));
+    if (file.lockedOut) {
+        owners.push("locked-out granules");
+    }
+    let ownersText = "";
+    if (owners.length > 0) {
+        ownersText = " by " + (owners.length === 1 ? owners[0] : owners.length === 2 ?
+            owners[0] + " and " + owners[1] : owners.slice(0, -1).join(", ") + ", and " + owners[owners.length - 1]);
+    }
+    const contentText = file.contentNote === undefined ? "" : (owners.length > 0 ? "; " : ": ") + file.contentNote;
+
+    switch (file.status) {
+        case DeletedFileStatus.PARTLY_OVERWRITTEN:
+            return "it's partly overwritten" + ownersText + contentText;
+
+        case DeletedFileStatus.OVERWRITTEN:
+            return "it's overwritten" + ownersText + contentText;
+
+        case DeletedFileStatus.CONFLICT:
+            return "it conflicts with " + file.conflictsWith.map(dirEntry => dirEntry.getFilename("/")).join(", ");
+
+        case DeletedFileStatus.RECOVERABLE:
+        case DeletedFileStatus.DOUBTFUL:
+            return file.sizeUnknown ? "its size is unknown" : "it's damaged";
+
+        default:
+            assertNever(file.status);
+    }
+}
+
+/**
+ * Why unkill would refuse a deleted file, or undefined if it would take it. This is about the file and the
+ * disk's directory only, not about write protection or read-only partitions, which the caller knows. The reasons
+ * are given in the order of the checks, and the first one that applies wins, so that "dir" and the writer's
+ * {@link TrsdosWriter.restoreFile} can't disagree.
+ *
+ * @param deleted the deleted file, from {@link findTrsdosDeletedFiles}.
+ * @param damaged whether reading the file reported damage (unreadable sectors or directory problems), not
+ * counting sectors found to be overwritten, as for {@link isDeletedFileExtractable}.
+ * @param ruleSet the rules the disk is written under, or undefined if the DOS isn't recognized.
+ * @param liveNames the upper-case names (with "/") of the disk's live files.
+ * @return a reason that fits after "can't restore it because", such as "a file named HELLO/BAS exists".
+ */
+export function whyDeletedFileCantBeRestored(deleted: TrsdosDeletedFile, damaged: boolean,
+                                             ruleSet: TrsdosRuleSet | undefined,
+                                             liveNames: ReadonlySet<string>): string | undefined {
+
+    // Reasons about the file come first, so that a disk whose DOS isn't recognized (which "disk --dos" can still
+    // write) still says which of its files can't be restored in any case.
+    const extractReason = whyDeletedFileIsntExtractable(deleted, damaged);
+    if (extractReason !== undefined) {
+        return extractReason;
+    }
+
+    const name = deleted.dirEntry.getFilename("/");
+    if (liveNames.has(name.toUpperCase())) {
+        return `a file named ${name} exists`;
+    }
+
+    if (ruleSet === undefined) {
+        return "the disk's DOS isn't recognized (name it with --dos)";
+    }
+
+    if (deleted.dirEntry.nextDec !== undefined) {
+        const unsupported = trsdosExtendedEntriesUnsupported(ruleSet);
+        if (unsupported !== undefined) {
+            return unsupported;
+        }
+    }
+
+    if (isTrsdosProtectedRawFilename(ruleSet, deleted.dirEntry.rawFilename)) {
+        return `${name} is a file that the DOS needs where it is`;
+    }
+
+    return undefined;
 }
 
 /**

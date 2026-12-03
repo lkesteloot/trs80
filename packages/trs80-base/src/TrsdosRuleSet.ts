@@ -86,6 +86,48 @@ export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
 }
 
 /**
+ * Why we don't write, rename, or restore files with extended directory entries (FXDEs) under a DOS's rules, as the
+ * end of a sentence, or undefined if we do.
+ *
+ * - TRSDOS 2.x: some of its disks have FXDEs whose HIT byte isn't their primary's hash. A real TRSDOS 2.3 writes
+ *   the hash, but until the others are explained and check and repair agree, we don't write them. See "An FXDE"
+ *   in FLOPPY_FORMATS.md and FLOPPY_TODO.md.
+ * - TRSDOS 2.7 and 2.8: their entries have the 2.3 family's link to a next entry, but no disk we've seen has
+ *   an extended entry, so we don't know what the DOS writes in one.
+ * - NEWDOS/80: written, because 24 of the 25 extended entries on the NEWDOS/80 version 2 disks that we
+ *   measured are in the form that we write for LDOS ("Writing NEWDOS/80" in FLOPPY_FORMATS.md).
+ * - MultiDOS: not written, since only one of the MultiDOS 1.x and 2.00 disks we measured has an extended
+ *   entry, which isn't enough to say what the DOS writes in one.
+ * - TRSDOS 1.3 has no extended entries, so the question doesn't arise.
+ *
+ * @param ruleSet the rules the disk is written under.
+ */
+export function trsdosExtendedEntriesUnsupported(ruleSet: TrsdosRuleSet): string | undefined {
+    switch (ruleSet) {
+        case TrsdosRuleSet.TRSDOS_2:
+            return "writing TRSDOS 2.x's extended directory entries isn't supported yet";
+
+        case TrsdosRuleSet.TRSDOS_2_7:
+            return "writing TRSDOS 2.7's extended directory entries isn't supported, since no disk we've seen " +
+                "has one";
+
+        case TrsdosRuleSet.MULTIDOS:
+            return "writing MultiDOS's extended directory entries isn't supported, since too few disks we've " +
+                "seen have one";
+
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.NEWDOS_80:
+            return undefined;
+
+        default:
+            assertNever(ruleSet);
+    }
+}
+
+/**
  * Convert the enum to a string for the user, such as "LDOS 5".
  */
 export function trsdosRuleSetToString(ruleSet: TrsdosRuleSet): string {

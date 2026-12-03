@@ -9,10 +9,10 @@ import {
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
-    findTrsdosDeletedFiles, isDeletedFileExtractable, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
+    findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
     TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
-import {decodeWithCpmFormat} from "trs80-disk";
+import {decodeWithCpmFormat, parseDeletedFileSpec} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {TRS80_FLOPPY_LOGGER} from "z80-logger";
 import {
@@ -47,6 +47,11 @@ export interface DeletedFileInfo {
     evidence: "content" | "allocation";
     /** What the content check said, such as "CMD checked", or undefined if there's nothing to say. */
     contentNote: string | undefined;
+    /**
+     * Why "disk IMAGE unkill" would refuse the file, from the file and the directory alone (see DeletedFileJson), or
+     * undefined if it would restore it.
+     */
+    unkillRefusal?: string | undefined;
     /** Where the file's primary directory entry is. */
     directorySlot: {
         /** The entry's number in the directory. */
@@ -238,28 +243,6 @@ export function deletedFileIsExtractable(inFile: InputFile, includePartial = fal
         default:
             assertNever(deleted.status);
     }
-}
-
-/**
- * The deleted-file slot at the end of a name pattern, as in "HELLO.BAS@37".
- */
-export interface DeletedFileSpec {
-    /** The name pattern, without the "@" and the slot. */
-    pattern: string;
-    /** The directory slot (hitIndex) that the file must be in, or undefined if the pattern didn't give one. */
-    slot: number | undefined;
-}
-
-/**
- * Split a pattern given to "extract --deleted" into a name pattern and an optional directory slot. Only an "@"
- * followed by one or more digits at the very end counts, since TRSDOS names can't contain "@".
- */
-export function parseDeletedFileSpec(pattern: string): DeletedFileSpec {
-    const match = /^(.*)@(\d+)$/.exec(pattern);
-    if (match === null) {
-        return {pattern, slot: undefined};
-    }
-    return {pattern: match[1], slot: parseInt(match[2], 10)};
 }
 
 /**
@@ -516,7 +499,9 @@ export function trsdosDirEntryJsonDate(dirEntry: TrsdosDirEntry): string | undef
 /**
  * What the tool reports about a deleted file of a TRSDOS-family disk.
  */
-function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile, damaged: boolean): DeletedFileInfo {
+function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile, damaged: boolean,
+                               liveNames: ReadonlySet<string>): DeletedFileInfo {
+
     let kind: DeletedFileInfo["kind"];
     switch (deletedFile.kind) {
         case TrsdosDeletedKind.KILLED:
@@ -543,6 +528,7 @@ function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile, d
         extractable: isDeletedFileExtractable(deletedFile, damaged),
         evidence: deletedFileEvidenceToJsonName(deletedFile.evidence),
         contentNote: deletedFile.contentNote,
+        unkillRefusal: whyDeletedFileCantBeRestored(deletedFile, damaged, identifyTrsdosRuleSet(trsdos).ruleSet, liveNames),
         directorySlot: {hitIndex: deletedFile.hitIndex, sector: location.sectorPosition, offset: location.offset},
     };
 }
@@ -564,9 +550,11 @@ export class TrsdosInputFile extends InputFile {
      * @param basicChoice which BASIC to read a tokenized program as. Default is the one that the file
      * system's DOS runs, unless the file's bytes say otherwise.
      * @param deletedFile the deleted file that dirEntry is the entry of, or undefined for a live file.
+     * @param liveNames the upper-case names (with "/") of the file system's live files, for a deleted file to find
+     * out whether one has its name.
      */
     constructor(trsdos: Trsdos, dirEntry: TrsdosDirEntry, directory = "", basicChoice?: BasicChoice,
-                deletedFile?: TrsdosDeletedFile) {
+                deletedFile?: TrsdosDeletedFile, liveNames: ReadonlySet<string> = new Set()) {
 
         const name = dirEntry.getFilename(".");
         // A deleted file was read, and checked, when it was found.
@@ -580,7 +568,7 @@ export class TrsdosInputFile extends InputFile {
         this.directory = directory;
         if (deletedFile !== undefined) {
             // Overwritten sectors don't count against extractability: the status says so already.
-            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile, damage.hasReadProblems());
+            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile, damage.hasReadProblems(), liveNames);
         }
     }
 
@@ -1105,9 +1093,10 @@ function trsdosDeletedInputFiles(trsdos: Trsdos, includeSystemFiles: boolean, di
                                  basicChoice: BasicChoice | undefined): { inFiles: InputFile[], note: string | undefined } {
 
     const {files, note} = findTrsdosDeletedFiles(trsdos);
+    const liveNames = new Set(trsdos.getDirEntries(true).map(dirEntry => dirEntry.getFilename("/").toUpperCase()));
     const inFiles = files
         .filter(file => includeSystemFiles || !file.dirEntry.isSystemFile())
-        .map(file => new TrsdosInputFile(trsdos, file.dirEntry, directory, basicChoice, file));
+        .map(file => new TrsdosInputFile(trsdos, file.dirEntry, directory, basicChoice, file, liveNames));
     return {inFiles, note};
 }
 

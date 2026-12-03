@@ -164,6 +164,14 @@ describe("disk commands on a CP/M disk", () => {
             expect(fileNames()).to.eql(["C.TXT", "D.DAT"]);
         });
 
+        it("is refused by unkill, which doesn't support CP/M yet", async () => {
+            makeImage();
+            const before = fs.readFileSync(imagePathname);
+            await expect(runDisk("kill", "A.TXT", ":", "unkill", "A.TXT")).rejects.toThrow(
+                /Restoring deleted files isn't supported for .* disks yet/);
+            expect(fs.readFileSync(imagePathname)).to.eql(before);
+        });
+
         it("removes nothing if a pattern matches no file, and no wildcard reaches a system file", async () => {
             makeImage();
             const before = fs.readFileSync(imagePathname);

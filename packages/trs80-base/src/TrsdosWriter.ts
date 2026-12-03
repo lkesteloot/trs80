@@ -15,6 +15,7 @@ import {
     analyzeProgramPastEof, checkHitByte, checkTrsdos, findPrimariesOfExtendedEntries, findUnusableFreeGranules,
     makeOrphanFinding, type TrsdosFinding, TrsdosFindingKind, TrsdosFindingSeverity, trsdosFindingKindSeverity,
 } from "./TrsdosCheck.js";
+import {type TrsdosDeletedFile, whyDeletedFileCantBeRestored} from "./TrsdosDeletedFiles.js";
 import {chooseDirSlots} from "./TrsdosDirSlots.js";
 import {findTrsdosProvenCylinderCount, isGranuleInsideCylinders} from "./TrsdosDiskSize.js";
 import {trsdosFilenameToRaw, trsdosFilenameToString, type TrsdosFilename} from "./TrsdosFilename.js";
@@ -25,11 +26,18 @@ import {
     GAT_MEDIA_BLOCK_OFFSET, gatHasMediaBlock, isTrsdosSystemInformationSector, readTrsdosDiskInfo, SYSINFO_AUTO_LENGTH, SYSINFO_AUTO_OFFSET,
     type TrsdosDiskInfo, trsdosGatDateYearRange, trsdosKeepsAutoInSystemInformation, trsdosSystemInformationPosition,
 } from "./TrsdosDiskInfo.js";
-import {MULTIDOS_MARKER_RAW_FILENAME} from "./TrsdosMultidos.js";
+import {isTrsdosProtectedRawFilename, MULTIDOS_MARKER_RAW_FILENAME} from "./TrsdosMultidos.js";
 import {
     NEWDOS80_MAX_EXTENT_LUMP, newdos80DosLumpCount, newdos80GranuleNeverAllocated, newdos80IsVersion1,
 } from "./TrsdosNewdos80.js";
-import {trsdosKillZeroesEntry, TrsdosRuleSet, trsdosRuleSetLayout, trsdosRuleSetToString} from "./TrsdosRuleSet.js";
+import {
+    trsdosExtendedEntriesUnsupported, trsdosKillZeroesEntry, TrsdosRuleSet, trsdosRuleSetLayout, trsdosRuleSetToString,
+} from "./TrsdosRuleSet.js";
+
+/**
+ * The directory entry flag that says the entry is an extended entry (FXDE) of a TRSDOS 2.3-family layout.
+ */
+const FLAG_EXTENDED_ENTRY = 0x80;
 
 /**
  * The directory entry flag that says the entry is in use. Clearing it deletes the entry.
@@ -176,11 +184,6 @@ export function trsdosCanStoreDate(ruleSet: TrsdosRuleSet, hasTimeStamps: boolea
     const year = date.getFullYear();
     return !Number.isNaN(year) && year >= years.first && year <= years.last;
 }
-
-/**
- * The raw names of the files that can't be deleted or renamed, because the DOS needs them where they are.
- */
-const PROTECTED_RAW_FILENAMES = ["BOOT    SYS", "DIR     SYS"];
 
 /**
  * A change to a TRSDOS disk was refused, or didn't verify. The message is suitable for showing to a
@@ -1624,43 +1627,11 @@ export class TrsdosWriter {
     }
 
     /**
-     * Why we don't write or rename files with extended directory entries (FXDEs) under this DOS's rules, as the end of
-     * a sentence, or undefined if we do.
-     *
-     * - TRSDOS 2.x: some of its disks have FXDEs whose HIT byte isn't their primary's hash. A real TRSDOS 2.3 writes
-     *   the hash, but until the others are explained and check and repair agree, we don't write them. See "An FXDE"
-     *   in FLOPPY_FORMATS.md and FLOPPY_TODO.md.
-     * - TRSDOS 2.7 and 2.8: their entries have the 2.3 family's link to a next entry, but no disk we've seen has
-     *   an extended entry, so we don't know what the DOS writes in one.
-     * - NEWDOS/80: written, because 24 of the 25 extended entries on the NEWDOS/80 version 2 disks that we
-     *   measured are in the form that we write for LDOS ("Writing NEWDOS/80" in FLOPPY_FORMATS.md).
-     * - MultiDOS: not written, since only one of the MultiDOS 1.x and 2.00 disks we measured has an extended
-     *   entry, which isn't enough to say what the DOS writes in one.
-     * - TRSDOS 1.3 has no extended entries, so the question doesn't arise.
+     * Why we don't write or rename files with extended directory entries (FXDEs) under this writer's rules, as the end
+     * of a sentence, or undefined if we do. See {@link trsdosExtendedEntriesUnsupported}.
      */
     private extendedEntriesUnsupported(): string | undefined {
-        switch (this.ruleSet) {
-            case TrsdosRuleSet.TRSDOS_2:
-                return "writing TRSDOS 2.x's extended directory entries isn't supported yet";
-
-            case TrsdosRuleSet.TRSDOS_2_7:
-                return "writing TRSDOS 2.7's extended directory entries isn't supported, since no disk we've seen " +
-                    "has one";
-
-            case TrsdosRuleSet.MULTIDOS:
-                return "writing MultiDOS's extended directory entries isn't supported, since too few disks we've " +
-                    "seen have one";
-
-            case TrsdosRuleSet.TRSDOS_1_3:
-            case TrsdosRuleSet.LDOS_5:
-            case TrsdosRuleSet.TRSDOS_6:
-            case TrsdosRuleSet.DOSPLUS:
-            case TrsdosRuleSet.NEWDOS_80:
-                return undefined;
-
-            default:
-                assertNever(this.ruleSet);
-        }
+        return trsdosExtendedEntriesUnsupported(this.ruleSet);
     }
 
     /**
@@ -1669,8 +1640,7 @@ export class TrsdosWriter {
      * {@link MULTIDOS_MARKER_RAW_FILENAME}).
      */
     private isProtectedEntry(dirEntry: TrsdosDirEntry): boolean {
-        return PROTECTED_RAW_FILENAMES.includes(dirEntry.rawFilename) ||
-            (this.ruleSet === TrsdosRuleSet.MULTIDOS && dirEntry.rawFilename === MULTIDOS_MARKER_RAW_FILENAME);
+        return isTrsdosProtectedRawFilename(this.ruleSet, dirEntry.rawFilename);
     }
 
     /**
@@ -1724,6 +1694,146 @@ export class TrsdosWriter {
 
         this.releaseGranules(dirEntry);
         this.deleted.add(dirEntry);
+    }
+
+    /**
+     * Why {@link restoreFile} would refuse a deleted file on account of the file and the directory as they are now
+     * (see {@link whyDeletedFileCantBeRestored}), counting the files that this writer has deleted, renamed, added,
+     * or restored. It doesn't look at the granules, which only {@link restoreFile} checks.
+     *
+     * @param deleted the deleted file, from {@link findTrsdosDeletedFiles}.
+     * @return the reason, or undefined if the shared rule would take the file.
+     */
+    public whyFileCantBeRestored(deleted: TrsdosDeletedFile): string | undefined {
+        const liveNames = new Set(this.getFiles().map(dirEntry => this.currentName(dirEntry).toUpperCase()));
+        const damaged = deleted.contents.damage.hasReadProblems();
+        return whyDeletedFileCantBeRestored(deleted, damaged, this.ruleSet, liveNames);
+    }
+
+    /**
+     * Undelete a file, as TRSDOS 2.7/2.8's UNKILL does: set the in-use bit of its primary entry and of each
+     * extended entry, put the name's hash back in their HIT bytes, and mark its granules used in the GAT.
+     * Nothing reaches the overlay until {@link flush}. If this throws, the writer is as it was before the call.
+     *
+     * The file must come from {@link findTrsdosDeletedFiles} on this writer's {@link trsdos}, so that its entries
+     * are this layout's. {@link whyDeletedFileCantBeRestored} decides whether it's restorable at all; beyond that
+     * this refuses a file whose granules or directory slots something has taken in this writer (a file added or
+     * restored since), and any of whose granules is locked out, is in the directory, or can't be allocated, in
+     * every extent of its chain, since the DOS freed all of them when it killed the file.
+     *
+     * Every byte of the entries but byte 0 and the HIT byte stays as the KILL left it. Byte 0 gets its in-use
+     * bit back, or, if it's 00 (TRSDOS 2.1's KILL, or a plain file's killed entry), 10h for a primary entry and 90h
+     * for an extended one.
+     *
+     * Afterwards the file counts as live for this writer: {@link findFile} and {@link getFiles} include it (after
+     * the files that were on the disk, and under the name its entry has), {@link addFile} can't take its granules or
+     * slots, {@link deleteFile} can delete it, and {@link flush} checks that it reads as it did when it was deleted.
+     *
+     * @param deleted the deleted file, from {@link findTrsdosDeletedFiles}.
+     * @throws TrsdosWriteError if the file can't be restored.
+     */
+    public restoreFile(deleted: TrsdosDeletedFile): void {
+        this.checkNotFlushed();
+        const trsdos = this.trsdos;
+        const primary = deleted.dirEntry;
+        const name = primary.getFilename("/");
+
+        const refusal = this.whyFileCantBeRestored(deleted);
+        if (refusal !== undefined) {
+            throw new TrsdosWriteError(`Can't restore ${name}: ${refusal}`);
+        }
+
+        // The entries and their slots: the primary's, then those that its chain of links leads to.
+        const chain = TrsdosWriter.entryChain(primary);
+        const decs: number[] = [deleted.hitIndex];
+        for (let i = 0; i + 1 < chain.length; i++) {
+            const nextDec = chain[i].nextDec;
+            if (nextDec === undefined) {
+                throw new TrsdosWriteError(`Can't restore ${name}: its directory entries aren't linked`);
+            }
+            decs.push(nextDec);
+        }
+        const last = chain[chain.length - 1];
+        if (last.nextDec !== undefined) {
+            throw new TrsdosWriteError(`Can't restore ${name}: its chain of directory entries is broken`);
+        }
+        for (const dec of decs) {
+            // A slot whose HIT byte isn't 0 now holds something else, such as a file added since.
+            const taken = !trsdos.hitIgnored && this.hit.bytes[dec] !== 0;
+            const live = this.directory.slots.some(slot => slot.hitIndex === dec);
+            if (taken || live) {
+                throw new TrsdosWriteError(`Can't restore ${name}: its directory slot ${dec} is in use`);
+            }
+        }
+
+        // The granules of every extent, whatever the size needs, since the DOS freed them all.
+        const granulesPerLump = trsdos.granulesPerLump;
+        const granuleCount = trsdos.lumpCount*granulesPerLump;
+        const indexes = new Set<number>();
+        for (const extent of trsdos.getFileExtents(primary)) {
+            const start = extent.cylinderNumber*granulesPerLump + extent.granuleOffset;
+            const end = Math.min(start + extent.granuleCount, granuleCount);
+            for (let index = start; index < end; index++) {
+                indexes.add(index);
+            }
+        }
+        for (const index of indexes) {
+            const granule = this.granuleMap.granules[index];
+            const liveOwner = granule.owners.find(owner => !this.deleted.has(owner));
+            if (liveOwner !== undefined) {
+                throw new TrsdosWriteError(`Can't restore ${name}: its granule ${index} belongs to ` +
+                    `${this.currentName(liveOwner)}`);
+            }
+            if (granule.lockedOut || granule.inDirectory || granule.pastEnd) {
+                throw new TrsdosWriteError(`Can't restore ${name}: its granule ${index} is ` +
+                    `${granule.inDirectory ? "in the directory" : granule.lockedOut ? "locked out" : "past the disk's end"}`);
+            }
+            // A granule that the GAT marks used now, but that it didn't when the writer was made, was taken since.
+            const gatUsedNow = (this.gat.bytes[Math.floor(index/granulesPerLump)] & (1 << (index % granulesPerLump))) !== 0;
+            if (!this.canAllocate(index) || (gatUsedNow && !granule.gatUsed)) {
+                throw new TrsdosWriteError(`Can't restore ${name}: its granule ${index} can't be given to a file`);
+            }
+        }
+
+        // Everything has been checked; get the directory sectors (which can fail) before changing anything.
+        const locations = decs.map(dec => trsdos.getDirEntryLocation(dec));
+        const copies = locations.map(location => this.getDirSectorCopy(location.sectorPosition));
+
+        const hash = hashForFilename(primary.rawFilename);
+        decs.forEach((dec, i) => {
+            const copy = copies[i];
+            const offset = locations[i].offset;
+            const oldByte = copy.bytes[offset];
+            let newByte: number;
+            if (oldByte === 0) {
+                newByte = i === 0 ? FLAG_IN_USE : FLAG_IN_USE | FLAG_EXTENDED_ENTRY;
+            } else {
+                newByte = oldByte | FLAG_IN_USE;
+            }
+            if (newByte !== oldByte) {
+                copy.bytes[offset] = newByte;
+                copy.dirty = true;
+            }
+            this.hit.bytes[dec] = hash;
+            this.hit.dirty = true;
+        });
+
+        for (const index of indexes) {
+            const lump = Math.floor(index/granulesPerLump);
+            this.gat.bytes[lump] |= 1 << (index % granulesPerLump);
+            this.freeGranules[index] = false;
+            this.granuleMap.granules[index].owners.push(primary);
+        }
+        this.gat.dirty = true;
+
+        // From here on the file is one of the writer's own.
+        chain.forEach((entry, i) => {
+            const slot: TrsdosDirSlot = {dirEntry: entry, hitIndex: decs[i], hitByte: hash, nameWasBlank: false};
+            this.directory.slots.push(slot);
+            this.slotsByEntry.set(entry, slot);
+        });
+        this.directory.files.push(primary);
+        this.originalContents.set(primary, trsdos.readFile(primary));
     }
 
     /**

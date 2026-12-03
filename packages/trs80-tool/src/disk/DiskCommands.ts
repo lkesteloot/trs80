@@ -23,6 +23,7 @@ import {
     type AddFileSource, type AddOptions, type AttributeRequest, changeAttributes, changeDiskInfo,
     checkDisk, describeAttributes, describeAutoCommand, describeChanges, describeMasterPassword, DiskSession,
     findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, planAdd, readDiskInfo, renameFile,
+    unkillFiles,
 } from "trs80-disk";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
 import {IMPORT_COMMAND} from "./DiskImportCommand.js";
@@ -273,6 +274,46 @@ const KILL_COMMAND: DiskCommand = {
             out.line("Removed " + name + ".");
         }
         out.result({removed: removedNames.map(trsdosNameToJson)});
+    },
+};
+
+/**
+ * The "unkill" command (as TRSDOS 2.7's UNKILL calls it): restore deleted files.
+ */
+const UNKILL_COMMAND: DiskCommand = {
+    spec: {
+        name: "unkill",
+        aliases: ["undelete", "restore"],
+        args: "<NAME...>",
+        summary: "restore deleted files whose data is still there",
+        options: [],
+        extraHelp: [
+            "\"dir --deleted\" lists the deleted files and shows which can be restored. Where several deleted files " +
+            "have one name, add \"@\" and the directory slot that \"dir --deleted --json\" shows, as in HELLO/BAS@37.",
+            "A name must be of a file that can be restored. A wildcard restores the files it matches that can be, " +
+            "skips the others and says why, and never matches a system file.",
+        ],
+    },
+
+    endsSession: false,
+
+    /**
+     * Restore the deleted files that the names and patterns select (see {@link unkillFiles}), then say which files
+     * were restored and which a wildcard skipped.
+     */
+    run(session, command, globalOptions, out) {
+        const {restored, skipped} = unkillFiles(session, command.args);
+
+        for (const name of restored) {
+            out.line("Restored " + name + ".");
+        }
+        for (const file of skipped) {
+            out.line("Skipped " + file.name + ": " + file.reason);
+        }
+        out.result({
+            restored: restored.map(trsdosNameToJson),
+            skipped: skipped.map(file => ({name: trsdosNameToJson(file.name), reason: file.reason})),
+        });
     },
 };
 
@@ -1097,6 +1138,7 @@ export const DISK_COMMANDS: DiskCommand[] = [
     ADD_COMMAND,
     IMPORT_COMMAND,
     KILL_COMMAND,
+    UNKILL_COMMAND,
     RENAME_COMMAND,
     ATTRIB_COMMAND,
     LABEL_COMMAND,

@@ -149,3 +149,25 @@ export function selectByPatterns<T>(files: T[], patterns: string[], accessors: P
             fileNameMatchesPattern(accessors.name(file), accessors.hasDirectories(file), unmatchedPattern));
     return { selected, unmatchedPattern, unmatchedOnlySystem };
 }
+
+/**
+ * The deleted-file slot at the end of a name pattern, as in "HELLO.BAS@37".
+ */
+export interface DeletedFileSpec {
+    /** The name pattern, without the "@" and the slot. */
+    pattern: string;
+    /** The directory slot (hitIndex) that the file must be in, or undefined if the pattern didn't give one. */
+    slot: number | undefined;
+}
+
+/**
+ * Split a pattern given to "extract --deleted" into a name pattern and an optional directory slot. Only an "@"
+ * followed by one or more digits at the very end counts, since TRSDOS names can't contain "@".
+ */
+export function parseDeletedFileSpec(pattern: string): DeletedFileSpec {
+    const match = /^(.*)@(\d+)$/.exec(pattern);
+    if (match === null) {
+        return {pattern, slot: undefined};
+    }
+    return {pattern: match[1], slot: parseInt(match[2], 10)};
+}

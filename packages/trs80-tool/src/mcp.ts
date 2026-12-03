@@ -1527,7 +1527,8 @@ TOOLS["dir"] = {
             deleted: {type: "boolean",
                 description: "Also list deleted files, each with a \"deleted\" field saying whether its data " +
                     "is still there and whether extract --deleted would write it (extractable), whether that " +
-                    "rests on the file's contents or on allocation alone (evidence), and a " +
+                    "rests on the file's contents or on allocation alone (evidence), why disk's " +
+                    "unkill would refuse it (unkillRefusal, missing if it would restore it), and a " +
                     "\"deletedFiles\" field on each image saying whether its deleted files can be listed; " +
                     "defaults to false"},
         },
@@ -1588,7 +1589,7 @@ TOOLS["disk"] = {
     description: "Run disk commands on one disk image without changing anything, as \"trs80-tool disk " +
         "IMAGE --dry-run --json WORDS...\" would, and return its JSON: {image, commands: [{command, name, " +
         "messages, warnings, result | error}], saved, wouldHaveChanged, warnings}. Commands chain with \":\" " +
-        "and may change the disk in memory (add, import, kill, attrib, ...): wouldHaveChanged then says whether " +
+        "and may change the disk in memory (add, import, kill, unkill, attrib, ...): wouldHaveChanged then says whether " +
         "disk_write would change the image. \"extract\", which writes host files, is refused. Try " +
         "[\"help\"] for the commands. " + PATH_NOTE,
     inputSchema: DISK_TOOL_SCHEMA,

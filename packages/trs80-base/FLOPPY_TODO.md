@@ -872,7 +872,14 @@ What's left (GitHub issue #63):
       CMD 0.9%, BASIC 1.7%, text 1.7%, and others 0.16%, mostly files that are odd themselves.
 - [ ] **Content checks for CP/M** (its deleted entries need a decoder first). `checkDeletedFileContent()`
       doesn't depend on TRSDOS, so it can take CP/M files' sectors as they are.
-- [ ] **`disk IMAGE unkill`.**
+- [x] **`disk IMAGE unkill`** (`TrsdosWriter.restoreFile()`, `unkillFiles()`), checked against Ira's TRSDOS 2.8
+      KILL then UNKILL disk, sector for sector.
+- [ ] **Unkill: byte 1's "open for update" bit.** Ira suggests that LDOS and TRSDOS 6's UNKILL clear bit 5 of
+      byte 1. `restoreFile()` leaves byte 1 alone, since nothing in FLOPPY_FORMATS.md documents the bit and
+      clearing it would break the byte-for-byte KILL then UNKILL round trip. Find out what the DOSes do, and
+      whether KILL sets it, before changing that.
+- [ ] **`unkillRefusal` and `--dos`.** `dir --deleted --json` reports "the disk's DOS isn't recognized" for a
+      disk that `unkill --dos NAME` would write, since `dir` has no rule set to give it.
 - [ ] **CP/M.** Its deleted entries (user 0E5h) still hold the extent allocation.
 - [ ] **Model II** TRSDOS, which isn't scanned.
 - [ ] **The disk web app.** The Workbench and the Commander could list deleted files (behind a toggle, so
