@@ -35,7 +35,8 @@ import os from "os";
 import path from "path";
 import {spawnSync} from "child_process";
 import {
-    BasicLevel, CassettePlayer, Config, getDefaultRamSize, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen,
+    BasicLevel, CassettePlayer, Config, getDefaultRamSize, getRamSizes, Keyboard, ModelType, RamSize, ramSizeToKb,
+    SilentSoundPlayer, Trs80, Trs80Screen,
     model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
@@ -69,6 +70,10 @@ const SERVER_INSTRUCTIONS = [
     "(Z80 clock cycles), which are exact and reproducible. On a Model 4 they're cycles of",
     "its 4 MHz fast clock in either speed: it starts at 2 MHz, where each instruction",
     "counts twice its usual t-states, until software sets bit 6 of port 0xEC.",
+    "",
+    "A Model 4's ROM runs in Model III mode. Its own software (TRSDOS 6, LS-DOS, CP/M)",
+    "boots from a disk: mount_disk, then reset, or load_program for a program file. Its",
+    "CTRL, CAPS, F1, F2, and F3 keys are the \"key\" tool's Control, CapsLock, F1, F2, and F3.",
     "",
     "Things that trip people up: the keyboard only takes about 15 characters per emulated",
     "second (\"type\" waits for that), so on the stock ROM use load_basic, which puts a",
@@ -288,7 +293,11 @@ class Machine {
     // so recording picks up whatever the caller does next.
     public recorder: Recorder | undefined = undefined;
 
-    constructor(cmdPathname: string | undefined, modelType: ModelType, basicLevel: BasicLevel) {
+    /**
+     * Make a machine of this model, Basic level, and RAM size, with the stock ROM or the one in
+     * this .cmd file. It isn't run.
+     */
+    constructor(cmdPathname: string | undefined, modelType: ModelType, basicLevel: BasicLevel, ramSize: RamSize) {
         // A .cmd that replaces the ROM has blocks below the end of the ROM (the ROM itself)
         // and above (data the ROM expects to find in RAM). The emulator write-protects the
         // ROM, so the low blocks have to go in as a custom ROM image and the rest gets
@@ -296,7 +305,7 @@ class Machine {
         const configBuilder = Config.makeDefault().edit()
             .withModelType(modelType)
             .withBasicLevel(basicLevel)
-            .withRamSize(getDefaultRamSize(modelType));
+            .withRamSize(ramSize);
         // The stock ROM's size is the model's ROM size.
         const romSize = configBuilder.build().rom.length;
         let customRom: Uint8Array | undefined = undefined;
@@ -460,6 +469,10 @@ const TOOLS: Record<string, Tool> = {
                 cmd: {type: "string", description: "Path to a .cmd file holding a replacement ROM"},
                 model: {type: "integer", enum: [1, 3, 4], description: "Model, defaults to 3"},
                 level: {type: "integer", enum: [1, 2], description: "Basic level, defaults to 2"},
+                ram: {type: "integer", enum: [4, 16, 32, 48, 64, 128], description: "RAM in KB, among " +
+                    "the sizes the model was sold with: 4, 16, 32, or 48 on a Model I, 16, 32, or 48 on a " +
+                    "Model III, and 64 or 128 on a Model 4. Defaults to 48, or 64 on a Model 4. Model 4 " +
+                    "software that banks memory, like Montezuma CP/M's M: drive, needs 128."},
                 answerPrompts: {type: "boolean", description: "On the stock Level II ROM, answer the " +
                     "Memory Size? question (and Cass?, which only the Model III and 4 ask) and run until READY. Defaults to true. Ignored " +
                     "for a replacement ROM, which is left un-run."},
@@ -469,8 +482,19 @@ const TOOLS: Record<string, Tool> = {
             const modelType = args.model === 1 ? ModelType.MODEL1 :
                 args.model === 4 ? ModelType.MODEL4 : ModelType.MODEL3;
             const basicLevel = args.level === 1 ? BasicLevel.LEVEL1 : BasicLevel.LEVEL2;
-            const m = machine = new Machine(args.cmd, modelType, basicLevel);
+            const ramSizes = getRamSizes(modelType);
+            const ramSize = args.ram === undefined ? getDefaultRamSize(modelType) :
+                ramSizes.find(ramSize => ramSizeToKb(ramSize) === args.ram);
+            if (ramSize === undefined) {
+                const kbs = ramSizes.map(ramSize => ramSizeToKb(ramSize).toString());
+                const last = kbs.pop();
+                const choices = kbs.length === 0 ? last : kbs.length === 1 ? `${kbs[0]} or ${last}` :
+                    `${kbs.join(", ")}, or ${last}`;
+                throw new Error(`A model ${args.model ?? 3} takes ${choices} KB of RAM.`);
+            }
+            const m = machine = new Machine(args.cmd, modelType, basicLevel, ramSize);
             const booted = `Booted model ${args.model ?? 3}, level ${args.level ?? 2}, ` +
+                `${ramSizeToKb(ramSize)} KB, ` +
                 `${m.clockHz} Hz` + (args.cmd ? `, ROM from ${args.cmd}` : ", stock ROM") + ".";
             if (!m.rst8IsSyntaxCheck || args.answerPrompts === false) {
                 return booted + `\nNothing has run yet; call "run" to let it boot.`;
@@ -564,7 +588,8 @@ const TOOLS: Record<string, Tool> = {
     },
 
     screen: {
-        description: "The screen as 16 lines of text. Graphics characters show as '#'.",
+        description: "The screen as text: 16 lines of 64 characters, or on a Model 4 also 24 lines " +
+            "of 80. Wide characters (32 or 40 to a line) show once each. Graphics characters show as '#'.",
         inputSchema: {type: "object", properties: {}},
         run: () => {
             const lines = needMachine().screen.lines();

@@ -36,6 +36,28 @@ export enum RamSize {
 }
 
 /**
+ * The amount of RAM, in KB.
+ */
+export function ramSizeToKb(ramSize: RamSize): number {
+    switch (ramSize) {
+        case RamSize.RAM_4_KB:
+            return 4;
+        case RamSize.RAM_16_KB:
+            return 16;
+        case RamSize.RAM_32_KB:
+            return 32;
+        case RamSize.RAM_48_KB:
+            return 48;
+        case RamSize.RAM_64_KB:
+            return 64;
+        case RamSize.RAM_128_KB:
+            return 128;
+        default:
+            assertNever(ramSize);
+    }
+}
+
+/**
  * The RAM to give a machine when the user hasn't picked an amount: 48 KB, the most that a
  * Model I or III takes, and 64 KB on the Model 4, as every disk Model 4 had. The Model 4's
  * DOSes need it, since they run in the memory maps that put RAM at the bottom of memory.
@@ -326,32 +348,7 @@ export class Config {
      * Return the RAM size in bytes.
      */
     public getRamSize(): number {
-        let kb: number;
-
-        switch (this.ramSize) {
-            case RamSize.RAM_4_KB:
-                kb = 4;
-                break;
-            case RamSize.RAM_16_KB:
-                kb = 16;
-                break;
-            case RamSize.RAM_32_KB:
-                kb = 32;
-                break;
-            case RamSize.RAM_48_KB:
-                kb = 48;
-                break;
-            case RamSize.RAM_64_KB:
-                kb = 64;
-                break;
-            case RamSize.RAM_128_KB:
-                kb = 128;
-                break;
-            default:
-                assertNever(this.ramSize);
-        }
-
-        return kb*1024;
+        return ramSizeToKb(this.ramSize)*1024;
     }
 }
 

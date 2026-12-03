@@ -198,3 +198,25 @@ describe("mcp request queue", () => {
         expect(sent.map(message => message.id)).to.eql([1, 2, 3]);
     });
 });
+
+describe("mcp boot", () => {
+    /**
+     * Call the boot tool, and return its result's text and error flag.
+     */
+    async function boot(args: object): Promise<CallResult> {
+        const response = await handleRequest({jsonrpc: "2.0", id: 3, method: "tools/call",
+            params: {name: "boot", arguments: {answerPrompts: false, ...args}}}) as any;
+        return {text: response.result.content[0].text, isError: response.result.isError === true};
+    }
+
+    it("gives a Model 4 64 KB unless asked for 128", async () => {
+        expect((await boot({model: 4})).text).to.contain("64 KB");
+        expect((await boot({model: 4, ram: 128})).text).to.contain("128 KB");
+        expect((await boot({model: 3})).text).to.contain("48 KB");
+    });
+    it("refuses a RAM size the model wasn't sold with", async () => {
+        const result = await boot({model: 3, ram: 128});
+        expect(result.isError).to.equal(true);
+        expect(result.text).to.contain("16, 32, or 48 KB");
+    });
+});
