@@ -26,6 +26,7 @@ export * from "./Pdrive.js";
 export * from "./Trsdos.js";
 export * from "./TrsdosAllocator.js";
 export * from "./TrsdosCheck.js";
+export * from "./TrsdosDeletedFiles.js";
 export * from "./TrsdosDirSlots.js";
 export * from "./TrsdosDiskInfo.js";
 export * from "./TrsdosFilename.js";

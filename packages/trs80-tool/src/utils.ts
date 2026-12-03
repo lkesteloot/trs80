@@ -350,6 +350,9 @@ export function exceptionToString(e: unknown): string {
 // Added to the name of a file that had damage, if the user asked for that.
 export const DAMAGED_SUFFIX = " [DAMAGED]";
 
+// Added to the name of a deleted file, if the user asked for that or a live file has the same name.
+export const DELETED_SUFFIX = " [DELETED]";
+
 /**
  * Return a file or directory name that's safe to create in its directory. Names can come
  * from a disk image, which can hold anything, so replace the characters that would let a
@@ -385,12 +388,14 @@ export function safeOutputPath(filename: string, hasDirectories: boolean): strin
  * @param damaged whether the file had damage.
  * @param lowercase whether to lowercase the name, as in "foo.cmd" for "FOO.CMD".
  * @param markDamaged whether to add " [DAMAGED]" to the name of a file that had damage.
+ * @param markDeleted whether to add " [DELETED]" to the name, before any " [DAMAGED]".
  */
 export function outputPathComponents(filename: string, hasDirectories: boolean, damaged: boolean,
-                                     lowercase: boolean, markDamaged: boolean): string[] {
+                                     lowercase: boolean, markDamaged: boolean, markDeleted = false): string[] {
 
     const components = safeOutputPath(lowercase ? filename.toLowerCase() : filename, hasDirectories);
-    components[components.length - 1] += damaged && markDamaged ? DAMAGED_SUFFIX : "";
+    components[components.length - 1] += (markDeleted ? DELETED_SUFFIX : "") +
+        (damaged && markDamaged ? DAMAGED_SUFFIX : "");
     return components;
 }
 

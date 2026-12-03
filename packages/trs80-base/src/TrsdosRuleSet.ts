@@ -59,6 +59,33 @@ export enum TrsdosRuleSet {
 }
 
 /**
+ * Whether the DOS's KILL zeroes the whole directory entry, as TRSDOS 2.2, 2.3 and 1.3 do, rather than
+ * clearing only the in-use bit and leaving the name and extents for an undelete. See "Deleting a file" in
+ * FLOPPY_FORMATS.md.
+ */
+export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
+    switch (ruleSet) {
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_1_3:
+            return true;
+
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.TRSDOS_2_7:
+        case TrsdosRuleSet.NEWDOS_80:
+        case TrsdosRuleSet.MULTIDOS:
+            // NEWDOS/80's KILL clears only the in-use bit and the HIT byte (NEWDOS/80 Version 2.0 manual,
+            // PDF page 98), and so does MultiDOS's, whose RESTOR sets the bit again (see "Writing MultiDOS"
+            // in FLOPPY_FORMATS.md).
+            return false;
+
+        default:
+            assertNever(ruleSet);
+    }
+}
+
+/**
  * Convert the enum to a string for the user, such as "LDOS 5".
  */
 export function trsdosRuleSetToString(ruleSet: TrsdosRuleSet): string {

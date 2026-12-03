@@ -4,7 +4,10 @@ import {
 } from "trs80-base";
 import {LogLevel, MAIN_SINK} from "z80-logger";
 import {assertNever} from "z80-base";
-import {type InputFile, loadInputFile, notContainerError, selectInputFiles} from "./InputFile.js";
+import {
+    deletedFileIsExtractable, deletedFileNeedsSuffix, type InputFile, liveFileNames, loadInputFile,
+    notContainerError, selectInputFiles,
+} from "./InputFile.js";
 import {
     combineExitCodes, outputPathComponents, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode,
 } from "./utils.js";
@@ -486,6 +489,43 @@ export interface HostTextJson {
 }
 
 /**
+ * What "dir --json" and "extract --json" say about a deleted file, which they list only with "--deleted".
+ */
+export interface DeletedFileJson {
+    /**
+     * How the entry was found: "killed" for one that the DOS's KILL left, or "unreachable" for one that looks
+     * live but that the directory's index doesn't list (a leftover of a copied directory sector).
+     */
+    kind: "killed" | "unreachable";
+    /**
+     * Whether the file's data is still there, judged from the file system's allocation alone: "recoverable"
+     * (every granule free and unclaimed), "doubtful" (none overwritten, but some marked used with no owner),
+     * "conflict" (some granule also claimed by another deleted file), "partlyOverwritten" (some granules now
+     * belong to live files), or "overwritten" (all of them do).
+     */
+    status: "recoverable" | "doubtful" | "conflict" | "partlyOverwritten" | "overwritten";
+    /**
+     * Whether the entry's first byte was 00, so that its attributes (protection, hidden, system) may have been
+     * lost. Most DOSes leave 00 when they delete a plain visible file, whose attributes are then right, but
+     * TRSDOS 2.1 writes 00 after wiping them. "dir" doesn't show it, since it's true of most deleted files.
+     */
+    attributesUnknown: boolean;
+    /** The names of the live files that hold the file's data now, with "." before the extension. */
+    overwrittenBy: string[];
+    /** The names of the other deleted files that claim the same data, with "." before the extension. */
+    conflictsWith: string[];
+    /** Where the file's primary directory entry is. */
+    directorySlot: {
+        /** The entry's number in the directory (the DEC, or position in the index). */
+        hitIndex: number;
+        /** The directory sector that holds the entry. */
+        sector: SectorPositionJson;
+        /** The offset of the entry's first byte within that sector. */
+        offset: number;
+    };
+}
+
+/**
  * One file, as listed by "dir --json" and extracted by "extract --json". The file's contents are
  * what is stored on the disk or tape, after any decoding that the container does (such as stopping
  * CP/M text files at their Ctrl-Z, unless "--cpm-records").
@@ -514,12 +554,17 @@ export interface FileJson extends ContainerJson {
     damage?: DamageJson;
     /** UCSD Pascal text files only. */
     hostText?: HostTextJson;
-    /** "extract" only: the file's contents, in base64. */
+    /** Only with --deleted, and only on deleted files. */
+    deleted?: DeletedFileJson;
+    /**
+     * "extract" only: the file's contents, in base64. Missing for a deleted file that "extract --deleted"
+     * skips because its data isn't known to be intact (anything but "recoverable").
+     */
     contents?: string;
     /**
      * "extract" only: the path of the file that "extract" would write in the output directory, with "/" between
      * the components. It doesn't include the renaming that "extract" does to avoid overwriting a file
-     * of the same name in lowercase.
+     * of the same name in lowercase. Missing for a deleted file that "extract --deleted" skips.
      */
     outputName?: string;
 }
@@ -534,6 +579,10 @@ export interface ExtractJsonOptions {
     markDamaged: boolean;
     /** The patterns that name the files to include (see fileNameMatchesPattern()), or empty for all of them. */
     patterns: string[];
+    /** Whether "--deleted" was given, which includes only the deleted files. */
+    deleted: boolean;
+    /** Whether "--mark-deleted" was given. */
+    markDeleted: boolean;
 }
 
 /**
@@ -542,8 +591,11 @@ export interface ExtractJsonOptions {
  * @param inFile the file.
  * @param forExtract options if this is for "extract", which adds the contents and the output
  * name to the result. Undefined for "dir".
+ * @param liveNames the lowercase names of the live files of the container, for naming deleted files
+ * apart from them in the output name. Only for "extract".
  */
-export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | undefined): FileJson {
+export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | undefined,
+                           liveNames: ReadonlySet<string> = new Set()): FileJson {
     const json: FileJson = {
         name: inFile.filename,
         size: inFile.binary.length,
@@ -565,21 +617,41 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
 
     Object.assign(json, inFile.getJsonContainer());
 
+    const deleted = inFile.deleted;
+    if (deleted !== undefined) {
+        json.deleted = {
+            kind: deleted.kind,
+            status: deleted.status,
+            attributesUnknown: deleted.attributesUnknown,
+            overwrittenBy: deleted.overwrittenBy,
+            conflictsWith: deleted.conflictsWith,
+            directorySlot: {
+                hitIndex: deleted.directorySlot.hitIndex,
+                sector: sectorPositionToJson(deleted.directorySlot.sector),
+                offset: deleted.directorySlot.offset,
+            },
+        };
+    }
+
+    // "extract" doesn't write a deleted file whose data isn't known to be intact, so it has no contents.
+    const extracted = forExtract !== undefined && deletedFileIsExtractable(inFile);
+
     const hostText = inFile.getHostText();
     if (hostText !== undefined) {
         json.hostText = {
             size: hostText.length,
             sha256: sha256(hostText),
         };
-        if (forExtract !== undefined) {
+        if (extracted) {
             json.hostText.contents = toBase64(hostText);
         }
     }
 
-    if (forExtract !== undefined) {
+    if (forExtract !== undefined && extracted) {
         json.contents = toBase64(inFile.binary);
         json.outputName = outputPathComponents(inFile.filename, inFile.hasDirectories(),
-            inFile.damage !== undefined, forExtract.lowercase, forExtract.markDamaged).join("/");
+            inFile.damage !== undefined, forExtract.lowercase, forExtract.markDamaged,
+            deletedFileNeedsSuffix(inFile, forExtract.markDeleted, liveNames)).join("/");
     }
 
     return json;
@@ -656,6 +728,12 @@ export interface FilesInfileJson extends InfileJson {
      * WAV file), "dir" lists the input itself as the only file. Empty if the input had an error.
      */
     files: FileJson[];
+    /**
+     * Only with --deleted, and only when there's something to say about deleted files: why none are listed
+     * (such as a DOS that zeroes a killed file's directory entry), or that the file system can't list them.
+     * On a hard disk each partition's note starts with its directory name.
+     */
+    deletedNote?: string;
 }
 
 /**
@@ -668,21 +746,27 @@ export interface FilesInfileJson extends InfileJson {
  * only the files that match its patterns (an error if a pattern matches none), and adds the contents to
  * each file. Undefined for "dir".
  * @param cpmFormat the CP/M layout to read floppies with (--cpm-format), or undefined to detect it.
+ * @param includeDeleted whether to list deleted files after the live ones (--deleted). For "extract" the
+ * files to choose from are then only the deleted ones.
  */
 export function filesInfileJson(inFilename: string, includeSystemFiles: boolean, cpmWholeRecords: boolean,
                                 forExtract: ExtractJsonOptions | undefined,
-                                cpmFormat?: CpmVerifiedLayout): FilesInfileJson {
+                                cpmFormat?: CpmVerifiedLayout, includeDeleted = false): FilesInfileJson {
 
     const {result, warnings} = captureLogs((): Omit<FilesInfileJson, "warnings"> => {
         try {
-            const {inFiles, isContainer, os} = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords, cpmFormat);
+            const {inFiles, isContainer, os, deletedNote} = loadInputFile(inFilename, includeSystemFiles,
+                cpmWholeRecords, cpmFormat, includeDeleted);
             if (forExtract !== undefined && !isContainer) {
                 throw notContainerError(inFilename);
             }
 
             let chosenFiles = inFiles;
+            const liveNames = liveFileNames(inFiles);
             if (forExtract !== undefined) {
-                const { selected, unmatchedPattern } = selectInputFiles(inFiles, forExtract.patterns);
+                // With --deleted, names and wildcards match only deleted files.
+                const candidates = forExtract.deleted ? inFiles.filter(inFile => inFile.deleted !== undefined) : inFiles;
+                const { selected, unmatchedPattern } = selectInputFiles(candidates, forExtract.patterns);
                 if (unmatchedPattern !== undefined) {
                     throw new ToolError("No file in \"" + inFilename + "\" matches \"" + unmatchedPattern + "\"",
                         ToolErrorKind.NOT_FOUND);
@@ -690,8 +774,13 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
                 chosenFiles = selected;
             }
 
-            const files = chosenFiles.map(inFile => fileToJson(inFile, forExtract));
-            return os === undefined ? { infile: inFilename, files } : { infile: inFilename, os, files };
+            const files = chosenFiles.map(inFile => fileToJson(inFile, forExtract, liveNames));
+            const infile: Omit<FilesInfileJson, "warnings"> = os === undefined ?
+                { infile: inFilename, files } : { infile: inFilename, os, files };
+            if (includeDeleted && deletedNote !== undefined) {
+                infile.deletedNote = deletedNote;
+            }
+            return infile;
         } catch (e) {
             if (!(e instanceof ToolError)) {
                 throw e;

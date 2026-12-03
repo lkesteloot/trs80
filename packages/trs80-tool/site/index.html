@@ -299,6 +299,14 @@
                         <a href="disk.html#cpm-formats">the table of CP/M formats</a>.</td>
                 </tr>
                 <tr>
+                    <td><code>--deleted</code></td>
+                    <td>Also list deleted files, after the live ones, each with a note saying whether its data is
+                        still there (<code>deleted, recoverable</code>, <code>deleted, overwritten by
+                        LABELS.BAS</code>, and so on). This works on TRSDOS, LDOS, LS-DOS, DOSPLUS, and NEWDOS/80
+                        disks. Some DOSes (TRSDOS 2.3 among them) wipe the directory entry of a deleted file, so
+                        there is nothing to list. The verdict comes from the disk’s allocation alone.</td>
+                </tr>
+                <tr>
                     <td><code>--json</code></td>
                     <td>Print the directory in JSON format.</td>
                 </tr>
@@ -558,6 +566,19 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                     <td><code>--mark-damaged</code></td>
                     <td>Add <code>[DAMAGED]</code> to the names of damaged files, as in
                         <code>HELLO.BAS [DAMAGED]</code>.</td>
+                </tr>
+                <tr>
+                    <td><code>--deleted</code></td>
+                    <td>Extract deleted files instead of the live files (see
+                        <a href="#dir"><code>dir --deleted</code></a>). Names and wildcards match only the deleted
+                        files. Only those whose data is still there are written; the others are reported as
+                        skipped. A deleted file’s name gets <code> [DELETED]</code> added if a live file on the
+                        disk has the same name.</td>
+                </tr>
+                <tr>
+                    <td><code>--mark-deleted</code></td>
+                    <td>With <code>--deleted</code>, add <code>[DELETED]</code> to the names of all the deleted files,
+                        as in <code>HELLO.BAS [DELETED]</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--json</code></td>
@@ -898,7 +919,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                     <a href="#sectors"><code>sectors --json</code></a>, for a list of files.
                     <code>sectors</code> takes <code>protection</code> as <code>--protection</code>.
                     <code>dir</code> and <code>info</code> take <code>cpmFormat</code> as
-                    <code>--cpm-format</code>.</li>
+                    <code>--cpm-format</code>, and <code>dir</code> takes <code>deleted</code> as
+                    <code>--deleted</code>.</li>
                 <li><code>disk</code> — run <a href="disk.html">disk commands</a> on one image, as
                     <code>disk IMAGE --dry-run --json …</code> would. Nothing is saved, and
                     <code>extract</code> is refused, so this tool never changes a file.

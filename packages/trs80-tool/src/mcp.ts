@@ -1524,12 +1524,15 @@ TOOLS["dir"] = {
             cpmRecords: {type: "boolean",
                 description: "Keep CP/M files' whole 128-byte records, defaults to false"},
             cpmFormat: {type: "string", description: CPM_FORMAT_DESCRIPTION},
+            deleted: {type: "boolean",
+                description: "Also list deleted files, each with a \"deleted\" field saying whether its data " +
+                    "is still there; defaults to false"},
         },
         required: ["images"],
     },
     annotations: READ_ONLY_TOOL,
     run: args => infilesOutput(dirJsonInfiles(expandInputPatterns(stringArrayArg(args, "images")),
-        booleanArg(args, "system"), booleanArg(args, "cpmRecords"), cpmFormatArg(args))),
+        booleanArg(args, "system"), booleanArg(args, "cpmRecords"), cpmFormatArg(args), booleanArg(args, "deleted"))),
 };
 
 TOOLS["info"] = {

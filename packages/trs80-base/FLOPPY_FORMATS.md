@@ -2186,6 +2186,17 @@ Where they differ:
 
   The writer's delete does what each DOS's KILL does, by its rule set.
 
+  **What "recoverable" can and can't promise.** `dir --deleted` judges a killed file by
+  allocation only: every granule of the file is free in the GAT and claimed by no other file, live or
+  deleted. That can still be wrong. A granule that's free and unclaimed may have been written by a later
+  file that was itself killed with its entry zeroed (TRSDOS 2.2 and 2.3, and TRSDOS 1.3), which leaves no
+  entry to claim it. A GAT that disagrees with the directory is common on Model I disks (TRSDOS 2.1's CLOSE
+  bug), which is why a file whose granules are marked used with no owner is "doubtful" rather than
+  "recoverable". Clone-III's hidden entries look exactly like killed ones and show up as deleted files. TRSDOS
+  2.1's KILL leaves byte 0 as 00, losing the attributes, but a plain visible file's killed entry (10h with
+  bit 4 cleared) reads the same, so the two can't be told apart. The JSON's `attributesUnknown` is set for
+  every entry whose byte 0 is 00, and the text listing doesn't mention it.
+
 ### Protection level names
 
 The low three bits of byte 0 hold a level, 0 to 7, that limits what a user can do without the

@@ -8,7 +8,9 @@ import {
     Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
-    trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
+    trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, deletedFileStatusToJsonName,
+    findTrsdosDeletedFiles, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
+    TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
 import {decodeWithCpmFormat} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -19,6 +21,119 @@ import {
 } from "./utils.js";
 import {colorDate} from "./lscolors.js";
 import type {ContainerJson, GranuleExtentJson, TrsdosFileJson, TrsdosIIFileJson, XenixTarFileJson} from "./json.js";
+
+/**
+ * What a deleted file's directory entry says, and whether its data is still there. Not tied to a file system,
+ * so that any one that can list deleted files can fill it in.
+ */
+export interface DeletedFileInfo {
+    /** How the entry was found: "killed", or "unreachable" for an entry that the directory doesn't reach. */
+    kind: "killed" | "unreachable";
+    /** Whether the file's data is still there, judged from allocation alone. */
+    status: DeletedFileStatusJsonName;
+    /** Whether byte 0 of the entry was 00, so that its attributes may have been lost (see DeletedFileJson). */
+    attributesUnknown: boolean;
+    /** The names of the live files that hold the deleted file's data now. */
+    overwrittenBy: string[];
+    /** The names of other deleted files that claim the same data. */
+    conflictsWith: string[];
+    /** Where the file's primary directory entry is. */
+    directorySlot: {
+        /** The entry's number in the directory. */
+        hitIndex: number;
+        /** The directory sector that holds the entry. */
+        sector: SectorPosition;
+        /** The offset of the entry in that sector. */
+        offset: number;
+    };
+}
+
+/**
+ * The note that "dir" shows at the end of a deleted file's line, and that "extract" gives for a deleted file that
+ * it skips, such as "deleted, overwritten by LABELS.BAS".
+ */
+export function deletedFileNote(deleted: DeletedFileInfo): string {
+    let status: string;
+    switch (deleted.status) {
+        case "recoverable":
+            status = "recoverable";
+            break;
+
+        case "doubtful":
+            status = "probably recoverable (GAT marks some of it used)";
+            break;
+
+        case "conflict":
+            status = "conflicts with " + deleted.conflictsWith.join(", ");
+            break;
+
+        case "partlyOverwritten":
+            status = "partly overwritten by " + deleted.overwrittenBy.join(", ");
+            break;
+
+        case "overwritten":
+            status = "overwritten by " + deleted.overwrittenBy.join(", ");
+            break;
+
+        default:
+            assertNever(deleted.status);
+    }
+
+    let prefix: string;
+    switch (deleted.kind) {
+        case "killed":
+            prefix = "deleted, ";
+            break;
+
+        case "unreachable":
+            prefix = "unreachable entry, ";
+            break;
+
+        default:
+            assertNever(deleted.kind);
+    }
+
+    return prefix + status;
+}
+
+/**
+ * Whether a deleted file's data may have been overwritten, which "dir" shows in the error color.
+ */
+export function deletedFileIsOverwritten(deleted: DeletedFileInfo): boolean {
+    return deleted.status === "overwritten" || deleted.status === "partlyOverwritten";
+}
+
+/**
+ * The lowercase names of the live files (not the deleted ones), for finding a deleted file whose name a live one
+ * shares. See {@link deletedFileNeedsSuffix}.
+ */
+export function liveFileNames(inFiles: InputFile[]): Set<string> {
+    return new Set(inFiles.filter(inFile => inFile.deleted === undefined)
+        .map(inFile => inFile.filename.toLowerCase()));
+}
+
+/**
+ * Whether "extract" adds " [DELETED]" to a file's output name: it's deleted and either the user asked
+ * for it (--mark-deleted) or a live file on the same disk has the same name, ignoring case, so that a
+ * later extraction of the live files into the same directory can't clash with it.
+ *
+ * @param inFile the file.
+ * @param markDeleted whether --mark-deleted was given.
+ * @param liveNames the lowercase names of the live files, from {@link liveFileNames}.
+ */
+export function deletedFileNeedsSuffix(inFile: InputFile, markDeleted: boolean,
+                                       liveNames: ReadonlySet<string>): boolean {
+
+    return inFile.deleted !== undefined && (markDeleted || liveNames.has(inFile.filename.toLowerCase()));
+}
+
+/**
+ * Whether "extract" writes the file. Live files are always written, and a deleted file only if its
+ * data looks intact.
+ */
+export function deletedFileIsExtractable(inFile: InputFile): boolean {
+    return inFile.deleted === undefined || inFile.deleted.status === "recoverable";
+}
 
 /**
  * Information about each input file.
@@ -32,6 +147,8 @@ export class InputFile {
     public trs80File: Trs80File;
     // What's wrong with the file, or undefined if nothing is, or if the file didn't come from a floppy.
     public damage: FileDamage | undefined;
+    // Set for a deleted file (listed only on request), undefined for a live one.
+    public deleted: DeletedFileInfo | undefined = undefined;
 
     constructor(filename: string, binary: Uint8Array, trs80File: Trs80File, damage?: FileDamage) {
         this.filename = filename;
@@ -228,6 +345,35 @@ export function trsdosDirEntryJsonDate(dirEntry: TrsdosDirEntry): string | undef
 }
 
 /**
+ * What the tool reports about a deleted file of a TRSDOS-family disk.
+ */
+function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile): DeletedFileInfo {
+    let kind: DeletedFileInfo["kind"];
+    switch (deletedFile.kind) {
+        case TrsdosDeletedKind.KILLED:
+            kind = "killed";
+            break;
+
+        case TrsdosDeletedKind.UNREACHABLE:
+            kind = "unreachable";
+            break;
+
+        default:
+            assertNever(deletedFile.kind);
+    }
+
+    const location = trsdos.getDirEntryLocation(deletedFile.hitIndex);
+    return {
+        kind,
+        status: deletedFileStatusToJsonName(deletedFile.status),
+        attributesUnknown: deletedFile.attributesUnknown,
+        overwrittenBy: deletedFile.overwrittenBy.map(dirEntry => dirEntry.getFilename(".")),
+        conflictsWith: deletedFile.conflictsWith.map(dirEntry => dirEntry.getFilename(".")),
+        directorySlot: {hitIndex: deletedFile.hitIndex, sector: location.sectorPosition, offset: location.offset},
+    };
+}
+
+/**
  * Input file that came from a TRSDOS floppy, or from a partition of a hard disk.
  */
 export class TrsdosInputFile extends InputFile {
@@ -243,8 +389,11 @@ export class TrsdosInputFile extends InputFile {
      * @param directory the directory to put the file in, ending in "/", or an empty string for none.
      * @param basicChoice which BASIC to read a tokenized program as. Default is the one that the file
      * system's DOS runs, unless the file's bytes say otherwise.
+     * @param deletedFile the deleted file that dirEntry is the entry of, or undefined for a live file.
      */
-    constructor(trsdos: Trsdos, dirEntry: TrsdosDirEntry, directory = "", basicChoice?: BasicChoice) {
+    constructor(trsdos: Trsdos, dirEntry: TrsdosDirEntry, directory = "", basicChoice?: BasicChoice,
+                deletedFile?: TrsdosDeletedFile) {
+
         const name = dirEntry.getFilename(".");
         const {binary, damage} = trsdos.readFileWithDamage(dirEntry);
         const choice = basicChoice ?? {dialect: trsdosBasicDialect(trsdos), forced: false};
@@ -254,6 +403,9 @@ export class TrsdosInputFile extends InputFile {
         this.trsdos = trsdos;
         this.dirEntry = dirEntry;
         this.directory = directory;
+        if (deletedFile !== undefined) {
+            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile);
+        }
     }
 
     /**
@@ -764,20 +916,51 @@ export class XenixTarInputFile extends InputFile {
 }
 
 /**
- * The files of a decoded floppy file system, as input files.
+ * The deleted files of a TRSDOS-family file system, as input files, and a note about them.
+ *
+ * @param trsdos the file system.
+ * @param includeSystemFiles whether to include system files.
+ * @param directory the directory to put the files in, ending in "/", or an empty string for none.
+ * @param basicChoice which BASIC to read tokenized programs as.
+ * @return the files, in directory order, and a note explaining why there are none or why the search couldn't
+ * run, if there's one.
+ */
+function trsdosDeletedInputFiles(trsdos: Trsdos, includeSystemFiles: boolean, directory: string,
+                                 basicChoice: BasicChoice | undefined): { inFiles: InputFile[], note: string | undefined } {
+
+    const {files, note} = findTrsdosDeletedFiles(trsdos);
+    const inFiles = files
+        .filter(file => includeSystemFiles || !file.dirEntry.isSystemFile())
+        .map(file => new TrsdosInputFile(trsdos, file.dirEntry, directory, basicChoice, file));
+    return {inFiles, note};
+}
+
+/**
+ * The files of a decoded floppy file system, as input files, and a note about its deleted files.
  *
  * @param fileSystem the file system of the floppy.
  * @param includeSystemFiles whether to include system files.
  * @param basicChoice which BASIC to read tokenized programs as, on a TRSDOS-family disk. Default is the one
  * that the DOS runs.
+ * @param includeDeleted whether to list deleted files after the live ones. Only TRSDOS-family file systems
+ * can; the note says so for the others.
+ * @return the files, and the note (undefined unless includeDeleted).
  */
-export function floppyInputFiles(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean,
-                                 basicChoice?: BasicChoice): InputFile[] {
+export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean,
+                                         basicChoice?: BasicChoice, includeDeleted = false):
+    { inFiles: InputFile[], deletedNote: string | undefined } {
+
     const inFiles: InputFile[] = [];
+    let deletedNote: string | undefined = undefined;
 
     if (fileSystem instanceof Trsdos) {
         for (const dirEntry of fileSystem.getDirEntries(includeSystemFiles)) {
             inFiles.push(new TrsdosInputFile(fileSystem, dirEntry, "", basicChoice));
+        }
+        if (includeDeleted) {
+            const deleted = trsdosDeletedInputFiles(fileSystem, includeSystemFiles, "", basicChoice);
+            inFiles.push(...deleted.inFiles);
+            deletedNote = deleted.note;
         }
     } else if (fileSystem instanceof Cpm) {
         const cpmFiles = fileSystem.getDirEntries(includeSystemFiles);
@@ -809,7 +992,27 @@ export function floppyInputFiles(fileSystem: KnownFloppyFileSystem, includeSyste
         assertNever(fileSystem);
     }
 
-    return inFiles;
+    if (includeDeleted && !(fileSystem instanceof Trsdos)) {
+        deletedNote = "Listing deleted files isn't supported for " + fileSystem.nameAndVersion;
+    }
+
+    return {inFiles, deletedNote};
+}
+
+/**
+ * The files of a decoded floppy file system, as input files.
+ *
+ * @param fileSystem the file system of the floppy.
+ * @param includeSystemFiles whether to include system files.
+ * @param basicChoice which BASIC to read tokenized programs as, on a TRSDOS-family disk. Default is the one
+ * that the DOS runs.
+ * @param includeDeleted whether to list deleted files after the live ones, on a TRSDOS-family disk. See
+ * {@link floppyInputFilesWithNote} for the note about them.
+ */
+export function floppyInputFiles(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean,
+                                 basicChoice?: BasicChoice, includeDeleted = false): InputFile[] {
+
+    return floppyInputFilesWithNote(fileSystem, includeSystemFiles, basicChoice, includeDeleted).inFiles;
 }
 
 /**
@@ -823,6 +1026,9 @@ export interface LoadedInput {
     // The name and version of the floppy's operating system (the first partition's, for a hard
     // disk), or undefined if the input wasn't a floppy or hard disk.
     os: string | undefined;
+    // Only when deleted files were asked for: why there are none, or what couldn't be listed (for a hard disk,
+    // each partition's note starts with its directory name). Undefined if there's nothing to say.
+    deletedNote: string | undefined;
 }
 
 /**
@@ -850,15 +1056,18 @@ export function decodeNamedCpmFormat(floppy: FloppyDisk, cpmFormat: CpmVerifiedL
  * ending text files at their Ctrl-Z.
  * @param cpmFormat the CP/M layout that the user named (--cpm-format), to read a floppy with whatever it
  * would be detected as, or undefined to detect it. Other input is unaffected.
+ * @param includeDeleted whether to list the deleted files of floppies and hard disks after the live ones
+ * (--deleted). Only TRSDOS-family file systems can; the note in the result says so for the others.
  * @return the contained files, whether the input was a container (if it wasn't, the result is
- * the single input file), and the operating system of a floppy or hard disk.
+ * the single input file), the operating system of a floppy or hard disk, and the note about deleted files.
  * @throws ToolError if the file can't be read or decoded, or the image can't hold the named CP/M layout.
  */
 export function loadInputFile(inFilename: string, includeSystemFiles: boolean, cpmWholeRecords: boolean,
-                              cpmFormat?: CpmVerifiedLayout): LoadedInput {
+                              cpmFormat?: CpmVerifiedLayout, includeDeleted = false): LoadedInput {
     const inFiles: InputFile[] = [];
     let isContainer = true;
     let os: string | undefined = undefined;
+    let deletedNote: string | undefined = undefined;
 
     let buffer;
     try {
@@ -902,7 +1111,9 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
 
             os = fileSystem.nameAndVersion;
 
-            inFiles.push(...floppyInputFiles(fileSystem, includeSystemFiles));
+            const floppy = floppyInputFilesWithNote(fileSystem, includeSystemFiles, undefined, includeDeleted);
+            inFiles.push(...floppy.inFiles);
+            deletedNote = floppy.deletedNote;
         } else if (isHardDisk(trs80File)) {
             const partitions = findHardDiskPartitions(trs80File);
             if (partitions.length === 0) {
@@ -912,10 +1123,21 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             os = partitions[0].trsdos.nameAndVersion;
 
             // Expand each partition into a directory.
+            const deletedNotes: string[] = [];
             for (const {trsdos, directoryName} of partitions) {
                 for (const dirEntry of trsdos.getDirEntries(includeSystemFiles)) {
                     inFiles.push(new TrsdosInputFile(trsdos, dirEntry, directoryName + "/"));
                 }
+                if (includeDeleted) {
+                    const deleted = trsdosDeletedInputFiles(trsdos, includeSystemFiles, directoryName + "/", undefined);
+                    inFiles.push(...deleted.inFiles);
+                    if (deleted.note !== undefined) {
+                        deletedNotes.push(directoryName + ": " + deleted.note);
+                    }
+                }
+            }
+            if (deletedNotes.length > 0) {
+                deletedNote = deletedNotes.join("; ");
             }
         } else if (trs80File.className === "Cassette") {
             // Expand .CAS file.
@@ -931,7 +1153,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
         }
     }
 
-    return { inFiles, isContainer, os };
+    return { inFiles, isContainer, os, deletedNote };
 }
 
 /**
@@ -944,10 +1166,11 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
  * ending text files at their Ctrl-Z.
  * @param cpmFormat the CP/M layout that the user named (--cpm-format), to read a floppy with whatever it
  * would be detected as, or undefined to detect it. Other input is unaffected.
+ * @param includeDeleted whether to list deleted files after the live ones (see {@link loadInputFile}).
  */
 export function expandFile(inFilename: string, includeSystemFiles: boolean, cpmWholeRecords: boolean,
-                           cpmFormat?: CpmVerifiedLayout): InputFile[] {
-    return loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords, cpmFormat).inFiles;
+                           cpmFormat?: CpmVerifiedLayout, includeDeleted = false): InputFile[] {
+    return loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords, cpmFormat, includeDeleted).inFiles;
 }
 
 /**
@@ -970,11 +1193,13 @@ export function notContainerError(inFilename: string): ToolError {
  * ending text files at their Ctrl-Z.
  * @param cpmFormat the CP/M layout that the user named (--cpm-format), to read a floppy with whatever it
  * would be detected as, or undefined to detect it. Other input is unaffected.
+ * @param includeDeleted whether to list deleted files after the live ones (see {@link loadInputFile}).
  * @throws ToolError if the file can't be read or isn't a container.
  */
 export function expandContainer(inFilename: string, includeSystemFiles: boolean, cpmWholeRecords: boolean,
-                                cpmFormat?: CpmVerifiedLayout): InputFile[] {
-    const { inFiles, isContainer } = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords, cpmFormat);
+                                cpmFormat?: CpmVerifiedLayout, includeDeleted = false): InputFile[] {
+    const { inFiles, isContainer } = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords, cpmFormat,
+        includeDeleted);
     if (!isContainer) {
         throw notContainerError(inFilename);
     }

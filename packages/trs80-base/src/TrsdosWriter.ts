@@ -29,7 +29,7 @@ import {MULTIDOS_MARKER_RAW_FILENAME} from "./TrsdosMultidos.js";
 import {
     NEWDOS80_MAX_EXTENT_LUMP, newdos80DosLumpCount, newdos80GranuleNeverAllocated, newdos80IsVersion1,
 } from "./TrsdosNewdos80.js";
-import {TrsdosRuleSet, trsdosRuleSetLayout, trsdosRuleSetToString} from "./TrsdosRuleSet.js";
+import {trsdosKillZeroesEntry, TrsdosRuleSet, trsdosRuleSetLayout, trsdosRuleSetToString} from "./TrsdosRuleSet.js";
 
 /**
  * The directory entry flag that says the entry is in use. Clearing it deletes the entry.
@@ -2849,28 +2849,7 @@ export class TrsdosWriter {
         const {sectorPosition, offset} = this.trsdos.getDirEntryLocation(slot.hitIndex);
         const copy = this.getDirSectorCopy(sectorPosition);
 
-        let zeroEntry: boolean;
-        switch (this.ruleSet) {
-            case TrsdosRuleSet.TRSDOS_2:
-            case TrsdosRuleSet.TRSDOS_1_3:
-                zeroEntry = true;
-                break;
-
-            case TrsdosRuleSet.LDOS_5:
-            case TrsdosRuleSet.TRSDOS_6:
-            case TrsdosRuleSet.DOSPLUS:
-            case TrsdosRuleSet.TRSDOS_2_7:
-            case TrsdosRuleSet.NEWDOS_80:
-            case TrsdosRuleSet.MULTIDOS:
-                // NEWDOS/80's KILL clears only the in-use bit and the HIT byte (NEWDOS/80 Version 2.0 manual,
-                // PDF page 98), and so does MultiDOS's, whose RESTOR sets the bit again (see "Writing MultiDOS"
-                // in FLOPPY_FORMATS.md).
-                zeroEntry = false;
-                break;
-
-            default:
-                assertNever(this.ruleSet);
-        }
+        const zeroEntry = trsdosKillZeroesEntry(this.ruleSet);
         const length = zeroEntry ? this.trsdos.dirEntryLength : 1;
         for (let i = 0; i < length; i++) {
             const oldByte = copy.bytes[offset + i];

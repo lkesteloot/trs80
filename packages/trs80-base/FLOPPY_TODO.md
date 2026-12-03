@@ -855,6 +855,28 @@ which Big Five's check needs (see "Big Five's Read Track check" in `FLOPPY_FORMA
       3,125, which loops reading track 0 and doesn't boot either way). Both end on the same screen with
       either length. A protected program that checks later, or after a key, wasn't reached.
 
+## Deleted files
+
+`dir --deleted` and `extract --deleted` list the killed files of TRSDOS-family floppies and hard disk
+partitions, judging each by allocation only (`Trsdos.getDeletedDirSlots()` and `findTrsdosDeletedFiles()`).
+What's left (GitHub issue #63):
+
+- [ ] **Content checks** that make the verdict stronger: a CMD file's load blocks, a tokenized BASIC
+      program's line links, text, and the fill that FORMAT and ERASE write.
+- [ ] **`--include-partial`**, to extract files that are partly overwritten or doubtful.
+- [ ] **`disk IMAGE unkill`.**
+- [ ] **CP/M.** Its deleted entries (user 0E5h) still hold the extent allocation.
+- [ ] **Model II** TRSDOS, which isn't scanned.
+- [ ] **The disk web app.** The Workbench and the Commander could list deleted files (behind a toggle, so
+      that nothing is scanned otherwise), download the recoverable ones, and offer Undelete once unkill
+      exists. Both list files through `src/core`, so most of it goes there.
+- [ ] **Duplicate deleted entries.** Many conflicts are two deleted entries with exactly the same extents,
+      sometimes the same file's entry twice (a stale copy). Entries that agree in every byte past byte 0
+      could be listed once instead of as a conflict with each other.
+- [ ] **MultiDOS primaries with bit 7 set.** Some MultiDOS disks set the extended-entry bit on every entry,
+      which `decodeDirEntry()` tells apart with the HIT byte, and a killed entry has none. The scan skips
+      every entry with bit 7 set, so a killed one of those disks isn't found.
+
 ## Regression suite housekeeping
 
 - [ ] The five `newdos80/` disks with PDRIVE sidecars decode to exactly their

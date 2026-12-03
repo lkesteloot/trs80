@@ -186,10 +186,11 @@ async function main(): Promise<void> {
         .option("--cpm-records", "keep CP/M files' whole 128-byte records instead of ending text files at Ctrl-Z")
         .option("--cpm-format [name]", "read a CP/M floppy with this layout, whatever it would be detected as " +
             "(give it alone to list the names)")
+        .option("--deleted", "also list deleted files, with whether their data is still there")
         .option("--json", "output one JSON object for all the infiles instead of text")
         .action(paged(async (infiles, options) => {
             await dir(expandInputPatterns(infiles), options.system ?? false, options.cpmRecords ?? false,
-                options.json ?? false, parseCpmFormatOption(options.cpmFormat));
+                options.json ?? false, parseCpmFormatOption(options.cpmFormat), options.deleted ?? false);
         }));
     program
         .command("info <infiles...>")
@@ -239,6 +240,8 @@ async function main(): Promise<void> {
         .option("--cpm-records", "keep CP/M files' whole 128-byte records instead of ending text files at Ctrl-Z")
         .option("--ucsd-pascal-raw", "keep UCSD Pascal text files as they are on the disk instead of converting them to host text")
         .option("--mark-damaged", "add \"[DAMAGED]\" to the name of files with unreadable sectors or other damage")
+        .option("--deleted", "extract deleted files whose data is still there, instead of the live files")
+        .option("--mark-deleted", "add \"[DELETED]\" to the names of deleted files")
         .option("--lowercase", "write the files with lowercase names")
         .option("--cpm-format [name]", "read a CP/M floppy with this layout, whatever it would be detected as " +
             "(give it alone to list the names)")
@@ -246,6 +249,10 @@ async function main(): Promise<void> {
         .action((infile, names, options) => {
             const expandedInfile = expandInputPattern(infile);
             const cpmFormat = parseCpmFormatOption(options.cpmFormat);
+            const deletedOptions = {deleted: options.deleted ?? false, markDeleted: options.markDeleted ?? false};
+            if (deletedOptions.markDeleted && !deletedOptions.deleted) {
+                throw new ToolError("--mark-deleted only makes sense with --deleted");
+            }
             if (options.json) {
                 if (options.outDir !== undefined) {
                     throw new ToolError("Leave out --out-dir with --json, which prints to standard output");
@@ -254,11 +261,11 @@ async function main(): Promise<void> {
                     throw new ToolError("--json can't be used with --ucsd-pascal-raw: the JSON has both versions of text files");
                 }
                 extractJson(expandedInfile, names, options.system ?? false, options.cpmRecords ?? false,
-                    options.markDamaged ?? false, options.lowercase ?? false, cpmFormat);
+                    options.markDamaged ?? false, options.lowercase ?? false, cpmFormat, deletedOptions);
             } else {
                 extract(expandedInfile, options.outDir ?? ".", names, options.system ?? false,
                     options.cpmRecords ?? false, options.ucsdPascalRaw ?? false, options.markDamaged ?? false,
-                    options.lowercase ?? false, cpmFormat);
+                    options.lowercase ?? false, cpmFormat, deletedOptions);
             }
         });
     program

@@ -362,7 +362,7 @@ export function trsdos23SystemFilename(hitIndex: number): string | undefined {
 /**
  * Whether a raw filename is entirely spaces.
  */
-function isBlankFilename(rawFilename: string): boolean {
+export function isBlankFilename(rawFilename: string): boolean {
     return rawFilename.trim() === "";
 }
 
@@ -1453,6 +1453,66 @@ export interface TrsdosDirSlot {
 }
 
 /**
+ * How a deleted directory entry was found.
+ */
+export enum TrsdosDeletedKind {
+    /**
+     * Killed: bit 4 of byte 0 is clear and the HIT byte is 0, and the name is still there.
+     */
+    KILLED,
+
+    /**
+     * Bit 4 is set but the HIT byte is 0: left over from a directory sector copied over another (see
+     * {@link Trsdos.getDirEntries}).
+     */
+    UNREACHABLE,
+}
+
+/**
+ * Convert the enum to a string for the user.
+ */
+export function trsdosDeletedKindToString(kind: TrsdosDeletedKind): string {
+    switch (kind) {
+        case TrsdosDeletedKind.KILLED:
+            return "killed";
+
+        case TrsdosDeletedKind.UNREACHABLE:
+            return "unreachable";
+
+        default:
+            assertNever(kind);
+    }
+}
+
+/**
+ * A primary directory entry of a deleted file, found by {@link Trsdos.getDeletedDirSlots}.
+ */
+export interface TrsdosDeletedDirSlot {
+    /**
+     * The primary entry, decoded as if it were live, and linked to its extended entries (when they
+     * could be found).
+     */
+    dirEntry: TrsdosDirEntry;
+
+    /**
+     * How the entry was found.
+     */
+    kind: TrsdosDeletedKind;
+
+    /**
+     * The entry's position in the HIT (its DEC, the directory entry code).
+     */
+    hitIndex: number;
+
+    /**
+     * Whether byte 0 was 00 on disk. That's what most DOSes' KILL leaves of a plain visible file (10h),
+     * whose attributes are then right, but TRSDOS 2.1's KILL also writes 00 after wiping the attributes,
+     * so the protection level and the system and invisible bits may be wrong.
+     */
+    attributesUnknown: boolean;
+}
+
+/**
  * Where a directory entry's bytes are on the disk.
  */
 export interface TrsdosDirEntryLocation {
@@ -1563,6 +1623,16 @@ export class TrsdosDirEntry implements FloppyDirEntry {
         return new TrsdosDirEntry(this.version, this.flags, this.day, this.month, this.year,
             this.hour, this.minute, this.lastSectorSize, this.lrl, rawFilename, this.updatePassword, this.accessPassword,
             this.sectorCount, this.prevDec, this.nextDec, this.extents, this.storedByte0, this.storedByte1);
+    }
+
+    /**
+     * Return a copy of this entry with a different stored byte 0 and everything else the same. The
+     * prev/next entry links are not copied, since they're set later.
+     */
+    public withStoredByte0(storedByte0: number | undefined): TrsdosDirEntry {
+        return new TrsdosDirEntry(this.version, this.flags, this.day, this.month, this.year,
+            this.hour, this.minute, this.lastSectorSize, this.lrl, this.rawFilename, this.updatePassword, this.accessPassword,
+            this.sectorCount, this.prevDec, this.nextDec, this.extents, storedByte0, this.storedByte1);
     }
 
     /**
@@ -3144,6 +3214,214 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
+     * Find the primary directory entries of deleted files, scanning the directory sectors separately
+     * from {@link getDirectory}, which never sees them. See "Deleting a file" in FLOPPY_FORMATS.md for
+     * what each DOS leaves behind. Every TRSDOS-family disk is scanned whatever its DOS, since a file
+     * may have been killed by another DOS than the one that wrote the disk.
+     *
+     * A candidate is accepted only if it decodes as a file with a name and extents that are on the
+     * volume and outside the directory. Entries are linked to their extended entries when those can
+     * be found; a broken link is left for {@link readFileWithDamage} to report. Unreachable entries
+     * that duplicate a live file's extents are left out.
+     *
+     * @return the deleted files in directory order (by DEC), or a string saying why the scan can't run.
+     */
+    public getDeletedDirSlots(): TrsdosDeletedDirSlot[] | string {
+        const directory = this.getDirectory();
+        const liveHitIndexes = new Set<number>(directory.slots.map(slot => slot.hitIndex));
+        // Without a HIT (or when ignoring it) nothing says which slots are free, so find only killed
+        // entries, by bit 4 alone.
+        const hitInfo = this.hitIgnored ? "ignored" : this.getHitInfo();
+        const hit = typeof hitInfo === "string" ? undefined : hitInfo.hit;
+
+        // Read every directory entry's bytes, by DEC.
+        const rawEntries = new Map<number, Uint8Array>();
+        for (const { sectorIndex, dirPosition } of this.getDirSectors()) {
+            const dirSector = this.disk.readSector(dirPosition);
+            if (dirSector !== undefined) {
+                for (let i = 0; i < this.dirEntriesPerSector; i++) {
+                    // Copy the bytes with the Uint8Array constructor: slice() on a Node Buffer shares memory.
+                    const bytes = new Uint8Array(dirSector.data.subarray(i*this.dirEntryLength, (i + 1)*this.dirEntryLength));
+                    rawEntries.set(this.dirEntryToHitNumber(sectorIndex, i), bytes);
+                }
+            }
+        }
+        if (rawEntries.size === 0) {
+            return "can't read the directory";
+        }
+
+        // Extents of the live files, to recognize leftovers that duplicate them.
+        const liveExtents = new Set<string>();
+        for (const file of directory.files) {
+            liveExtents.add(this.extentsKey(file));
+        }
+
+        const deletedSlots: TrsdosDeletedDirSlot[] = [];
+        for (const [hitIndex, bytes] of rawEntries) {
+            if (liveHitIndexes.has(hitIndex)) {
+                continue;
+            }
+            const byte0 = bytes[0];
+            // Bit 7 set is an extended entry (or a MultiDOS primary, which we can't tell; see FLOPPY_TODO.md).
+            if ((byte0 & 0x80) !== 0) {
+                continue;
+            }
+            const hitIsZero = hit !== undefined && hit[hitIndex] === 0;
+
+            let kind: TrsdosDeletedKind;
+            if ((byte0 & 0x10) === 0) {
+                kind = TrsdosDeletedKind.KILLED;
+            } else if (hitIsZero) {
+                kind = TrsdosDeletedKind.UNREACHABLE;
+            } else {
+                // Live, or something else.
+                continue;
+            }
+            if (hit !== undefined && !hitIsZero) {
+                // A non-zero HIT byte says the slot is in use, so it isn't deleted.
+                continue;
+            }
+
+            // Decode a killed entry as if it were live, so that its fields come out as a live file's do.
+            const dirEntry = this.decodeDeletedEntry(bytes, kind === TrsdosDeletedKind.KILLED ? 0x10 : 0);
+            if (dirEntry === undefined || isBlankFilename(dirEntry.rawFilename) ||
+                !this.hasPlausibleExtents(dirEntry)) {
+
+                continue;
+            }
+
+            this.linkDeletedChain(dirEntry, hitIndex, kind, rawEntries, liveHitIndexes, hit);
+
+            if (kind === TrsdosDeletedKind.UNREACHABLE && liveExtents.has(this.extentsKey(dirEntry))) {
+                continue;
+            }
+
+            deletedSlots.push({dirEntry, kind, hitIndex, attributesUnknown: byte0 === 0x00});
+        }
+
+        deletedSlots.sort((a, b) => a.hitIndex - b.hitIndex);
+        return deletedSlots;
+    }
+
+    /**
+     * Decode a directory entry that isn't live, from a copy of its bytes with some bits of byte 0 set,
+     * so that the decoder accepts it. The result keeps the byte 0 that's on disk.
+     *
+     * @param bytes the entry's bytes, which this doesn't change.
+     * @param bitsToSet the bits to set in the copy's byte 0.
+     * @return the entry, or undefined if it doesn't decode.
+     */
+    private decodeDeletedEntry(bytes: Uint8Array, bitsToSet: number): TrsdosDirEntry | undefined {
+        const copy = new Uint8Array(bytes);
+        copy[0] |= bitsToSet;
+        const dirEntry = decodeDirEntry(copy, this.geometry, this.version, undefined, this.hasTimeStamps);
+        if (dirEntry === undefined || typeof dirEntry === "string") {
+            return undefined;
+        }
+        return dirEntry.withStoredByte0(bytes[0]);
+    }
+
+    /**
+     * Whether an entry has extents that could belong to a file: at least one, each with granules,
+     * all on the volume, and none in the directory's granules.
+     */
+    private hasPlausibleExtents(dirEntry: TrsdosDirEntry): boolean {
+        if (dirEntry.extents.length === 0) {
+            return false;
+        }
+
+        const dirStart = this.dirLumpNumber*this.granulesPerLump;
+        const dirEnd = dirStart + this.granulesPerDir;
+        for (const extent of dirEntry.extents) {
+            const start = extent.cylinderNumber*this.granulesPerLump + extent.granuleOffset;
+            const end = start + extent.granuleCount;
+            if (extent.granuleCount < 1 || end > this.granuleCount || (start < dirEnd && end > dirStart)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A string that's equal for two files with the same extents, in order, following each file's
+     * chain of extended entries.
+     */
+    private extentsKey(firstDirEntry: TrsdosDirEntry): string {
+        const parts: string[] = [];
+        for (const extent of this.getFileExtents(firstDirEntry)) {
+            parts.push(extent.cylinderNumber + ":" + extent.granuleOffset + ":" + extent.granuleCount);
+        }
+        return parts.join(",");
+    }
+
+    /**
+     * Follow a deleted primary entry's links to extended entries and attach each one that passes the
+     * checks, setting prevDirEntry and nextDirEntry. The first link that fails ends the chain and leaves
+     * the last entry's nextDirEntry undefined, so that reading the file reports the missing entry.
+     *
+     * @param primary the deleted primary entry.
+     * @param primaryHitIndex the primary's DEC.
+     * @param kind how the primary was found, which decides what an extended entry's byte 0 may be.
+     * @param rawEntries every directory entry's bytes, by DEC.
+     * @param liveHitIndexes the DECs of live entries, which can't be part of a deleted file.
+     * @param hit the HIT, or undefined if it can't be used.
+     */
+    private linkDeletedChain(primary: TrsdosDirEntry, primaryHitIndex: number, kind: TrsdosDeletedKind,
+                             rawEntries: Map<number, Uint8Array>, liveHitIndexes: Set<number>,
+                             hit: Uint8Array | undefined): void {
+
+        const visited = new Set<number>([primaryHitIndex]);
+        let current = primary;
+        let currentDec = primaryHitIndex;
+        while (current.nextDec !== undefined) {
+            const nextDec = current.nextDec;
+            const bytes = rawEntries.get(nextDec);
+            if (bytes === undefined || visited.has(nextDec) || liveHitIndexes.has(nextDec)) {
+                return;
+            }
+            if (hit !== undefined && hit[nextDec] !== 0) {
+                return;
+            }
+            // An extended entry's byte 1 is the DEC of the entry before it, and bytes 2-21 are zero.
+            if (bytes[1] !== currentDec || !bytes.subarray(2, 22).every(b => b === 0)) {
+                return;
+            }
+
+            let bitsToSet: number;
+            switch (kind) {
+                case TrsdosDeletedKind.KILLED:
+                    // Killed, with bit 4 cleared from 0x90, or by TRSDOS 2.1's KILL.
+                    if (bytes[0] !== 0x80 && bytes[0] !== 0x00) {
+                        return;
+                    }
+                    bitsToSet = 0x90;
+                    break;
+
+                case TrsdosDeletedKind.UNREACHABLE:
+                    if (bytes[0] !== 0x90) {
+                        return;
+                    }
+                    bitsToSet = 0;
+                    break;
+
+                default:
+                    assertNever(kind);
+            }
+
+            const next = this.decodeDeletedEntry(bytes, bitsToSet);
+            if (next === undefined || !this.hasPlausibleExtents(next)) {
+                return;
+            }
+
+            next.prevDirEntry = current;
+            current.nextDirEntry = next;
+            visited.add(nextDec);
+            current = next;
+            currentDec = nextDec;
+        }
+    }
+
+    /**
      * Make directory entries for TRSDOS 1.3's system files, whose extents are in the HIT sector
      * rather than the directory, named SYS0/SYS through SYS14/SYS by their slots. Empty for the
      * other versions. Skips slots whose extents can't be right (no granules, past the disk or the
@@ -3983,6 +4261,27 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         }
 
         return sectorPositions;
+    }
+
+    /**
+     * The linear indexes (lump*granulesPerLump + granule) of the granules that hold a file's data, in
+     * order: the granules of its extents, stopping once they cover the sectors that its size needs.
+     * A file of size 0 holds none.
+     */
+    public getFileGranuleIndexes(firstDirEntry: TrsdosDirEntry): number[] {
+        const indexes: number[] = [];
+        const sectorsInFile = Math.ceil(firstDirEntry.getSize() / BYTES_PER_SECTOR);
+        let coveredSectors = 0;
+
+        for (const extent of this.getFileExtents(firstDirEntry)) {
+            const start = extent.cylinderNumber*this.granulesPerLump + extent.granuleOffset;
+            for (let i = 0; i < extent.granuleCount && coveredSectors < sectorsInFile; i++) {
+                indexes.push(start + i);
+                coveredSectors += this.sectorsPerGranule;
+            }
+        }
+
+        return indexes;
     }
 
     /**

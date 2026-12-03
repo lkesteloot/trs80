@@ -1,7 +1,10 @@
 import * as fs from "fs";
 import * as path from "path";
 import { type CpmVerifiedLayout, type XenixTarExtent } from "trs80-base";
-import { expandContainer, type InputFile, selectInputFiles, XenixTarInputFile } from "./InputFile.js";
+import {
+    deletedFileIsExtractable, deletedFileNeedsSuffix, deletedFileNote, type InputFile, liveFileNames, loadInputFile,
+    notContainerError, selectInputFiles, XenixTarInputFile,
+} from "./InputFile.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
 import {
     DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
@@ -34,6 +37,16 @@ export interface ExtractedFile {
     name: string;
     /** The host path that it was written to. */
     pathname: string;
+}
+
+/**
+ * The options of an extraction that concern deleted files.
+ */
+export interface ExtractDeletedOptions {
+    /** Whether to extract only the deleted files (--deleted), and not the live ones. */
+    deleted: boolean;
+    /** Whether to add " [DELETED]" to the names of deleted files (--mark-deleted). */
+    markDeleted: boolean;
 }
 
 /**
@@ -183,18 +196,29 @@ function checkOutputDirectory(outDirname: string): void {
  * sectors, CRC errors, or directory problems. Damaged files are mentioned in the output either way.
  * @param lowercase whether to write the files with lowercase names, as in "foo.cmd" for "FOO.CMD".
  * @param cpmFormat the CP/M layout to read floppies with (--cpm-format), or undefined to detect it.
+ * @param deletedOptions whether to extract the deleted files instead of the live ones, and whether to mark
+ * their names.
  * @throws ToolError if the output path exists but isn't a directory, if the input isn't a readable
  * container, or if a pattern matches no file. Nothing is written in the last two cases.
  */
 export function extract(inFilename: string, outDirname: string, patterns: string[], includeSystemFiles: boolean,
                         cpmWholeRecords: boolean, ucsdPascalRawText: boolean, markDamaged: boolean,
-                        lowercase: boolean, cpmFormat?: CpmVerifiedLayout): void {
+                        lowercase: boolean, cpmFormat?: CpmVerifiedLayout,
+                        deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}): void {
 
     // Check the destination before reading the input.
     checkOutputDirectory(outDirname);
 
-    const allFiles = expandContainer(inFilename, includeSystemFiles, cpmWholeRecords, cpmFormat);
-    extractInputFiles(allFiles, inFilename, outDirname, patterns, ucsdPascalRawText, markDamaged, lowercase);
+    const {inFiles, isContainer, deletedNote} = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords,
+        cpmFormat, deletedOptions.deleted);
+    if (!isContainer) {
+        throw notContainerError(inFilename);
+    }
+    extractInputFiles(inFiles, inFilename, outDirname, patterns, ucsdPascalRawText, markDamaged, lowercase,
+        true, printReportLine, deletedOptions);
+    if (deletedOptions.deleted && deletedNote !== undefined && !inFiles.some(inFile => inFile.deleted !== undefined)) {
+        console.log(deletedNote);
+    }
 }
 
 /**
@@ -220,6 +244,9 @@ export function extract(inFilename: string, outDirname: string, patterns: string
  * @param lowercase whether to write the files with lowercase names, as in "foo.cmd" for "FOO.CMD".
  * @param wildcardsMatchSystemFiles whether system files in allFiles can match wildcards (see selectInputFiles()).
  * @param line shows a line of the report (default: print it on the console).
+ * @param deletedOptions with "deleted", the files to choose from are only the deleted ones in allFiles, and
+ * only those whose data looks intact are written (the others are reported as skipped). A deleted file's name
+ * gets " [DELETED]" added if "markDeleted" is set, or if a live file in allFiles has the same name.
  * @returns the files written (not the parts appended to files).
  * @throws ToolError if the output path exists but isn't a directory, or if a pattern matches no file.
  * Nothing is written in either case.
@@ -227,12 +254,16 @@ export function extract(inFilename: string, outDirname: string, patterns: string
 export function extractInputFiles(allFiles: InputFile[], containerName: string, outDirname: string,
                                   patterns: string[], ucsdPascalRawText: boolean, markDamaged: boolean,
                                   lowercase: boolean, wildcardsMatchSystemFiles = true,
-                                  line: (text: string) => void = printReportLine): ExtractedFile[] {
+                                  line: (text: string) => void = printReportLine,
+                                  deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}):
+    ExtractedFile[] {
 
     checkOutputDirectory(outDirname);
 
+    const liveNames = liveFileNames(allFiles);
+    const candidates = deletedOptions.deleted ? allFiles.filter(inFile => inFile.deleted !== undefined) : allFiles;
     const { selected: inFiles, unmatchedPattern, unmatchedOnlySystem } =
-        selectInputFiles(allFiles, patterns, wildcardsMatchSystemFiles);
+        selectInputFiles(candidates, patterns, wildcardsMatchSystemFiles);
     if (unmatchedPattern !== undefined) {
         // People used to give the output directory here.
         const isDirectory = fs.statSync(unmatchedPattern, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -249,6 +280,11 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
     let appendedCount = 0;
     const usedPaths = new Set<string>();
     for (const infile of inFiles) {
+        if (infile.deleted !== undefined && !deletedFileIsExtractable(infile)) {
+            line("Skipped " + infile.filename + ": " + deletedFileNote(infile.deleted));
+            continue;
+        }
+
         const damage = infile.damage;
         const filename = lowercase ? infile.filename.toLowerCase() : infile.filename;
         const extent = infile instanceof XenixTarInputFile ? infile.file.extent : undefined;
@@ -261,7 +297,7 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
         }
 
         const components = outputPathComponents(infile.filename, infile.hasDirectories(), damage !== undefined,
-            lowercase, markDamaged);
+            lowercase, markDamaged, deletedFileNeedsSuffix(infile, deletedOptions.markDeleted, liveNames));
         makeUniquePath(components, usedPaths);
         const outpath = path.join(outDirname, ... components);
         const binary = infile.getExtractedBinary(!ucsdPascalRawText);
@@ -365,11 +401,15 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
  * @param markDamaged whether the output name of each damaged file has " [DAMAGED]" added.
  * @param lowercase whether the output names are lowercase.
  * @param cpmFormat the CP/M layout to read floppies with (--cpm-format), or undefined to detect it.
+ * @param deletedOptions whether to include only the deleted files instead of the live ones (a deleted file
+ * that isn't recoverable has no contents), and whether to mark their output names.
  */
 export function extractJson(inFilename: string, patterns: string[], includeSystemFiles: boolean,
                             cpmWholeRecords: boolean, markDamaged: boolean, lowercase: boolean,
-                            cpmFormat?: CpmVerifiedLayout): void {
+                            cpmFormat?: CpmVerifiedLayout,
+                            deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}): void {
 
     printInfilesJson([filesInfileJson(inFilename, includeSystemFiles, cpmWholeRecords,
-        { lowercase, markDamaged, patterns }, cpmFormat)]);
+        { lowercase, markDamaged, patterns, deleted: deletedOptions.deleted, markDeleted: deletedOptions.markDeleted },
+        cpmFormat, deletedOptions.deleted)]);
 }
