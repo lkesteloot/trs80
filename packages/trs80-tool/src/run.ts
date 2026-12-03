@@ -5,7 +5,7 @@ import {colors} from "./colors.js";
 import {
     BasicLevel, Config, ConsolePrinter, FLOPPY_DRIVE_COUNT, Keyboard,
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
-    ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
+    ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
 import {makeAutoRunDisks} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
@@ -103,8 +103,9 @@ class Vt100Control {
 class TtyScreen extends Trs80Screen {
     // The machine we draw, for finding its cursor, or undefined before it's made.
     private readonly getTrs80: () => Trs80 | undefined;
-    // The screen mode that the frame and the cache of what's drawn are for.
-    private drawnMode = ScreenMode.TEXT_64_BY_16;
+    // The size, in characters, that the frame and the cache of what's drawn are for.
+    private drawnWidth = 64;
+    private drawnHeight = 16;
     // Cache of what we've drawn already.
     private readonly drawnScreen = new Uint8Array(MAX_SCREEN_SIZE);
     private readonly vt100Control = new Vt100Control();
@@ -153,17 +154,25 @@ class TtyScreen extends Trs80Screen {
     }
 
     /**
-     * Width of the screen in the current screen mode, in characters.
+     * Width of what the screen shows, in characters, which depends on the screen mode and
+     * whether characters are expanded.
      */
     private get width(): number {
-        return getScreenModeDimensions(this.getScreenMode()).width;
+        return this.getVisibleDimensions().width;
     }
 
     /**
-     * Height of the screen in the current screen mode, in characters.
+     * Height of what the screen shows, in characters.
      */
     private get height(): number {
-        return getScreenModeDimensions(this.getScreenMode()).height;
+        return this.getVisibleDimensions().height;
+    }
+
+    /**
+     * Whether the frame we drew is a different size from what the screen shows now.
+     */
+    private get sizeChanged(): boolean {
+        return this.width !== this.drawnWidth || this.height !== this.drawnHeight;
     }
 
     /**
@@ -233,6 +242,14 @@ class TtyScreen extends Trs80Screen {
     }
 
     /**
+     * Also redraw, since expanded characters halve the width of the screen.
+     */
+    setExpandedCharacters(expanded: boolean): void {
+        super.setExpandedCharacters(expanded);
+        this.updateScreenIfActive();
+    }
+
+    /**
      * Redraw what's changed, unless we've exited and nothing more should be drawn.
      */
     private updateScreenIfActive(): void {
@@ -271,20 +288,20 @@ class TtyScreen extends Trs80Screen {
      * Redraw any characters that have changed since the old screen.
      */
     private updateScreen(force: boolean): void {
-        if (this.getScreenMode() !== this.drawnMode) {
+        if (this.sizeChanged) {
             // The size changed, so the frame and everything in it has to be redrawn.
             this.redraw();
             return;
         }
 
         const width = this.width;
-        const displayedChars = this.getDisplayedChars();
+        const visibleChars = this.getVisibleChars();
         let row = 1;
         let col = 1;
 
-        for (let i = 0; i < displayedChars.length; i++) {
+        for (let i = 0; i < visibleChars.length; i++) {
             // Draw a space at the current cursor.
-            let value = i === this.lastCursorIndex ? 32 : displayedChars[i];
+            let value = i === this.lastCursorIndex ? 32 : visibleChars[i];
             if (this.config.modelType === ModelType.MODEL1) {
                 // Level 2 used the letters from values 0 to 31. (With the original character
                 // generator the machine's video RAM reads back with bit 6 computed, so it never
@@ -335,8 +352,9 @@ class TtyScreen extends Trs80Screen {
      * Redraw from memory.
      */
     public redraw(): void {
-        const sizeChanged = this.getScreenMode() !== this.drawnMode;
-        this.drawnMode = this.getScreenMode();
+        const sizeChanged = this.sizeChanged;
+        this.drawnWidth = this.width;
+        this.drawnHeight = this.height;
         this.vt100Control.restoreCursorPosition();
         this.vt100Control.moveTo(1, 1);
         if (sizeChanged) {
@@ -372,7 +390,8 @@ class TtyScreen extends Trs80Screen {
                 return;
             }
             // The screen starts at the CRTC's start address.
-            cursorIndex = (videoIndex - this.displayOffset + VIDEO_MEMORY_SIZE) % VIDEO_MEMORY_SIZE;
+            const displayedIndex = (videoIndex - this.displayOffset + VIDEO_MEMORY_SIZE) % VIDEO_MEMORY_SIZE;
+            cursorIndex = this.displayedIndexToVisibleIndex(displayedIndex);
         }
 
         // Ignore bad values.

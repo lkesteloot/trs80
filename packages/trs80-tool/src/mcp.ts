@@ -36,7 +36,7 @@ import path from "path";
 import {spawnSync} from "child_process";
 import {
     BasicLevel, CassettePlayer, Config, getDefaultRamSize, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen,
-    ScreenMode, getScreenModeDimensions, model1ScreenCodeToModel3,
+    ScreenMode, model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
     type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, MODEL3_FONT, parseBasicText,
@@ -132,7 +132,22 @@ class HeadlessScreen extends Trs80Screen {
      * blocks are identical.
      */
     private displayedChars(): Uint8Array {
-        const chars = this.getDisplayedChars();
+        return this.toModel3Codes(this.getDisplayedChars());
+    }
+
+    /**
+     * The characters the screen shows, as {@link getVisibleChars} gives them (so in expanded mode
+     * only every other one), converted on a Model I as {@link displayedChars} does.
+     */
+    private visibleChars(): Uint8Array {
+        return this.toModel3Codes(this.getVisibleChars());
+    }
+
+    /**
+     * On a Model I, return a copy of these screen codes converted to the Model III codes that
+     * look the same; on other models, return them as they are.
+     */
+    private toModel3Codes(chars: Uint8Array): Uint8Array {
         if (this.config.modelType === ModelType.MODEL1) {
             return chars.map(model1ScreenCodeToModel3);
         }
@@ -156,13 +171,13 @@ class HeadlessScreen extends Trs80Screen {
     }
 
     /**
-     * The screen as lines of text, 64x16 or 80x24 depending on the screen mode. Graphics
-     * characters (128-191) become "#", since they've no text equivalent, and trailing blanks
-     * are trimmed.
+     * The screen as lines of text, 64x16 or 80x24 depending on the screen mode, or 32x16 or
+     * 40x24 with expanded characters. Graphics characters (128-191) become "#", since they've no
+     * text equivalent, and trailing blanks are trimmed.
      */
     lines(): string[] {
-        const {width, height} = getScreenModeDimensions(this.getScreenMode());
-        const chars = this.displayedChars();
+        const {width, height} = this.getVisibleDimensions();
+        const chars = this.visibleChars();
         const lines: string[] = [];
         for (let row = 0; row < height; row++) {
             let line = "";

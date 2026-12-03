@@ -286,19 +286,19 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    and of the ROM's `Cass?`, compared with the canvas by eye, and a short
    recording that switches modes.
 
-9. **40×24 and 32×16** (section 3): decoded but never looked at.
-
-   Plan: the canvas's shader handles expanded characters generically (every
-   other memory location, each glyph doubled), so 40×24 likely works there.
-   The text readers don't: `asString()`, the MCP `screen` tool's `lines()`,
-   the terminal screen (`TtyScreen`), and the screenshots all read every
-   character, so in either expanded mode they show the odd columns too. That
-   bug is as old as 32×16 on the Model I and III. Fix it once in
-   `getDisplayedChars()`'s callers by having the screen report its displayed
-   width (half in expanded mode) and pick the even columns. Check: in Model
-   4 Basic, `PRINT CHR$(23)` switches to 40×24 (SW85 page 202 lists the
-   display codes); compare the canvas with trs80gp's, and check the MCP
-   `screen` text. A unit test can cover the readers.
+9. **40×24 and 32×16** (section 3). **Done.** The canvas already drew
+   expanded characters right (the even columns, each doubled). The text
+   readers showed every column; now `Trs80Screen.getVisibleChars()` and
+   `getVisibleDimensions()` give what the screen shows (32×16 or 40×24 in
+   expanded mode, the even columns counted from the start address), and
+   `asString()`, the MCP `screen` tool, and the terminal screen (`TtyScreen`,
+   which redraws its frame at the new width, and halves the cursor's column)
+   use them. Screenshots keep every character, since they record the
+   expanded flag. Checked: in LS-DOS 6.3.1's Basic, `PRINT CHR$(23)` then
+   some text shows the same 40×24 screen in the canvas and in the headless
+   text, and trs80gp's video memory holds the same characters (the wide text
+   in the even columns, spaces between). The 80-column text already on the
+   screen shows as every other letter, as it would on the hardware.
 
 10. **Docs:** say what the Model 4 does. Plan: in `trs80-tool/src/mcp.ts`, the
     server's instructions (the control key from item 4; the 4 MHz t-states
@@ -514,8 +514,8 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
   instead of 12 (trs80gp). In 80×24, trs80gp draws the 2×3 graphics blocks as
   4, 4 and 2 scan lines, cutting off the bottom; check against a photo.
   **80×24 is done** (`ScreenMode.TEXT_80_BY_24`), and the canvas keeps the
-  same size in every mode. Expanded characters (port `0xEC` bit 2) are decoded
-  in both modes, but 40×24 hasn't been checked.
+  same size in every mode. Expanded characters (port `0xEC` bit 2) work in both
+  modes (item 9 of "What's left").
 - **Inverse video** (port `0x84` bit 3): characters `0x80`-`0xFF` show
   `0x00`-`0x7F` inverted instead of graphics. TRSDOS 6's display codes
   `0x10` and `0x11` control it (SW85 page 202). **Done.**

@@ -459,6 +459,39 @@ export class Trs80Screen implements Configurable {
     }
 
     /**
+     * Width and height, in characters, of what the screen shows: in expanded mode each character
+     * is two columns wide, so 64×16 becomes 32×16 and 80×24 becomes 40×24.
+     */
+    public getVisibleDimensions(): {width: number, height: number} {
+        const {width, height} = getScreenModeDimensions(this.screenMode);
+        return {width: this.expanded ? width/2 : width, height};
+    }
+
+    /**
+     * Get the characters the screen shows, in row-major order, as many as
+     * {@link getVisibleDimensions} says. In expanded mode the hardware shows only the
+     * characters in the even columns of {@link getDisplayedChars}, each twice as wide, so this
+     * leaves out the odd ones. Returns a copy, which the caller may keep.
+     */
+    public getVisibleChars(): Uint8Array {
+        const displayedChars = this.getDisplayedChars();
+        if (!this.expanded) {
+            return displayedChars;
+        }
+
+        return displayedChars.filter((_, i) => i % 2 === 0);
+    }
+
+    /**
+     * Convert an index into {@link getDisplayedChars} to one into {@link getVisibleChars}. In
+     * expanded mode a character in an odd column isn't shown; this gives the visible character
+     * that covers its place, the one to its left.
+     */
+    public displayedIndexToVisibleIndex(displayedIndex: number): number {
+        return this.expanded ? Math.floor(displayedIndex/2) : displayedIndex;
+    }
+
+    /**
      * Clear the screen with spaces.
      */
     public cls(): void {
@@ -466,17 +499,17 @@ export class Trs80Screen implements Configurable {
     }
 
     /**
-     * Get the string as one long string (without newlines). On a Model I the
-     * screen codes are converted the way they look, since the Level II ROM stores capitals
-     * as 0x00 to 0x1F.
+     * Get the string as one long string (without newlines) of the characters the screen shows,
+     * as {@link getVisibleChars} gives them. On a Model I the screen codes are converted the way
+     * they look, since the Level II ROM stores capitals as 0x00 to 0x1F.
      */
     public asString(): string {
         const isModel1 = this.config.modelType === ModelType.MODEL1;
-        const displayedChars = this.getDisplayedChars();
+        const visibleChars = this.getVisibleChars();
 
         let contents = "";
-        for (let i = 0; i < displayedChars.length; i++) {
-            const value = displayedChars[i];
+        for (let i = 0; i < visibleChars.length; i++) {
+            const value = visibleChars[i];
             contents += String.fromCharCode(isModel1 ? model1ScreenCodeToModel3(value) : value);
         }
         return contents;

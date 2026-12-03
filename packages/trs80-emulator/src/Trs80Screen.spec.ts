@@ -79,3 +79,45 @@ describe("screen save and restore", () => {
         expect(screen.getDisplayedChars().length).to.equal(80*24);
     });
 });
+
+describe("expanded characters", () => {
+    /**
+     * Make a screen in this mode with expanded characters, cleared to spaces.
+     */
+    function makeExpandedScreen(screenMode: ScreenMode): Trs80Screen {
+        const screen = new Trs80Screen();
+        screen.cls();
+        screen.setScreenMode(screenMode);
+        screen.setExpandedCharacters(true);
+        return screen;
+    }
+
+    it("shows 32×16 and 40×24", () => {
+        expect(makeExpandedScreen(ScreenMode.TEXT_64_BY_16).getVisibleDimensions()).to.eql({width: 32, height: 16});
+        expect(makeExpandedScreen(ScreenMode.TEXT_80_BY_24).getVisibleDimensions()).to.eql({width: 40, height: 24});
+        expect(makeExpandedScreen(ScreenMode.TEXT_80_BY_24).getVisibleChars().length).to.equal(40*24);
+    });
+    it("shows only the even columns", () => {
+        const screen = makeExpandedScreen(ScreenMode.TEXT_80_BY_24);
+        // The odd columns hold what a program that doesn't know about expanded mode might leave.
+        writeString(screen, 0, "HxExLxLxO");
+        writeString(screen, 80, "AxB");
+        const text = screen.asString();
+        expect(text.slice(0, 5)).to.equal("HELLO");
+        expect(text.slice(40, 42)).to.equal("AB");
+    });
+    it("counts the columns from the start address", () => {
+        const screen = makeExpandedScreen(ScreenMode.TEXT_64_BY_16);
+        writeString(screen, 0x0400, "AxBxC");
+        setStartAddress(screen, 0x0400);
+        expect(screen.asString().slice(0, 3)).to.equal("ABC");
+    });
+    it("maps a displayed index to the visible character that covers it", () => {
+        const screen = makeExpandedScreen(ScreenMode.TEXT_64_BY_16);
+        expect(screen.displayedIndexToVisibleIndex(64 + 4)).to.equal(32 + 2);
+        expect(screen.displayedIndexToVisibleIndex(64 + 5)).to.equal(32 + 2);
+        screen.setExpandedCharacters(false);
+        expect(screen.displayedIndexToVisibleIndex(64 + 5)).to.equal(64 + 5);
+        expect(screen.asString().length).to.equal(64*16);
+    });
+});
