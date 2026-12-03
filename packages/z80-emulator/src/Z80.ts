@@ -21,6 +21,13 @@ export class Z80 {
      */
     public instructionAddress: number = 0;
     /**
+     * How many of the machine's clock units each t-state takes. The machine counts time in
+     * {@link Hal#tStateCount}; a machine that runs its CPU slower than that clock (the Model 4
+     * in slow mode, at half its 4 MHz clock) sets this to 2, so that the count stays a steady
+     * clock while the CPU gets fewer t-states per second.
+     */
+    public tStateMultiplier = 1;
+    /**
      * Address of instruction that pushed the data on the stack at this address. If a word
      * is pushed, only the final stack address is recorded, not the intermediate byte address.
      */
@@ -88,10 +95,10 @@ export class Z80 {
     }
 
     /**
-     * Increment the clock count.
+     * Increment the clock count by this many t-states, scaled by {@link tStateMultiplier}.
      */
     public incTStateCount(count: number): void {
-        this.hal.tStateCount += count;
+        this.hal.tStateCount += count*this.tStateMultiplier;
     }
 
     /**

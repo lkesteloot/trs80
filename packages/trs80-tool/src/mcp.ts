@@ -86,7 +86,9 @@ const MAX_FRAMES = 3600;
 const SERVER_INSTRUCTIONS = [
     "Drives a TRS-80 emulator headlessly. The machine persists between calls, so work",
     "interactively: boot, look at the screen, act, look again. Times are in t-states",
-    "(Z80 clock cycles), which are exact and reproducible.",
+    "(Z80 clock cycles), which are exact and reproducible. On a Model 4 they're cycles of",
+    "its 4 MHz fast clock in either speed: it starts at 2 MHz, where each instruction",
+    "counts twice its usual t-states, until software sets bit 6 of port 0xEC.",
     "",
     "Things that trip people up: the keyboard only takes about 15 characters per emulated",
     "second (\"type\" waits for that), so on the stock ROM use load_basic, which puts a",

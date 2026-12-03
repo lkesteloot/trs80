@@ -30,7 +30,8 @@ strong evidence but not proof. Facts from the web are marked as such.
   `0x30FD`-`0x3145`, `0x338E`-`0x34F1` and `0x3739`-`0x37E8`; among other
   things it programs the CRTC at boot (an `OUT (C),B` / `OUT (0x89),A` loop
   near `0x340C`).
-- The clock is fixed at 4.05504 MHz and the timer at 60 Hz.
+- The CPU runs at 2 or 4 MHz, by port `0xEC` bit 6, starting at 2 MHz after
+  a reset, and the timer at 30 or 60 Hz to match (sections 5 and 6).
 - Port `0x84` is decoded: the four memory maps, 80×24, inverse video, and the
   video page. The banking bits (4-6) are read but ignored. See section 1.
 - A Model 4 gets 64 KB by default (`getDefaultRamSize()`); `RAM_64_KB` and
@@ -39,9 +40,7 @@ strong evidence but not proof. Facts from the web are marked as such.
   address (R12 and R13) moves what's displayed, and the other registers are
   stored but ignored. The web canvas, trs80-tool's `run`, and the MCP `screen`
   tool show 80×24; the MCP `screenshot` and recording tools don't yet.
-- Port `0x90` (sound) isn't decoded; writes only log "unknown port". Bit 6 of
-  port `0xEC` (FAST) is stored and read back on port `0xFF`, but doesn't
-  change the speed.
+- Port `0x90` (sound) isn't decoded; writes only log "unknown port".
 - The keyboard has no CTRL, CAPS, F1, F2 or F3.
 
 Tested with trs80-tool's `run` and the MCP server:
@@ -55,6 +54,11 @@ Tested with trs80-tool's `run` and the MCP server:
   page 1), then clears `0xF800`-`0xFF7F` and loads the rest of the loader from
   `0x0200`, so RAM must stay at the same addresses across the switch. `run`
   puts the terminal's cursor where the DOS's is (section 13).
+- **Speed switching works.** LS-DOS 6.3.1 (`simple/ls-dos-6.3.1-ssdd.jv3`)
+  switches to fast as it boots, `SYSTEM (SLOW)` and `SYSTEM (FAST)` change
+  the speed, and `TIME` advances 122 seconds over 122 emulated seconds in
+  both. LDOS 5.3.1 boots and takes typing at 2 MHz (2026-12-02, with a
+  script that drives the emulator from source).
 - **In the browser too.** A new LS-DOS 6.3.1 system disk from the disk app
   (`/disk`) boots in its emulator panel, in 80×24 (2026-12-01).
 - Not tried yet: DOSPLUS IV, which also writes `0x86`, and Montezuma CP/M
@@ -76,50 +80,15 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 
 **Must have:**
 
-1. **CPU speed** (section 5). Port `0xEC` bit 6 must switch between 2 and
-   4 MHz, and the machine must start at 2 MHz. Today it always runs at 4 MHz,
-   so Model III software on a Model 4 (games especially) runs twice as fast
-   as on the real machine.
+1. **CPU speed** (section 5). **Done** (2026-12-02). Port `0xEC` bit 6
+   switches between 2 and 4 MHz, and a reset returns to 2 MHz. Time is
+   counted in fast-clock units, as trs80gp does: `clockHz` stays 4.05504 MHz,
+   and in slow mode `Z80.tStateMultiplier` is 2, so each t-state counts as
+   two clocks (`Trs80.updateCpuSpeed()`). `Model4Speed.spec.ts` tests it.
+   Left: try a Model III cassette game on a Model 4 in my-trs-80.
 
-   Plan: keep time in fast-clock units, as trs80gp does, and charge the CPU
-   two of them per t-state in slow mode. Then `clockHz` stays 4.05504 MHz on
-   the Model 4 and everything that converts t-states to time (the
-   `EventScheduler` events, the FDC's delays and its fast-forward through
-   waits, the cassette, sound, the timer, `scheduleNextTick()`, and the MCP
-   tools' seconds) needs no change.
-
-   - `z80-emulator/src/Z80.ts`: add a public `tStateMultiplier = 1`, and have
-     `incTStateCount()` add `count*this.tStateMultiplier`. It's the only place
-     that adds t-states (the generated `Decode.ts` calls it), so nothing else
-     in the CPU changes. The FUSE tests keep the default of 1.
-   - `Trs80.ts`: add `private updateCpuSpeed()`, which sets the multiplier to
-     2 when the model is the Model 4 and `modeImage` bit 6 is 0, and to 1
-     otherwise. Call it from the port `0xEC` write, from `updateFromConfig()`
-     (a model change), and from `restore()`. `reset()` must also set
-     `modeImage` back to its power-on value (bit 6 clear), which it doesn't
-     today, so a reset returns to 2 MHz.
-   - Port `0xFF` already reads bit 6 back from `modeImage` on the Model 4.
-   - Say in the MCP server's instructions (`trs80-tool/src/mcp.ts`, the
-     string at the top) that on a Model 4 a t-state is a 4 MHz clock, so a
-     slow-mode instruction counts double.
-   - Check: a test in `Trs80.spec.ts` that runs a timing loop (a `DJNZ` that
-     counts to a known value between two timer interrupts) in each mode and
-     on the Model III. Then boot LS-DOS 6.3.1 and confirm it switches to fast
-     (its boot code writes port `0xEC`), and that `SYSTEM (SLOW)` and
-     `SYSTEM (FAST)` change the speed. In my-trs-80, a Model III cassette game
-     on a Model 4 should run at the Model III's speed.
-
-2. **Timer rate** (section 6). 30 Hz in slow mode, 60 Hz in fast mode, with
-   the speed switch. Otherwise the DOS clocks drift.
-
-   Plan: in `Trs80.ts`, have `updateCpuSpeed()` (item 1) also set `timerHz`
-   to 30 or 60 on the Model 4, and drop the fixed `M4_TIMER_HZ`. The timer
-   reads `timerHz` every time it computes `timerPeriod`, so the change takes
-   effect at the next tick. Check: with the speed done, run TRSDOS 6's
-   `TIME` against `SYSTEM (SLOW)` and `(FAST)` for a minute of emulated time
-   each (the MCP `run` tool with a seconds argument), and check that it
-   advances a minute both times. A unit test can count timer interrupts in a
-   second of emulated time in each mode.
+2. **Timer rate** (section 6). **Done** (2026-12-02), with the speed: 30 Hz
+   in slow mode and 60 Hz in fast mode.
 
 3. **Running programs on a Model 4** (section 13). `runCmdProgram()`,
    `runSystemProgram()`, and `runLevel1Program()` clear the screen with
@@ -285,8 +254,8 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    `screen` text. A unit test can cover the readers.
 
 10. **Docs:** say what the Model 4 does. Plan: in `trs80-tool/src/mcp.ts`, the
-    server's instructions (the 4 MHz t-states from item 1, and the control
-    key from item 4) and the `boot` tool's description; in
+    server's instructions (the control key from item 4; the 4 MHz t-states
+    from item 1 are done) and the `boot` tool's description; in
     `trs80-tool/site/index.html`, the "mcp" section if tools changed, and a
     change log entry made with `/changelog` (which also bumps the version);
     in `docs/` (the Pages site linked from the IDE's Help menu) and the
@@ -549,8 +518,10 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
 - TRSDOS 6's keyboard driver maps keys to codes (SW85 pages 211-212), including
   CAPS lock, and CTRL with letters. `simulateKeyboardText()` and the MCP `type`
   tool will want a way to send control characters.
-- `KEY_DELAY_CLOCK_CYCLES` is in t-states, so at 4 MHz keys come twice as fast
-  in emulated time. Check that the DOS's debounce keeps up.
+- The keyboard's hold times are in clocks, which on the Model 4 are 4 MHz
+  clocks in either speed, so keys are held half as long in emulated time as
+  on the Model III. LS-DOS 6.3.1 (both speeds) and LDOS 5.3.1 (2 MHz) take
+  typed text fine.
 - The gate-array Model 4 and 4D move the arrow keys into a cluster, and the 4D
   adds a backspace key. That's layout only (the soft keyboard and bezel), not
   the matrix, as far as we know.
@@ -561,16 +532,20 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
   20.2752 MHz crystal (HW85 page 7). Port `0xEC` bit 6 picks, and port `0xFF`
   bit 6 reads it back (HW85 pages 10, 83-84).
 - The ROM never sets bit 6, so the machine boots and runs Model III software
-  at 2 MHz unless the software switches. We run it at 4 MHz today, so Model III
-  software on our Model 4 runs at twice the right speed. TRSDOS 6 runs fast by
-  default and has `SYSTEM (SLOW)` and `SYSTEM (FAST)` (SW85 page 191).
-- `clockHz` is assumed constant all over: `EventScheduler` times, the FDC's
-  delays, cassette sampling, sound (`setAudioValue(..., clockHz)`), the timer
-  period, `scheduleNextTick()`, and the MCP tools' "seconds" (which turn into
-  t-states). The cleanest model is trs80gp's: count time in fast-clock units
-  and charge two per t-state in slow mode, so `tStateCount` stays a real clock
-  and only the CPU's rate changes. Then the MCP tools' t-state numbers mean
-  "4 MHz clocks", which needs saying.
+  at 2 MHz unless the software switches. TRSDOS 6 runs fast by default and
+  has `SYSTEM (SLOW)` and `SYSTEM (FAST)` (SW85 page 191).
+- **Done.** `clockHz` is assumed constant all over: `EventScheduler` times,
+  the FDC's delays and the disk's rotation, cassette sampling, sound
+  (`setAudioValue(..., clockHz)`), the timer period, `scheduleNextTick()`, and
+  the MCP tools' "seconds". So, as in trs80gp, time is counted in fast-clock
+  units, and in slow mode the CPU is charged two per t-state
+  (`Z80.tStateMultiplier`, set by `Trs80.updateCpuSpeed()`): `tStateCount`
+  stays a steady clock and only the CPU's rate changes. On a Model 4 the
+  t-state counts that the MCP tools and the debugger show are 4 MHz clocks,
+  so in slow mode an instruction counts twice its book timing; the MCP
+  server's instructions say so. A reset sets port `0xEC`'s image back to its
+  power-on value, but not the screen's expanded and alternate character
+  modes, which the ROM sets as it boots.
 - **Wait states on the original boards**: trs80gp's options `-m4a` (2 wait
   states per instruction), `-m4b` (1) and `-m4c` (none) model board revisions
   that stretch the opcode fetch (and on the first revision the refresh cycle
@@ -585,10 +560,8 @@ in the Model III memory map, which shows the CPU the same RAM. Left to do:
 ### 6. Real-time clock interrupt [boot]
 
 The RTC interrupt comes from vertical sync: 30 Hz in slow mode, 60 Hz in fast
-mode (HW85 page 13). We use a fixed 60 Hz (`M4_TIMER_HZ`), which is wrong in
-slow mode and so for Model III software, and the DOS clocks drift if it's
-wrong. In trs80gp it fires once per frame in fast mode, every other frame in
-slow mode. The rest of the interrupt hardware (`0xE0` mask and status, `0xE4`
+mode (HW85 page 13). In trs80gp it fires once per frame in fast mode, every
+other frame in slow mode. **Done**, in `updateCpuSpeed()` with the speed. The rest of the interrupt hardware (`0xE0` mask and status, `0xE4`
 NMI, reading `0xEC` to acknowledge) is the Model III's (HW85 pages 20-21).
 
 ### 7. Floppy controller [boot]

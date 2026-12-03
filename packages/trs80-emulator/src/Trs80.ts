@@ -57,14 +57,24 @@ const DISK_INTRQ_NMI_MASK = 0x80;
 // Timer.
 const M1_TIMER_HZ = 40;
 const M3_TIMER_HZ = 30;
-const M4_TIMER_HZ = 60;
+// The Model 4's timer comes from vertical sync, every frame in fast mode and every other frame
+// in slow mode (HW85 page 13).
+const M4_SLOW_TIMER_HZ = 30;
+const M4_FAST_TIMER_HZ = 60;
 
 const RAM_START = 16*1024;
 
 // CPU clock speeds.
 const M1_CLOCK_HZ = 1_774_080;
 const M3_CLOCK_HZ = 2_027_520;
+// The Model 4's fast speed. Its time is always counted in this clock, and in slow mode the CPU
+// takes two of these per t-state (see updateCpuSpeed()).
 const M4_CLOCK_HZ = 4_055_040;
+
+// Port 0xEC at power-on and reset. On the Model 4, bit 6 clear means slow mode (2 MHz).
+const POWER_ON_MODE_IMAGE = 0x80;
+// Port 0xEC bit for the Model 4's fast mode (4 MHz).
+const FAST_MODE_MASK = 0x40;
 
 const INITIAL_CLOCKS_PER_TICK = 2000;
 
@@ -204,7 +214,7 @@ export class Trs80 implements Hal, Machine, Configurable {
     private ram = new Uint8Array(0);
     private readonly keyboard: Keyboard;
     private printer: Printer = new ConsolePrinter();
-    private modeImage = 0x80;
+    private modeImage = POWER_ON_MODE_IMAGE;
     // Which IRQs should be handled.
     private irqMask = 0;
     // Which IRQs have been requested by the hardware.
@@ -330,18 +340,46 @@ export class Trs80 implements Hal, Machine, Configurable {
 
         switch (this.config.modelType) {
             case ModelType.MODEL1:
-                this.timerHz = M1_TIMER_HZ;
                 this.clockHz = M1_CLOCK_HZ;
                 break;
             case ModelType.MODEL3:
-            default:
-                this.timerHz = M3_TIMER_HZ;
                 this.clockHz = M3_CLOCK_HZ;
                 break;
             case ModelType.MODEL4:
-                this.timerHz = M4_TIMER_HZ; // TODO depends on mode.
                 this.clockHz = M4_CLOCK_HZ;
                 break;
+            default:
+                assertNever(this.config.modelType);
+        }
+        this.updateCpuSpeed();
+    }
+
+    /**
+     * Set the CPU's speed and the timer's rate from the model and port 0xEC. The Model 4 runs at
+     * 2 or 4 MHz, by port 0xEC bit 6, and its timer at 30 or 60 Hz to match. {@link clockHz}
+     * stays at the fast speed, and in slow mode each t-state counts as two of its clocks, so
+     * {@link tStateCount} is a steady clock for everything that times by it (the timer, the disk,
+     * the cassette, sound, and scheduled events), as on the real machine, where only the CPU
+     * changes speed.
+     */
+    private updateCpuSpeed(): void {
+        switch (this.config.modelType) {
+            case ModelType.MODEL1:
+                this.z80.tStateMultiplier = 1;
+                this.timerHz = M1_TIMER_HZ;
+                break;
+            case ModelType.MODEL3:
+                this.z80.tStateMultiplier = 1;
+                this.timerHz = M3_TIMER_HZ;
+                break;
+            case ModelType.MODEL4: {
+                const fast = (this.modeImage & FAST_MODE_MASK) !== 0;
+                this.z80.tStateMultiplier = fast ? 1 : 2;
+                this.timerHz = fast ? M4_FAST_TIMER_HZ : M4_SLOW_TIMER_HZ;
+                break;
+            }
+            default:
+                assertNever(this.config.modelType);
         }
     }
 
@@ -380,6 +418,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.screen.restore(state.screenState);
         // Restore the interrupt and port state, which reset() cleared.
         this.modeImage = state.modeImage;
+        this.updateCpuSpeed();
         // Not through setModel4Config(), since the screen's state already has the modes that
         // port 0x84 sets.
         this.model4Config = state.model4Config;
@@ -439,6 +478,8 @@ export class Trs80 implements Hal, Machine, Configurable {
             this.irqLatch &= ~M1_DISK_IRQ_MASK;
         }
         this.setModel4Config(0);
+        this.modeImage = POWER_ON_MODE_IMAGE;
+        this.updateCpuSpeed();
         this.z80.reset();
     }
 
@@ -946,6 +987,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                 if (this.config.modelType !== ModelType.MODEL1) {
                     // Various controls.
                     this.modeImage = value;
+                    this.updateCpuSpeed();
                     this.setCassetteMotor((value & 0x02) !== 0);
                     this.screen.setExpandedCharacters((value & 0x04) !== 0);
                     this.screen.setAlternateCharacters((value & 0x08) === 0);
