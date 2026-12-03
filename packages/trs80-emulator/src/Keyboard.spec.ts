@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {ModelType} from "./Config.js";
-import {Keyboard, TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN} from "./Keyboard.js";
+import {Keyboard, TRS80_MODEL_1_AND_3_KEYBOARD_BEGIN, TRS80_MODEL_4_KEYBOARD_BEGIN} from "./Keyboard.js";
 
 // Tests for the keyboard's text simulation.
 
@@ -86,5 +86,45 @@ describe("key timing", () => {
         keyboard.readKeyboard(BREAK_ROW_ADDRESS, 1);
         // The press timed out unseen, so this read takes the release.
         expect(keyboard.readKeyboard(D_ADDRESS, 200_000)).to.equal(0);
+    });
+});
+
+describe("Model 4 keys", () => {
+    // Row 7 holds Shift, CTRL, CAPS, F1, F2, and F3, and the C key is bit 3 of row 0.
+    const ROW_7_ADDRESS = TRS80_MODEL_4_KEYBOARD_BEGIN + 0x80;
+    const ROW_0_ADDRESS = TRS80_MODEL_4_KEYBOARD_BEGIN + 0x01;
+    const KEYS: [string, number][] = [["Control", 0x04], ["CapsLock", 0x08], ["F1", 0x10], ["F2", 0x20], ["F3", 0x40]];
+
+    /** Make a keyboard of this model. */
+    function makeKeyboard(modelType: ModelType): Keyboard {
+        const keyboard = new Keyboard();
+        keyboard.setModelType(modelType);
+        return keyboard;
+    }
+
+    for (const [key, bit] of KEYS) {
+        it("presses and releases " + key + " on the Model 4", () => {
+            const keyboard = makeKeyboard(ModelType.MODEL4);
+            keyboard.keyEvent(key, true);
+            keyboard.keyEvent(key, false);
+            expect(keyboard.readKeyboard(ROW_7_ADDRESS, 1)).to.equal(bit);
+            // Past the hold time, so the release is taken.
+            expect(keyboard.readKeyboard(ROW_7_ADDRESS, 200_000)).to.equal(0);
+        });
+        it("ignores " + key + " on the Model III", () => {
+            const keyboard = makeKeyboard(ModelType.MODEL3);
+            keyboard.keyEvent(key, true);
+            expect(keyboard.keyQueue.length).to.equal(0);
+            expect(keyboard.readKeyboard(ROW_7_ADDRESS, 1)).to.equal(0);
+        });
+    }
+    it("keeps CTRL down with a lowercase letter", () => {
+        const keyboard = makeKeyboard(ModelType.MODEL4);
+        keyboard.keyEvent("Control", true);
+        keyboard.keyEvent("c", true);
+        // The first read takes CTRL, and a later one takes the letter.
+        expect(keyboard.readKeyboard(ROW_7_ADDRESS, 1)).to.equal(0x04);
+        expect(keyboard.readKeyboard(ROW_7_ADDRESS, 200_000)).to.equal(0x04);
+        expect(keyboard.readKeyboard(ROW_0_ADDRESS, 200_000)).to.equal(0x08);
     });
 });

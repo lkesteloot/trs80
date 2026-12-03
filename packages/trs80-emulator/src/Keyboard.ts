@@ -1,3 +1,4 @@
+import {assertNever} from "z80-base";
 import {ModelType} from "./Config.js";
 
 // Handle keyboard mapping. The TRS-80 Model III keyboard has keys in different
@@ -54,6 +55,18 @@ class KeyActivity {
 // Map from ASCII or special key to the info of which byte and bit it's mapped
 // to, and whether to force Shift.
 const keyMap = new Map<string, KeyInfo>();
+
+// Keys only the Model 4 has, all in row 7 (address bit 7) next to Shift, which is bit 0. Source:
+// the keyboard matrix in the Model 4 and 4P Technical Reference Manual - Hardware (HW85), and
+// trs80gp agrees. The Model III ROM never reads these bits. CapsLock is here only so that the MCP
+// "key" tool can press the machine's CAPS key; the web keyboard doesn't forward it, because the
+// browser has already applied the host's Caps Lock to the letters.
+const model4KeyMap = new Map<string, KeyInfo>();
+model4KeyMap.set("Control", new KeyInfo(7, 2, ShiftState.NEUTRAL));
+model4KeyMap.set("CapsLock", new KeyInfo(7, 3, ShiftState.NEUTRAL));
+model4KeyMap.set("F1", new KeyInfo(7, 4, ShiftState.NEUTRAL));
+model4KeyMap.set("F2", new KeyInfo(7, 5, ShiftState.NEUTRAL));
+model4KeyMap.set("F3", new KeyInfo(7, 6, ShiftState.NEUTRAL));
 
 // http://www.trs-80.com/trs80-zaps-internals.htm#keyboard13
 keyMap.set("@", new KeyInfo(0, 0, ShiftState.FORCE_UP));
@@ -172,9 +185,15 @@ export class Keyboard {
     private shiftForce = ShiftState.NEUTRAL;
     private modelType = ModelType.MODEL3;
 
+    /** The model this keyboard is attached to, for subclasses. */
+    protected get model(): ModelType {
+        return this.modelType;
+    }
+
     /**
-     * Tell the keyboard which model it's attached to. This only affects
-     * {@link simulateKeyboardText()}. The machine calls this whenever its config changes.
+     * Tell the keyboard which model it's attached to. This affects {@link simulateKeyboardText()}
+     * and whether the Model 4's extra keys (CTRL, CAPS, F1, F2, and F3) exist. The machine calls
+     * this whenever its config changes.
      */
     public setModelType(modelType: ModelType): void {
         this.modelType = modelType;
@@ -220,8 +239,9 @@ export class Keyboard {
                             break;
 
                         case ShiftState.FORCE_UP:
-                            // On the Model III the first two bits are left and right shift,
-                            // though we don't handle the right shift anywhere.
+                            // On the Model III and 4 the first two bits are the left and right
+                            // Shift, though we don't handle the right Shift anywhere. The Model 4's
+                            // CTRL and the other bits are left alone, so that Ctrl-letter works.
                             keys &= ~0x03;
                             break;
 
@@ -246,9 +266,25 @@ export class Keyboard {
      */
     public keyEvent(key: string, isPressed: boolean, waitUntilSeen: boolean = false) {
         // Look up the key info.
-        const keyInfo = keyMap.get(key);
+        let keyInfo = keyMap.get(key);
         if (keyInfo === undefined) {
-            if (key !== "Meta" && key !== "Control" && key !== "Alt" && key !== "Tab") {
+            switch (this.modelType) {
+                case ModelType.MODEL1:
+                case ModelType.MODEL3:
+                    // These models don't have the extra keys.
+                    break;
+
+                case ModelType.MODEL4:
+                    keyInfo = model4KeyMap.get(key);
+                    break;
+
+                default:
+                    assertNever(this.modelType);
+            }
+        }
+        if (keyInfo === undefined) {
+            if (key !== "Meta" && key !== "Control" && key !== "Alt" && key !== "Tab" &&
+                key !== "CapsLock" && key !== "F1" && key !== "F2" && key !== "F3") {
                 console.log("Unknown key \"" + key + "\"");
             }
         } else {

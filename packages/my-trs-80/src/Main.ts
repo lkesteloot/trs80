@@ -46,7 +46,10 @@ function createNavbar(openLibrary: () => void, signIn: () => void, signOut: () =
 
     navbar.append(createSiteSwitcher("library"));
 
-    const libraryButton = makeIconButton(makeIcon("folder_open"), "Open library (Ctrl-L)", openLibrary);
+    // The shortcut is Alt-L, which a Mac's keyboard calls Option-L.
+    const isMac = navigator.platform.startsWith("Mac");
+    const libraryButton = makeIconButton(makeIcon("folder_open"),
+        "Open library (" + (isMac ? "Option-L" : "Alt-L") + ")", openLibrary);
     libraryButton.classList.add("library-button");
     navbar.append(libraryButton);
 

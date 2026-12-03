@@ -33,8 +33,11 @@ export class PanelManager {
         document.addEventListener("keydown", e => {
             let handled = false;
 
-            // Ctrl-L anywhere to toggle the panels.
-            if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key === "l") {
+            // Alt-L (Option-L on a Mac) anywhere to toggle the panels. No TRS-80 has an Alt key, so
+            // the emulator never takes it, while Ctrl is the Model 4's. Match the physical key,
+            // since Alt changes e.key on a Mac.
+            const altL = e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === "KeyL";
+            if (altL) {
                 this.toggle();
                 handled = true;
             }

@@ -1077,7 +1077,9 @@ TOOLS["search_memory"] = {
 TOOLS["key"] = {
     description: "Press or release a single key, and leave it that way. Use this when a program " +
         "cares that a key is held down, like a game reading the keyboard every frame. Key names " +
-        "are browser style: \"a\", \" \", \"Enter\", \"ArrowLeft\", \"Shift\".",
+        "are browser style: \"a\", \" \", \"Enter\", \"ArrowLeft\", \"Shift\". On a Model 4, " +
+        "\"Control\", \"CapsLock\", \"F1\", \"F2\", and \"F3\" press the Model 4's own keys. For a " +
+        "control character, \"key\" Control pressed, \"type\" the letter, then \"key\" Control released.",
     inputSchema: {
         type: "object",
         properties: {

@@ -1,4 +1,4 @@
-import {Keyboard} from "trs80-emulator";
+import {Keyboard, ModelType} from "trs80-emulator";
 
 // Web-based emulator keyboard.
 export class WebKeyboard extends Keyboard {
@@ -23,9 +23,20 @@ export class WebKeyboard extends Keyboard {
             //     return;
             // }
 
-            // Don't interfere with browser keys.
-            if (event.metaKey || event.ctrlKey) {
+            // Don't interfere with browser keys. Meta (Cmd) is always the browser's, and Alt is the
+            // page's (my-trs-80's Alt-L), since no TRS-80 has an Alt key. Ctrl is the browser's too,
+            // except on a Model 4, which has a CTRL key: there Ctrl with a key goes to the machine
+            // on every platform. Ctrl-Shift stays the page's (the canvas's demo mode, pasting). On
+            // Windows and Linux the browser keeps a few Ctrl keys for itself whatever the page does
+            // (Ctrl-W, Ctrl-T, Ctrl-N), so those never reach the machine.
+            if (event.metaKey || event.altKey) {
                 return;
+            }
+            if (event.ctrlKey) {
+                const takeCtrl = this.model === ModelType.MODEL4 && !event.shiftKey;
+                if (!takeCtrl) {
+                    return;
+                }
             }
 
             // Don't submit auto-repeat keys, let emulator repeat if necessary.
@@ -33,8 +44,11 @@ export class WebKeyboard extends Keyboard {
                 return;
             }
 
+            // Don't send CapsLock: the browser has already applied the host's Caps Lock to event.key,
+            // and the machine starts with its own caps lock off and echoes case as typed, so
+            // forwarding it would invert the case twice.
             const key = event.key;
-            if (key !== "") {
+            if (key !== "" && key !== "CapsLock") {
                 this.keyEvent(key, true);
                 this.heldKeys.set(event.code, key);
                 event.preventDefault();
