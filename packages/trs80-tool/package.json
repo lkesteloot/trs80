@@ -31,7 +31,6 @@
         "trs80-disk": "*",
         "trs80-emulator": "*",
         "z80-logger": "*",
-        "ws": "^8.2.3",
         "z80-asm": "*",
         "z80-base": "*",
         "z80-disasm": "*",
@@ -39,7 +38,6 @@
     },
     "devDependencies": {
         "@types/node": "^24.13.4",
-        "@types/ws": "^8.2.0",
         "esbuild": "^0.28.2",
         "postject": "^1.0.0-alpha.6"
     }

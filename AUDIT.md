@@ -46,10 +46,6 @@ The type check and all tests passed at the time of the audit.
 - [ ] EI doesn't delay interrupts by one instruction
   ([GenerateOpcodes.ts:1046](packages/z80-emulator/opcodes/GenerateOpcodes.ts:1046) has a
   TODO).
-- [ ] The X-ray debug server listens on 0.0.0.0 and doesn't check the WebSocket Origin
-  ([xray.ts:8](packages/trs80-tool/src/xray.ts:8)). Anything on the LAN, or any web page you
-  visit, can drive the emulator and read its memory. It also leaks a `setInterval` per
-  connection, and serves files relative to the current directory.
 - [ ] Each cassette file's binary runs into the next file's leader and sync byte, because it
   ends at `programPosition` rather than `headerPosition`
   ([Cassette.ts:336](packages/trs80-base/src/Cassette.ts:336)). Not as simple as it looks:

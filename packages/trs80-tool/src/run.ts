@@ -3,13 +3,12 @@ import path from "path";
 import util from "util";
 import {colors} from "./colors.js";
 import {
-    BasicLevel, Config, ConsolePrinter, FLOPPY_DRIVE_COUNT, Keyboard,
+    BasicLevel, Config, FLOPPY_DRIVE_COUNT, Keyboard,
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
 import {makeAutoRunDisks} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
-import {connectXray} from "./xray.js";
 import {findCursorVideoIndex} from "./cursor.js";
 import {FloppyDisk, isFloppy, isGzipName } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
@@ -688,7 +687,6 @@ function setUpFloppy(floppy: FloppyDisk, pathname: string, writable: boolean): v
  *
  * @param programFilename optional file to run
  * @param mountedFilenames optional cassette or floppy files to mount
- * @param xray whether to run the xray server
  * @param writable make floppies writable and save their changes to their files,
  * rather than write-protecting them.
  * @param config machine configuration
@@ -696,35 +694,17 @@ function setUpFloppy(floppy: FloppyDisk, pathname: string, writable: boolean): v
  */
 export function run(programFilename: string | undefined,
                     mountedFilenames: string[],
-                    xray: boolean,
                     writable: boolean,
                     config: Config,
                     printerPathname: string | undefined) {
 
-    let screen: Trs80Screen;
-    let keyboard: Keyboard;
-    let exitScreen: () => void;
-    let showDrive: (drive: number | undefined) => void;
-    let printer: LinePrinter;
-    if (xray) {
-        screen = new Trs80Screen();
-        exitScreen = () => {};
-        showDrive = (drive: number | undefined) => undefined;
-        printer = new ConsolePrinter();
-        keyboard = new Keyboard();
-    } else {
-        const ttyScreen = new TtyScreen(getTrs80, config);
-        exitScreen = () => ttyScreen.exit();
-        showDrive =  (drive: number | undefined) => ttyScreen.showDrive(drive);
-        printer = ttyScreen.printer;
-        keyboard = new TtyKeyboard(ttyScreen, () => {
-            ttyScreen.exit();
-            process.exit();
-        });
-        screen = ttyScreen;
-        MAIN_SINK.delegatedSinks.shift();
-        MAIN_SINK.delegatedSinks.unshift(makeBatchingSink(ttyScreen.logSink.bind(ttyScreen)));
-    }
+    const screen = new TtyScreen(getTrs80, config);
+    const keyboard = new TtyKeyboard(screen, () => {
+        screen.exit();
+        process.exit();
+    });
+    MAIN_SINK.delegatedSinks.shift();
+    MAIN_SINK.delegatedSinks.unshift(makeBatchingSink(screen.logSink.bind(screen)));
 
     const cassette = new AudioFileCassettePlayer();
     const soundPlayer = new SilentSoundPlayer();
@@ -734,14 +714,14 @@ export function run(programFilename: string | undefined,
     trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
     if (printerPathname !== undefined) {
         trs80.setPrinter(new FilePrinter(printerPathname, msg => {
-            exitScreen();
+            screen.exit();
             console.log(msg);
             process.exit();
         }));
-    } else if (!xray) {
-        trs80.setPrinter(printer);
+    } else {
+        trs80.setPrinter(screen.printer);
     }
-    trs80.onMotorOn.subscribe(showDrive);
+    trs80.onMotorOn.subscribe(drive => screen.showDrive(drive));
     trs80.reset();
     trs80.setRunningState(RunningState.STARTED);
 
@@ -805,10 +785,6 @@ export function run(programFilename: string | undefined,
             console.log("Can only mount cassettes or floppies: " + mountedFilename);
             return;
         }
-    }
-
-    if (xray) {
-        connectXray(trs80, keyboard, config);
     }
 }
 

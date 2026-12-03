@@ -375,7 +375,6 @@ async function main(): Promise<void> {
         .description("run a TRS-80 emulator", {
             program: "optional program file to run"
         })
-        .option("--xray", "run an xray debug server")
         .option("--model <model>", "which model (1, 3, 4), defaults to 3")
         .option("--level <level>", "which level (1 or 2), defaults to 2")
         .option("--mount <files...>", "cassettes or floppies to mount")
@@ -411,7 +410,7 @@ async function main(): Promise<void> {
             }
 
             run(program === undefined ? undefined : expandInputPattern(program),
-                expandInputPatterns(options.mount ?? []), options.xray, options.writable ?? false, config, printerPathname);
+                expandInputPatterns(options.mount ?? []), options.writable ?? false, config, printerPathname);
         });
     program
         .command("repl")
