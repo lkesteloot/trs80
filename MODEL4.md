@@ -178,7 +178,11 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    That's exactly what @SOUND's code gives (a DJNZ delay per half cycle from
    an 8-entry table, every count doubled when the DOS's fast flag, bit 3 of
    `0x7C`, is set), though the TRSDOS 6 programmer's guide says durations run
-   from about 3/32 s to 3 s.
+   from about 3/32 s to 3 s. trs80gp's gate-array Model 4 (`-m4c`, recorded
+   with `-ir audio`) gives exactly the same frequencies and lengths. Its
+   plain `-m4`, the first board with 2 opcode wait states, plays 15% lower
+   and longer (525 Hz, 4.03 s for duration 10), which is the wait states
+   (15/13 for DJNZ); see section 5.
 
 6. **128 KB** (sections 1 and 2). **Done** (2026-12-02). With port `0x84`
    bit 5 set and 128 KB installed, `getRamIndex()` sends the half of the
@@ -194,27 +198,73 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    passes its RAM check, formats a 63K drive 4, and keeps a Basic program
    saved there and loaded back.
 
-7. **A test pass on real disks.** Boot each Model 4 system disk in the suite
-   (the table below), then `DIR`, run Basic and a few programs, format a
-   disk, and switch speeds. Also check Model III software on a Model 4 (LDOS
-   5.3.1, a cassette game), and that the Model I and III haven't changed.
+7. **A test pass on real disks.** **Done** (2026-12-02), except a game or
+   two from the TRSLink disks, which needs someone at the keyboard.
 
-   Plan: `~/mine/trs80-floppy-regress/boot.ts` already boots disks through
-   trs80-tool's MCP server and saves the screen each settles on in
-   `boot-screens/`, but sends Model 4 disks to trs80gp, since our emulator
-   couldn't boot them when it was written. Add a `--model4 ours` option (or
-   make it the default once this ships) that boots them through the MCP
-   server like the others, with `model: 4`, and compare the screens with the
-   ones trs80gp produced. The settle check works as is, since the MCP
-   `screen` tool returns 80×24. For the rest of the pass, write a checklist
-   in this file and go through it once by hand in my-trs-80, recording what
-   works: the disks above with `DIR`, `FREE`, `BASIC` and `PRINT 2+2`,
-   `FORMAT` of a blank disk in drive 1, `BACKUP`, `SYSTEM (SLOW)`/`(FAST)`,
-   and a game or two from the TRSLink disks. The Model I and III are covered
-   by the existing tests and the boot screens they already have, which
-   should come out unchanged.
+   - **Boot screens.** A copy of `~/mine/trs80-floppy-regress/boot.ts`,
+     changed to boot Model 4 disks through this tree's MCP server, booted all
+     358 Model 4 disks in the suite (64 KB, 7 s in all). 318 have a trs80gp
+     screen to compare with. 194 match exactly. Of the rest:
+     - About 50 differ only in the cursor: ours shows it, trs80gp's dump
+       caught it off.
+     - The 30 Montezuma CP/M 2.x disks lack trs80gp's `>>> Memory Drive M:
+       ENABLED`, because the MCP `boot` tool always gives the Model 4 its
+       default 64 KB. Booted on 128 KB with a script, every one matches.
+     - Disks that run in 64×16 or 32×16 (RapidDOS, Esoteric DOS's "Not a
+       SYSTEM diskette", TRSDOS 1.3) are right in ours; boot.ts reads
+       trs80gp's dump as 80 columns, so its copies are garbled.
+     - The CP/M Plus disks other than the boot disk boot to different
+       garbage, as expected.
+     - LDOS 6.3.1 with XLR8er needs the XLR8er memory board, which we don't
+       emulate. Montezuma's hard-disk CP/M got further in ours (to "The hard
+       disk drive is not ready!").
+   - **CP/M.** Montezuma CP/M 2.2 (BIOS 1.3x, 1.4x, and 2.2x-2.32) boots.
+     On 128 KB its RAM drive M: works: `PIP M:=A:STAT.COM`, `DIR`, and `STAT`
+     run from M: (57K free). **CP/M Plus boots too**, with Radio Shack's
+     banked BIOS 01.00.00 on 128 KB and the unbanked one on 64 KB, through
+     `DIR`, `SHOW`, and `DATE`, with the clock keeping time. These disks are
+     in `ira/bad-disks/`. trs80gp boots them too, but needs more than the
+     600 frames boot.ts gives it, so its saved boot screens are blank. Two
+     oddities that are the BIOS's, not ours:
+     - Its cursor shows for 33 ms every 500 ms. The timer handler erases the
+       cursor and resets its blink state on every keyboard scan (every
+       second tick), and puts it back every 15th scan. The unbanked BIOS
+       does the same. The 6845's own cursor isn't wired up on the Model 4
+       (HW85 PDF page 87), so there's nothing else to draw. trs80gp (`-m4c`,
+       a text dump every frame) shows the same 2 frames in 30. In its batch
+       mode, `-id N -it` steps N-1 frames, not N.
+     - Its date entry is wrong for some dates: 06/30/83 reads back right,
+       01/15/84 as 01/16/84, and 12/02/86 as 03/21/86. Not checked on real
+       hardware.
+   - **LS-DOS 6.3.1** (the template, with a blank LS-DOS-layout disk in
+     drive 1): `DIR`, `FREE`, `FORMAT :1` (asks before reformatting, then
+     formats and verifies 40 cylinders), `BACKUP :0 :1` (an exact copy),
+     `SYSTEM (SLOW)` and `(FAST)` (2× t-states with a 30 Hz timer, then back
+     to 60 Hz), and Basic with `PRINT 2+2`.
+   - **Model III software on a Model 4:** LDOS 5.3.1 and TRSDOS 1.3 boot and
+     list their directories.
+   - **Sound:** TRSLink issue 46's `JINGLE/CMD` and `HALLS/CMD` (Christmas
+     songs that drive port `0x90` in 2 MHz mode) play under LS-DOS, 31 s and
+     17 s. They load at `0xED00`, so `isModel4CmdProgram()` doesn't take them
+     for Model 4 programs, and a run link to the bare CMD stops at `Cass?`.
+     The other TRSLink programs are in archives (`.PAK`, `.ARC`).
+   - **The Model I and III:** the full test suite passes, 5,264 tests.
 
-   (Lawrence notes: Can we run our CP/M disks?)
+   Found along the way, and fixed: **forced Shift on Montezuma CP/M.** The
+   keyboard used to change the forced Shift at the same moment as the key,
+   and Montezuma's driver takes Shift from an earlier scan, so both pasted
+   text and browser typing came out wrong (`=` as `-` or nothing, Shift-`:`
+   as `*`). Now a key press that needs a different Shift first changes Shift
+   alone and holds it for a key's hold time. Releasing a key that forces
+   Shift leaves it, so a run of capitals doesn't toggle it; releasing any
+   other key (Shift itself among them) goes back to the host's Shift.
+   The screens of six DOSes typing the same punctuation are unchanged.
+   (Montezuma gives `0` for Shift-0, so `_` comes out as `0` there.)
+
+   Found along the way, not fixed:
+   - The MCP `boot` tool can't choose a RAM size, so it can't boot a 128 KB
+     Model 4; add a `ram` argument.
+   - The MCP `screen` tool's description still says 16 lines (item 10).
 
 **Should have:**
 
@@ -261,7 +311,6 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 
 **Can wait:**
 
-- The bezel: the Model 4's case differs from the Model III's.
 - Video and opcode wait states (sections 3 and 5): timing only.
 - RS-232 (section 12), and the 3-second motor timeout (section 7).
 - The IDE's screen editor stays 64×16; the IDE doesn't run Model 4 programs.
@@ -282,6 +331,7 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
 | LS-DOS 6.3.1 | `simple/ls-dos-6.3.1-ssdd.jv3`, `simple/trs80gp/LD4-631.DSK` (double-sided), `telanoc/model4/m4_ld63_ss_dd_40_system.hfe` |
 | DOSPLUS IV | `simple/DOSPLSIV.dmk`, `simple/DOSPLUS4.dmk`, `willus/dp4bare.dmk`, `willus/dp4v185a.dmk`, `telanoc/model4/m4_dp4a_ss_dd_40_system1.hfe`, `..._system2.hfe`, `m4_dp4a_ds_dd_80_system.hfe` (80 cylinders, double-sided) |
 | Montezuma Micro CP/M 2.2 | `ira/Montezuma-1.42/...` (60K, BIOS 1.42), `ira/Montezuma-2.32/...` (64K, BIOS 2.32) |
+| CP/M Plus (Radio Shack 01.00.00) | `ira/bad-disks/CP-M Plus ...[Disk 2 of 5].dmk` (banked BIOS, 128 KB), `...[Unbanked BIOS].dmk` (64 KB) |
 
 There are also many Model 4 data disks (the TRSLink magazine issues and other
 TRSDOS 6.2 and LS-DOS 6.3 disks in `peter/`, blank disks in
@@ -289,8 +339,9 @@ TRSDOS 6.2 and LS-DOS 6.3 disks in `peter/`, blank disks in
 in `mloewen/` and `ira/`). The floppy decoders already handle all of these
 operating systems; the work is in the emulator.
 
-Not in the suite, and worth finding: CP/M Plus (CP/M 3) for the Model 4, which
-banks the lower 32 KB; the 4P's `MODELA/III` ROM image file; the 4D's DeskMate
+CP/M Plus (CP/M 3), which banks the lower 32 KB, is in the suite after all:
+Radio Shack's five-disk sets in `ira/bad-disks/`, whose disk 2 (banked BIOS)
+and some disk 1s (unbanked BIOS) boot. Not in the suite, and worth finding: the 4P's `MODELA/III` ROM image file; the 4D's DeskMate
 disks; and anything that hits the edge cases below (inverse video, 40×24,
 hardware scrolling, the sound port).
 
