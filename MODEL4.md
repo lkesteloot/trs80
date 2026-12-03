@@ -60,6 +60,12 @@ Tested with trs80-tool's `run` and the MCP server:
 - Not tried yet: DOSPLUS IV, which also writes `0x86`, and Montezuma CP/M
   2.32, which writes `0x82`, `0x03` and `0x02` (maps 2 and 3).
 
+The work is on the `model-4` branch (checked out at `~/mine/trs80/model-4`),
+not merged into master and not pushed. As of 2026-12-02 it builds, all tests
+pass, and my-trs-80, the IDE, and the cassette and disk apps load; it's
+waiting for a hand test there before merging. The plan below says what's
+left before it ships.
+
 ## What's left to ship the Model 4
 
 "Ship" means offering the original Model 4 (not the 4P or 4D) in my-trs-80's
