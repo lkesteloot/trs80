@@ -221,6 +221,11 @@ interface ConfigChange {
 export class Trs80 implements Hal, Machine, Configurable {
     private config: Config;
     private model4Config = 0;
+    // The Model 4's 128 KB banking (port 0x84 bits 4 to 6). While it's on, CPU addresses from
+    // bankedHalfStart for 32 KB go to RAM index address + bankOffset, in the second 64 KB.
+    // A bankOffset of 0 means banking is off.
+    private bankedHalfStart = 0;
+    private bankOffset = 0;
     private timerHz = M3_TIMER_HZ;
     public clockHz = M3_CLOCK_HZ;
     public tStateCount = 0;
@@ -443,6 +448,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         // Not through setModel4Config(), since the screen's state already has the modes that
         // port 0x84 sets.
         this.model4Config = state.model4Config;
+        this.updateRamBanking();
         this.irqMask = state.irqMask;
         this.irqLatch = state.irqLatch;
         this.nmiMask = state.nmiMask;
@@ -539,13 +545,29 @@ export class Trs80 implements Hal, Machine, Configurable {
         const inverseVideo = (model4Config & 0x08) !== 0;
         this.screen.setInverseVideo(inverseVideo);
 
-        // For 128 kB systems only. With bit 5 set, the 32 KB bank chosen
-        // by bit 4 replaces the half of the address space chosen by bit 6.
-        const upperBank = (model4Config & 0x10) !== 0; // Which upper 32 KB bank to use.
-        const ramBanking = (model4Config & 0x20) !== 0;
-        const lowBank = (model4Config & 0x40) !== 0; // Substitute low memory.
+        this.updateRamBanking();
+    }
 
-        // console.log(`Model 4 options: ${value.toString(2)}, memory map = ${this.getMemoryMap()}`);
+    /**
+     * Work out the Model 4's 128 KB banking from port 0x84's bits 4 to 6. With bit 5 set and
+     * 128 KB installed, the 32 KB bank of the second 64 KB that bit 4 chooses (0 = lower,
+     * 1 = upper) replaces the RAM in the half of the address space that bit 6 chooses (1 =
+     * 0x0000-0x7FFF, 0 = 0x8000-0xFFFF). The ROM, keyboard, and video that the memory map puts
+     * there still come first. With 64 KB the bits do nothing.
+     */
+    private updateRamBanking(): void {
+        const upperBank = (this.model4Config & 0x10) !== 0;
+        const ramBanking = (this.model4Config & 0x20) !== 0;
+        const lowHalf = (this.model4Config & 0x40) !== 0;
+
+        if (ramBanking && this.ram.length > 64*1024) {
+            this.bankedHalfStart = lowHalf ? 0x0000 : 0x8000;
+            const bankStart = upperBank ? 0x18000 : 0x10000;
+            this.bankOffset = bankStart - this.bankedHalfStart;
+        } else {
+            this.bankedHalfStart = 0;
+            this.bankOffset = 0;
+        }
     }
 
     /**
@@ -1230,9 +1252,13 @@ export class Trs80 implements Hal, Machine, Configurable {
      * if no RAM is installed there. This is a physical address, the same in every memory map.
      * 48 KB or less is installed from RAM_START up, where the Model I and III have it. A Model 4
      * with 64 KB or more has RAM at every address, the low 14 KB hidden behind the ROM in the
-     * Model III map. (We don't do the 128 KB banking yet, so the upper 64 KB is unused.)
+     * Model III map. With 128 KB, port 0x84 can bank part of the second 64 KB in (see
+     * {@link updateRamBanking}).
      */
     private getRamIndex(address: number): number | undefined {
+        if (this.bankOffset !== 0 && address >= this.bankedHalfStart && address < this.bankedHalfStart + 0x8000) {
+            return address + this.bankOffset;
+        }
         const ramIndex = this.ram.length + RAM_START > 64*1024 ? address : address - RAM_START;
         return ramIndex >= 0 && ramIndex < this.ram.length ? ramIndex : undefined;
     }

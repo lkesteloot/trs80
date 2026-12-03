@@ -180,30 +180,19 @@ it. Files are in `packages/trs80-emulator/src/` unless they say otherwise.
    `0x7C`, is set), though the TRSDOS 6 programmer's guide says durations run
    from about 3/32 s to 3 s.
 
-6. **128 KB** (sections 1 and 2). Today it allocates memory that nothing can
-   reach.
-
-   Plan: implement the banking; it's small. In `setModel4Config()` the three
-   bits are already decoded. Turn them into one number, a bank offset: with
-   bit 5 set and 128 KB of RAM, addresses in the half chosen by bit 6 (1 =
-   `0x0000`-`0x7FFF`, 0 = `0x8000`-`0xFFFF`) go to the second 64 KB, at its
-   lower or upper 32 KB by bit 4. Store the half and the offset in fields, and
-   apply them in `getRamIndex()`, which every RAM access already goes
-   through, so the hot path gains one comparison. The memory map's ROM,
-   keyboard, and video still take precedence over the banked RAM, as they're
-   checked before `getRamIndex()`; check trs80gp for the one unclear case,
-   bit 6 set in map 0 or 1, where the ROM and video overlap the lower half.
-   `model4Config` and the full RAM are already saved. Check: a unit test in
-   `Model4Memory.spec.ts` that writes through each bank and reads it back
-   through the others, and that 64 KB ignores the bits. Then in LS-DOS 6.3.1
-   on 128 KB, `MEMORY` should list banks 1 and 2 as free, and installing the
-   `MEMDISK` driver as a drive (`SYSTEM (DRIVE=4,DRIVER="MEMDISK")`) should
-   give a working RAM disk.
-
-   The alternative is to remove 128 kB from `getRamSizes()` for now, which is
-   a one-line change, but then saved configs with 128 KB move to 64 KB.
-   (Lawrence does not want to remove the 128 kB option, some software we
-   want to run might need it.)
+6. **128 KB** (sections 1 and 2). **Done** (2026-12-02). With port `0x84`
+   bit 5 set and 128 KB installed, `getRamIndex()` sends the half of the
+   address space that bit 6 picks (1 = `0x0000`-`0x7FFF`, 0 =
+   `0x8000`-`0xFFFF`) to the lower or upper 32 KB of the second 64 KB, by
+   bit 4. The memory map's ROM, keyboard, and video still come first. With
+   64 KB the bits do nothing. trs80gp does the same. `restore()` recomputes
+   the banking from the saved `model4Config`. `Model4Memory.spec.ts` checks
+   each bank through both halves, the precedence, 64 KB, and a save and
+   restore. In LS-DOS 6.3.1, `MEMORY` reports `32K Banks avail = 03/03` on
+   128 KB (01/01 on 64 KB, and on 128 KB before this change), and MEMDISK on
+   banks 1 and 2 (`SYSTEM (DRIVE=4,DRIVER="MEMDISK")`, answers D, D, and Y)
+   passes its RAM check, formats a 63K drive 4, and keeps a Basic program
+   saved there and loaded back.
 
 7. **A test pass on real disks.** Boot each Model 4 system disk in the suite
    (the table below), then `DIR`, run Basic and a few programs, format a

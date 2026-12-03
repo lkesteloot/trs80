@@ -80,3 +80,96 @@ describe("Model 4 memory maps", () => {
         expect(getDefaultRamSize(ModelType.MODEL3)).to.equal(RamSize.RAM_48_KB);
     });
 });
+
+// Port 0x84 bits for the 128 KB banking.
+const BANK_ENABLE = 0x20;
+const BANK_UPPER = 0x10;
+const BANK_LOW_HALF = 0x40;
+
+describe("Model 4 128 KB banking", () => {
+    it("banks the second 64 KB into the upper half", () => {
+        const trs80 = makeModel4(RamSize.RAM_128_KB);
+        trs80.writePort(0x84, MAP_MODEL_4);
+        trs80.writeMemory(0x9000, 0x11);
+
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE);
+        expect(trs80.readMemory(0x9000)).to.equal(0x00);
+        trs80.writeMemory(0x9000, 0x22);
+
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_UPPER);
+        expect(trs80.readMemory(0x9000)).to.equal(0x00);
+        trs80.writeMemory(0x9000, 0x33);
+
+        trs80.writePort(0x84, MAP_MODEL_4);
+        expect(trs80.readMemory(0x9000)).to.equal(0x11);
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE);
+        expect(trs80.readMemory(0x9000)).to.equal(0x22);
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_UPPER);
+        expect(trs80.readMemory(0x9000)).to.equal(0x33);
+    });
+
+    it("banks the same RAM into the lower half", () => {
+        const trs80 = makeModel4(RamSize.RAM_128_KB);
+        trs80.writePort(0x84, MAP_MODEL_4);
+        trs80.writeMemory(0x1000, 0x44);
+
+        // Write each bank through the upper half, then read it through the lower half.
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE);
+        trs80.writeMemory(0x9000, 0x22);
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_UPPER);
+        trs80.writeMemory(0x9000, 0x33);
+
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_LOW_HALF);
+        expect(trs80.readMemory(0x1000)).to.equal(0x22);
+        expect(trs80.readMemory(0x9000)).to.equal(0x00);
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_LOW_HALF | BANK_UPPER);
+        expect(trs80.readMemory(0x1000)).to.equal(0x33);
+
+        trs80.writePort(0x84, MAP_MODEL_4);
+        expect(trs80.readMemory(0x1000)).to.equal(0x44);
+    });
+
+    it("leaves the keyboard and video above the banked RAM", () => {
+        const trs80 = makeModel4(RamSize.RAM_128_KB);
+        trs80.writePort(0x84, MAP_MODEL_4);
+        trs80.writeMemory(0xF800, 0x41);
+
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_UPPER);
+        expect(trs80.readMemory(0xF800)).to.equal(0x41);
+        trs80.writeMemory(0xF800, 0x42);
+        trs80.writePort(0x84, MAP_MODEL_4);
+        expect(trs80.readMemory(0xF800)).to.equal(0x42);
+    });
+
+    it("leaves the ROM above the banked RAM", () => {
+        const trs80 = makeModel4(RamSize.RAM_128_KB);
+        const rom = trs80.readMemory(0x0000);
+        trs80.writePort(0x84, MAP_MODEL_III | BANK_ENABLE | BANK_LOW_HALF);
+        expect(trs80.readMemory(0x0000)).to.equal(rom);
+    });
+
+    it("does nothing with 64 KB", () => {
+        const trs80 = makeModel4(RamSize.RAM_64_KB);
+        trs80.writePort(0x84, MAP_MODEL_4);
+        trs80.writeMemory(0x1000, 0x44);
+        trs80.writeMemory(0x9000, 0x11);
+        for (const bits of [BANK_ENABLE, BANK_ENABLE | BANK_UPPER, BANK_ENABLE | BANK_LOW_HALF]) {
+            trs80.writePort(0x84, MAP_MODEL_4 | bits);
+            expect(trs80.readMemory(0x1000)).to.equal(0x44);
+            expect(trs80.readMemory(0x9000)).to.equal(0x11);
+        }
+    });
+
+    it("survives a save and restore", () => {
+        const trs80 = makeModel4(RamSize.RAM_128_KB);
+        trs80.writePort(0x84, MAP_MODEL_4 | BANK_ENABLE | BANK_UPPER);
+        trs80.writeMemory(0x9000, 0x33);
+        const state = trs80.save();
+
+        trs80.reset();
+        expect(trs80.readMemory(0x9000)).to.not.equal(0x33);
+
+        trs80.restore(state);
+        expect(trs80.readMemory(0x9000)).to.equal(0x33);
+    });
+});
