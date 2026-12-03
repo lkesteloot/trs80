@@ -31,7 +31,7 @@
         "trs80-disk": "*",
         "trs80-emulator": "*",
         "z80-logger": "*",
-        "ws": "^8.2.3",
+        "ws": "^8.23.0",
         "z80-asm": "*",
         "z80-base": "*",
         "z80-disasm": "*",
