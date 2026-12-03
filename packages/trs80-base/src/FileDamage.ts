@@ -23,9 +23,24 @@ export class FileDamage {
     public readonly directoryErrors: string[] = [];
 
     /**
+     * Sectors that another file, a format, or an erase has written over since the file was deleted. They were
+     * zero-filled in the file's contents.
+     */
+    public readonly overwrittenSectors: SectorPosition[] = [];
+
+    /**
      * Whether anything at all is wrong with the file.
      */
     public isDamaged(): boolean {
+        return this.hasReadProblems() || this.overwrittenSectors.length > 0;
+    }
+
+    /**
+     * Whether reading the file went wrong: missing sectors, CRC errors, or directory problems. Unlike
+     * {@link isDamaged}, this doesn't count overwritten sectors, which come from what was found about a
+     * deleted file's allocation and contents, not from reading it.
+     */
+    public hasReadProblems(): boolean {
         return this.missingSectors.length > 0 ||
             this.crcErrorSectors.length > 0 ||
             this.directoryErrors.length > 0;
@@ -34,8 +49,11 @@ export class FileDamage {
     /**
      * A comma-separated summary, such as "2 missing sectors, 1 sector with a CRC error",
      * or an empty string if the file isn't damaged.
+     *
+     * @param includeOverwritten whether to count overwritten sectors. A listing that already says how a deleted
+     * file was overwritten leaves them out.
      */
-    public toString(): string {
+    public toString(includeOverwritten = true): string {
         const parts: string[] = [];
 
         const missingCount = this.missingSectors.length;
@@ -48,6 +66,11 @@ export class FileDamage {
             parts.push(crcErrorCount === 1
                 ? "1 sector with a CRC error"
                 : `${crcErrorCount} sectors with CRC errors`);
+        }
+
+        const overwrittenCount = this.overwrittenSectors.length;
+        if (includeOverwritten && overwrittenCount > 0) {
+            parts.push(`${overwrittenCount} overwritten ${overwrittenCount === 1 ? "sector" : "sectors"}`);
         }
 
         parts.push(... this.directoryErrors);

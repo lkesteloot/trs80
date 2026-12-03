@@ -8,7 +8,7 @@ import {
     Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
-    trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, deletedFileStatusToJsonName,
+    trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, isDeletedFileExtractable, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
     TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
@@ -43,6 +43,10 @@ export interface DeletedFileInfo {
     sizeUnknown: boolean;
     /** Whether "extract --deleted" writes the file (see DeletedFileJson). */
     extractable: boolean;
+    /** What the status rests on: the file's bytes as well as allocation, or allocation alone (see DeletedFileJson). */
+    evidence: "content" | "allocation";
+    /** What the content check said, such as "CMD checked", or undefined if there's nothing to say. */
+    contentNote: string | undefined;
     /** Where the file's primary directory entry is. */
     directorySlot: {
         /** The entry's number in the directory. */
@@ -59,10 +63,22 @@ export interface DeletedFileInfo {
  * it skips, such as "deleted, overwritten by LABELS.BAS".
  */
 export function deletedFileNote(deleted: DeletedFileInfo): string {
+    const contentNote = deleted.contentNote;
     let status: string;
     switch (deleted.status) {
         case "recoverable":
-            status = "recoverable";
+            switch (deleted.evidence) {
+                case "content":
+                    status = contentNote === undefined ? "recoverable" : "recoverable (" + contentNote + ")";
+                    break;
+
+                case "allocation":
+                    status = "probably recoverable";
+                    break;
+
+                default:
+                    assertNever(deleted.evidence);
+            }
             break;
 
         case "doubtful":
@@ -74,11 +90,11 @@ export function deletedFileNote(deleted: DeletedFileInfo): string {
             break;
 
         case "partlyOverwritten":
-            status = "partly overwritten" + overwrittenByText(deleted);
+            status = "partly overwritten" + overwrittenByText(deleted) + contentNoteText(deleted);
             break;
 
         case "overwritten":
-            status = "overwritten" + overwrittenByText(deleted);
+            status = "overwritten" + overwrittenByText(deleted) + contentNoteText(deleted);
             break;
 
         default:
@@ -132,13 +148,27 @@ export function deletedFileSkipReason(deleted: DeletedFileInfo, damaged: boolean
 }
 
 /**
+ * What a content check adds to the end of a note about a file that's overwritten: "; sector 7 holds FORMAT's fill",
+ * or ": sector 7 holds FORMAT's fill" when no live file or locked-out granule has been named before it.
+ */
+function contentNoteText(deleted: DeletedFileInfo): string {
+    if (deleted.contentNote === undefined) {
+        return "";
+    }
+    const namesSomething = deleted.overwrittenBy.length > 0 || deleted.lockedOut;
+    return (namesSomething ? "; " : ": ") + deleted.contentNote;
+}
+
+/**
  * What follows "overwritten" in a deleted file's note: " by A.BAS, B.CMD", with "locked-out granules" as the last
  * item if some of its granules are locked out (and as the only thing, after a colon, if no live file holds any).
+ * It's empty if neither names anything, as when only the file's content showed that it was overwritten.
  */
 function overwrittenByText(deleted: DeletedFileInfo): string {
     const names = deleted.overwrittenBy;
     if (!deleted.lockedOut) {
-        return " by " + names.join(", ");
+        // A file whose content check found fill has no live owner to name.
+        return names.length === 0 ? "" : " by " + names.join(", ");
     }
     if (names.length === 0) {
         return ": locked-out granules";
@@ -179,10 +209,35 @@ export function deletedFileNeedsSuffix(inFile: InputFile, markDeleted: boolean,
 
 /**
  * Whether "extract" writes the file. Live files are always written, and a deleted file only if its
- * data looks whole (see DeletedFileInfo.extractable).
+ * data looks whole (see DeletedFileInfo.extractable), or, with --include-partial, if it's partly overwritten
+ * or shares space with another deleted file and its size is known. A file that's wholly overwritten is never
+ * written.
+ *
+ * @param inFile the file.
+ * @param includePartial whether --include-partial was given.
  */
-export function deletedFileIsExtractable(inFile: InputFile): boolean {
-    return inFile.deleted === undefined || inFile.deleted.extractable;
+export function deletedFileIsExtractable(inFile: InputFile, includePartial = false): boolean {
+    const deleted = inFile.deleted;
+    if (deleted === undefined || deleted.extractable) {
+        return true;
+    }
+    if (!includePartial || deleted.sizeUnknown) {
+        return false;
+    }
+
+    switch (deleted.status) {
+        case "conflict":
+        case "partlyOverwritten":
+            return true;
+
+        case "recoverable":
+        case "doubtful":
+        case "overwritten":
+            return false;
+
+        default:
+            assertNever(deleted.status);
+    }
 }
 
 /**
@@ -486,6 +541,8 @@ function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile, d
         lockedOut: deletedFile.lockedOut,
         sizeUnknown: deletedFile.sizeUnknown,
         extractable: isDeletedFileExtractable(deletedFile, damaged),
+        evidence: deletedFileEvidenceToJsonName(deletedFile.evidence),
+        contentNote: deletedFile.contentNote,
         directorySlot: {hitIndex: deletedFile.hitIndex, sector: location.sectorPosition, offset: location.offset},
     };
 }
@@ -512,7 +569,8 @@ export class TrsdosInputFile extends InputFile {
                 deletedFile?: TrsdosDeletedFile) {
 
         const name = dirEntry.getFilename(".");
-        const {binary, damage} = trsdos.readFileWithDamage(dirEntry);
+        // A deleted file was read, and checked, when it was found.
+        const {binary, damage} = deletedFile !== undefined ? deletedFile.contents : trsdos.readFileWithDamage(dirEntry);
         const choice = basicChoice ?? {dialect: trsdosBasicDialect(trsdos), forced: false};
         const basicDialect = choice.forced ? choice.dialect : guessBasicDialect(binary) ?? choice.dialect;
         const trs80File = decodeTrs80File(binary, { filename: name, basicDialect });
@@ -521,7 +579,8 @@ export class TrsdosInputFile extends InputFile {
         this.dirEntry = dirEntry;
         this.directory = directory;
         if (deletedFile !== undefined) {
-            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile, this.damage !== undefined);
+            // Overwritten sectors don't count against extractability: the status says so already.
+            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile, damage.hasReadProblems());
         }
     }
 

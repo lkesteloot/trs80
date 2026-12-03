@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {type FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {decodeTrsdos, type Trsdos, TrsdosDeletedKind} from "./Trsdos.js";
-import {DeletedFileStatus, findTrsdosDeletedFiles, isDeletedFileExtractable, type TrsdosDeletedFile} from "./TrsdosDeletedFiles.js";
+import {DeletedFileEvidence, DeletedFileStatus, findTrsdosDeletedFiles, isDeletedFileExtractable, type TrsdosDeletedFile} from "./TrsdosDeletedFiles.js";
 import {formatTrsdosDataDisk, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {parseTrsdosFilename} from "./TrsdosFilename.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
@@ -436,6 +436,166 @@ describe("isDeletedFileExtractable", () => {
             expect(isDeletedFileExtractable(fileWith(status, false), true)).to.eql(false);
             expect(isDeletedFileExtractable(fileWith(status, true), false)).to.eql(false);
             expect(isDeletedFileExtractable(fileWith(status, true), true)).to.eql(false);
+        }
+    });
+});
+
+/**
+ * Make a CMD program of load blocks of 200 bytes each holding some size of data, then a transfer address.
+ */
+function makeCmd(size: number, seed = 1): Uint8Array {
+    const data = new Uint8Array(size).map((_, i) => 1 + ((i*7 + seed*31 + (i >> 4)) % 250));
+    const bytes: number[] = [];
+    for (let start = 0; start < size; start += 200) {
+        const block = data.subarray(start, start + 200);
+        const address = 0x5000 + start;
+        bytes.push(0x01, block.length + 2, address & 0xFF, address >> 8, ... block);
+    }
+    bytes.push(0x02, 0x02, 0x00, 0x50);
+    return new Uint8Array(bytes);
+}
+
+/**
+ * A sector of FORMAT's fill.
+ */
+function formatFill(): Uint8Array {
+    const sector = new Uint8Array(256).fill(0xE5);
+    sector.set(Array.from("(c) 1980 Tandy  ", c => c.charCodeAt(0)), 240);
+    return sector;
+}
+
+describe("findTrsdosDeletedFiles with content checks", () => {
+    // A CMD program in 10 sectors, the 2 granules of lump 3.
+    const cmdBytes = makeCmd(2300);
+    const PROG: TestFile = {
+        name: "PROG/CMD", extents: [{lump: 3, granuleOffset: 0, granuleCount: 2}], size: cmdBytes.length,
+        contents: cmdBytes,
+    };
+
+    it("takes a killed CMD file that checks out as recoverable by content", () => {
+        const {trsdos} = makeFixture([PROG, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PROG/CMD"]);
+        const file = getDeleted(killed, "PROG/CMD");
+        expect(file.status).to.eql(DeletedFileStatus.RECOVERABLE);
+        expect(file.evidence).to.eql(DeletedFileEvidence.CONTENT);
+        expect(file.contentNote).to.eql("CMD checked");
+        expect(file.overwrittenSectors).to.eql([]);
+        expect(file.contents.binary).to.eql(cmdBytes);
+        expect(file.contents.damage.isDamaged()).to.be.false;
+        expect(isDeletedFileExtractable(file, file.contents.damage.hasReadProblems())).to.be.true;
+    });
+
+    it("leaves a data file's verdict to allocation", () => {
+        const {trsdos} = makeFixture([HELLO]);
+        const file = getDeleted(deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["HELLO/BAS"]), "HELLO/BAS");
+        expect(file.status).to.eql(DeletedFileStatus.RECOVERABLE);
+        expect(file.evidence).to.eql(DeletedFileEvidence.ALLOCATION);
+        expect(file.contentNote).to.be.undefined;
+    });
+
+    it("finds a sector of fill in a CMD file, and zero-fills it in the contents", () => {
+        const {overlay, trsdos} = makeFixture([PROG, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PROG/CMD"]);
+        const sectors = killed.getFileSectorPositions(getDeleted(killed, "PROG/CMD").dirEntry);
+        patchSector(overlay, sectors[4], bytes => bytes.set(formatFill()));
+
+        const file = getDeleted(redecode(overlay), "PROG/CMD");
+        expect(file.status).to.eql(DeletedFileStatus.PARTLY_OVERWRITTEN);
+        expect(file.evidence).to.eql(DeletedFileEvidence.CONTENT);
+        expect(file.contentNote).to.eql("sector 5 holds FORMAT's fill");
+        expect(file.overwrittenSectors.map(position => position.key())).to.eql([sectors[4].key()]);
+        expect(file.contents.binary.subarray(4*256, 5*256)).to.eql(new Uint8Array(256));
+        expect(file.contents.binary.subarray(0, 4*256)).to.eql(cmdBytes.subarray(0, 4*256));
+        expect(file.contents.binary.subarray(5*256)).to.eql(cmdBytes.subarray(5*256));
+        expect(file.contents.damage.overwrittenSectors.length).to.eql(1);
+        expect(file.contents.damage.toString()).to.eql("1 overwritten sector");
+        // Damage from the overwrite doesn't count as damage from reading, and the verdict keeps it from extraction.
+        expect(file.contents.damage.hasReadProblems()).to.be.false;
+        expect(isDeletedFileExtractable(file, file.contents.damage.hasReadProblems())).to.be.false;
+    });
+
+    it("says a file whose every sector is fill is overwritten", () => {
+        const {overlay, trsdos} = makeFixture([PROG, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PROG/CMD"]);
+        for (const position of killed.getFileSectorPositions(getDeleted(killed, "PROG/CMD").dirEntry)) {
+            patchSector(overlay, position, bytes => bytes.set(formatFill()));
+        }
+        const file = getDeleted(redecode(overlay), "PROG/CMD");
+        expect(file.status).to.eql(DeletedFileStatus.OVERWRITTEN);
+        expect(file.evidence).to.eql(DeletedFileEvidence.CONTENT);
+        expect(file.contents.binary.every(byte => byte === 0)).to.be.true;
+    });
+
+    it("fails a CMD file that breaks without fill, with nothing to zero", () => {
+        const {overlay, trsdos} = makeFixture([PROG, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PROG/CMD"]);
+        const sectors = killed.getFileSectorPositions(getDeleted(killed, "PROG/CMD").dirEntry);
+        patchSector(overlay, sectors[3], bytes => bytes.fill(0xF5));
+        const file = getDeleted(redecode(overlay), "PROG/CMD");
+        expect(file.status).to.eql(DeletedFileStatus.PARTLY_OVERWRITTEN);
+        expect(file.evidence).to.eql(DeletedFileEvidence.CONTENT);
+        expect(file.overwrittenSectors).to.eql([]);
+        expect(file.contents.damage.isDamaged()).to.be.false;
+    });
+
+    it("zero-fills the sectors of a granule that a live file owns, and skips the content check", () => {
+        const makeKilled = () => {
+            const pad: TestFile = {name: "PAD/DAT", extents: [{lump: 20, granuleOffset: 0, granuleCount: 1}]};
+            const {overlay, trsdos} = makeFixture([pad, PROG, WORLD], {gatUsed: allGranules()});
+            const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PAD/DAT", "PROG/CMD"]);
+            patchSector(overlay, killed.getGatPosition(), bytes => {
+                bytes[20] |= 0x01;
+            });
+            return redecode(overlay);
+        };
+        const withNew = addFile(makeKilled(), TrsdosRuleSet.LDOS_5, "NEW/DAT", 1280);
+        const file = getDeleted(withNew, "PROG/CMD");
+        expect(file.status).to.eql(DeletedFileStatus.PARTLY_OVERWRITTEN);
+        expect(file.evidence).to.eql(DeletedFileEvidence.ALLOCATION);
+        expect(file.contentNote).to.be.undefined;
+        expect(file.overwrittenBy.map(d => d.getFilename("/"))).to.eql(["NEW/DAT"]);
+        expect(file.overwrittenSectors.length).to.eql(5);
+        const zeroedRuns = [0, 1].map(granule => file.contents.binary.subarray(granule*1280, (granule + 1)*1280)
+            .every(byte => byte === 0));
+        expect(zeroedRuns.filter(zeroed => zeroed).length).to.eql(1);
+        expect(file.contents.damage.overwrittenSectors.length).to.eql(5);
+    });
+
+    it("settles a conflict between two deleted files by their content", () => {
+        // B comes first, so that A's data is written over the shared granule: A holds a whole CMD program, and the
+        // start of B is the tail of A's, which isn't a program.
+        const b: TestFile = {name: "B/CMD", extents: [{lump: 3, granuleOffset: 1, granuleCount: 2}]};
+        const {trsdos} = makeFixture([b, PROG, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PROG/CMD", "B/CMD"]);
+        const prog = getDeleted(killed, "PROG/CMD");
+        const second = getDeleted(killed, "B/CMD");
+        expect(prog.status).to.eql(DeletedFileStatus.RECOVERABLE);
+        expect(prog.evidence).to.eql(DeletedFileEvidence.CONTENT);
+        expect(second.status).to.eql(DeletedFileStatus.PARTLY_OVERWRITTEN);
+        expect(second.evidence).to.eql(DeletedFileEvidence.CONTENT);
+        // The shared granules aren't called overwritten sectors, since their data may be the file's own.
+        expect(second.overwrittenSectors).to.eql([]);
+    });
+
+    it("says a data file that shares granules with a good CMD file doesn't hold them", () => {
+        const b: TestFile = {name: "B/DAT", extents: [{lump: 3, granuleOffset: 1, granuleCount: 2}]};
+        const {trsdos} = makeFixture([b, PROG, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["PROG/CMD", "B/DAT"]);
+        expect(getDeleted(killed, "PROG/CMD").status).to.eql(DeletedFileStatus.RECOVERABLE);
+        const second = getDeleted(killed, "B/DAT");
+        expect(second.status).to.eql(DeletedFileStatus.PARTLY_OVERWRITTEN);
+        expect(second.contentNote).to.eql("PROG.CMD holds the shared granules");
+    });
+
+    it("leaves a conflict between two data files as it is", () => {
+        const a: TestFile = {name: "A/DAT", extents: [{lump: 3, granuleOffset: 0, granuleCount: 2}]};
+        const b: TestFile = {name: "B/DAT", extents: [{lump: 3, granuleOffset: 1, granuleCount: 2}]};
+        const {trsdos} = makeFixture([a, b, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["A/DAT", "B/DAT"]);
+        for (const name of ["A/DAT", "B/DAT"]) {
+            const file = getDeleted(killed, name);
+            expect(file.status).to.eql(DeletedFileStatus.CONFLICT);
+            expect(file.evidence).to.eql(DeletedFileEvidence.ALLOCATION);
         }
     });
 });

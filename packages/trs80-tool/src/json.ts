@@ -224,17 +224,27 @@ export interface DamageJson {
     crcErrorSectors: SectorPositionJson[];
     /** Problems with the file's directory entries, as short lowercase phrases. */
     directoryErrors: string[];
+    /**
+     * Sectors of a deleted file that another file, a format, or an erase has written over since the file was
+     * deleted. They are zero-filled in the file's contents. Present only when there are any, so that only deleted
+     * files (with --deleted) ever have it.
+     */
+    overwrittenSectors?: SectorPositionJson[];
 }
 
 /**
  * Convert the damage to a file to JSON.
  */
 export function damageToJson(damage: FileDamage): DamageJson {
-    return {
+    const json: DamageJson = {
         missingSectors: damage.missingSectors.map(sectorPositionToJson),
         crcErrorSectors: damage.crcErrorSectors.map(sectorPositionToJson),
         directoryErrors: damage.directoryErrors,
     };
+    if (damage.overwrittenSectors.length > 0) {
+        json.overwrittenSectors = damage.overwrittenSectors.map(sectorPositionToJson);
+    }
+    return json;
 }
 
 /**
@@ -498,10 +508,12 @@ export interface DeletedFileJson {
      */
     kind: "killed" | "unreachable";
     /**
-     * Whether the file's data is still there, judged from the file system's allocation alone: "recoverable"
-     * (every granule free and unclaimed), "doubtful" (none overwritten, but some marked used with no owner),
-     * "conflict" (some granule also claimed by another deleted file), "partlyOverwritten" (some granules now
-     * belong to live files), or "overwritten" (all of them do).
+     * Whether the file's data is still there, judged from the file system's allocation and, where the file has a
+     * structure to check, from its bytes: "recoverable" (every granule free and unclaimed, and the bytes hold
+     * together if they could be checked), "doubtful" (none overwritten, but some marked used with no owner),
+     * "conflict" (some granule also claimed by another deleted file, and the bytes don't settle whose),
+     * "partlyOverwritten" (some granules now belong to live files, or the bytes show fill or another file's data), or
+     * "overwritten" (all of them do). With "evidence" saying which.
      */
     status: "recoverable" | "doubtful" | "conflict" | "partlyOverwritten" | "overwritten";
     /**
@@ -510,13 +522,28 @@ export interface DeletedFileJson {
      * TRSDOS 2.1 writes 00 after wiping them. "dir" doesn't show it, since it's true of most deleted files.
      */
     attributesUnknown: boolean;
+    /**
+     * What the status rests on: "content" if the file's bytes were checked and decided it (a CMD program, tokenized
+     * BASIC program, or text file that holds together, or that shows fill, zeros, or a break), or "allocation" if it
+     * rests on the allocation alone (a data file, which has no structure to check, or a file that allocation had
+     * already found overwritten). Note that a "recoverable" status with "allocation" evidence is only a probable
+     * one.
+     */
+    evidence: "content" | "allocation";
+    /**
+     * What the content check said, such as "CMD checked", "sector 7 holds FORMAT's fill", or "CMD ends at byte
+     * 1,234 of 5,000". Present only when it has something to say.
+     */
+    contentNote?: string;
     /** The names of the live files that hold the file's data now, with "." before the extension. */
     overwrittenBy: string[];
     /** The names of the other deleted files that claim the same data, with "." before the extension. */
     conflictsWith: string[];
     /**
      * Whether "extract --deleted" writes this file: its data is whole as far as can be told (recoverable or
-     * doubtful, not damaged, size known). TRSToolGui labels files RECOVERABLE by this.
+     * doubtful, not damaged, size known). TRSToolGui labels files RECOVERABLE by this. With "--include-partial",
+     * "extract" also writes the partly overwritten and conflicting files, with the overwritten sectors as zeros,
+     * but this stays as it is.
      */
     extractable: boolean;
     /**
@@ -593,6 +620,8 @@ export interface ExtractJsonOptions {
     deleted: boolean;
     /** Whether "--mark-deleted" was given. */
     markDeleted: boolean;
+    /** Whether "--include-partial" was given, which also takes the partly overwritten and conflicting deleted files. */
+    includePartial: boolean;
 }
 
 /**
@@ -633,6 +662,7 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
             kind: deleted.kind,
             status: deleted.status,
             attributesUnknown: deleted.attributesUnknown,
+            evidence: deleted.evidence,
             overwrittenBy: deleted.overwrittenBy,
             conflictsWith: deleted.conflictsWith,
             extractable: deleted.extractable,
@@ -642,13 +672,17 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
                 offset: deleted.directorySlot.offset,
             },
         };
+        if (deleted.contentNote !== undefined) {
+            json.deleted.contentNote = deleted.contentNote;
+        }
         if (deleted.sizeUnknown) {
             json.deleted.sizeUnknown = true;
         }
     }
 
-    // "extract" doesn't write a deleted file whose data isn't known to be intact, so it has no contents.
-    const extracted = forExtract !== undefined && deletedFileIsExtractable(inFile);
+    // "extract" doesn't write a deleted file whose data isn't known to be intact (unless it's partial and
+    // "includePartial" is set), so it has no contents.
+    const extracted = forExtract !== undefined && deletedFileIsExtractable(inFile, forExtract.includePartial);
 
     const hostText = inFile.getHostText();
     if (hostText !== undefined) {

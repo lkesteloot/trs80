@@ -39,6 +39,8 @@ export * from "./TrsdosTestDisk.js";
 export * from "./TrsdosWriteGate.js";
 export * from "./TrsdosWriter.js";
 export * from "./Cpm.js";
+export * from "./DeletedFileContent.js";
+export {isTextByte} from "./DiskUtils.js";
 export * from "./CpmFilename.js";
 export * from "./CpmWriteGate.js";
 export * from "./CpmCreate.js";

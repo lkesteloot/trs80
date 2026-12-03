@@ -2203,6 +2203,43 @@ Where they differ:
   but a size of 0 is what an LDOS COPY leaves when the disk fills up, so the file's end is unknown and it
   isn't extracted.
 
+  **What the content checks look at.** A file whose allocation looks fine is read and checked
+  (`checkDeletedFileContent()`), which is what lets `dir --deleted` call it recoverable and settle most
+  conflicts. Each check can only say a file's data is *not* intact, or that it holds together:
+  - *Fill.* A sector of TRSDOS 2.7/2.8's ERASE (240 E5h, then `Copr. 1982 Tandy`) or Tandy FORMAT's fill (240
+    E5h, then `(c) 19..`) fails the file, wherever it is except the last sector, where TRSDOS sizes can include a
+    sector that the program never wrote. A run of three or more sectors of a plain formatter's fill (E5h, 6Ch,
+    or 6Dh B6h) fails it too. One such sector doesn't, since a data file can hold one. System files (`.SYS`) are
+    left out, since they hold unwritten sectors by design.
+  - *All zeros.* A file of only zeros was zeroed after it was deleted (Super Utility's Zero Unused Grans). One
+    zero sector can be data, so it counts only when it's the whole file.
+  - *CMD* (by the extension): the load blocks decode with no error and reach a transfer record. The decoder
+    runs over every sector of the file, not only the bytes the size counts, because some DOSes' sizes are a byte
+    or two short of the program. What follows the transfer record isn't judged, since programs end in a buffer's
+    leftovers.
+  - *Tokenized BASIC* (a first byte of FFh, with the extension BAS or none): each line is a link, a line number,
+    tokens, and a 00, and the program ends with a link of 0, with no sector of zeros after it. A line ends where
+    its link says or at its first 00, whichever lets the next line start sensibly, because the Model 4's BASIC
+    keeps binary numbers (which may hold a 00) in its tokens and many live programs have a link that's off.
+    A few lines out of order are tolerated for the same reason.
+  - *Text* (TXT, JCL, LST, FOR): no whole sector but the last is under 60% plain text (no bit 7). The last sector
+    isn't judged, since TRSDOS rounds a text file up to whole sectors and leaves the program's buffer in the rest.
+    ASM, DOC, SRC, and BAS files that don't start with FFh are left out: EDTASM and M-ZAL source, WordStar and
+    Scripsit documents, and Model 4 BASIC variants have their own binary structure.
+  - Everything else has no structure to check, so its verdict rests on allocation alone (`evidence` is
+    `allocation`, and the note says `probably recoverable`).
+
+  The checks can't see a sector that holds another program's code with good structure, or Super Utility's backup
+  that left stale memory in place of unreadable sectors with good CRCs, and they can't see damage after a
+  CMD's transfer record or a BASIC program's end. Measured on the live files of the regression collection
+  (44,000 files on 1,500 TRSDOS-family disks, with files repeated across the disks of a set), the checks
+  wrongly fail 0.9% of CMD files, 1.7% of BASIC programs, 1.7% of text files, and 0.16% of the rest (fill and
+  zeros in files with no structure: random-access files with unwritten records and sparse tables). Counting
+  each distinct file once, the rates are 2.3%, 2.5%, 4%, and 0.5%. The false failures are real files with an odd
+  structure: CMD-named files that aren't CMD, load modules with no transfer record, programs whose directory
+  size or allocation is short of their real end, and BASIC programs that a tool patched. A file that fails is
+  called partly overwritten, which is why `extract --deleted --include-partial` writes it.
+
   **Killed entries the DOS didn't make.** Tools of the period kill, restore and zero entries their own way,
   so the DOS on a disk doesn't decide what its directory holds (Ira Goldklang, issue #63, from reading the
   programs and Super Utility+ 3.1a's source):

@@ -1,13 +1,13 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {formatTrsdosDataDisk, TrsdosFormatDos} from "trs80-base";
+import {FileDamage, formatTrsdosDataDisk, SectorPosition, TrsdosFormatDos} from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {dirListingLines} from "./dir.js";
 import {disk} from "./disk/disk.js";
-import {extractInputFiles} from "./extract.js";
+import {extractInputFiles, makeExtractDeletedOptions} from "./extract.js";
 import {deletedFileIsExtractable, deletedFileNote, type InputFile, loadInputFile, parseDeletedFileSpec, type DeletedFileInfo, type TrsdosInputFile} from "./InputFile.js";
-import {filesInfileJson, fileToJson} from "./json.js";
+import {damageToJson, filesInfileJson, fileToJson} from "./json.js";
 
 describe("deleted files", () => {
     let dir = "";
@@ -84,17 +84,17 @@ describe("deleted files", () => {
 
     it("lists a killed file after the live ones, and nothing new without the flag", async () => {
         const image = makeImage();
-        await addFile(image, "LIVE.TXT", makeContents(300, 1));
-        await addFile(image, "GONE.TXT", makeContents(500, 2));
-        await runDisk(image, "kill", "GONE.TXT");
+        await addFile(image, "LIVE.DAT", makeContents(300, 1));
+        await addFile(image, "GONE.DAT", makeContents(500, 2));
+        await runDisk(image, "kill", "GONE.DAT");
 
         const plain = loadInputFile(image, false, false);
-        expect(plain.inFiles.map(f => f.filename)).to.eql(["LIVE.TXT"]);
+        expect(plain.inFiles.map(f => f.filename)).to.eql(["LIVE.DAT"]);
         expect(plain.deletedSummary).to.be.undefined;
         expect(plain.inFiles[0].deleted).to.be.undefined;
 
         const withDeleted = loadInputFile(image, false, false, undefined, true);
-        expect(withDeleted.inFiles.map(f => f.filename)).to.eql(["LIVE.TXT", "GONE.TXT"]);
+        expect(withDeleted.inFiles.map(f => f.filename)).to.eql(["LIVE.DAT", "GONE.DAT"]);
         const gone = withDeleted.inFiles[1];
         expect(gone.deleted?.kind).to.eql("killed");
         expect(gone.deleted?.status).to.eql("recoverable");
@@ -104,21 +104,21 @@ describe("deleted files", () => {
 
         const lines = dirListingLines(withDeleted.inFiles, {note: withDeleted.deletedSummary?.note});
         expect(lines.length).to.eql(2);
-        expect(lines[1]).to.contain("deleted, recoverable");
+        expect(lines[1]).to.contain("deleted, probably recoverable");
     });
 
     it("says there are no deleted files when --deleted finds none", async () => {
         const image = makeImage();
-        await addFile(image, "LIVE.TXT", makeContents(300, 1));
+        await addFile(image, "LIVE.DAT", makeContents(300, 1));
         const loaded = loadInputFile(image, false, false, undefined, true);
         expect(dirListingLines(loaded.inFiles, {note: loaded.deletedSummary?.note}).pop()).to.eql("No deleted files");
     });
 
     it("leaves the \"deleted\" field out of a live file's JSON", async () => {
         const image = makeImage();
-        await addFile(image, "LIVE.TXT", makeContents(300, 1));
-        await addFile(image, "GONE.TXT", makeContents(500, 2));
-        await runDisk(image, "kill", "GONE.TXT");
+        await addFile(image, "LIVE.DAT", makeContents(300, 1));
+        await addFile(image, "GONE.DAT", makeContents(500, 2));
+        await runDisk(image, "kill", "GONE.DAT");
 
         const [live, gone] = loadInputFile(image, false, false, undefined, true).inFiles;
         expect("deleted" in fileToJson(live, undefined)).to.eql(false);
@@ -132,21 +132,21 @@ describe("deleted files", () => {
         const image = makeImage();
         // A new file takes the first free directory slot and granules. X's are the first, and B's follow them, so
         // a new file of two granules takes X's slot, and overwrites the data of X and of B, which keeps its entry.
-        await addFile(image, "X.TXT", makeContents(1000, 1));
-        await addFile(image, "B.TXT", makeContents(1000, 2));
-        await addFile(image, "A.TXT", makeContents(1000, 3));
-        await runDisk(image, "kill", "X.TXT");
-        await runDisk(image, "kill", "B.TXT");
-        await runDisk(image, "kill", "A.TXT");
-        await addFile(image, "A.TXT", makeContents(2000, 4));
+        await addFile(image, "X.DAT", makeContents(1000, 1));
+        await addFile(image, "B.DAT", makeContents(1000, 2));
+        await addFile(image, "A.DAT", makeContents(1000, 3));
+        await runDisk(image, "kill", "X.DAT");
+        await runDisk(image, "kill", "B.DAT");
+        await runDisk(image, "kill", "A.DAT");
+        await addFile(image, "A.DAT", makeContents(2000, 4));
 
         const allFiles = loadInputFile(image, false, false, undefined, true).inFiles;
         expect(allFiles.map(f => [f.filename, f.deleted?.status])).to.eql([
-            ["A.TXT", undefined],
-            ["B.TXT", "overwritten"],
-            ["A.TXT", "recoverable"],
+            ["A.DAT", undefined],
+            ["B.DAT", "overwritten"],
+            ["A.DAT", "recoverable"],
         ]);
-        expect(allFiles[1].deleted?.overwrittenBy).to.eql(["A.TXT"]);
+        expect(allFiles[1].deleted?.overwrittenBy).to.eql(["A.DAT"]);
         expect(allFiles[1].deleted?.attributesUnknown).to.eql(true);
 
         const outDir = pathOf("out");
@@ -154,26 +154,26 @@ describe("deleted files", () => {
             extractInputFiles(allFiles, image, outDir, [], false, false, false, true, undefined,
                 {deleted: true, markDeleted: false});
         });
-        expect(lines.some(line => line.startsWith("Skipped B.TXT: deleted, overwritten by A.TXT"))).to.eql(true);
+        expect(lines.some(line => line.startsWith("Skipped B.DAT: deleted, overwritten by A.DAT"))).to.eql(true);
         expect(lines[lines.length - 1]).to.eql("Extracted 1 file");
-        // The live A.TXT isn't extracted, and the deleted one has the live one's name plus the suffix.
-        expect(fs.readdirSync(outDir)).to.eql(["A.TXT [DELETED]"]);
-        expect(Array.from(fs.readFileSync(path.join(outDir, "A.TXT [DELETED]"))))
+        // The live A.DAT isn't extracted, and the deleted one has the live one's name plus the suffix.
+        expect(fs.readdirSync(outDir)).to.eql(["A.DAT [DELETED]"]);
+        expect(Array.from(fs.readFileSync(path.join(outDir, "A.DAT [DELETED]"))))
             .to.eql(Array.from(makeContents(1000, 3)));
 
         // A name nobody else has is marked only on request.
         const plainOutDir = pathOf("out2");
         captureLines(() => {
-            extractInputFiles(allFiles.filter(f => f.filename !== "A.TXT" || f.deleted !== undefined), image, plainOutDir,
-                ["a.txt"], false, false, false, true, undefined, {deleted: true, markDeleted: false});
+            extractInputFiles(allFiles.filter(f => f.filename !== "A.DAT" || f.deleted !== undefined), image, plainOutDir,
+                ["a.dat"], false, false, false, true, undefined, {deleted: true, markDeleted: false});
         });
-        expect(fs.readdirSync(plainOutDir)).to.eql(["A.TXT"]);
+        expect(fs.readdirSync(plainOutDir)).to.eql(["A.DAT"]);
         const markedOutDir = pathOf("out3");
         captureLines(() => {
-            extractInputFiles(allFiles.filter(f => f.filename !== "A.TXT" || f.deleted !== undefined), image, markedOutDir,
-                ["a.txt"], false, false, false, true, undefined, {deleted: true, markDeleted: true});
+            extractInputFiles(allFiles.filter(f => f.filename !== "A.DAT" || f.deleted !== undefined), image, markedOutDir,
+                ["a.dat"], false, false, false, true, undefined, {deleted: true, markDeleted: true});
         });
-        expect(fs.readdirSync(markedOutDir)).to.eql(["A.TXT [DELETED]"]);
+        expect(fs.readdirSync(markedOutDir)).to.eql(["A.DAT [DELETED]"]);
     });
 
     it("splits a name pattern from its directory slot", () => {
@@ -190,12 +190,12 @@ describe("deleted files", () => {
      */
     async function makeTwoDeletedWithSameName(): Promise<string> {
         const image = makeImage();
-        await addFile(image, "LIVE.TXT", makeContents(300, 1));
-        await addFile(image, "A.TXT", makeContents(500, 2));
-        await addFile(image, "B.TXT", makeContents(600, 3));
-        await runDisk(image, "kill", "A.TXT");
-        await runDisk(image, "rename", "B.TXT", "A.TXT");
-        await runDisk(image, "kill", "A.TXT");
+        await addFile(image, "LIVE.DAT", makeContents(300, 1));
+        await addFile(image, "A.DAT", makeContents(500, 2));
+        await addFile(image, "B.DAT", makeContents(600, 3));
+        await runDisk(image, "kill", "A.DAT");
+        await runDisk(image, "rename", "B.DAT", "A.DAT");
+        await runDisk(image, "kill", "A.DAT");
         return image;
     }
 
@@ -203,21 +203,21 @@ describe("deleted files", () => {
         const image = await makeTwoDeletedWithSameName();
         const loaded = loadInputFile(image, false, false, undefined, true);
         const deleted = loaded.inFiles.filter(f => f.deleted !== undefined);
-        expect(deleted.map(f => f.filename)).to.eql(["A.TXT", "A.TXT"]);
+        expect(deleted.map(f => f.filename)).to.eql(["A.DAT", "A.DAT"]);
         const slots = deleted.map(f => f.deleted?.directorySlot.hitIndex as number);
         expect(slots[0]).not.to.eql(slots[1]);
 
         // dir shows the slot of each, and nothing on the live file.
         const lines = dirListingLines(loaded.inFiles, {note: undefined});
-        expect(lines[0]).to.match(/^LIVE\.TXT /);
-        expect(lines[1]).to.contain("A.TXT@" + slots[0]);
-        expect(lines[2]).to.contain("A.TXT@" + slots[1]);
+        expect(lines[0]).to.match(/^LIVE\.DAT /);
+        expect(lines[1]).to.contain("A.DAT@" + slots[0]);
+        expect(lines[2]).to.contain("A.DAT@" + slots[1]);
 
         // The first, 500 bytes, is one slot and the second, 600 bytes, is the other.
         for (const [index, size] of [[0, 500], [1, 600]]) {
             const outDir = pathOf("out" + index);
             const printed = captureLines(() => {
-                extractInputFiles(loaded.inFiles, image, outDir, ["a.txt@" + slots[index]], false, false, false, true,
+                extractInputFiles(loaded.inFiles, image, outDir, ["a.dat@" + slots[index]], false, false, false, true,
                     undefined, {deleted: true, markDeleted: false});
             });
             expect(printed[printed.length - 1]).to.eql("Extracted 1 file");
@@ -227,12 +227,12 @@ describe("deleted files", () => {
         }
 
         // An unmatched slot is reported as the user spelled it.
-        expect(() => extractInputFiles(loaded.inFiles, image, pathOf("out9"), ["A.TXT@99"], false, false, false,
-            true, undefined, {deleted: true, markDeleted: false})).to.throw("matches \"A.TXT@99\"");
+        expect(() => extractInputFiles(loaded.inFiles, image, pathOf("out9"), ["A.DAT@99"], false, false, false,
+            true, undefined, {deleted: true, markDeleted: false})).to.throw("matches \"A.DAT@99\"");
 
         // The same selection for JSON.
         const json = filesInfileJson(image, false, false,
-            {lowercase: false, markDamaged: false, patterns: ["A.TXT@" + slots[1]], deleted: true, markDeleted: false},
+            {lowercase: false, markDamaged: false, patterns: ["A.DAT@" + slots[1]], deleted: true, markDeleted: false, includePartial: false},
             undefined, true);
         expect(json.files.map(f => f.size)).to.eql([600]);
     });
@@ -257,7 +257,7 @@ describe("deleted files", () => {
     it("extracts a doubtful file, and describes the notes for locked-out granules and unknown size", async () => {
         const base: DeletedFileInfo = {
             kind: "killed", status: "doubtful", attributesUnknown: false, overwrittenBy: [], conflictsWith: [],
-            lockedOut: false, sizeUnknown: false, extractable: true,
+            lockedOut: false, sizeUnknown: false, extractable: true, evidence: "allocation", contentNote: undefined,
             directorySlot: {hitIndex: 3, sector: undefined as never, offset: 0},
         };
         expect(deletedFileIsExtractable({deleted: base} as InputFile)).to.eql(true);
@@ -272,6 +272,151 @@ describe("deleted files", () => {
         expect(deletedFileNote({...base, status: "overwritten", overwrittenBy: ["A.BAS", "B.CMD"]}))
             .to.eql("deleted, overwritten by A.BAS, B.CMD");
         expect(deletedFileNote({...base, status: "recoverable", sizeUnknown: true}))
-            .to.eql("deleted, recoverable, size unknown (partial write)");
+            .to.eql("deleted, probably recoverable, size unknown (partial write)");
+    });
+
+    /**
+     * Make a CMD program of load blocks of 200 bytes each, then a transfer address.
+     */
+    function makeCmd(size: number): Uint8Array {
+        const data = makeContents(size, 5).map(b => 1 + (b % 250));
+        const bytes: number[] = [];
+        for (let start = 0; start < size; start += 200) {
+            const block = data.subarray(start, start + 200);
+            const address = 0x5000 + start;
+            bytes.push(0x01, block.length + 2, address & 0xFF, address >> 8, ... block);
+        }
+        bytes.push(0x02, 0x02, 0x00, 0x50);
+        return new Uint8Array(bytes);
+    }
+
+    /**
+     * Make an image where P.DAT (two granules) was killed and then partly overwritten by a new file that took
+     * the first granule of a killed decoy and the first granule of P.
+     */
+    async function makePartlyOverwrittenImage(): Promise<string> {
+        const image = makeImage();
+        await addFile(image, "Q.DAT", makeContents(1000, 1));
+        await addFile(image, "P.DAT", makeContents(2000, 2));
+        await runDisk(image, "kill", "Q.DAT");
+        await runDisk(image, "kill", "P.DAT");
+        await addFile(image, "N.DAT", makeContents(2000, 3));
+        return image;
+    }
+
+    it("extracts a partly overwritten file with --include-partial, zero-filling the overwritten sectors", async () => {
+        const image = await makePartlyOverwrittenImage();
+        const allFiles = loadInputFile(image, false, false, undefined, true).inFiles;
+        const partial = allFiles.find(f => f.deleted?.status === "partlyOverwritten");
+        expect(partial?.filename).to.eql("P.DAT");
+        expect(partial?.deleted?.extractable).to.eql(false);
+        expect(partial?.damage?.toString()).to.eql("6 overwritten sectors");
+        expect(partial?.binary.length).to.eql(2000);
+
+        // Without the flag, it's skipped.
+        const plainDir = pathOf("plain");
+        const plainLines = captureLines(() => {
+            extractInputFiles(allFiles, image, plainDir, ["P.DAT"], false, false, false, true, undefined,
+                {deleted: true, markDeleted: false});
+        });
+        expect(plainLines.some(line => line.startsWith("Skipped P.DAT: deleted, partly overwritten by N.DAT"))).to.eql(true);
+        expect(fs.existsSync(plainDir) ? fs.readdirSync(plainDir) : []).to.eql([]);
+
+        // With it, it's written with zeros, and marked as damaged.
+        const partialDir = pathOf("partial");
+        const lines = captureLines(() => {
+            extractInputFiles(allFiles, image, partialDir, ["P.DAT"], false, true, false, true, undefined,
+                {deleted: true, markDeleted: false, includePartial: true});
+        });
+        expect(lines.some(line => line.includes("damaged: 6 overwritten sectors"))).to.eql(true);
+        expect(fs.readdirSync(partialDir)).to.eql(["P.DAT [DAMAGED]"]);
+        const written = fs.readFileSync(path.join(partialDir, "P.DAT [DAMAGED]"));
+        const original = makeContents(2000, 2);
+        expect(Array.from(written.subarray(0, 1536)).every(byte => byte === 0)).to.eql(true);
+        expect(Array.from(written.subarray(1536))).to.eql(Array.from(original.subarray(1536)));
+    });
+
+    it("never writes a wholly overwritten file, even with --include-partial", async () => {
+        const image = makeImage();
+        await addFile(image, "Q.DAT", makeContents(1000, 1));
+        await addFile(image, "P.DAT", makeContents(1000, 2));
+        await runDisk(image, "kill", "Q.DAT");
+        await runDisk(image, "kill", "P.DAT");
+        await addFile(image, "N.DAT", makeContents(2000, 3));
+        const allFiles = loadInputFile(image, false, false, undefined, true).inFiles;
+        expect(allFiles.find(f => f.filename === "P.DAT")?.deleted?.status).to.eql("overwritten");
+        const outDir = pathOf("none");
+        const lines = captureLines(() => {
+            extractInputFiles(allFiles, image, outDir, ["P.DAT"], false, false, false, true, undefined,
+                {deleted: true, markDeleted: false, includePartial: true});
+        });
+        expect(lines.some(line => line.startsWith("Skipped P.DAT: deleted, overwritten by N.DAT"))).to.eql(true);
+        expect(fs.readdirSync(outDir)).to.eql([]);
+    });
+
+    it("includes a partly overwritten file's contents in JSON only with --include-partial", async () => {
+        const image = await makePartlyOverwrittenImage();
+        const options = {lowercase: false, markDamaged: true, patterns: ["P.DAT"], deleted: true, markDeleted: false};
+        const without = filesInfileJson(image, false, false, {...options, includePartial: false}, undefined, true);
+        expect(without.files[0].contents).to.be.undefined;
+        const withPartial = filesInfileJson(image, false, false, {...options, includePartial: true}, undefined, true);
+        expect(withPartial.files[0].contents).to.be.a("string");
+        expect(withPartial.files[0].outputName).to.eql("P.DAT [DAMAGED]");
+        expect(withPartial.files[0].damage?.overwrittenSectors?.length).to.eql(6);
+        expect(withPartial.files[0].deleted?.extractable).to.eql(false);
+    });
+
+    it("rejects --include-partial without --deleted", () => {
+        expect(() => makeExtractDeletedOptions(false, false, true)).to.throw("--include-partial only makes sense with --deleted");
+        expect(() => makeExtractDeletedOptions(false, true, false)).to.throw("--mark-deleted only makes sense with --deleted");
+        expect(makeExtractDeletedOptions(true, false, true)).to.eql({deleted: true, markDeleted: false, includePartial: true});
+    });
+
+    it("says what a killed CMD file's check found, in the note and the JSON", async () => {
+        const image = makeImage();
+        await addFile(image, "PROG.CMD", makeCmd(1500));
+        await addFile(image, "DATA.DAT", makeContents(500, 1));
+        await runDisk(image, "kill", "PROG.CMD");
+        await runDisk(image, "kill", "DATA.DAT");
+        const allFiles = loadInputFile(image, false, false, undefined, true).inFiles;
+        const prog = allFiles.find(f => f.filename === "PROG.CMD");
+        const data = allFiles.find(f => f.filename === "DATA.DAT");
+        expect(prog?.deleted?.evidence).to.eql("content");
+        expect(prog?.deleted?.contentNote).to.eql("CMD checked");
+        expect(prog?.deleted?.extractable).to.eql(true);
+        expect(deletedFileNote(prog?.deleted as DeletedFileInfo)).to.eql("deleted, recoverable (CMD checked)");
+        expect(data?.deleted?.evidence).to.eql("allocation");
+        expect(data?.deleted?.contentNote).to.be.undefined;
+
+        const progJson = fileToJson(prog as InputFile, undefined);
+        expect(progJson.deleted?.evidence).to.eql("content");
+        expect(progJson.deleted?.contentNote).to.eql("CMD checked");
+        const dataJson = fileToJson(data as InputFile, undefined);
+        expect(dataJson.deleted?.evidence).to.eql("allocation");
+        expect("contentNote" in (dataJson.deleted ?? {})).to.eql(false);
+    });
+
+    it("describes a deleted file that its content shows is overwritten", () => {
+        const base: DeletedFileInfo = {
+            kind: "killed", status: "partlyOverwritten", attributesUnknown: false, overwrittenBy: [], conflictsWith: [],
+            lockedOut: false, sizeUnknown: false, extractable: false, evidence: "content",
+            contentNote: "sector 7 holds FORMAT's fill",
+            directorySlot: {hitIndex: 3, sector: undefined as never, offset: 0},
+        };
+        expect(deletedFileNote(base)).to.eql("deleted, partly overwritten: sector 7 holds FORMAT's fill");
+        expect(deletedFileNote({...base, overwrittenBy: ["A.BAS"]}))
+            .to.eql("deleted, partly overwritten by A.BAS; sector 7 holds FORMAT's fill");
+        expect(deletedFileNote({...base, status: "recoverable", extractable: true, contentNote: "BASIC checked"}))
+            .to.eql("deleted, recoverable (BASIC checked)");
+        expect(deletedFileNote({...base, status: "recoverable", evidence: "allocation", contentNote: undefined}))
+            .to.eql("deleted, probably recoverable");
+    });
+
+    it("leaves overwrittenSectors out of a live file's damage JSON", () => {
+        const damage = new FileDamage();
+        damage.missingSectors.push(SectorPosition.make(1, 0, 2));
+        expect("overwrittenSectors" in damageToJson(damage)).to.eql(false);
+        damage.overwrittenSectors.push(SectorPosition.make(1, 0, 3));
+        expect(damageToJson(damage).overwrittenSectors?.length).to.eql(1);
     });
 });

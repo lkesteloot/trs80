@@ -8,7 +8,7 @@ import {BasicLevel, basicLevelFromString, Config, getDefaultRamSize, ModelType, 
 import {dir} from "./dir.js";
 import {info} from "./info.js";
 import {convert} from "./convert.js";
-import {extract, extractJson} from "./extract.js";
+import {extract, extractJson, makeExtractDeletedOptions} from "./extract.js";
 import {sectors, sectorsJson} from "./sectors.js";
 import {hexdump} from "./hexdump.js";
 import {asm} from "./asm.js";
@@ -242,6 +242,8 @@ async function main(): Promise<void> {
         .option("--mark-damaged", "add \"[DAMAGED]\" to the name of files with unreadable sectors or other damage")
         .option("--deleted", "extract deleted files whose data is still there, instead of the live files")
         .option("--mark-deleted", "add \"[DELETED]\" to the names of deleted files")
+        .option("--include-partial", "also extract deleted files that are partly overwritten or that share space " +
+            "with another deleted file, with the overwritten sectors as zeros")
         .option("--lowercase", "write the files with lowercase names")
         .option("--cpm-format [name]", "read a CP/M floppy with this layout, whatever it would be detected as " +
             "(give it alone to list the names)")
@@ -249,10 +251,8 @@ async function main(): Promise<void> {
         .action((infile, names, options) => {
             const expandedInfile = expandInputPattern(infile);
             const cpmFormat = parseCpmFormatOption(options.cpmFormat);
-            const deletedOptions = {deleted: options.deleted ?? false, markDeleted: options.markDeleted ?? false};
-            if (deletedOptions.markDeleted && !deletedOptions.deleted) {
-                throw new ToolError("--mark-deleted only makes sense with --deleted");
-            }
+            const deletedOptions = makeExtractDeletedOptions(options.deleted ?? false, options.markDeleted ?? false,
+                options.includePartial ?? false);
             if (options.json) {
                 if (options.outDir !== undefined) {
                     throw new ToolError("Leave out --out-dir with --json, which prints to standard output");

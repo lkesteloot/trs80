@@ -1526,7 +1526,8 @@ TOOLS["dir"] = {
             cpmFormat: {type: "string", description: CPM_FORMAT_DESCRIPTION},
             deleted: {type: "boolean",
                 description: "Also list deleted files, each with a \"deleted\" field saying whether its data " +
-                    "is still there and whether extract --deleted would write it (extractable), and a " +
+                    "is still there and whether extract --deleted would write it (extractable), whether that " +
+                    "rests on the file's contents or on allocation alone (evidence), and a " +
                     "\"deletedFiles\" field on each image saying whether its deleted files can be listed; " +
                     "defaults to false"},
         },

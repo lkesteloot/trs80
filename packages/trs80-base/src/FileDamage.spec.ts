@@ -48,4 +48,17 @@ describe("FileDamage", () => {
         expect(onlyDirectory.isDamaged()).to.be.true;
         expect(onlyDirectory.toString()).to.equal("directory entries form a loop");
     });
+
+    it("counts overwritten sectors as damage, but not as problems reading", () => {
+        const damage = new FileDamage();
+        damage.overwrittenSectors.push(... makePositions(1));
+        expect(damage.isDamaged()).to.be.true;
+        expect(damage.hasReadProblems()).to.be.false;
+        expect(damage.toString()).to.equal("1 overwritten sector");
+
+        damage.overwrittenSectors.push(... makePositions(2));
+        damage.missingSectors.push(... makePositions(1));
+        expect(damage.hasReadProblems()).to.be.true;
+        expect(damage.toString()).to.equal("1 missing sector, 3 overwritten sectors");
+    });
 });

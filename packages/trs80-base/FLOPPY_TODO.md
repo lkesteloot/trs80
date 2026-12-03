@@ -861,9 +861,17 @@ which Big Five's check needs (see "Big Five's Read Track check" in `FLOPPY_FORMA
 partitions, judging each by allocation only (`Trsdos.getDeletedDirSlots()` and `findTrsdosDeletedFiles()`).
 What's left (GitHub issue #63):
 
-- [ ] **Content checks** that make the verdict stronger: a CMD file's load blocks, a tokenized BASIC
-      program's line links, text, and the fill that FORMAT and ERASE write.
-- [ ] **`--include-partial`**, to extract files that are partly overwritten or doubtful.
+- [x] **Content checks** that make the verdict stronger: a CMD file's load blocks, a tokenized BASIC
+      program's line links, text, and the fill that FORMAT and ERASE write (`DeletedFileContent.ts`).
+- [x] **`--include-partial`**, to extract files that are partly overwritten or that share space with another
+      deleted file, with the overwritten sectors as zeros.
+- [ ] **More content checks.** ASM (EDTASM and M-ZAL source), DOC (WordStar and Scripsit), SRC, and
+      Model 4 BASIC files that don't start with FFh have structures of their own, and are left unchecked now.
+      The BASIC check could read the Model 4 token forms, so that it doesn't have to fall back on the first 00.
+      The false-failure rates on live files are in FLOPPY_FORMATS.md ("What the content checks look at"):
+      CMD 0.9%, BASIC 1.7%, text 1.7%, and others 0.16%, mostly files that are odd themselves.
+- [ ] **Content checks for CP/M** (its deleted entries need a decoder first). `checkDeletedFileContent()`
+      doesn't depend on TRSDOS, so it can take CP/M files' sectors as they are.
 - [ ] **`disk IMAGE unkill`.**
 - [ ] **CP/M.** Its deleted entries (user 0E5h) still hold the extent allocation.
 - [ ] **Model II** TRSDOS, which isn't scanned.

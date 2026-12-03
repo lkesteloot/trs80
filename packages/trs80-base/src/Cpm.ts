@@ -11,7 +11,7 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import {type FloppyDisk, FloppyDiskGeometry, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
-import {bytesToText, type DosBanner, findDosBanner, makeSkewTable} from "./DiskUtils.js";
+import {bytesToText, type DosBanner, findDosBanner, isTextByte, makeSkewTable} from "./DiskUtils.js";
 
 // Size of a directory entry.
 const DIR_ENTRY_SIZE = 32;
@@ -269,15 +269,6 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
  */
 function decodeFilenameField(bytes: Uint8Array): string {
     return String.fromCharCode(... Array.from(bytes, b => b & 0x7F)).trimEnd();
-}
-
-/**
- * Whether a byte (ignoring bit 7, which WordStar sets on many characters) is a text
- * character: printable ASCII, tab, line feed, form feed, or carriage return.
- */
-function isTextByte(byte: number): boolean {
-    const ch = byte & 0x7F;
-    return (ch >= 0x20 && ch <= 0x7E) || ch === 0x09 || ch === 0x0A || ch === 0x0C || ch === 0x0D;
 }
 
 /**

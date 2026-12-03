@@ -305,10 +305,17 @@
                         LABELS.BAS</code>, and so on). This works on TRSDOS, LDOS, LS-DOS, DOSPLUS, and NEWDOS/80
                         disks. Some DOSes (TRSDOS 2.3 among them) wipe the directory entry of a deleted file, so
                         there is nothing to list, and so do some utilities that kill files on any DOS, so an empty list
-                        doesn’t prove which DOS did it. The verdict comes from the disk’s allocation alone. With
+                        doesn’t prove which DOS did it. The verdict comes from the disk’s allocation and, for CMD
+                        programs, tokenized BASIC programs, and text files, from their contents: a file whose
+                        structure checks out is <code>recoverable (CMD checked)</code>, one with sectors of a
+                        format’s fill, or whose structure breaks, is <code>partly overwritten</code>, and
+                        two deleted files that claim the same space are told apart by which one’s contents hold
+                        together. Other files can only be <code>probably recoverable</code>. With
                         <code>--json</code>, each deleted file says whether <code>extract --deleted</code> would
-                        write it (<code>extractable</code>), and each disk says whether its deleted files can be
-                        listed (<code>deletedFiles</code>).</td>
+                        write it (<code>extractable</code>), whether its verdict rests on its
+                        <code>content</code> or on <code>allocation</code> alone (<code>evidence</code>), and
+                        each disk says whether its deleted files can be listed
+                        (<code>deletedFiles</code>).</td>
                 </tr>
                 <tr>
                     <td><code>--json</code></td>
@@ -586,6 +593,13 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                     <td><code>--mark-deleted</code></td>
                     <td>With <code>--deleted</code>, add <code>[DELETED]</code> to the names of all the deleted files,
                         as in <code>HELLO.BAS [DELETED]</code>.</td>
+                </tr>
+                <tr>
+                    <td><code>--include-partial</code></td>
+                    <td>With <code>--deleted</code>, also extract deleted files that are partly overwritten or that
+                        share space with another deleted file, with the overwritten sectors as zeros. The files
+                        count as damaged, so <code>--mark-damaged</code> marks them. Files that are wholly
+                        overwritten are never written.</td>
                 </tr>
                 <tr>
                     <td><code>--json</code></td>
