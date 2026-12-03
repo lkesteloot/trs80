@@ -74,9 +74,9 @@ export function dirJsonInfiles(inFilenames: string[], showSystemFiles: boolean, 
 function dirFile(inFilename: string, showSystemFiles: boolean, cpmWholeRecords: boolean,
                  cpmFormat: CpmVerifiedLayout | undefined, includeDeleted: boolean): void {
 
-    const {inFiles, deletedNote} = loadInputFile(inFilename, showSystemFiles, cpmWholeRecords, cpmFormat,
+    const {inFiles, deletedSummary} = loadInputFile(inFilename, showSystemFiles, cpmWholeRecords, cpmFormat,
         includeDeleted);
-    printDirListing(inFiles, includeDeleted ? {note: deletedNote} : undefined);
+    printDirListing(inFiles, includeDeleted ? {note: deletedSummary?.note} : undefined);
 }
 
 /**
@@ -129,15 +129,26 @@ export function dirListingLines(inFiles: InputFile[], deletedListing?: DeletedLi
  * The lines for a nonempty set of files.
  */
 function fileLines(inFiles: InputFile[]): string[] {
-    // Find max filename length.
-    const maxFilenameLength = Math.max(... inFiles.map(inFile => inFile.filename.length));
+    // A deleted file that shares its name with another file shows its slot, for "extract --deleted NAME@SLOT".
+    const nameCounts = new Map<string, number>();
+    for (const inFile of inFiles) {
+        const key = inFile.filename.toLowerCase();
+        nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+    }
+    const slotSuffixes = inFiles.map(inFile => inFile.deleted !== undefined &&
+        (nameCounts.get(inFile.filename.toLowerCase()) ?? 0) > 1 ? "@" + inFile.deleted.directorySlot.hitIndex : "");
 
-    return inFiles.map(inFile => {
+    // Find max filename length.
+    const maxFilenameLength = Math.max(... inFiles.map((inFile, i) => inFile.filename.length + slotSuffixes[i].length));
+
+    return inFiles.map((inFile, i) => {
         const filename = inFile.filename;
+        const slotSuffix = slotSuffixes[i];
         const size = inFile.binary.length;
         const parts = [
             // Pad separately, since the color codes would throw off padEnd().
-            colorFilename(filename, inFile.trs80File) + " ".repeat(maxFilenameLength - filename.length),
+            colorFilename(filename, inFile.trs80File) + slotSuffix +
+                " ".repeat(maxFilenameLength - filename.length - slotSuffix.length),
             colorSize(size.toLocaleString().padStart(8), size) + " ",
             ... inFile.getDirExtras(),
         ];

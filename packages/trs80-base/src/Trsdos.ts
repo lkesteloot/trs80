@@ -3263,7 +3263,22 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             }
             const byte0 = bytes[0];
             // Bit 7 set is an extended entry (or a MultiDOS primary, which we can't tell; see FLOPPY_TODO.md).
-            if ((byte0 & 0x80) !== 0) {
+            // TRSDOS 1.3 has no extended entries and doesn't use bit 7, so a killed entry there may have it.
+            let bit7MarksExtended: boolean;
+            switch (this.version) {
+                case TrsdosVersion.V1_3:
+                    bit7MarksExtended = false;
+                    break;
+
+                case TrsdosVersion.V2_3:
+                case TrsdosVersion.V2_7:
+                    bit7MarksExtended = true;
+                    break;
+
+                default:
+                    assertNever(this.version);
+            }
+            if (bit7MarksExtended && (byte0 & 0x80) !== 0) {
                 continue;
             }
             const hitIsZero = hit !== undefined && hit[hitIndex] === 0;
@@ -3314,6 +3329,19 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     private decodeDeletedEntry(bytes: Uint8Array, bitsToSet: number): TrsdosDirEntry | undefined {
         const copy = new Uint8Array(bytes);
         copy[0] |= bitsToSet;
+        switch (this.version) {
+            case TrsdosVersion.V1_3:
+                // Bit 7 means nothing here, and the decoder would read it as an extended entry.
+                copy[0] &= 0x7F;
+                break;
+
+            case TrsdosVersion.V2_3:
+            case TrsdosVersion.V2_7:
+                break;
+
+            default:
+                assertNever(this.version);
+        }
         const dirEntry = decodeDirEntry(copy, this.geometry, this.version, undefined, this.hasTimeStamps);
         if (dirEntry === undefined || typeof dirEntry === "string") {
             return undefined;

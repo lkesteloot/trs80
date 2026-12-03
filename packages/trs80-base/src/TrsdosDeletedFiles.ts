@@ -15,8 +15,7 @@ export enum DeletedFileStatus {
     RECOVERABLE,
 
     /**
-     * No granule is overwritten or shared, but some are marked used in the GAT with no owner, or
-     * locked out.
+     * No granule is overwritten or shared, but some are marked used in the GAT with no owner.
      */
     DOUBTFUL,
 
@@ -26,12 +25,12 @@ export enum DeletedFileStatus {
     CONFLICT,
 
     /**
-     * Some granules now belong to live files.
+     * Some granules now belong to live files or are locked out.
      */
     PARTLY_OVERWRITTEN,
 
     /**
-     * All the granules now belong to live files.
+     * Every granule now belongs to a live file or is locked out.
      */
     OVERWRITTEN,
 }
@@ -130,6 +129,47 @@ export interface TrsdosDeletedFile {
      * The primary entries of the other deleted files that claim the same granules.
      */
     conflictsWith: TrsdosDirEntry[];
+
+    /**
+     * Whether any of the file's granules (with no live owner) is locked out. Those count as overwritten,
+     * since the DOS won't hand them out and an unkill program may refuse to restore onto them, but they name
+     * no file in overwrittenBy.
+     */
+    lockedOut: boolean;
+
+    /**
+     * Whether the entry records extents but a size of 0, as an LDOS COPY leaves when it runs out of space, so
+     * that the file's end is unknown. It doesn't change the status.
+     */
+    sizeUnknown: boolean;
+}
+
+/**
+ * Whether "extract --deleted" takes a deleted file by default: whole, with no holes and a known end.
+ * DOUBTFUL counts, because a GAT bit set with no owner writes nothing into the granule, and every known
+ * cause of that state leaves the data alone.
+ *
+ * @param file the deleted file.
+ * @param damaged whether reading the file reported damage (unreadable sectors or directory problems).
+ */
+export function isDeletedFileExtractable(file: TrsdosDeletedFile, damaged: boolean): boolean {
+    if (damaged || file.sizeUnknown) {
+        return false;
+    }
+
+    switch (file.status) {
+        case DeletedFileStatus.RECOVERABLE:
+        case DeletedFileStatus.DOUBTFUL:
+            return true;
+
+        case DeletedFileStatus.CONFLICT:
+        case DeletedFileStatus.PARTLY_OVERWRITTEN:
+        case DeletedFileStatus.OVERWRITTEN:
+            return false;
+
+        default:
+            assertNever(file.status);
+    }
 }
 
 /**
@@ -175,6 +215,7 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
         let overwrittenCount = 0;
         let conflictCount = 0;
         let doubtfulCount = 0;
+        let lockedOut = false;
 
         for (const index of indexes) {
             const granule = map.granules[index];
@@ -186,6 +227,10 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
                         overwrittenBy.push(owner);
                     }
                 }
+            } else if (granule.lockedOut) {
+                // Counts as overwritten, but names no file.
+                overwrittenCount++;
+                lockedOut = true;
             } else if (otherDeleted.length > 0) {
                 conflictCount++;
                 for (const other of otherDeleted) {
@@ -193,7 +238,7 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
                         conflictsWith.push(other);
                     }
                 }
-            } else if (granule.gatUsed || granule.lockedOut) {
+            } else if (granule.gatUsed) {
                 doubtfulCount++;
             }
         }
@@ -219,6 +264,8 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
             status,
             overwrittenBy,
             conflictsWith,
+            lockedOut,
+            sizeUnknown: slot.dirEntry.getSize() === 0 && slot.dirEntry.extents.length > 0,
         });
     }
 
@@ -227,7 +274,7 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
         const ruleSet = identifyTrsdosRuleSet(trsdos).ruleSet;
         const killZeroesEntry = ruleSet !== undefined && trsdosKillZeroesEntry(ruleSet);
         if (killZeroesEntry) {
-            note = `${trsdos.nameAndVersion} zeroes the directory entries of killed files, so none can be listed`;
+            note = `${trsdos.nameAndVersion}'s KILL zeroes the directory entries of killed files, so none can be listed`;
         }
     }
 

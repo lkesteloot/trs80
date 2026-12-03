@@ -9,7 +9,7 @@ import {
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, deletedFileStatusToJsonName,
-    findTrsdosDeletedFiles, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
+    findTrsdosDeletedFiles, isDeletedFileExtractable, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
     TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
 import {decodeWithCpmFormat} from "trs80-disk";
@@ -37,6 +37,12 @@ export interface DeletedFileInfo {
     overwrittenBy: string[];
     /** The names of other deleted files that claim the same data. */
     conflictsWith: string[];
+    /** Whether some of the file's granules are locked out, which counts against it (see TrsdosDeletedFile). */
+    lockedOut: boolean;
+    /** Whether the entry records extents but a size of 0, so that the file's end is unknown. */
+    sizeUnknown: boolean;
+    /** Whether "extract --deleted" writes the file (see DeletedFileJson). */
+    extractable: boolean;
     /** Where the file's primary directory entry is. */
     directorySlot: {
         /** The entry's number in the directory. */
@@ -60,7 +66,7 @@ export function deletedFileNote(deleted: DeletedFileInfo): string {
             break;
 
         case "doubtful":
-            status = "probably recoverable (GAT marks some of it used)";
+            status = "probably recoverable (GAT marks it used, no file owns it)";
             break;
 
         case "conflict":
@@ -68,11 +74,11 @@ export function deletedFileNote(deleted: DeletedFileInfo): string {
             break;
 
         case "partlyOverwritten":
-            status = "partly overwritten by " + deleted.overwrittenBy.join(", ");
+            status = "partly overwritten" + overwrittenByText(deleted);
             break;
 
         case "overwritten":
-            status = "overwritten by " + deleted.overwrittenBy.join(", ");
+            status = "overwritten" + overwrittenByText(deleted);
             break;
 
         default:
@@ -93,7 +99,51 @@ export function deletedFileNote(deleted: DeletedFileInfo): string {
             assertNever(deleted.kind);
     }
 
-    return prefix + status;
+    const sizeNote = deleted.sizeUnknown ? ", size unknown (partial write)" : "";
+    return prefix + status + sizeNote;
+}
+
+/**
+ * Why "extract" skips a deleted file: its note, plus ", damaged" when damage is the only reason (the note
+ * already says every other reason).
+ *
+ * @param deleted the deleted file.
+ * @param damaged whether reading the file reported damage.
+ */
+export function deletedFileSkipReason(deleted: DeletedFileInfo, damaged: boolean): string {
+    let onlyDamageStopsIt: boolean;
+    switch (deleted.status) {
+        case "recoverable":
+        case "doubtful":
+            onlyDamageStopsIt = damaged && !deleted.sizeUnknown;
+            break;
+
+        case "conflict":
+        case "partlyOverwritten":
+        case "overwritten":
+            onlyDamageStopsIt = false;
+            break;
+
+        default:
+            assertNever(deleted.status);
+    }
+
+    return deletedFileNote(deleted) + (onlyDamageStopsIt ? ", damaged" : "");
+}
+
+/**
+ * What follows "overwritten" in a deleted file's note: " by A.BAS, B.CMD", with "locked-out granules" as the last
+ * item if some of its granules are locked out (and as the only thing, after a colon, if no live file holds any).
+ */
+function overwrittenByText(deleted: DeletedFileInfo): string {
+    const names = deleted.overwrittenBy;
+    if (!deleted.lockedOut) {
+        return " by " + names.join(", ");
+    }
+    if (names.length === 0) {
+        return ": locked-out granules";
+    }
+    return " by " + (names.length === 1 ? names[0] + " and" : names.join(", ") + ", and") + " locked-out granules";
 }
 
 /**
@@ -129,10 +179,74 @@ export function deletedFileNeedsSuffix(inFile: InputFile, markDeleted: boolean,
 
 /**
  * Whether "extract" writes the file. Live files are always written, and a deleted file only if its
- * data looks intact.
+ * data looks whole (see DeletedFileInfo.extractable).
  */
 export function deletedFileIsExtractable(inFile: InputFile): boolean {
-    return inFile.deleted === undefined || inFile.deleted.status === "recoverable";
+    return inFile.deleted === undefined || inFile.deleted.extractable;
+}
+
+/**
+ * The deleted-file slot at the end of a name pattern, as in "HELLO.BAS@37".
+ */
+export interface DeletedFileSpec {
+    /** The name pattern, without the "@" and the slot. */
+    pattern: string;
+    /** The directory slot (hitIndex) that the file must be in, or undefined if the pattern didn't give one. */
+    slot: number | undefined;
+}
+
+/**
+ * Split a pattern given to "extract --deleted" into a name pattern and an optional directory slot. Only an "@"
+ * followed by one or more digits at the very end counts, since TRSDOS names can't contain "@".
+ */
+export function parseDeletedFileSpec(pattern: string): DeletedFileSpec {
+    const match = /^(.*)@(\d+)$/.exec(pattern);
+    if (match === null) {
+        return {pattern, slot: undefined};
+    }
+    return {pattern: match[1], slot: parseInt(match[2], 10)};
+}
+
+/**
+ * Choose among deleted files, for "extract --deleted". Each pattern may end in "@" and a directory slot, which
+ * restricts that pattern to the deleted files in that slot (see {@link parseDeletedFileSpec}). Otherwise this
+ * works as {@link selectInputFiles} does.
+ *
+ * @param deletedFiles the deleted files to choose from (not the live ones).
+ * @param patterns the patterns to match, or an empty array to choose every file.
+ * @param wildcardsMatchSystemFiles see {@link selectInputFiles}.
+ * @return the chosen files, each once and in their original order, and the first pattern (as the user spelled it,
+ * with its "@" and slot) that matched no file.
+ */
+export function selectDeletedInputFiles(deletedFiles: InputFile[], patterns: string[],
+                                        wildcardsMatchSystemFiles = true): PatternSelection<InputFile> {
+
+    if (patterns.length === 0) {
+        return selectInputFiles(deletedFiles, patterns, wildcardsMatchSystemFiles);
+    }
+
+    const chosen = new Set<InputFile>();
+    let unmatchedPattern: string | undefined = undefined;
+    let unmatchedOnlySystem = false;
+    for (const userPattern of patterns) {
+        const {pattern, slot} = parseDeletedFileSpec(userPattern);
+        const candidates = slot === undefined ? deletedFiles :
+            deletedFiles.filter(inFile => inFile.deleted?.directorySlot.hitIndex === slot);
+        const selection = selectInputFiles(candidates, [pattern], wildcardsMatchSystemFiles);
+        for (const inFile of selection.selected) {
+            chosen.add(inFile);
+        }
+        if (selection.unmatchedPattern !== undefined && unmatchedPattern === undefined) {
+            unmatchedPattern = userPattern;
+            unmatchedOnlySystem = selection.unmatchedOnlySystem;
+        }
+    }
+
+    return {
+        selected: deletedFiles.filter(inFile => chosen.has(inFile)),
+        unmatchedPattern,
+        unmatchedOnlySystem,
+    };
 }
 
 /**
@@ -347,7 +461,7 @@ export function trsdosDirEntryJsonDate(dirEntry: TrsdosDirEntry): string | undef
 /**
  * What the tool reports about a deleted file of a TRSDOS-family disk.
  */
-function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile): DeletedFileInfo {
+function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile, damaged: boolean): DeletedFileInfo {
     let kind: DeletedFileInfo["kind"];
     switch (deletedFile.kind) {
         case TrsdosDeletedKind.KILLED:
@@ -369,6 +483,9 @@ function trsdosDeletedFileInfo(trsdos: Trsdos, deletedFile: TrsdosDeletedFile): 
         attributesUnknown: deletedFile.attributesUnknown,
         overwrittenBy: deletedFile.overwrittenBy.map(dirEntry => dirEntry.getFilename(".")),
         conflictsWith: deletedFile.conflictsWith.map(dirEntry => dirEntry.getFilename(".")),
+        lockedOut: deletedFile.lockedOut,
+        sizeUnknown: deletedFile.sizeUnknown,
+        extractable: isDeletedFileExtractable(deletedFile, damaged),
         directorySlot: {hitIndex: deletedFile.hitIndex, sector: location.sectorPosition, offset: location.offset},
     };
 }
@@ -404,7 +521,7 @@ export class TrsdosInputFile extends InputFile {
         this.dirEntry = dirEntry;
         this.directory = directory;
         if (deletedFile !== undefined) {
-            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile);
+            this.deleted = trsdosDeletedFileInfo(trsdos, deletedFile, this.damage !== undefined);
         }
     }
 
@@ -944,14 +1061,14 @@ function trsdosDeletedInputFiles(trsdos: Trsdos, includeSystemFiles: boolean, di
  * that the DOS runs.
  * @param includeDeleted whether to list deleted files after the live ones. Only TRSDOS-family file systems
  * can; the note says so for the others.
- * @return the files, and the note (undefined unless includeDeleted).
+ * @return the files, and the summary of the deleted files (undefined unless includeDeleted).
  */
 export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean,
                                          basicChoice?: BasicChoice, includeDeleted = false):
-    { inFiles: InputFile[], deletedNote: string | undefined } {
+    { inFiles: InputFile[], deletedSummary: DeletedSummary | undefined } {
 
     const inFiles: InputFile[] = [];
-    let deletedNote: string | undefined = undefined;
+    let deletedSummary: DeletedSummary | undefined = undefined;
 
     if (fileSystem instanceof Trsdos) {
         for (const dirEntry of fileSystem.getDirEntries(includeSystemFiles)) {
@@ -960,7 +1077,7 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
         if (includeDeleted) {
             const deleted = trsdosDeletedInputFiles(fileSystem, includeSystemFiles, "", basicChoice);
             inFiles.push(...deleted.inFiles);
-            deletedNote = deleted.note;
+            deletedSummary = {supported: true, note: deleted.note};
         }
     } else if (fileSystem instanceof Cpm) {
         const cpmFiles = fileSystem.getDirEntries(includeSystemFiles);
@@ -993,10 +1110,13 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
     }
 
     if (includeDeleted && !(fileSystem instanceof Trsdos)) {
-        deletedNote = "Listing deleted files isn't supported for " + fileSystem.nameAndVersion;
+        deletedSummary = {
+            supported: false,
+            note: "Listing deleted files isn't supported for " + fileSystem.nameAndVersion,
+        };
     }
 
-    return {inFiles, deletedNote};
+    return {inFiles, deletedSummary};
 }
 
 /**
@@ -1026,9 +1146,22 @@ export interface LoadedInput {
     // The name and version of the floppy's operating system (the first partition's, for a hard
     // disk), or undefined if the input wasn't a floppy or hard disk.
     os: string | undefined;
-    // Only when deleted files were asked for: why there are none, or what couldn't be listed (for a hard disk,
-    // each partition's note starts with its directory name). Undefined if there's nothing to say.
-    deletedNote: string | undefined;
+    // Only when deleted files were asked for, and the input is a container: whether its deleted files can be
+    // listed, and a note about them (see DeletedSummary). Undefined otherwise.
+    deletedSummary: DeletedSummary | undefined;
+}
+
+/**
+ * What loading says about the deleted files of one input, when they were asked for.
+ */
+export interface DeletedSummary {
+    /** False for file systems whose deleted files can't be listed (everything but the TRSDOS family). */
+    supported: boolean;
+    /**
+     * Why none are listed, or why they can't be, or undefined if there's nothing to say. For a hard disk, each
+     * partition's note starts with its directory name.
+     */
+    note: string | undefined;
 }
 
 /**
@@ -1057,9 +1190,9 @@ export function decodeNamedCpmFormat(floppy: FloppyDisk, cpmFormat: CpmVerifiedL
  * @param cpmFormat the CP/M layout that the user named (--cpm-format), to read a floppy with whatever it
  * would be detected as, or undefined to detect it. Other input is unaffected.
  * @param includeDeleted whether to list the deleted files of floppies and hard disks after the live ones
- * (--deleted). Only TRSDOS-family file systems can; the note in the result says so for the others.
+ * (--deleted). Only TRSDOS-family file systems can; the summary in the result says so for the others.
  * @return the contained files, whether the input was a container (if it wasn't, the result is
- * the single input file), the operating system of a floppy or hard disk, and the note about deleted files.
+ * the single input file), the operating system of a floppy or hard disk, and the summary of the deleted files.
  * @throws ToolError if the file can't be read or decoded, or the image can't hold the named CP/M layout.
  */
 export function loadInputFile(inFilename: string, includeSystemFiles: boolean, cpmWholeRecords: boolean,
@@ -1067,7 +1200,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
     const inFiles: InputFile[] = [];
     let isContainer = true;
     let os: string | undefined = undefined;
-    let deletedNote: string | undefined = undefined;
+    let deletedSummary: DeletedSummary | undefined = undefined;
 
     let buffer;
     try {
@@ -1113,7 +1246,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
 
             const floppy = floppyInputFilesWithNote(fileSystem, includeSystemFiles, undefined, includeDeleted);
             inFiles.push(...floppy.inFiles);
-            deletedNote = floppy.deletedNote;
+            deletedSummary = floppy.deletedSummary;
         } else if (isHardDisk(trs80File)) {
             const partitions = findHardDiskPartitions(trs80File);
             if (partitions.length === 0) {
@@ -1136,8 +1269,11 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
                     }
                 }
             }
-            if (deletedNotes.length > 0) {
-                deletedNote = deletedNotes.join("; ");
+            if (includeDeleted) {
+                deletedSummary = {
+                    supported: true,
+                    note: deletedNotes.length > 0 ? deletedNotes.join("; ") : undefined,
+                };
             }
         } else if (trs80File.className === "Cassette") {
             // Expand .CAS file.
@@ -1153,7 +1289,12 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
         }
     }
 
-    return { inFiles, isContainer, os, deletedNote };
+    if (includeDeleted && isContainer && deletedSummary === undefined) {
+        // A cassette or WAV file has no deleted files.
+        deletedSummary = {supported: false, note: undefined};
+    }
+
+    return { inFiles, isContainer, os, deletedSummary };
 }
 
 /**

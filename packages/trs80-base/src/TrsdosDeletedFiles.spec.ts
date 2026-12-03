@@ -2,7 +2,8 @@ import {describe, expect, it} from "vitest";
 import {type FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {decodeTrsdos, type Trsdos, TrsdosDeletedKind} from "./Trsdos.js";
-import {DeletedFileStatus, findTrsdosDeletedFiles, type TrsdosDeletedFile} from "./TrsdosDeletedFiles.js";
+import {DeletedFileStatus, findTrsdosDeletedFiles, isDeletedFileExtractable, type TrsdosDeletedFile} from "./TrsdosDeletedFiles.js";
+import {formatTrsdosDataDisk, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {parseTrsdosFilename} from "./TrsdosFilename.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile, type TestGranule, testUserSlotDec} from "./TrsdosTestDisk.js";
@@ -193,7 +194,7 @@ describe("findTrsdosDeletedFiles", () => {
         const killed = deleteFiles(trsdos, TrsdosRuleSet.TRSDOS_2, ["HELLO/BAS"]);
         const {files, note} = findTrsdosDeletedFiles(killed);
         expect(files).to.eql([]);
-        expect(note).to.contain("zeroes");
+        expect(note).to.eql(`${killed.nameAndVersion}'s KILL zeroes the directory entries of killed files, so none can be listed`);
     });
 
     it("says a file is overwritten, or partly overwritten, when live files hold its granules", () => {
@@ -323,5 +324,118 @@ describe("findTrsdosDeletedFiles", () => {
             bytes[testUserSlotDec(1)] = 0;
         });
         expect(findTrsdosDeletedFiles(redecode(withDup.overlay)).files).to.eql([]);
+    });
+
+    it("counts a locked-out granule as overwritten, with no file to blame", () => {
+        const {overlay, trsdos} = makeFixture([HELLO, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["WORLD/TXT"]);
+        // The lockout table has a byte for each cylinder: FFh locks it out, FCh doesn't. WORLD has a granule
+        // in each of lumps 12 and 14.
+        const lock = (lump12: number, lump14: number): void => {
+            patchSector(overlay, killed.getGatPosition(), bytes => {
+                bytes[0x60 + 12] = lump12;
+                bytes[0x60 + 14] = lump14;
+            });
+        };
+
+        lock(0xFC, 0xFC);
+        const clean = getDeleted(redecode(overlay), "WORLD/TXT");
+        expect(clean.lockedOut).to.eql(false);
+        expect(clean.status).to.eql(DeletedFileStatus.RECOVERABLE);
+
+        lock(0xFF, 0xFC);
+        const partly = getDeleted(redecode(overlay), "WORLD/TXT");
+        expect(partly.status).to.eql(DeletedFileStatus.PARTLY_OVERWRITTEN);
+        expect(partly.lockedOut).to.eql(true);
+        expect(partly.overwrittenBy).to.eql([]);
+
+        lock(0xFF, 0xFF);
+        const all = getDeleted(redecode(overlay), "WORLD/TXT");
+        expect(all.status).to.eql(DeletedFileStatus.OVERWRITTEN);
+        expect(all.lockedOut).to.eql(true);
+    });
+
+    it("flags a size of 0 with extents as unknown, without changing the status", () => {
+        const {overlay, trsdos} = makeFixture([HELLO, WORLD]);
+        const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["HELLO/BAS"]);
+        expect(getDeleted(killed, "HELLO/BAS").sizeUnknown).to.eql(false);
+
+        // The size is the EOF offset (byte 3) and the record count (bytes 20 and 21).
+        patchEntry(overlay, killed, testUserSlotDec(0), bytes => {
+            bytes[3] = 0;
+            bytes[19] = 0;
+            bytes[20] = 0;
+            bytes[21] = 0;
+        });
+        const result = getDeleted(redecode(overlay), "HELLO/BAS");
+        expect(result.dirEntry.getSize()).to.eql(0);
+        expect(result.sizeUnknown).to.eql(true);
+        expect(result.status).to.eql(DeletedFileStatus.RECOVERABLE);
+    });
+
+    it("takes a killed TRSDOS 1.3 entry whose bit 7 is set", () => {
+        const formatted = formatTrsdosDataDisk({dos: TrsdosFormatDos.TRSDOS_1_3, cylinders: 40, sides: 1});
+        if (typeof formatted === "string") {
+            throw new Error(formatted);
+        }
+        const overlay = new SectorOverlay(formatted);
+        const trsdos = decodeTrsdos(overlay);
+        if (trsdos === undefined) {
+            throw new Error("Didn't decode as TRSDOS");
+        }
+        const filename = parseTrsdosFilename("GONE/DAT");
+        if (typeof filename === "string") {
+            throw new Error(filename);
+        }
+        const withFile = withWriter(trsdos, TrsdosRuleSet.TRSDOS_1_3,
+            writer => writer.addFile(filename, new Uint8Array(500).fill(0x55)));
+        // A TRSDOS 1.3 KILL patched to clear only bit 4 leaves the entry as it was, and frees the HIT
+        // slot and the granules. Do the same by hand, leaving the GAT's bits set so that the file is doubtful.
+        const dec = withFile.getDirectory().slots.find(slot => slot.dirEntry.getFilename("/") === "GONE/DAT")?.hitIndex;
+        if (dec === undefined) {
+            throw new Error("No file");
+        }
+        patchEntry(overlay, withFile, dec, bytes => {
+            bytes[0] &= ~0x10;
+        });
+        patchSector(overlay, withFile.getHitPosition(), bytes => {
+            bytes[dec] = 0;
+        });
+        const killed = redecode(overlay);
+        const plain = findTrsdosDeletedFiles(killed).files;
+        expect(names(plain)).to.eql(["GONE/DAT"]);
+
+        const hitIndex = plain[0].hitIndex;
+        patchEntry(overlay, killed, hitIndex, bytes => {
+            bytes[0] |= 0x80;
+        });
+        const withBit7 = findTrsdosDeletedFiles(redecode(overlay)).files;
+        expect(names(withBit7)).to.eql(["GONE/DAT"]);
+        expect(withBit7[0].status).to.eql(DeletedFileStatus.DOUBTFUL);
+    });
+});
+
+describe("isDeletedFileExtractable", () => {
+    /**
+     * A deleted file with only the fields that matter here.
+     */
+    function fileWith(status: DeletedFileStatus, sizeUnknown: boolean): TrsdosDeletedFile {
+        return {status, sizeUnknown} as TrsdosDeletedFile;
+    }
+
+    it("takes recoverable and doubtful files that are whole, undamaged, and of known size", () => {
+        const expected = new Map<DeletedFileStatus, boolean>([
+            [DeletedFileStatus.RECOVERABLE, true],
+            [DeletedFileStatus.DOUBTFUL, true],
+            [DeletedFileStatus.CONFLICT, false],
+            [DeletedFileStatus.PARTLY_OVERWRITTEN, false],
+            [DeletedFileStatus.OVERWRITTEN, false],
+        ]);
+        for (const [status, extractable] of expected) {
+            expect(isDeletedFileExtractable(fileWith(status, false), false)).to.eql(extractable);
+            expect(isDeletedFileExtractable(fileWith(status, false), true)).to.eql(false);
+            expect(isDeletedFileExtractable(fileWith(status, true), false)).to.eql(false);
+            expect(isDeletedFileExtractable(fileWith(status, true), true)).to.eql(false);
+        }
     });
 });

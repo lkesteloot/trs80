@@ -304,7 +304,11 @@
                         still there (<code>deleted, recoverable</code>, <code>deleted, overwritten by
                         LABELS.BAS</code>, and so on). This works on TRSDOS, LDOS, LS-DOS, DOSPLUS, and NEWDOS/80
                         disks. Some DOSes (TRSDOS 2.3 among them) wipe the directory entry of a deleted file, so
-                        there is nothing to list. The verdict comes from the disk’s allocation alone.</td>
+                        there is nothing to list, and so do some utilities that kill files on any DOS, so an empty list
+                        doesn’t prove which DOS did it. The verdict comes from the disk’s allocation alone. With
+                        <code>--json</code>, each deleted file says whether <code>extract --deleted</code> would
+                        write it (<code>extractable</code>), and each disk says whether its deleted files can be
+                        listed (<code>deletedFiles</code>).</td>
                 </tr>
                 <tr>
                     <td><code>--json</code></td>
@@ -571,8 +575,11 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                     <td><code>--deleted</code></td>
                     <td>Extract deleted files instead of the live files (see
                         <a href="#dir"><code>dir --deleted</code></a>). Names and wildcards match only the deleted
-                        files. Only those whose data is still there are written; the others are reported as
-                        skipped. A deleted file’s name gets <code> [DELETED]</code> added if a live file on the
+                        files. Only those whose data is whole (recoverable, or marked used with no owner, and
+                        undamaged, with a known size) are written; the others are reported as skipped.
+                        Two deleted files can have the same name, so a name can end in <code>@</code> and a
+                        directory slot to pick one, as in <code>HELLO.BAS@37</code>. <code>dir --deleted</code>
+                        shows the slot after any deleted file whose name another file shares. A deleted file’s name gets <code> [DELETED]</code> added if a live file on the
                         disk has the same name.</td>
                 </tr>
                 <tr>

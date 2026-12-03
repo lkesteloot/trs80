@@ -6,7 +6,7 @@ import {LogLevel, MAIN_SINK} from "z80-logger";
 import {assertNever} from "z80-base";
 import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, type InputFile, liveFileNames, loadInputFile,
-    notContainerError, selectInputFiles,
+    notContainerError, selectDeletedInputFiles, selectInputFiles,
 } from "./InputFile.js";
 import {
     combineExitCodes, outputPathComponents, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode,
@@ -514,6 +514,16 @@ export interface DeletedFileJson {
     overwrittenBy: string[];
     /** The names of the other deleted files that claim the same data, with "." before the extension. */
     conflictsWith: string[];
+    /**
+     * Whether "extract --deleted" writes this file: its data is whole as far as can be told (recoverable or
+     * doubtful, not damaged, size known). TRSToolGui labels files RECOVERABLE by this.
+     */
+    extractable: boolean;
+    /**
+     * The entry records extents but a size of 0, as a copy that ran out of space leaves, so the file's end is
+     * unknown. Present only when true.
+     */
+    sizeUnknown?: true;
     /** Where the file's primary directory entry is. */
     directorySlot: {
         /** The entry's number in the directory (the DEC, or position in the index). */
@@ -625,12 +635,16 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
             attributesUnknown: deleted.attributesUnknown,
             overwrittenBy: deleted.overwrittenBy,
             conflictsWith: deleted.conflictsWith,
+            extractable: deleted.extractable,
             directorySlot: {
                 hitIndex: deleted.directorySlot.hitIndex,
                 sector: sectorPositionToJson(deleted.directorySlot.sector),
                 offset: deleted.directorySlot.offset,
             },
         };
+        if (deleted.sizeUnknown) {
+            json.deleted.sizeUnknown = true;
+        }
     }
 
     // "extract" doesn't write a deleted file whose data isn't known to be intact, so it has no contents.
@@ -728,12 +742,21 @@ export interface FilesInfileJson extends InfileJson {
      * WAV file), "dir" lists the input itself as the only file. Empty if the input had an error.
      */
     files: FileJson[];
+    /** Only with --deleted: whether this input's deleted files can be listed, and a note about them. */
+    deletedFiles?: DeletedFilesSummaryJson;
+}
+
+/**
+ * What "dir --json" and "extract --json" say about the deleted files of one input, with --deleted.
+ */
+export interface DeletedFilesSummaryJson {
+    /** False on file systems whose deleted files can't be listed yet (everything but the TRSDOS family). */
+    supported: boolean;
     /**
-     * Only with --deleted, and only when there's something to say about deleted files: why none are listed
-     * (such as a DOS that zeroes a killed file's directory entry), or that the file system can't list them.
-     * On a hard disk each partition's note starts with its directory name.
+     * Why none are listed, or why they can't be. Missing when there's nothing to say. On a hard disk each
+     * partition's note starts with its directory name.
      */
-    deletedNote?: string;
+    note?: string;
 }
 
 /**
@@ -755,7 +778,7 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
 
     const {result, warnings} = captureLogs((): Omit<FilesInfileJson, "warnings"> => {
         try {
-            const {inFiles, isContainer, os, deletedNote} = loadInputFile(inFilename, includeSystemFiles,
+            const {inFiles, isContainer, os, deletedSummary} = loadInputFile(inFilename, includeSystemFiles,
                 cpmWholeRecords, cpmFormat, includeDeleted);
             if (forExtract !== undefined && !isContainer) {
                 throw notContainerError(inFilename);
@@ -766,7 +789,9 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
             if (forExtract !== undefined) {
                 // With --deleted, names and wildcards match only deleted files.
                 const candidates = forExtract.deleted ? inFiles.filter(inFile => inFile.deleted !== undefined) : inFiles;
-                const { selected, unmatchedPattern } = selectInputFiles(candidates, forExtract.patterns);
+                const { selected, unmatchedPattern } = forExtract.deleted ?
+                    selectDeletedInputFiles(candidates, forExtract.patterns) :
+                    selectInputFiles(candidates, forExtract.patterns);
                 if (unmatchedPattern !== undefined) {
                     throw new ToolError("No file in \"" + inFilename + "\" matches \"" + unmatchedPattern + "\"",
                         ToolErrorKind.NOT_FOUND);
@@ -777,8 +802,9 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
             const files = chosenFiles.map(inFile => fileToJson(inFile, forExtract, liveNames));
             const infile: Omit<FilesInfileJson, "warnings"> = os === undefined ?
                 { infile: inFilename, files } : { infile: inFilename, os, files };
-            if (includeDeleted && deletedNote !== undefined) {
-                infile.deletedNote = deletedNote;
+            if (includeDeleted && deletedSummary !== undefined) {
+                infile.deletedFiles = deletedSummary.note === undefined ? {supported: deletedSummary.supported} :
+                    {supported: deletedSummary.supported, note: deletedSummary.note};
             }
             return infile;
         } catch (e) {

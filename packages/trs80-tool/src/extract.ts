@@ -2,8 +2,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { type CpmVerifiedLayout, type XenixTarExtent } from "trs80-base";
 import {
-    deletedFileIsExtractable, deletedFileNeedsSuffix, deletedFileNote, type InputFile, liveFileNames, loadInputFile,
-    notContainerError, selectInputFiles, XenixTarInputFile,
+    deletedFileIsExtractable, deletedFileNeedsSuffix, deletedFileSkipReason, type InputFile, liveFileNames, loadInputFile,
+    notContainerError, selectDeletedInputFiles, selectInputFiles, XenixTarInputFile,
 } from "./InputFile.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
 import {
@@ -209,13 +209,14 @@ export function extract(inFilename: string, outDirname: string, patterns: string
     // Check the destination before reading the input.
     checkOutputDirectory(outDirname);
 
-    const {inFiles, isContainer, deletedNote} = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords,
+    const {inFiles, isContainer, deletedSummary} = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords,
         cpmFormat, deletedOptions.deleted);
     if (!isContainer) {
         throw notContainerError(inFilename);
     }
     extractInputFiles(inFiles, inFilename, outDirname, patterns, ucsdPascalRawText, markDamaged, lowercase,
         true, printReportLine, deletedOptions);
+    const deletedNote = deletedSummary?.note;
     if (deletedOptions.deleted && deletedNote !== undefined && !inFiles.some(inFile => inFile.deleted !== undefined)) {
         console.log(deletedNote);
     }
@@ -263,7 +264,8 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
     const liveNames = liveFileNames(allFiles);
     const candidates = deletedOptions.deleted ? allFiles.filter(inFile => inFile.deleted !== undefined) : allFiles;
     const { selected: inFiles, unmatchedPattern, unmatchedOnlySystem } =
-        selectInputFiles(candidates, patterns, wildcardsMatchSystemFiles);
+        deletedOptions.deleted ? selectDeletedInputFiles(candidates, patterns, wildcardsMatchSystemFiles) :
+            selectInputFiles(candidates, patterns, wildcardsMatchSystemFiles);
     if (unmatchedPattern !== undefined) {
         // People used to give the output directory here.
         const isDirectory = fs.statSync(unmatchedPattern, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -281,7 +283,7 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
     const usedPaths = new Set<string>();
     for (const infile of inFiles) {
         if (infile.deleted !== undefined && !deletedFileIsExtractable(infile)) {
-            line("Skipped " + infile.filename + ": " + deletedFileNote(infile.deleted));
+            line("Skipped " + infile.filename + ": " + deletedFileSkipReason(infile.deleted, infile.damage !== undefined));
             continue;
         }
 

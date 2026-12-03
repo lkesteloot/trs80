@@ -2197,6 +2197,35 @@ Where they differ:
   bit 4 cleared) reads the same, so the two can't be told apart. The JSON's `attributesUnknown` is set for
   every entry whose byte 0 is 00, and the text listing doesn't mention it.
 
+  A doubtful file is still extracted by default: setting a GAT bit writes nothing into the granule, and
+  every known cause of a used granule with no owner leaves the data alone. A locked-out granule counts
+  against the file, as one period UNKILL (Boggs's, for TRSDOS 6) refuses those too. An entry with extents
+  but a size of 0 is what an LDOS COPY leaves when the disk fills up, so the file's end is unknown and it
+  isn't extracted.
+
+  **Killed entries the DOS didn't make.** Tools of the period kill, restore and zero entries their own way,
+  so the DOS on a disk doesn't decide what its directory holds (Ira Goldklang, issue #63, from reading the
+  programs and Super Utility+ 3.1a's source):
+  - Thomas Quindry's unKILL for TRSDOS 1.3 (BASIC Computing, December 1983) came with a patch to SYS3 that
+    makes KILL clear bit 4 instead of zeroing the entry (`RES 4,(HL) / JR +8` over `LD (HL),00H / PUSH DE
+    / LD D,H` at 4FAEH). So a 1.3 disk can hold killed entries with their names and extents.
+  - Super Utility's Kill clears only bit 4 of an entry and its extended entries, on every DOS including
+    TRSDOS 1.3 and 2.3, and its Recover sets the bit again without checking anything. Writing the directory
+    back rebuilds the GAT and HIT from the live entries, which frees every used granule with no owner and
+    can leave a recovered file cross-linked with another. Its Zero Unused Grans writes zeros into every
+    sector of every free granule, so a killed file whose sectors are all zero is gone. Its Move Directory
+    leaves the old directory on its old cylinder, which is why only the directory that the layout points at
+    is scanned. It also writes directory sectors back with one data mark chosen by the DOS type, which can
+    turn a Model I single-density directory's FA marks into F8.
+  - Restorers leave GAT bits with no owner: Goben's unkill 4.2 writes FFh over a cylinder's whole GAT
+    byte, Quindry's sets bits without checking them, and Bradley's RESTORE 1.03 wrote the GAT before the
+    entries. Goben's 4.2 and 4.4 find an extended entry's sector with `AND 7` instead of `AND 1FH`, so
+    disks they touched can have broken FE links. LSI's UNKILL 6.2.0 writes zeros over any directory
+    sector it can't read. Every one of them hashes the name as the DOSes do and puts the primary's hash
+    in each extended entry's HIT slot.
+  - Several of these tools zero killed entries on any DOS (Super Utility's Purge and Repair menus, Goben's
+    "Clear the Directory"), so finding no killed entries says only that the DOS's KILL is the likely cause.
+
 ### Protection level names
 
 The low three bits of byte 0 hold a level, 0 to 7, that limits what a user can do without the
