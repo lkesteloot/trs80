@@ -15,6 +15,7 @@ import {
     SystemProgram
 } from "./SystemProgram.js";
 import {ProgramBuilder} from "./ProgramBuilder.js";
+import {TRS80_MODEL_1_AND_3_SCREEN_BEGIN, TRS80_MODEL_1_AND_3_SCREEN_END} from "./Constants.js";
 
 // Chunk types.
 export const CMD_EASTER_EGG = 0x00;
@@ -73,6 +74,18 @@ export const CMD_CHUNK_TYPE_NAME = new Map<number, string>([
  * Decode the name inside a chunk.
  */
 function decodeName(data: Uint8Array): string {
+    if (data.length >= 2) {
+        const location = word(data[1], data[0]);
+        if (location >= TRS80_MODEL_1_AND_3_SCREEN_BEGIN && location < TRS80_MODEL_1_AND_3_SCREEN_END) {
+            // We've seen headers that contain graphic characters that are meant to be
+            // displayed on the screen at a particular location. This is not useful
+            // as a name, even the text is too verbose to extract anything useful from.
+            //
+            // For an example of this, see SCRIPSIT.CMD.
+            return "";
+        }
+    }
+
     return new TextDecoder().decode(data).trim().replace(/ +/g, " ");
 }
 /**
