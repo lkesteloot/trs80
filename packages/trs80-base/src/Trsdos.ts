@@ -8,6 +8,7 @@
 
 import {concatByteArrays} from "teamten-ts-utils";
 import {BYTES_PER_SECTOR, Density, SectorPosition, TrackPosition} from "./FloppyDisk.js";
+import {CachedDiskVolume} from "./CachedDiskVolume.js";
 import type {DiskVolume, VolumeGeometry} from "./DiskVolume.js";
 import {assertNever, toHexByte, word} from "z80-base";
 import {TRS80_BASE_LOGGER} from "z80-logger";
@@ -2521,7 +2522,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const gatSaysTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
             (gatInfo.osVersion === 0x53 || gatInfo.osVersion === 0x63);
         this.hasTimeStamps = gatSaysTimeStamps;
-        this.evaluation = this.evaluate();
+        this.evaluation = this.evaluate(gatInfo);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
         this.dosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
         this.protectionNames = trsdosProtectionNamesFor(this.version, this.dosName);
@@ -2607,9 +2608,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     /**
      * Compute an integer score estimating whether we think this is a valid TRSDOS disk and configuration.
      * Negative scores mean that we're pretty sure this isn't a TRSDOS disk. Higher scores are better.
+     *
+     * @param gatInfo what {@link getGatInfo} returned, which the constructor has already decoded.
      */
-    private evaluate(): Evaluation {
-        const gatInfo = this.getGatInfo();
+    private evaluate(gatInfo: TrsdosGatInfo | string): Evaluation {
         if (typeof gatInfo === "string") {
             return { score: -1, reason: gatInfo };
         }
@@ -2677,6 +2679,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             const dirSector = this.disk.readSector(dirPosition);
             if (dirSector !== undefined) {
                 for (let i = 0; i < this.dirEntriesPerSector; i++) {
+                    // decodeDirEntry() ignores a slot that isn't in use, so skip it before slicing it,
+                    // which is most of the time on a disk's blank sectors.
+                    if ((dirSector.data[i * this.dirEntryLength] & 0x10) === 0) {
+                        continue;
+                    }
                     const dirEntryBinary = dirSector.data.subarray(i * this.dirEntryLength, (i + 1) * this.dirEntryLength);
                     const index = this.dirEntryToHitNumber(sectorIndex, i);
                     const hitHash = this.hitIgnored ? undefined : hitInfo.hit[index];
@@ -4716,25 +4723,29 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
         return undefined;
     }
 
+    // The candidates read the same few sectors thousands of times, so they read through a cache.
+    // The winner is made again on the disk itself, which keeps no cache that could go stale.
+    const cached = new CachedDiskVolume(disk);
     const best = findBestCandidate([
-        ... generateTrsdos23Candidates(disk, false),
-        ... generateTrsdos13Candidates(disk),
-        ... generateTrsdos27Candidates(disk),
-        ... generateNewdos80Candidates(disk, false),
+        ... generateTrsdos23Candidates(cached, false),
+        ... generateTrsdos13Candidates(cached),
+        ... generateTrsdos27Candidates(cached),
+        ... generateNewdos80Candidates(cached, false),
     ]);
     if (best !== undefined) {
-        return best;
+        return makeCandidateWithLayout(disk, best);
     }
 
     const hitIgnoredCandidates = [
-        ... generateTrsdos23Candidates(disk, true),
-        ... generateNewdos80Candidates(disk, true),
+        ... generateTrsdos23Candidates(cached, true),
+        ... generateNewdos80Candidates(cached, true),
     ].filter(candidate => candidate.gatPassesStrictCheck);
     const bestIgnoringHit = findBestCandidate(hitIgnoredCandidates);
     if (bestIgnoringHit !== undefined) {
         TRS80_BASE_LOGGER.warn("The HIT doesn't match the directory, so it was read without it");
+        return makeCandidateWithLayout(disk, bestIgnoringHit);
     }
-    return bestIgnoringHit;
+    return undefined;
 }
 
 /**
