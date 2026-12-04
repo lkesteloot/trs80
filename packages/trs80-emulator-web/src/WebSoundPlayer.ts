@@ -93,10 +93,11 @@ export class WebSoundPlayer implements SoundPlayer, Mutable {
     private isSuspended = false;
 
     /**
-     * Resume the audio context if necessary.
+     * Resume the audio context if necessary. Does nothing while muted, since muting is what
+     * suspended it.
      */
     private resumeAudio(): void {
-        if (this.isSuspended && this.audioContext !== undefined) {
+        if (!this.muted && this.isSuspended && this.audioContext !== undefined) {
             this.audioContext.resume();
             this.isSuspended = false;
         }
@@ -155,6 +156,8 @@ export class WebSoundPlayer implements SoundPlayer, Mutable {
                 this.audioContext.resume();
                 this.isSuspended = false;
             }
+            // The motor may have started while we were muted.
+            this.updateFloppySpin();
         }
     }
 
@@ -167,7 +170,8 @@ export class WebSoundPlayer implements SoundPlayer, Mutable {
     }
 
     /**
-     * Start or stop the background floppy spinning noise depending on the state of the motor.
+     * Start or stop the background floppy spinning noise depending on the state of the motor, and on
+     * whether we're muted.
      */
     private updateFloppySpin(): void {
         if (!this.floppyMotorOn && this.floppySpinSourceNode !== undefined &&
@@ -181,7 +185,7 @@ export class WebSoundPlayer implements SoundPlayer, Mutable {
             this.floppySpinSourceNode.stop(endTime);
             this.floppySpinSourceNode = undefined;
             this.floppySpinGainNode = undefined;
-        } else if (this.floppyMotorOn && this.floppySpinSourceNode === undefined &&
+        } else if (this.floppyMotorOn && !this.muted && this.floppySpinSourceNode === undefined &&
             this.floppySpinAudioBuffer !== undefined && this.audioContext !== undefined) {
 
             // Start playing spin sound.
@@ -208,7 +212,8 @@ export class WebSoundPlayer implements SoundPlayer, Mutable {
      * Play the sound of the head moving one track over.
      */
     private playTrackSound(): void {
-        if (this.audioContext !== undefined && this.trackAudioBuffer !== undefined) {
+        // Skip it while muted, or it would play when we're unmuted.
+        if (!this.muted && this.audioContext !== undefined && this.trackAudioBuffer !== undefined) {
             this.resumeAudio();
 
             const gainNode = this.audioContext.createGain();
