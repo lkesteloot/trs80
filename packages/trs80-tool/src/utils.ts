@@ -189,7 +189,13 @@ export function writeFileAtomically(pathname: string, binary: Uint8Array): void 
         const fd = fs.openSync(tempPathname, "w");
         try {
             fs.writeSync(fd, binary);
-            fs.fsyncSync(fd);
+            // Make sure the bytes are on the disk before the rename, so that a crash or power cut
+            // can't leave the rename done and the file empty. Not in tests, whose files are thrown
+            // away, and where the hundreds of syncs took seconds.
+            const inTest = process.env.VITEST !== undefined;
+            if (!inTest) {
+                fs.fsyncSync(fd);
+            }
         } finally {
             fs.closeSync(fd);
         }
