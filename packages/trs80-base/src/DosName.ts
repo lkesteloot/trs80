@@ -401,3 +401,49 @@ export function isNewdos80Line(name: DosName): boolean {
 
     return isNewdos80 || (name.or !== undefined && isNewdos80Line(name.or));
 }
+
+/**
+ * Whether the DOS is one of Apparat's NEWDOSes before NEWDOS/80 (NEWDOS 2.1 through 3.0 and NEWDOS+),
+ * which are built on TRSDOS 2.1, for any of the candidates.
+ */
+export function isNewdosBeforeNewdos80(name: DosName): boolean {
+    let isNewdos: boolean;
+    switch (name.family) {
+        case DosFamily.NEWDOS:
+        case DosFamily.NEWDOS_PLUS:
+            isNewdos = true;
+            break;
+
+        case DosFamily.UNKNOWN:
+        case DosFamily.TRSDOS:
+        case DosFamily.LDOS:
+        case DosFamily.LS_DOS:
+        case DosFamily.VTOS:
+        case DosFamily.DOSPLUS:
+        case DosFamily.DOSPLUS_II:
+        case DosFamily.DOSPLUS_IV:
+        case DosFamily.NEWDOS_80:
+        case DosFamily.NEWDOS_86:
+        case DosFamily.NEWDOS_90:
+        case DosFamily.G_DOS:
+        case DosFamily.H_DOS:
+        case DosFamily.DOUBLEDOS:
+        case DosFamily.MULTIDOS:
+        case DosFamily.MULTIDOS_II:
+        case DosFamily.ESOTERIC:
+        case DosFamily.Z_DOS:
+        case DosFamily.ULTRADOS:
+        case DosFamily.RAPIDOS:
+        case DosFamily.SUPERDOS:
+        case DosFamily.DOS500:
+        case DosFamily.SUPER_UTILITY_PLUS:
+        case DosFamily.BFLOADER:
+            isNewdos = false;
+            break;
+
+        default:
+            assertNever(name.family);
+    }
+
+    return isNewdos || (name.or !== undefined && isNewdosBeforeNewdos80(name.or));
+}

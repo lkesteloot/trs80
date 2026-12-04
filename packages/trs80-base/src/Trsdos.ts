@@ -15,7 +15,8 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {CmdLoadBlockChunk, decodeCmdProgram} from "./CmdProgram.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, type DosBanner, findDosBanner} from "./DiskUtils.js";
-import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isTrsdos6Line, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
+import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line, makeDosName,
+    UNKNOWN_DOS_NAME} from "./DosName.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
 import {type PdriveHardDiskSlot, type PdriveSettings, PdriveSource, readPdriveTable} from "./Pdrive.js";
 
@@ -2456,8 +2457,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     public readonly dirSysConfirmsSize: boolean;
     /**
      * Whether the GAT says this is an LDOS 5.3 or LS-DOS 6.3 disk, whose directory entries
-     * can hold a time stamp in place of the access password. NEWDOS 3.0 also writes 0x53 there, but
-     * its entries fail the checks in decodeDirEntry().
+     * can hold a time stamp in place of the access password. Disks that carry NEWDOS 3.0 sometimes
+     * have the same GAT byte, but their entries hold an access password, so they don't count.
      */
     public readonly hasTimeStamps: boolean;
     /**
@@ -2515,12 +2516,19 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const gatInfo = this.getGatInfo();
         this.gatPassesStrictCheck = typeof gatInfo !== "string" &&
             gatInfo.hasValidHighBits(this.granulesPerLump, this.lumpCount, this.version);
-        this.hasTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
+        // Provisional: evaluate() and decodeDosName() decode the directory but look at neither the
+        // dates nor the access passwords, which are all that this changes.
+        const gatSaysTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
             (gatInfo.osVersion === 0x53 || gatInfo.osVersion === 0x63);
+        this.hasTimeStamps = gatSaysTimeStamps;
         this.evaluation = this.evaluate();
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
         this.dosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
         this.protectionNames = trsdosProtectionNamesFor(this.version, this.dosName);
+        // Some disks that carry NEWDOS 3.0 have 0x53 there too, though NEWDOS keeps an access
+        // password in bytes 18-19, not a time stamp. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in
+        // FLOPPY_FORMATS.md.
+        this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName);
     }
 
     /**

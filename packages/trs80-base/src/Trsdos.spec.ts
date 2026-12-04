@@ -519,6 +519,15 @@ describe("Trsdos DOS name from the boot sector", () => {
     function nameOf(bootPrefix: number[], gatVersion: number, systemSectorByte = 0,
                     patch?: (binary: Uint8Array) => void): string {
 
+        return decodeOf(bootPrefix, gatVersion, systemSectorByte, patch).nameAndVersion;
+    }
+
+    /**
+     * Decode a test disk made as {@link nameOf} describes.
+     */
+    function decodeOf(bootPrefix: number[], gatVersion: number, systemSectorByte = 0,
+                      patch?: (binary: Uint8Array) => void): Trsdos {
+
         const disk = makeTrsdos23TestDisk([]);
         const binary = disk.binary;
         const dirCylinder = binary[2];
@@ -531,7 +540,7 @@ describe("Trsdos DOS name from the boot sector", () => {
         if (trsdos === undefined) {
             throw new Error("Test disk didn't decode as TRSDOS");
         }
-        return trsdos.nameAndVersion;
+        return trsdos;
     }
 
     const TRSDOS_2_BOOT = [0x00, 0xFE, 0x11, 0xF3, 0x31, 0xFC, 0x41, 0x21, 0xE2, 0x42, 0xCD, 0x9A, 0x42, 0x3E, 0x01, 0x32, 0xE1, 0x37];
@@ -545,6 +554,11 @@ describe("Trsdos DOS name from the boot sector", () => {
     it("tells NEWDOS 3.0 from LDOS 5.3 by the boot sector", () => {
         expect(nameOf(TRSDOS_2_BOOT, 0x53)).to.eql("NEWDOS 3.0");
         expect(nameOf(LDOS_BOOT, 0x53)).to.eql("LDOS 5.3");
+    });
+
+    it("reads time stamps on LDOS 5.3's disks but not on NEWDOS 3.0's", () => {
+        expect(decodeOf(TRSDOS_2_BOOT, 0x53).hasTimeStamps).to.equal(false);
+        expect(decodeOf(LDOS_BOOT, 0x53).hasTimeStamps).to.equal(true);
     });
 
     it("names LDOS 5.0 only with LDOS's boot sector or system sector", () => {

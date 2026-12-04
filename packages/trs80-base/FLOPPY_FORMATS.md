@@ -2010,6 +2010,38 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
 - **Not written:** create and format (Ira gives FORMAT's track layout in #28, but we have no MultiDOS boot sector to
   write), and the releases above.
 
+### Writing NEWDOS 2.1 and 3.0
+
+Apparat's NEWDOS 2.1 and 3.0 and NEWDOS+ 2.1, built on TRSDOS 2.1, are written under TRSDOS 2.x's rules
+(`TrsdosRuleSet.TRSDOS_2`). Ira measured 26 of his disks with them (19 named NEWDOS 2.1, 6 NEWDOS 3.0 and one
+NEWDOS+ 2.1, all single density and single sided, 35 or 40 cylinders) against each thing those rules decide, and
+then checked writes under the real DOS (issue #68, December 2026):
+
+- **Entries.** All 580 in-use entries have bytes 1 and 2 zero (no file dates) and an LRL of 0. User files have the
+  blank hash `96 42` for both passwords, or `81 30` / `96 42` on Apparat's EXEC-protected utilities, which is what
+  the TRSDOS 2.x writer produces.
+- **System files** are at DEC 0 (BOOT/SYS), 1 (DIR/SYS), 2-7 (SYS0-SYS5), 0x20 (SYS6) and 0x25-0x27
+  (SYS11-SYS13), all inside the 16 slots that TRSDOS 2.x keeps, and no user file is in those slots.
+- **Placement.** 16% of user files are in their hash's sector, against 12.5% by chance: the lowest free slot, as
+  TRSDOS 2.x does.
+- **KILL** leaves the name, passwords and extents of the 537 dead entries in place, with byte 0 = 0 and the HIT
+  byte 0, as NEWDOS/80's does, so `unkill` can restore the files that NEWDOS killed. The TRSDOS 2.x rules zero the
+  entry instead, which NEWDOS's DIRCHECK accepts, so the only cost is that `unkill` can't bring back a file that we
+  killed. A rule set of its own could fix that, but the
+  DOS's data disks, which name no DOS and read as TRSDOS 2.x by their GAT byte, would still get TRSDOS 2.x's.
+- **Extended entries** are the LDOS form (`90`, the primary's DEC, zeros, and the name's hash in the HIT), but only
+  two distinct files have them, so they aren't written, as on TRSDOS 2.x.
+- **Under the DOS.** On copies of six disks (NEWDOS 2.1 on 35 and 40 cylinders, NEWDOS+ 2.1, NEWDOS 3.0, the
+  preliminary "NEWDOS 40 TRK" 3.0, and a NEWDOS 3.0 disk with 0x53 at GAT byte 0xCB), trs80-tool killed files,
+  added 20 test files and two BASIC programs, renamed one file and made one invisible. Booted under its own DOS,
+  each disk's DIRCHECK found no error, FREE agreed with our count, a BASIC program read all 20 files through the
+  DOS with the right checksums, and NEWDOS's own COPY and KILL then worked in the space we left.
+
+NEWDOS+ 3.0 and NEWDOS+++ have the same banners as NEWDOS 3.0 and 2.1 ("NEWDOS - DISK OPERATING SYSTEM - VER
+3.0" and "VER 2.1"), so they're named and written as those; nothing tells them apart, and the disks measured
+included one of each (the NEWDOS+++ one was among those checked under the DOS). NEWDOS+ 2.2 ("NEWDOS - VERSION
+2.2") isn't written, since it hasn't been checked. Nor is create or format.
+
 ## The lump model
 
 One model covers the TRSDOS family, NEWDOS/80 and MultiDOS. The DOS sees the
@@ -2379,8 +2411,11 @@ and byte 2 keeps the day and the low three bits of the same year, so an older
 DOS shows 1991 as 1983. The month stays in byte 1.
 
 **Which disks.** GAT byte 0xCB is 0x53 or 0x63 on every disk that names itself
-LDOS 5.3 or LS-DOS 6.3 (52 disks), and on two NEWDOS 3.0 disks; no other DOS
-writes those values. That's the only disk-level signal we use, and it's needed:
+LDOS 5.3 or LS-DOS 6.3 (52 disks). It's also 0x53 on ten disks that carry NEWDOS
+3.0's system (see "GAT bytes 0xCB-0xCD"), and NEWDOS keeps an access password in
+bytes 18-19 (its own system files have `21 0E` there), so a disk whose DOS is named
+NEWDOS or NEWDOS+ isn't read for time stamps (December 2026, issue #68). No other
+DOS writes those values. The GAT byte is the only other signal we use, and it's needed:
 on the other DOSes' disks, 11 of over 3,000 dated entries pass the checks below.
 Four are on a TRSDOS 6.2 disk, midnight stamps on files presumably copied there
 under LS-DOS 6.3, and seven are on MultiDOS disks, which put other things in
@@ -2410,9 +2445,7 @@ Manor` (a 2023 release) that are also one year off.
 
 **System files get no date** on these disks, in `decodeDirEntry()`: most of the
 failures are system files, so a stamp on one could be a coincidence, and nobody
-needs their dates. Their bytes 18-19 stay as the access password. The rule
-follows the GAT byte, so it also undates the system files on the two NEWDOS 3.0
-disks.
+needs their dates. Their bytes 18-19 stay as the access password.
 
 ## Password hashes
 

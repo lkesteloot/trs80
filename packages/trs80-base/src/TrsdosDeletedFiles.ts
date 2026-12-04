@@ -2,6 +2,7 @@ import {assertNever} from "z80-base";
 import {checkDeletedFileContent, type ContentCheck, ContentCheckResult} from "./DeletedFileContent.js";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {type SectorPosition} from "./FloppyDisk.js";
+import {isNewdosBeforeNewdos80} from "./DosName.js";
 import {isTrsdosProtectedRawFilename} from "./TrsdosMultidos.js";
 import {
     identifyTrsdosRuleSet, trsdosExtendedEntriesUnsupported, trsdosKillZeroesEntry, type TrsdosRuleSet,
@@ -661,7 +662,10 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
     let note: string | undefined = undefined;
     if (files.length === 0) {
         const ruleSet = identifyTrsdosRuleSet(trsdos).ruleSet;
-        const killZeroesEntry = ruleSet !== undefined && trsdosKillZeroesEntry(ruleSet);
+        // NEWDOS 2.1 and 3.0 are written under TRSDOS 2.x's rules, but their own KILL leaves the entry
+        // in place (see "Writing NEWDOS 2.1 and 3.0" in FLOPPY_FORMATS.md).
+        const killZeroesEntry = ruleSet !== undefined && trsdosKillZeroesEntry(ruleSet) &&
+            !isNewdosBeforeNewdos80(trsdos.dosName);
         if (killZeroesEntry) {
             note = `${trsdos.nameAndVersion}'s KILL zeroes the directory entries of killed files, which is probably why none were found`;
         }

@@ -943,9 +943,10 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
                     LS-DOS (checked against the media block, where there is one) and DOSPLUS; the PDRIVE table
                     of a NEWDOS/80 system disk; GAT bytes 0xCC and 0xCD on MultiDOS 1.x and 2.00, when they
                     describe the disk’s layout on no more cylinders than the image has; or the fixed 35 cylinders of
-                    TRSDOS 2.x (or more, if the GAT covers more) and 40 of TRSDOS 1.x. No file, directory, free space
-                    or boot sector pointer is on it. A disk whose DOS we can’t name, or that doesn’t record its size
-                    this way (CP/M, MultiDOS 2.10 on, NEWDOS 2.1 and others), has nothing dropped.</li>
+                    TRSDOS 2.x, NEWDOS 2.1, and NEWDOS 3.0 (or more, if the GAT covers more) and 40 of TRSDOS 1.x. No
+                    file, directory, free space or boot sector pointer is on it. A disk whose DOS we can’t name, or that
+                    doesn’t record its size this way (CP/M, MultiDOS 2.10 on, NEWDOS+ 2.2 and others), has nothing
+                    dropped.</li>
                 <li>Each of its tracks is an imager’s re-read of an earlier cylinder (every ID names that
                     cylinder and every sector reads the same as it) or is unformatted (no IDs). A track formatted
                     like the rest of the disk stays even when it holds only filler, and one formatted another way,

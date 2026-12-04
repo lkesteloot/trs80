@@ -14,7 +14,8 @@ import {DosFamily, type DosName, type DosVersion, isUnknownDosName} from "./DosN
  */
 export enum TrsdosRuleSet {
     /**
-     * TRSDOS 2.0 through 2.3, and the disks that say only "TRSDOS 2.x".
+     * TRSDOS 2.0 through 2.3, and the disks that say only "TRSDOS 2.x". Also Apparat's NEWDOS 2.1 and 3.0
+     * and NEWDOS+ 2.1, which follow its rules.
      */
     TRSDOS_2,
 
@@ -268,11 +269,21 @@ const TRSDOS_2_7_VERSIONS = ["2.7", "2.7DD", "2.7SD", "2.8", "2.8.0"];
 // MultiDOS 2.00 as its banner and Ira's table of FORMAT's GAT bytes name it.
 const MULTIDOS_2_00_VERSIONS = ["2.00", "2.0.0", "2.0"];
 
+// Apparat's NEWDOS 2.1 and 3.0, built on TRSDOS 2.1, fill in their directories as TRSDOS 2.x does: no
+// file dates, blank password hashes, and system files only in TRSDOS 2.x's reserved slots. NEWDOS+ 3.0
+// and NEWDOS+++ have the same banners, so they're included. Not NEWDOS+ 2.2 ("NEWDOS - VERSION 2.2"),
+// which hasn't been checked. See "Writing NEWDOS 2.1 and 3.0" in FLOPPY_FORMATS.md.
+const NEWDOS_VERSIONS = ["2.1", "3.0"];
+
+// NEWDOS+ 2.1, as its banner names it ("VER 2.1+").
+const NEWDOS_PLUS_VERSIONS = ["2.1"];
+
 /**
  * The rule set that one release of a family follows, or undefined if we have none. Among the
  * releases that have none on purpose:
  *
  * - TRSDOS 2.3B, which differs from 2.3, and TRSDOS 3.0, a later rewrite.
+ * - NEWDOS+ 2.2, which hasn't been checked.
  * - DOSPLUS 4.0, which is another machine's, and DOSPLUS with no version, which is 4.0 or 3.4a.
  *
  * @param family the DOS's family.
@@ -318,12 +329,16 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             return version.major() === 1 || MULTIDOS_2_00_VERSIONS.some(text => version.is(text)) ?
                 TrsdosRuleSet.MULTIDOS : undefined;
 
+        case DosFamily.NEWDOS:
+            return isOneOf(NEWDOS_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 : undefined;
+
+        case DosFamily.NEWDOS_PLUS:
+            return isOneOf(NEWDOS_PLUS_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 : undefined;
+
         case DosFamily.UNKNOWN:
         case DosFamily.VTOS:
         case DosFamily.DOSPLUS_II:
         case DosFamily.DOSPLUS_IV:
-        case DosFamily.NEWDOS:
-        case DosFamily.NEWDOS_PLUS:
         case DosFamily.NEWDOS_86:
         case DosFamily.NEWDOS_90:
         case DosFamily.G_DOS:

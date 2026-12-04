@@ -85,9 +85,10 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         clean even with the rest of their last sector (`DRAGON/CMD` and others
         on `peter/F05 - Monas Main Disk 2.dmk`, the Post Man files on
         `ira/lk-341-set-1`, `FASTER/CMD`), so they're something else.
-      - `repair` can't run on NEWDOS 2.1 disks or disks whose DOS is unknown,
-        so it can't fix their programs (the NEWDOS 2.1 FORMAT/CMD and
-        SYS0-SYS2/SYS, and LISP Set 3).
+      - `repair` can't run on disks whose DOS is unknown, so it can't fix
+        their programs. (NEWDOS 2.1's disks, whose FORMAT/CMD and SYS0-SYS2/SYS
+        run past their size, have been repairable since they got TRSDOS 2.x's
+        rules.)
 
 - [ ] **TRSDOS 2.x's extended entries (FXDEs) have an unknown HIT byte.** On
       LDOS, TRSDOS 6 and DOSPLUS disks an FXDE's HIT byte is its primary's name
@@ -280,8 +281,9 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         supply the names), then a few that hash to the sectors after it, imaging after each save, so that where
         each overflowing file lands, and whether it depends on what's free nearby, can be read off. The same for
         a file big enough to need an extended entry would show where FXDEs go.
-      - NEWDOS 2.x (18%), VTOS (16%) and NEWDOS/90 (15%) put files in their hash's sector a little more often than
-        chance; worth a look if their writers are added.
+      - VTOS (16%) and NEWDOS/90 (15%) put files in their hash's sector a little more often than chance; worth a
+        look if their writers are added. NEWDOS 2.x does too (16-18%), which fits the lowest free slot that its
+        writer, TRSDOS 2.x's, takes.
       - Version 3.0 (its own Model III boot sector): a different release that we haven't studied.
       - Disks of more than 96 lumps with no PDRIVE table whose GAT doesn't prove its own size (see "More than 96
         lumps with no table" in FLOPPY_FORMATS.md): a last lump that's full, or lumps 0-95 that also fit the
@@ -291,7 +293,14 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         existence table at all (manual PDF page 117), so they may well be writable. **Decided** (November 2026):
         keep refusing them until someone asks. Nothing we have shows NEWDOS/80 itself writing to such a disk.
       - Creating and formatting NEWDOS/80 disks (`create`, `format`): we have no NEWDOS/80 boot sector to write.
-      - The other NEWDOSes (NEWDOS/86, NEWDOS/90, NEWDOS+), and the German G-DOS and H-DOS.
+      - The other NEWDOSes (NEWDOS/86, NEWDOS/90), and the German G-DOS and H-DOS.
+- [ ] **Writing NEWDOS 2.1 and 3.0: what's left.** They're written under TRSDOS 2.x's rules (see "Writing NEWDOS
+      2.1 and 3.0" in FLOPPY_FORMATS.md). Left out:
+      - KILL. NEWDOS's own leaves the entry for an undelete; TRSDOS 2.x's rules zero it. A `NEWDOS_2` rule set,
+        TRSDOS 2.x's except for that, would keep files we kill undeletable, but NEWDOS's data disks name no DOS
+        and would still get TRSDOS 2.x's rules. **Decided** (December 2026, issue #68): not until someone asks.
+      - NEWDOS+ 2.2 ("NEWDOS - VERSION 2.2"), which hasn't been checked; extended entries, of which the disks have
+        too few; and create and format.
 - [ ] **Writing MultiDOS: what's left.** The writer covers 1.x and 2.00 (see "Writing MultiDOS" in
       FLOPPY_FORMATS.md). Not written:
       - 2.10 and 4.01 on (about 57 suite disks). What's needed, in order:
@@ -668,9 +677,9 @@ or left rough:
 end" in `FLOPPY_FORMATS.md`), and `repair` refuses disks with protection signs. Left out, or left rough:
 
 - [ ] **More sources for the disk's size.** Only the LDOS line, DOSPLUS 3.x/4.0, NEWDOS/80 system disks, MultiDOS,
-      and TRSDOS 2.x and 1.x have one. DOSPLUS IV writes the TRSDOS 6 GAT (see "GAT bytes 0xCB-0xCD") but
+      and TRSDOS 2.x (with NEWDOS 2.1 and 3.0, which follow its rules) and 1.x have one. DOSPLUS IV writes the TRSDOS 6 GAT (see "GAT bytes 0xCB-0xCD") but
       has no rule set, so it isn't covered; NEWDOS/80's derivatives (NEWDOS/86 and /90, G-DOS, H-DOS) and
-      its data disks, which have no PDRIVE table, aren't either; nor are TRSDOS 2.7, NEWDOS 2.1-3.0,
+      its data disks, which have no PDRIVE table, aren't either; nor are TRSDOS 2.7, NEWDOS+ 2.2,
       DoubleDOS, VTOS, UltraDOS and the rest, or CP/M, whose size comes from our format table
       rather than the disk. Each needs its own evidence first. **Decided** (November 2026): until a DOS has
       a size source, its disks' tails stay untrimmed, which is the safe side.
