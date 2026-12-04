@@ -821,11 +821,11 @@ function isTrsdos27BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
 }
 
 /**
- * Whether the bytes starting at the offset are these, given as space-separated hex. False if
- * there are no bytes.
+ * Whether the bytes starting at the offset are these, given as space-separated hex, where "xx"
+ * matches any byte. False if there are no bytes.
  */
 function hexBytesAt(data: Uint8Array | undefined, offset: number, hex: string): boolean {
-    return data !== undefined && hex.split(" ").every((b, i) => data[offset + i] === parseInt(b, 16));
+    return data !== undefined && hex.split(" ").every((b, i) => b === "xx" || data[offset + i] === parseInt(b, 16));
 }
 
 /**
@@ -853,6 +853,36 @@ const MULTIDOS_DIR_SYS_PASSWORDS: readonly {passwords: string, name: DosName}[] 
     {passwords: "BD 18", name: makeDosName(DosFamily.ESOTERIC, "2.11")},
     {passwords: "D2 44 00 00", name: multiDosOrEsoteric("6.00", "3.00")},
     {passwords: "D6 63 7B C0", name: multiDosOrEsoteric("6.20", "3.20")},
+];
+
+/**
+ * The boot sectors of MultiDOS 1.x and 2.00 system disks, each with the DIR/SYS passwords (bytes 16 to 19 of
+ * its entry) that the same releases' FORMAT writes, and the releases that the two together name. Used only
+ * when the disk has no banner left, as after killing its system files, and only when both agree, since
+ * releases from 2.10 on share 2.00's boot sector, and Z'DOS some of 1.5's. Byte 2 is the directory cylinder,
+ * and from 1.3P to 1.6 bytes 0 and 7 are the format type, so they're ignored. Model III 1.0 to 1.6 aren't
+ * here: they share their boot sector and passwords with Z'DOS. See "MultiDOS system disks without a banner"
+ * in FLOPPY_FORMATS.md.
+ */
+const MULTIDOS_SYSTEM_BOOT_SECTORS: readonly {prefix: string, passwords: string, versions: string[]}[] = [
+    // Model I.
+    {prefix: "01 xx xx 4D 32 20 40", passwords: "FF FF FF FF", versions: ["1.0", "1.1", "1.2"]},
+    {prefix: "01 xx xx 4D 3A 00 42 3D 20", passwords: "FF FF FF FF", versions: ["1.3"]},
+    {prefix: "xx FE xx 3A 00 42 D6 xx 20", passwords: "FF FF FF FF", versions: ["1.3"]},
+    {prefix: "xx FE xx 3A 00 42 D6 xx 20", passwords: "89 AB CD EF", versions: ["1.4"]},
+    {prefix: "00 FE xx 3A 00 42 B7 20", passwords: "89 AB CD EF", versions: ["1.4"]},
+    {prefix: "xx FE xx ED 56 3A 00 42 FE xx 20 6E E5 FD E1 11 E2 42", passwords: "89 AB CD EF", versions: ["1.5"]},
+    {prefix: "00 FE xx ED 56 3A 01 42 FE FE 20 39 11 E3 42", passwords: "89 AB CD EF", versions: ["1.5"]},
+    {prefix: "00 FE xx ED 56 3A 00 42 B7 20 3A 11 DB 42", passwords: "89 AB CD EF", versions: ["1.5"]},
+    {prefix: "xx FE xx ED 56 3A 00 42 D6 xx 20 7B E5 FD E1 11 EA 42", passwords: "89 AB CD EF", versions: ["1.6"]},
+    {prefix: "xx FE xx ED 56 3A 00 42 D6 xx 20 76 E5 FD E1 11 E6 42", passwords: "89 AB CD EF", versions: ["1.6"]},
+    {prefix: "00 FE xx ED 56 3A 00 42 B7 20 74 E5 FD E1 11 E3 42", passwords: "89 AB CD EF", versions: ["1.6"]},
+    {prefix: "xx FE xx ED 56 E5 DD E1 11 00 50 43 48 CD 71 42 11 E9 42", passwords: "52 44 96 42", versions: ["1.7", "1.71"]},
+    {prefix: "00 FE xx ED 56 E5 DD E1 11 00 4F 43 48 CD 72 42 11 EA 42", passwords: "52 44 96 42", versions: ["1.7"]},
+    {prefix: "00 FE xx ED 56 E5 DD E1 11 00 50 43 48 CD 74 42 11 E8 42", passwords: "52 44 96 42", versions: ["2.00"]},
+    // Model III: "MULTIDOS!" after the prefix, and another that 1.71 and 2.00 share.
+    {prefix: "00 FE xx 4D 55 4C 54 49 44 4F 53 21", passwords: "52 44 96 42", versions: ["1.7", "1.71", "2.00"]},
+    {prefix: "xx FE xx ED 56 3A 04 43 FE 56 C2 00 00", passwords: "52 44 96 42", versions: ["1.71", "2.00"]},
 ];
 
 /**
@@ -4022,9 +4052,31 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                 return makeDosName(DosFamily.MULTIDOS_II);
 
             default:
-                // We have no disks to check Ira's rules for the others against.
-                return undefined;
+                // We have no disks to check Ira's rules for the others' data disks against. A system
+                // disk can still be told by its boot sector and DIR/SYS's passwords.
+                return this.decodeMultiDosSystemRelease();
         }
+    }
+
+    /**
+     * The releases of a MultiDOS 1.x or 2.00 system disk with no banner (as after killing its system files),
+     * from its boot sector and DIR/SYS's passwords, which must agree, or undefined if they don't, or we don't
+     * know them. See {@link MULTIDOS_SYSTEM_BOOT_SECTORS}.
+     */
+    private decodeMultiDosSystemRelease(): DosName | undefined {
+        const bootTrack = this.geometry.bootTrack;
+        const bootSector = bootTrack === undefined ? undefined :
+            this.disk.readSector(bootTrack.firstSectorPosition())?.data;
+        // Not getSystemDirEntryBytes(), since from 1.7 on DIR/SYS is in the last directory sector.
+        const dirSysSlot = this.getDirectory().slots.find(slot => slot.dirEntry.rawFilename === DIR_SYS_RAW_FILENAME);
+        let dirSys: Uint8Array | undefined;
+        if (dirSysSlot !== undefined) {
+            const {sectorPosition, offset} = this.getDirEntryLocation(dirSysSlot.hitIndex);
+            dirSys = this.disk.readSector(sectorPosition)?.data.subarray(offset, offset + this.dirEntryLength);
+        }
+        const match = MULTIDOS_SYSTEM_BOOT_SECTORS.find(({prefix, passwords}) =>
+            hexBytesAt(bootSector, 0, prefix) && hexBytesAt(dirSys, 0x10, passwords));
+        return match === undefined ? undefined : makeDosName(DosFamily.MULTIDOS, ...match.versions);
     }
 
     /**

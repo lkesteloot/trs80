@@ -514,6 +514,74 @@ describe("MultiDOS test disks", () => {
     });
 });
 
+describe("MultiDOS system disks without a banner", () => {
+    /**
+     * MultiDOS 1.6S's system boot sector from byte 3 on, then the "(c) CEC" that marks the boot track as
+     * MultiDOS's.
+     */
+    const BOOT_1_6S = [0xED, 0x56, 0x3A, 0x00, 0x42, 0xB7, 0x20, 0x74, 0xE5, 0xFD, 0xE1, 0x11, 0xE3, 0x42,
+        ...[..." (c) CEC"].map(c => c.charCodeAt(0))];
+
+    /**
+     * MultiDOS 2.00's (and 2.10's and later releases') Model I system boot sector from byte 3 on, then the
+     * "(c) CEC".
+     */
+    const BOOT_2_00 = [0xED, 0x56, 0xE5, 0xDD, 0xE1, 0x11, 0x00, 0x50, 0x43, 0x48, 0xCD, 0x74, 0x42, 0x11, 0xE8,
+        0x42, ...[..." (c) CEC"].map(c => c.charCodeAt(0))];
+
+    /**
+     * The single-density test disk with a system disk's boot sector instead of the data disk's stub, no
+     * system files that could carry a banner, GAT byte 0xCB as on 1.x system disks, and these DIR/SYS
+     * passwords.
+     *
+     * @param bootCode the boot sector from byte 3 on.
+     * @param passwords bytes 16 to 19 of DIR/SYS's entry.
+     */
+    function makeSystemFixture(bootCode: number[], passwords: number[]): Trsdos {
+        const disk = makeTrsdos23TestDisk([
+            {name: "HELLO/BAS", extents: [{lump: 5, granuleOffset: 0, granuleCount: 2}], size: 2000},
+        ], {dosVersion: 0x00, bootCode: new Uint8Array(bootCode)});
+        patchGatAndHit(disk, gat => {
+            gat[0xCC] = 35;
+            gat[0xCD] = 35;
+        });
+        const before = decodeTrsdos(disk);
+        if (before === undefined) {
+            throw new Error("The system test disk didn't decode");
+        }
+        const entry = entryOf(before, "DIR/SYS");
+        const sector = readBytes(disk, entry.position).slice();
+        sector.set(passwords, entry.offset + 16);
+        const setup = new SectorOverlay(disk);
+        setup.writeSector(entry.position, sector);
+        setup.commit();
+        const trsdos = decodeTrsdos(disk);
+        if (trsdos === undefined) {
+            throw new Error("The system test disk didn't decode with its passwords");
+        }
+        return trsdos;
+    }
+
+    it("names the release from the boot sector when DIR/SYS's passwords agree, and writes it", () => {
+        const trsdos = makeSystemFixture(BOOT_1_6S, [0x89, 0xAB, 0xCD, 0xEF]);
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS 1.6");
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
+    it("names no release when DIR/SYS's passwords are another group's", () => {
+        const trsdos = makeSystemFixture(BOOT_1_6S, [0x52, 0x44, 0x96, 0x42]);
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS");
+        expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.be.undefined;
+    });
+
+    it("tells 2.00 from 2.10, which share a boot sector, by DIR/SYS's passwords", () => {
+        expect(makeSystemFixture(BOOT_2_00, [0x52, 0x44, 0x96, 0x42]).nameAndVersion).to.equal("MultiDOS 2.00");
+        const later = makeSystemFixture(BOOT_2_00, [0xFF, 0xFF, 0x00, 0x07]);
+        expect(later.nameAndVersion).to.equal("MultiDOS");
+        expect(identifyTrsdosRuleSet(later).ruleSet).to.be.undefined;
+    });
+});
+
 describe("multidosGatSize", () => {
     it("reads 0xCC and 0xCD as lumps and cylinders, or in LDOS's form", () => {
         const counts = makeSdFixture().trsdos;

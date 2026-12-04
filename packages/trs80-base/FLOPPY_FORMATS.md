@@ -2013,7 +2013,48 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
 - **Not written:** create and format (Ira gives FORMAT's track layout in #28, but we have no MultiDOS boot sector to
   write), and the releases above.
 
-### Writing NEWDOS 2.1 and 3.0
+### MultiDOS system disks without a banner
+
+A system disk's release usually comes from the banner in its resident (DOS/SYS, or SYSRES/SYS from 1.7). Killing
+the system files leaves that text in free granules, and once a new file overwrites it the disk says only
+"MultiDOS", which has no rule set. Ira's measurements (#69) give two things that survive a kill and name the
+release group: the boot sector, and DIR/SYS's passwords (bytes 16 to 19 of its entry).
+
+- **DIR/SYS's passwords:** `FF FF FF FF` on 1.0-1.3, `89 AB CD EF` on Model I 1.4-1.6, `52 44 96 42` on 1.7 to
+  2.00, `FF FF 00 07` on 2.10 (one 2.10 disk has `52 44 00 07`), and from 4.01 a value per release (4.01
+  `B2 21 00 00`, 5.00 `C4 B6 00 00`, 5.10 `D4 3E 90 00`).
+- **Model I boot sectors**, from byte 0, with byte 2 (the directory cylinder) ignored. From 1.3P to 1.6, bytes 0
+  and 7 are the format type (00 single density, 07 double, 3B "P"), not the release.
+
+  | Bytes from 0 | Releases |
+  |---|---|
+  | `01 xx xx 4D 32 20 40` | 1.0-1.2 (byte 1 varies by disk) |
+  | `01 xx xx 4D 3A 00 42 3D 20` | 1.3 (C, D, S) |
+  | `xx FE xx 3A 00 42 D6 xx 20` | 1.3P (passwords `FF FF FF FF`), 1.4D and 1.4P (`89 AB CD EF`) |
+  | `00 FE xx 3A 00 42 B7 20` | 1.4S |
+  | `xx FE xx ED 56 3A 00 42 FE xx 20 6E E5 FD E1 11 E2 42` | 1.5D, 1.5P, and Z'DOS 1.00D |
+  | `00 FE xx ED 56 3A 01 42 FE FE 20 39 11 E3 42` | 1.5S, and Z'DOS 1.00S |
+  | `00 FE xx ED 56 3A 00 42 B7 20 3A 11 DB 42` | 1.5SK |
+  | `xx FE xx ED 56 3A 00 42 D6 xx 20 7B E5 FD E1 11 EA 42` | 1.6D, 1.6aD |
+  | `xx FE xx ED 56 3A 00 42 D6 xx 20 76 E5 FD E1 11 E6 42` | 1.6P, 1.6aP |
+  | `00 FE xx ED 56 3A 00 42 B7 20 74 E5 FD E1 11 E3 42` | 1.6S, 1.6aS, 1.6K |
+  | `xx FE xx ED 56 E5 DD E1 11 00 50 43 48 CD 71 42 11 E9 42` | 1.7D, 1.7P, 1.71S |
+  | `00 FE xx ED 56 E5 DD E1 11 00 4F 43 48 CD 72 42 11 EA 42` | 1.7S |
+  | `00 FE xx ED 56 E5 DD E1 11 00 50 43 48 CD 74 42 11 E8 42` | 2.00, and 2.10, 4.01, 5.00 and 5.10 |
+
+  MultiDOS II's `00 FE xx ED 56 3A 00 42 B7 20 6F` differs from 1.6S's at byte 0x0A. Ira tells 2.00 from 2.10 by a
+  byte at 0x1D (`03` against `05`), but in our images it's `0E` on all of them, so the passwords decide.
+- **Model III:** 1.0-1.6 start `01 82 11 4D`, as does Z'DOS 1.00, with `FF FF FF FF` passwords on both, so they
+  can't be told apart. 1.7 to 2.10 carry `MULTIDOS!` from byte 3 (`00 FE xx 4D 55 4C 54 49 44 4F 53 21`), and 4.01
+  on `MULTIDOS3`. Ira also has a 1.71, 2.00 and 2.10 boot sector starting `xx FE xx ED 56 3A 04 43 FE 56 C2 00 00`,
+  which none of our images has.
+
+`Trsdos` uses these only when no banner or data-disk stub names the release, and only when the boot sector and the
+passwords agree (`MULTIDOS_SYSTEM_BOOT_SECTORS` in `Trsdos.ts`). It names the group, such as "MultiDOS 1.6", which
+is enough to pick the rules. Requiring both keeps out Z'DOS's Model I disks (1.5's boot sectors, `FF FF FF FF`
+passwords) and 2.10 and later (2.00's boot sector, other passwords), and the Model III 1.x boot sector isn't used
+at all. Of our images that have a banner, the 47 whose boot sector and passwords match a row all name the same
+group by their banner.
 
 Apparat's NEWDOS 2.1 and 3.0 and NEWDOS+ 2.1, built on TRSDOS 2.1, are written under TRSDOS 2.x's rules
 (`TrsdosRuleSet.TRSDOS_2`). Ira measured 26 of his disks with them (19 named NEWDOS 2.1, 6 NEWDOS 3.0 and one
