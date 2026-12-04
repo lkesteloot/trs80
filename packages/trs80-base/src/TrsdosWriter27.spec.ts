@@ -533,6 +533,19 @@ describe("Killing every file on a TRSDOS 2.7 or 2.8 disk", () => {
         expect(newTrsdos.nameAndVersion).to.eql(trsdos.nameAndVersion);
     });
 
+    it("takes a new file on the emptied disk, which still reads as 2.7 rather than 1.3", () => {
+        const {trsdos, writer} = make27Fixture(undefined, {noBanner: true, bootSector: systemBootSector()});
+        killAll(writer);
+        const emptied = writer.flush();
+        const second = new TrsdosWriter(emptied, TrsdosRuleSet.TRSDOS_2_7);
+        const contents = makeContents(1);
+        second.addFile(name("ONEBYTE/BIN"), contents);
+        const newTrsdos = second.flush();
+        expect(newTrsdos.version).to.equal(TrsdosVersion.V2_7);
+        expect(newTrsdos.nameAndVersion).to.eql(trsdos.nameAndVersion);
+        expect(newTrsdos.readFile(getFile(newTrsdos, "ONEBYTE/BIN"))).to.eql(contents);
+    });
+
     it("refuses, saying to keep a file, when the boot sector isn't a 2.7 one", () => {
         const {writer} = make27Fixture();
         killAll(writer);

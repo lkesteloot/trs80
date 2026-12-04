@@ -12,6 +12,7 @@ import {
 } from "./Trsdos.js";
 import {checkTrsdos, TrsdosFindingSeverity, trsdosFindingKindSeverity} from "./TrsdosCheck.js";
 import {reservedDecs} from "./TrsdosDirSlots.js";
+import {findTrsdosDeletedFiles} from "./TrsdosDeletedFiles.js";
 import {readTrsdosDiskInfo} from "./TrsdosDiskInfo.js";
 import {findTrsdosDiskSize} from "./TrsdosDiskSize.js";
 import {parseTrsdosFilename, type TrsdosFilename} from "./TrsdosFilename.js";
@@ -930,6 +931,95 @@ describe("MultiDOS disks with a cylinder past the GAT's end", () => {
         // The test disk's GAT has cylinder 34 free, so the GAT contradicts that size.
         expect(findTrsdosDiskSize(trsdos, disk)).to.equal("GAT byte 0xCD says 34 cylinders, but the GAT uses cylinder 34");
         expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);
+    });
+});
+
+describe("The boot sector's granule under MultiDOS rules", () => {
+    const BOOT_POSITION = SectorPosition.make(0, 0, 0);
+
+    /**
+     * The single-density test disk with its boot file named DOS/SYS, as on MultiDOS 1.6's system disks, whose
+     * directory has no BOOT/SYS. It holds the boot granule, and kill doesn't protect it by name.
+     */
+    function makeDosSysFixture(): { overlay: SectorOverlay, trsdos: Trsdos } {
+        const {overlay, trsdos} = makeSdFixture();
+        const rawName = "DOS     SYS";
+        const entry = entryOf(trsdos, "BOOT/SYS");
+        const sector = readBytes(overlay, entry.position).slice();
+        sector.set([...rawName].map(c => c.charCodeAt(0)), entry.offset + 5);
+        overlay.writeSector(entry.position, sector);
+        const hit = readBytes(overlay, trsdos.getHitPosition()).slice();
+        hit[entry.dec] = hashForFilename(rawName);
+        overlay.writeSector(trsdos.getHitPosition(), hit);
+        const renamed = decodeTrsdos(overlay);
+        if (renamed === undefined) {
+            throw new Error("The disk with DOS/SYS didn't decode");
+        }
+        return {overlay, trsdos: renamed};
+    }
+
+    /**
+     * Whether the GAT marks the boot granule (lump 0, granule 0) used.
+     */
+    function bootGranuleUsed(trsdos: Trsdos): boolean {
+        return (readBytes(trsdos.disk, trsdos.getGatPosition())[0] & 0x01) !== 0;
+    }
+
+    it("keeps the granule used when the file holding it is killed, and puts new files elsewhere", () => {
+        const {overlay, trsdos} = makeDosSysFixture();
+        const bootSector = readBytes(overlay, BOOT_POSITION).slice();
+        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.MULTIDOS);
+        writer.deleteFile(getFile(writer, "DOS/SYS"));
+        const contents = makeContents(1);
+        writer.addFile(name("ONEBYTE/BIN"), contents);
+        const newTrsdos = writer.flush();
+
+        expect(bootGranuleUsed(newTrsdos)).to.be.true;
+        expect(readBytes(overlay, BOOT_POSITION)).to.eql(bootSector);
+        const dirEntry = getFile(newTrsdos, "ONEBYTE/BIN");
+        expect(newTrsdos.getFileGranuleIndexes(dirEntry)).to.not.include(0);
+        expect(newTrsdos.readFile(dirEntry)).to.eql(contents);
+        expect(problems(newTrsdos)).to.eql([]);
+    });
+
+    it("never gives the granule to a new file, even when the GAT says it's free", () => {
+        const {overlay, trsdos} = makeDosSysFixture();
+        const first = new TrsdosWriter(trsdos, TrsdosRuleSet.MULTIDOS);
+        first.deleteFile(getFile(first, "DOS/SYS"));
+        const emptied = first.flush();
+        // Free it, as this writer's kill once did.
+        const gat = readBytes(overlay, emptied.getGatPosition()).slice();
+        gat[0] &= ~0x01;
+        overlay.writeSector(emptied.getGatPosition(), gat);
+        const freed = decodeTrsdos(overlay);
+        expect(freed).to.not.be.undefined;
+        expect(bootGranuleUsed(freed!)).to.be.false;
+        const bootSector = readBytes(overlay, BOOT_POSITION).slice();
+
+        const writer = new TrsdosWriter(freed!, TrsdosRuleSet.MULTIDOS);
+        writer.addFile(name("ONEBYTE/BIN"), makeContents(1));
+        writer.addFile(name("ZEROS/BIN"), new Uint8Array(3000));
+        const newTrsdos = writer.flush();
+
+        expect(readBytes(overlay, BOOT_POSITION)).to.eql(bootSector);
+        for (const fileName of ["ONEBYTE/BIN", "ZEROS/BIN"]) {
+            expect(newTrsdos.getFileGranuleIndexes(getFile(newTrsdos, fileName))).to.not.include(0);
+        }
+    });
+
+    it("gives the granule back to the killed file when it's restored", () => {
+        const {trsdos} = makeDosSysFixture();
+        const first = new TrsdosWriter(trsdos, TrsdosRuleSet.MULTIDOS);
+        first.deleteFile(getFile(first, "DOS/SYS"));
+        const emptied = first.flush();
+        const deleted = findTrsdosDeletedFiles(emptied).files.find(file => file.dirEntry.getFilename("/") === "DOS/SYS");
+        expect(deleted).to.not.be.undefined;
+
+        const writer = new TrsdosWriter(emptied, TrsdosRuleSet.MULTIDOS);
+        writer.restoreFile(deleted!);
+        const newTrsdos = writer.flush();
+        expect(newTrsdos.getFileGranuleIndexes(getFile(newTrsdos, "DOS/SYS"))).to.eql([0]);
+        expect(bootGranuleUsed(newTrsdos)).to.be.true;
     });
 });
 

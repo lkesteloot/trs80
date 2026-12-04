@@ -1953,7 +1953,10 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
   the LDOS line, or zeros for no date. The years are 1980 to 1987. Passwords are the blank hash `96 42`, as on 480
   of those files (685 have update hash `FF FF`).
 - **KILL** clears only the in-use bit, and RESTOR sets it back; CDIR zeroes unused entries (Ira, 2010 manual). The
-  writer clears bit 4 and the HIT byte and frees the granules.
+  writer clears bit 4 and the HIT byte and frees the granules, except the boot sector's (cylinder 0, granule 0):
+  the directory has no BOOT/SYS, so killing the file that holds it (DOS/SYS on 1.x, SYSRES/SYS on 1.71 and 2.00)
+  would otherwise let the next file overwrite the boot sector. The writer never gives that granule to a new file,
+  on any DOS, even where the GAT says it's free.
 - **Extended entries** aren't written: the 1.x and 2.00 disks have one between them (`90`, then zeros).
 - **FORMAT's marker.** 1.x's FORMAT writes `NoDOS/Ind` (mixed case, attribute 0x5F, hash 0x94) where other DOSes put
   BOOT/SYS; six disks of ours have it, at DEC 1 after DIR/SYS at DEC 0, with passwords `01 23 45 67` or `FF FF FF FF`

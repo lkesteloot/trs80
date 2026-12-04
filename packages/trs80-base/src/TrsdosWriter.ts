@@ -1818,7 +1818,9 @@ export class TrsdosWriter {
             }
             // A granule that the GAT marks used now, but that it didn't when the writer was made, was taken since.
             const gatUsedNow = (this.gat.bytes[Math.floor(index/granulesPerLump)] & (1 << (index % granulesPerLump))) !== 0;
-            if (!this.canAllocate(index) || (gatUsedNow && !granule.gatUsed)) {
+            // The boot sector's granule is never given to a new file, but it can go back to a file that held it.
+            const allocatable = this.canAllocate(index) || this.holdsBootSector(index);
+            if (!allocatable || (gatUsedNow && !granule.gatUsed)) {
                 throw new TrsdosWriteError(`Can't restore ${name}: its granule ${index} can't be given to a file`);
             }
         }
@@ -3032,8 +3034,10 @@ export class TrsdosWriter {
 
     /**
      * The granules that a file's extents cover and that nothing else needs: no other file that's still
-     * on the disk claims it, it isn't in the directory, and it isn't locked out. These are the ones that
-     * deleting the file frees.
+     * on the disk claims it, it isn't in the directory, it isn't locked out, and the DOS would allocate it
+     * ({@link isNeverAllocated}). These are the ones that deleting the file frees. The others stay marked
+     * used, so that the DOS won't give them out either: killing the MultiDOS file that holds the boot sector
+     * (DOS/SYS, or SYSRES/SYS from 1.7) leaves the boot sector's granule used, with no file claiming it.
      *
      * @param dirEntry the file's primary entry.
      * @return the granules' linear indexes (lump*granulesPerLump + granule).
@@ -3050,7 +3054,7 @@ export class TrsdosWriter {
             for (let index = start; index < end; index++) {
                 const granule = this.granuleMap.granules[index];
                 const stillClaimed = granule.owners.some(owner => owner !== dirEntry && !this.deleted.has(owner));
-                const neverAllocated = this.ruleSet === TrsdosRuleSet.NEWDOS_80 && this.isNeverAllocated(index);
+                const neverAllocated = this.isNeverAllocated(index);
                 if (!stillClaimed && !granule.inDirectory && !granule.lockedOut && !neverAllocated) {
                     indexes.push(index);
                 }
@@ -3100,15 +3104,21 @@ export class TrsdosWriter {
     }
 
     /**
-     * Whether a granule is never given to a new file, whatever the GAT says. On TRSDOS 2.7 that's the boot
-     * cylinder's: it's single density, with fewer sectors than its granules count, and the DOS's own GATs mark it
-     * all used. Under NEWDOS/80's rules it's a granule in a lump that the DOS doesn't allocate, or one that the GAT's
-     * existence table says doesn't exist (see {@link newdos80GranuleNeverAllocated}). This reads the GAT as it
-     * was on the disk, since the constructor calls it before {@link gat} is set.
+     * Whether a granule is never given to a new file, whatever the GAT says. On every DOS that's the granule
+     * holding the boot sector ({@link holdsBootSector}), which a GAT can leave free once the file holding it is
+     * gone (as on a MultiDOS disk whose DOS/SYS or SYSRES/SYS was killed by an earlier version of this writer).
+     * On TRSDOS 2.7 it's the whole boot cylinder: it's single density, with fewer sectors than its granules count,
+     * and the DOS's own GATs mark it all used. Under NEWDOS/80's rules it's a granule in a lump that the DOS
+     * doesn't allocate, or one that the GAT's existence table says doesn't exist (see
+     * {@link newdos80GranuleNeverAllocated}). This reads the GAT as it was on the disk, since the constructor
+     * calls it before {@link gat} is set.
      *
      * @param index the granule's linear index (lump*granulesPerLump + granule).
      */
     private isNeverAllocated(index: number): boolean {
+        if (this.holdsBootSector(index)) {
+            return true;
+        }
         const granulesPerLump = this.trsdos.granulesPerLump;
         const lump = Math.floor(index/granulesPerLump);
         if (this.ruleSet === TrsdosRuleSet.NEWDOS_80) {
@@ -3126,6 +3136,17 @@ export class TrsdosWriter {
             default:
                 assertNever(this.trsdos.version);
         }
+    }
+
+    /**
+     * Whether a granule holds the boot sector, the first sector of cylinder 0's side 0: the first granule of
+     * lump 0, unless the layout's lumps start past cylinder 0. A file written there would replace the boot code,
+     * or a data disk's "not a system disk" stub, and the disk's boot sector is also how we tell some DOSes apart.
+     *
+     * @param index the granule's linear index (lump*granulesPerLump + granule).
+     */
+    private holdsBootSector(index: number): boolean {
+        return index === 0 && this.trsdos.firstDataCylinder === 0;
     }
 
     /**

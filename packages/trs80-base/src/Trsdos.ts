@@ -2798,6 +2798,16 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                 if (!hasTandyFiller && !hashesVouch) {
                     return { score: -1, reason: `No "${EXPECTED_TANDY}" filler, and hashes don't vouch for the layout` };
                 }
+                if (!hasTandyFiller) {
+                    // A TRSDOS 2.7 or 2.8 directory holding only a few files has as many hash hits read as
+                    // 1.3 as read as 2.7, since its system files are in the HIT's table, not the directory
+                    // (as after killing every file and adding one). Its boot sector settles it.
+                    const bootSector = this.getBootSector();
+                    if (bootSector !== undefined && isTrsdos27BootSectorDos(bootSector.dos) &&
+                        bootSector.data[1] === this.dirLumpNumber) {
+                        return { score: -1, reason: `No "${EXPECTED_TANDY}" filler, and the boot sector is TRSDOS 2.7's` };
+                    }
+                }
                 break;
 
             case TrsdosVersion.V2_7:
