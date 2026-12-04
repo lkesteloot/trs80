@@ -8,7 +8,6 @@ import {
     flashNode,
     FlipCard,
     loadTrs80Config,
-    PanelType,
     saveTrs80Config,
     SettingsPanel,
     WebKeyboard,
@@ -215,22 +214,19 @@ export function main() {
         trs80.setRunningState(RunningState.STARTED);
     };
 
-    const hardwareSettingsPanel = new SettingsPanel(screen.getNode(), trs80, PanelType.HARDWARE);
-    const viewPanel = new SettingsPanel(screen.getNode(), trs80, PanelType.VIEW, {bezel: true});
+    const settingsPanel = new SettingsPanel(trs80, {machine: true, display: true, printer: true, bezel: true});
     const controlPanel = new ControlPanel(screen.getNode());
     controlPanel.addResetButton(reboot);
     controlPanel.addTapeRewindButton(() => {
         cassettePlayer.rewind();
     });
-    controlPanel.addSettingsButton(hardwareSettingsPanel);
-    controlPanel.addSettingsButton(viewPanel);
+    controlPanel.addSettingsButton(settingsPanel);
     controlPanel.addMuteButton(soundPlayer);
 
-    // Disable keyboard when a settings panel is open.
+    // The emulator gets no keys while focus is in the settings drawer.
     keyboard.addInterceptKeys(() =>
-        !hardwareSettingsPanel.isOpen() &&
-        !viewPanel.isOpen() &&
-        !webPrinter.isSettingsPanelOpen());
+        !settingsPanel.hasKeyboardFocus() &&
+        !webPrinter.settingsPanelHasKeyboardFocus());
 
     const driveIndicators = new DriveIndicators(screen.getNode(), trs80.getMaxDrives());
     let activeDrive: number | undefined = undefined;

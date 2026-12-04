@@ -3,9 +3,10 @@ import {CanvasScreen} from "./CanvasScreen.js";
 import {ControlPanel} from "./ControlPanel.js";
 import {InkColor, LinePrinter, Printer, PrinterModel, Trs80} from "trs80-emulator";
 import {addPrinterCssFontToPage, PRINTER_REGULAR_FONT_FAMILY} from "./PrinterFonts.js";
-import {PanelType, SettingsPanel} from "./SettingsPanel.js";
+import {SettingsPanel} from "./SettingsPanel.js";
 import {Fp215, PenColor} from "fp-215";
 import { rgbToCss } from "./Utils.js";
+import {BEZEL_GLASS_CSS_CLASS} from "./Bezel.js";
 
 // Holes on sides. See assets/README.md.
 const BACKGROUND_LEFT_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAQAAACROWYpAAABH0lEQVQ4y+XUvU7DMBhG4cdJoECFQPwIRjbukAtlRowsIH6KgCZpbAZAIq1LUBYGPNrfsY/ez3YwYlyw49xlMQZG7VocC287YSyc7CrGwnNXf6ldrV3eNFHo1Np12nl4x7Hpp1Xn2a06oz3LwQdOtB40ksLE1Jkbz7/R3nPk0UwjSoLSzL5TC29DaW848OTeq1Yn6jRe3Hl12As3m/ZU60kjfZuLao8KW8vafTjY9LKEfuFzkyFtGfQj83pVu1op6rIwnfCzdrLolfTHYki7UWTxIGiG0q5RZuBS7F3T7JOMGtXKlqXKvJfFmrRbnerb6UGp0uh6Vdm0P/BCqZAkQUArLtX88CSj+IklKdu6gZ8kiaK4puv/9gP8E+0th9I7ord+FFKRmsMAAAAASUVORK5CYII=";
@@ -71,9 +72,17 @@ export class WebPrinter extends FlipCardSideAdapter implements Printer {
             this.node.style.height = screenSize.height + "px";
             this.node.style.borderRadius = screen.getBorderRadius() + "px";
         });
-        this.node.style.backgroundColor = "#ddddd8";
         this.node.style.boxSizing = "border-box";
-        this.node.style.display = "grid"; // For centering the children.
+
+        // Everything but the control panel, so that a bezel can clip it to the glass without
+        // clipping the panel.
+        const sheet = document.createElement("div");
+        sheet.classList.add(BEZEL_GLASS_CSS_CLASS);
+        sheet.style.position = "absolute";
+        sheet.style.inset = "0";
+        sheet.style.borderRadius = "inherit";
+        sheet.style.backgroundColor = "#ddddd8";
+        sheet.style.display = "grid"; // For centering the children.
 
         this.linePrinterPaper = document.createElement("div");
         this.linePrinterPaper.style.width = "100%";
@@ -99,10 +108,12 @@ export class WebPrinter extends FlipCardSideAdapter implements Printer {
 
         this.fp215 = new Fp215(this.plotterPaper);
 
-        this.node.append(this.linePrinterPaper, this.plotterPaper);
+        sheet.append(this.linePrinterPaper, this.plotterPaper);
+        this.node.append(sheet);
 
-        this.settingsPanel = new SettingsPanel(this.getNode(), trs80, PanelType.PRINTER);
-        this.settingsPanel.addOnClose(() => {
+        // The printer settings apply immediately, and may be changed from any settings drawer.
+        this.settingsPanel = new SettingsPanel(trs80, {printer: true});
+        trs80.onConfig.subscribe(() => {
             this.syncPrinterModel();
             this.syncPenColor();
         });
@@ -125,10 +136,10 @@ export class WebPrinter extends FlipCardSideAdapter implements Printer {
     }
 
     /**
-     * Whether the printer settings panel is open.
+     * Whether keyboard focus is in the printer settings drawer.
      */
-    public isSettingsPanelOpen(): boolean {
-        return this.settingsPanel.isOpen();
+    public settingsPanelHasKeyboardFocus(): boolean {
+        return this.settingsPanel.hasKeyboardFocus();
     }
 
     printChar(ch: number): void {

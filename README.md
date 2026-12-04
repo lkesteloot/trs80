@@ -69,7 +69,12 @@ npm run clean
 
 Copyright &copy; Lawrence Kesteloot, [MIT license](LICENSE).
 
-The photos of the computers in [my-trs-80](packages/my-trs-80/public/bezels) are from
+The photos of the computers in [trs80-emulator-web](packages/trs80-emulator-web/src/bezels) are from
 [GPC](https://github.com/FastDogJo/GPC), copyright &copy; Joe Costolnick,
 [MIT license](https://github.com/FastDogJo/GPC/blob/main/LICENSE).
+
+The icons in [trs80-emulator-web](packages/trs80-emulator-web/src/LucideIcons.ts) are from
+[Lucide](https://lucide.dev), copyright &copy; Lucide Icons and Contributors,
+[ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE). Some are derived from
+[Feather](https://github.com/feathericons/feather), copyright &copy; Cole Bemis, MIT license.
 

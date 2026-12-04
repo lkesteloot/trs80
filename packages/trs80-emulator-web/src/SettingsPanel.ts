@@ -1,197 +1,535 @@
 import {adjustColor, CSS_PREFIX, rgbToCss} from "./Utils.js";
 import {BasicLevel, CGChip, Config, Configurable, DisplayType, InkColor, ModelType, Phosphor, PrinterModel, RamSize, getRamSizes} from "trs80-emulator";
-import {Trs80} from "trs80-emulator";
-import { inkColorToRgb } from "./WebPrinter.js";
+import {assertNever} from "z80-base";
+import {inkColorToRgb} from "./WebPrinter.js";
+import {X_ICON} from "./LucideIcons.js";
 
 const gCssPrefix = CSS_PREFIX + "-settings-panel";
-const gScreenNodeCssClass = gCssPrefix + "-screen-node";
-const gPanelCssClass = gCssPrefix + "-panel";
+const gDrawerCssClass = gCssPrefix + "-drawer";
 const gShownCssClass = gCssPrefix + "-shown";
-const gAcceptButtonCssClass = gCssPrefix + "-accept";
-const gRebootButtonCssClass = gCssPrefix + "-reboot";
-const gOptionsClass = gCssPrefix + "-options";
+const gClosingCssClass = gCssPrefix + "-closing";
+const gLeftCssClass = gCssPrefix + "-left";
 const gFlashCssClass = gCssPrefix + "-flash";
-const gButtonsClass = gCssPrefix + "-buttons";
-const gColorButtonClass = gCssPrefix + "-color-button";
-const gDarkColorButtonClass = gCssPrefix + "-dark-color-button";
 const gAcceptButtonColor = "#449944";
 
+// The amber of the dot that marks a machine setting that changes when the user reboots.
+const CHANGED_COLOR = "#e3a63c";
+
+// Colors of the phosphor dots. These are the brightest entries of the color maps in p4.ts, green2.ts,
+// and amber.ts, which is what a lit pixel looks like on screen.
+const WHITE_PHOSPHOR_COLOR = "#ffffff";
+const GREEN_PHOSPHOR_COLOR = "#8eff8e";
+const AMBER_PHOSPHOR_COLOR = "#ffcc49";
+
 const GLOBAL_CSS = `
-.${gPanelCssClass} {
+.${gDrawerCssClass} {
+    display: none;
+    position: fixed;
+    z-index: 2147483000;
+    /* Override the user agent's styles for popovers. */
+    margin: 0;
+    border: 0;
+    padding: 0;
+    inset: 0 0 0 auto;
+    width: 380px;
+    height: 100%;
+    max-height: none;
+    box-sizing: border-box;
+    overflow: hidden;
+
+    flex-direction: column;
+    background-color: #262626;
+    color: #e6e6e6;
+    font-family: system-ui, sans-serif;
+    font-size: 14px;
+    line-height: normal;
+    box-shadow: -10px 0 30px rgba(0, 0, 0, .28);
+    /* Where the drawer slides in from and out to. */
+    --${gCssPrefix}-offscreen: translateX(100%);
+}
+
+.${gDrawerCssClass}.${gLeftCssClass} {
+    inset: 0 auto 0 0;
+    box-shadow: 10px 0 30px rgba(0, 0, 0, .28);
+    --${gCssPrefix}-offscreen: translateX(-100%);
+}
+
+.${gDrawerCssClass}.${gShownCssClass} {
+    display: flex;
+    animation: ${gCssPrefix}-slide-in .15s ease-out;
+}
+
+/* Keep it on screen until the slide out is done. It can't be clicked meanwhile. */
+.${gDrawerCssClass}.${gShownCssClass}.${gClosingCssClass} {
+    animation: ${gCssPrefix}-slide-out .15s ease-in forwards;
+    pointer-events: none;
+}
+
+@keyframes ${gCssPrefix}-slide-in {
+    from { transform: var(--${gCssPrefix}-offscreen); }
+}
+
+@keyframes ${gCssPrefix}-slide-out {
+    to { transform: var(--${gCssPrefix}-offscreen); }
+}
+
+/* Narrow windows get a bottom sheet instead of a side drawer. */
+@media (max-width: 600px) {
+    .${gDrawerCssClass},
+    .${gDrawerCssClass}.${gLeftCssClass} {
+        inset: auto 0 0 0;
+        width: 100%;
+        height: auto;
+        max-height: 75vh;
+        border-radius: 16px 16px 0 0;
+        box-shadow: 0 -10px 30px rgba(0, 0, 0, .28);
+        --${gCssPrefix}-offscreen: translateY(100%);
+    }
+
+    /* The decorative grabber bar. */
+    .${gDrawerCssClass}::before {
+        content: "";
+        display: block;
+        flex: none;
+        width: 40px;
+        height: 5px;
+        margin: 8px auto 0 auto;
+        border-radius: 3px;
+        background-color: #555;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .${gDrawerCssClass}.${gShownCssClass},
+    .${gDrawerCssClass}.${gShownCssClass}.${gClosingCssClass} {
+        animation: none;
+    }
+}
+
+.${gDrawerCssClass} [hidden] {
+    display: none !important;
+}
+
+/* Undo what the host page's own button styles might set. The rules below set what we want, and
+   each hover rule sets its own colors, since a page's hover rule (like my-trs-80's
+   "button:hover:not(:disabled)") can outrank the drawer's plain rules. */
+.${gDrawerCssClass} button {
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    border-radius: 0;
+    font: inherit;
+    line-height: normal;
+    letter-spacing: normal;
+    text-transform: none;
+    box-shadow: none;
+    transition: none;
+}
+
+.${gDrawerCssClass} button:disabled {
+    opacity: 1;
+}
+
+.${gDrawerCssClass} button:focus-visible {
+    outline: 2px solid #6fa8ff;
+    outline-offset: 2px;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-header {
+    flex: none;
+    box-sizing: border-box;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px 0 24px;
+    border-bottom: 1px solid #3a3a3a;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #f2f2f2;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-close {
     display: flex;
     align-items: center;
     justify-content: center;
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity .20s ease-in-out, visibility .20s ease-in-out;
-}
-
-.${gPanelCssClass}.${gShownCssClass} {
-    opacity: 1;
-    visibility: visible;
-}
-
-.panels-disabled .${gPanelCssClass}.${gShownCssClass} {
-    opacity: 0;
-    visibility: hidden;
-}
-
-.${gPanelCssClass} > div {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 30px;
-    
-    background-color: rgba(40, 40, 40, 0.8);
-    border-radius: 15px;
-    color: #ccc;
-    font-family: sans-serif;
-    font-size: 10pt;
-    line-height: normal;
-    margin: 20px 0;
-    padding: 10px 30px;
-    min-width: 200px;
-}
-
-.${gPanelCssClass} h1 {
-    text-transform: uppercase;
-    text-align: center;
-    letter-spacing: .5px;
-    font-size: 10pt;
-    margin: 0 0 10px 0;
-}
-
-.${gPanelCssClass} .${gOptionsClass} {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-}
-
-.${gPanelCssClass} input[type=radio] {
-    display: none;
-}
-
-.${gPanelCssClass} input[type=radio] + label {
-    display: block;
-    flex-grow: 1;
-    flex-basis: 0;
-    text-align: center;
-    padding: 4px 16px;
-    border-radius: 3px;
-    background-color: #44443A;
-    white-space: nowrap;
-    user-select: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background-color: transparent;
+    color: #e0e0e0;
     cursor: pointer;
 }
 
-/* The display: block above would otherwise override the hidden attribute. */
-.${gPanelCssClass} input[type=radio] + label[hidden] {
-    display: none;
+.${gDrawerCssClass} .${gCssPrefix}-close svg {
+    width: 22px;
+    height: 22px;
 }
 
-/* Briefly ring an option that changed on its own because of what the user clicked. */
-.${gPanelCssClass} input[type=radio] + label.${gFlashCssClass} {
-    animation: ${gFlashCssClass} 0.8s ease-out;
+.${gDrawerCssClass} .${gCssPrefix}-close:hover:not(:disabled) {
+    background-color: #383838;
+    color: #e0e0e0;
 }
 
-/* The dark gap keeps the ring apart from a selected button, which is the same light gray. */
-@keyframes ${gFlashCssClass} {
-    from { box-shadow: 0 0 0 2px #282828, 0 0 0 4px #ccc; }
-    to { box-shadow: 0 0 0 2px transparent, 0 0 0 4px transparent; }
+.${gDrawerCssClass} .${gCssPrefix}-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 24px 24px 24px;
 }
 
-.${gPanelCssClass} input[type=radio] + label.${gColorButtonClass} {
-    flex-grow: 0;
-    flex-basis: auto;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: solid 2px #ccc;
-    border-radius: 999px;
-    color: transparent;
-    transition: color .20s ease-in-out;
+.${gDrawerCssClass} .${gCssPrefix}-section {
+    padding-top: 12px;
 }
 
-.${gPanelCssClass} input[type=radio]:checked + label.${gColorButtonClass}::after {
-    content: "✓";
-    font-size: 20px;
-}
-
-.${gPanelCssClass} input[type=radio]:checked + label.${gColorButtonClass} {
-    color: black;
-}
-
-.${gPanelCssClass} input[type=radio]:checked + label.${gColorButtonClass}.${gDarkColorButtonClass} {
-    color: #ccc;
-}
-
-.${gPanelCssClass} input[type=radio]:enabled + label:hover {
-    background-color: #66665A;
-}
-
-.${gPanelCssClass} input[type=radio]:disabled + label {
-    color: #666;
-}
-
-.${gPanelCssClass} input[type=radio]:enabled:checked + label {
-    color: #444;
-    background-color: #ccc;
-}
-
-.${gPanelCssClass} .${gButtonsClass} {
-    display: flex;
+.${gDrawerCssClass} .${gCssPrefix}-section + .${gCssPrefix}-section {
     margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid #3a3a3a;
 }
 
-.${gPanelCssClass} a {
-    display: block;
-    flex-grow: 1;
-    flex-basis: 0;
-    text-align: center;
-    padding: 4px 16px;
-    border-radius: 3px;
-    margin-left: 10px;
-    color: #ccc;
-    background-color: #44443A;
+.${gDrawerCssClass} .${gCssPrefix}-section-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: #b5b5b5;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-label {
+    position: relative;
+    flex: none;
+    width: 92px;
+    font-size: 14px;
+    color: #d0d0d0;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background-color: ${CHANGED_COLOR};
+    vertical-align: middle;
+}
+
+/* Visible to screen readers only. */
+.${gDrawerCssClass} .${gCssPrefix}-vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The segmented controls. */
+.${gDrawerCssClass} .${gCssPrefix}-seg {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    background-color: #383838;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-seg button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 38px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 6px;
+    background-color: transparent;
+    color: #e0e0e0;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-seg button:hover:not(:disabled):not([aria-pressed=true]) {
+    background-color: #4a4a4a;
+    color: #e0e0e0;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-seg button:disabled {
+    color: #707070;
     cursor: default;
 }
 
-.${gPanelCssClass} a:first-of-type {
-    margin-left: 0;
+.${gDrawerCssClass} .${gCssPrefix}-seg button[aria-pressed=true] {
+    background-color: #ececec;
+    color: #1a1a1a;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
 }
 
-.${gPanelCssClass} a.${gAcceptButtonCssClass} {
-    font-weight: bold;
-    color: #eee;
-    background-color: ${gAcceptButtonColor};
+.${gDrawerCssClass} .${gCssPrefix}-seg button[aria-pressed=true]:hover:not(:disabled) {
+    background-color: #f8f8f8;
+    color: #1a1a1a;
 }
 
-.${gPanelCssClass} a.${gAcceptButtonCssClass}:hover {
-    background-color: #338833;
+/* The phosphor buttons. */
+.${gDrawerCssClass} .${gCssPrefix}-phosphors {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 8px;
 }
 
-.${gPanelCssClass} a.${gRebootButtonCssClass} {
-    background-color: #D25F43;
+.${gDrawerCssClass} .${gCssPrefix}-phosphors button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 4px;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background-color: #333;
+    color: #e0e0e0;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
 }
 
-.${gPanelCssClass} a:hover {
-    background-color: #66665A;
+.${gDrawerCssClass} .${gCssPrefix}-phosphors button:hover:not(:disabled):not([aria-pressed=true]) {
+    border-color: transparent;
+    background-color: #3d3d3d;
+    color: #e0e0e0;
 }
 
-.${gPanelCssClass} a.${gRebootButtonCssClass}:hover {
-    background-color: #BD563C;
+.${gDrawerCssClass} .${gCssPrefix}-phosphors button[aria-pressed=true]:hover:not(:disabled) {
+    border-color: #ececec;
+    color: #e0e0e0;
 }
 
-.${gScreenNodeCssClass} {
-    /* Force the screen node to relative positioning. Hope that doesn't screw anything up. */
+.${gDrawerCssClass} .${gCssPrefix}-phosphors button:disabled {
+    color: #707070;
+    cursor: default;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-phosphors button[aria-pressed=true] {
+    background-color: #444;
+    border-color: #ececec;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+
+/* The ink color buttons. */
+.${gDrawerCssClass} .${gCssPrefix}-inks {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-inks button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background-color: transparent;
+    cursor: pointer;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-inks .${gCssPrefix}-circle {
+    display: block;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-inks button[aria-pressed=true] .${gCssPrefix}-circle {
+    box-shadow: 0 0 0 2px #262626, 0 0 0 4px #ececec;
+}
+
+/* The on/off switches. The whole row is the button. */
+.${gDrawerCssClass} .${gCssPrefix}-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    color: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-switch:hover:not(:disabled) {
+    color: inherit;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-switch:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-switch-label {
+    display: inline;
+    color: #e6e6e6;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-switch-hint {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: #a0a0a0;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-track {
+    flex: none;
     position: relative;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background-color: #555;
+    transition: background-color .15s ease-in-out;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background-color: #fff;
+    transition: transform .15s ease-in-out;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-switch[aria-checked=true] .${gCssPrefix}-track {
+    background-color: #4c8f4c;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-switch[aria-checked=true] .${gCssPrefix}-knob {
+    transform: translateX(18px);
+}
+
+/* Briefly ring an option that changed on its own because of what the user clicked. */
+.${gDrawerCssClass} .${gFlashCssClass} {
+    animation: ${gFlashCssClass} 0.8s ease-out;
+}
+
+/* The dark gap keeps the ring apart from a selected button, which is light gray. */
+@keyframes ${gFlashCssClass} {
+    from { box-shadow: 0 0 0 2px #262626, 0 0 0 4px #ececec; }
+    to { box-shadow: 0 0 0 2px transparent, 0 0 0 4px transparent; }
+}
+
+/* The Machine section's Revert and Reboot buttons. */
+.${gDrawerCssClass} .${gCssPrefix}-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-actions button {
+    flex: 1 1 0;
+    height: 44px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-actions button:disabled {
+    cursor: default;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-revert {
+    border: 1px solid #707070;
+    background-color: transparent;
+    color: #e6e6e6;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-revert:hover:not(:disabled) {
+    border-color: #707070;
+    background-color: #333;
+    color: #e6e6e6;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-reboot {
+    border: 1px solid #b4472f;
+    background-color: #b4472f;
+    color: #fff;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-reboot:hover:not(:disabled) {
+    border-color: #9f3f2a;
+    background-color: #9f3f2a;
+    color: #fff;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-revert:disabled {
+    border-color: #444;
+    color: #666;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-reboot:disabled {
+    border-color: #383838;
+    background-color: #383838;
+    color: #707070;
 }
 `;
+
+/**
+ * Which sections and options a settings panel shows, and where its drawer opens.
+ */
+export interface SettingsPanelOptions {
+    /** Model, Basic, Characters, and RAM. These are staged until the user reboots. */
+    machine?: boolean;
+    /** Look, Phosphor, and the Show switches. These apply immediately. */
+    display?: boolean;
+    /** Printer model and ink. These apply immediately. */
+    printer?: boolean;
+    /** Whether the Display section offers "Show Bezel" (the app can draw a bezel). */
+    bezel?: boolean;
+    /** Which side of the window the drawer opens from. Defaults to the right. */
+    side?: "left" | "right";
+}
 
 /**
  * An option in the settings screen, like a specific model or RAM amount.
@@ -199,15 +537,24 @@ const GLOBAL_CSS = `
 interface Option {
     label: string;
     value: any;
+    /**
+     * A CSS color to show on the option's button, for options (like a phosphor or an ink) that have one.
+     */
+    color?: string;
 }
 
 /**
- * Optional features of the app hosting the emulator. Settings for a feature are
- * only shown if the app supports it.
+ * How an option block is drawn.
  */
-export interface SettingsPanelFeatures {
-    // Whether the app can show a picture of the computer around the screen.
-    bezel?: boolean;
+enum RowStyle {
+    /** A segmented control with a text button for each option. */
+    SEGMENTED,
+    /** Separate buttons, each with a dot of the option's color. */
+    PHOSPHOR,
+    /** Round color swatches. */
+    INK,
+    /** An on/off switch. The block has one option, whose value is true. */
+    SWITCH,
 }
 
 /**
@@ -215,10 +562,11 @@ export interface SettingsPanelFeatures {
  */
 interface OptionBlock<T> {
     title: string;
+    style: RowStyle;
     /**
-     * Only show this block if the app supports this feature.
+     * Smaller text to show with the title (for switches).
      */
-    feature?: keyof SettingsPanelFeatures;
+    hint?: string;
     /**
      * Whether the option should be checked, based on this config.
      */
@@ -237,28 +585,80 @@ interface OptionBlock<T> {
 }
 
 /**
+ * A group of option blocks under one heading.
+ */
+interface Section {
+    title: string;
+    /**
+     * Whether choices apply to the machine at once, rather than being staged until the user reboots.
+     */
+    immediate: boolean;
+    blocks: OptionBlock<any>[];
+}
+
+/**
  * An option that's currently displayed to the user.
  */
-class DisplayedOption<T> {
-    public readonly input: HTMLInputElement;
-    public readonly label: HTMLLabelElement;
-    public readonly block: OptionBlock<T>;
+class DisplayedOption {
+    public readonly button: HTMLButtonElement;
+    public readonly block: DisplayedBlock;
     public readonly option: Option;
 
-    constructor(input: HTMLInputElement, label: HTMLLabelElement, block: OptionBlock<T>, option: Option) {
-        this.input = input;
-        this.label = label;
+    constructor(button: HTMLButtonElement, block: DisplayedBlock, option: Option) {
+        this.button = button;
         this.block = block;
         this.option = option;
     }
 }
 
 /**
- * Our full configuration options.
+ * An option block that's currently displayed to the user.
  */
-const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
+class DisplayedBlock {
+    public readonly block: OptionBlock<any>;
+    public readonly immediate: boolean;
+    /** The dot after the label that shows that the block's selection differs from the machine's. */
+    public readonly changedDot: HTMLElement;
+    /** Text for screen readers that goes with the dot. */
+    public readonly changedText: HTMLElement;
+    public readonly options: DisplayedOption[] = [];
+
+    constructor(block: OptionBlock<any>, immediate: boolean, changedDot: HTMLElement, changedText: HTMLElement) {
+        this.block = block;
+        this.immediate = immediate;
+        this.changedDot = changedDot;
+        this.changedText = changedText;
+    }
+}
+
+/**
+ * Make a block of options that is a switch for a boolean setting.
+ */
+function makeSwitchBlock(title: string, hint: string | undefined, isChecked: (config: Config) => boolean,
+                         updateConfig: (value: boolean, config: Config) => Config): OptionBlock<boolean> {
+
+    return {
+        title,
+        style: RowStyle.SWITCH,
+        ...(hint !== undefined ? {hint} : {}),
+        isChecked: (value: boolean, config: Config) => value === isChecked(config),
+        updateConfig,
+        options: [
+            {
+                label: title,
+                value: true,
+            },
+        ],
+    };
+}
+
+/**
+ * The options that need a reboot.
+ */
+const MACHINE_OPTION_BLOCKS: OptionBlock<any>[] = [
     {
         title: "Model",
+        style: RowStyle.SEGMENTED,
         isChecked: (modelType: ModelType, config: Config) => modelType === config.modelType,
         updateConfig: (modelType: ModelType, config: Config) => {
             const builder = config.edit().withModelType(modelType);
@@ -287,6 +687,7 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
     },
     {
         title: "Basic",
+        style: RowStyle.SEGMENTED,
         isChecked: (basicLevel: BasicLevel, config: Config) => basicLevel === config.basicLevel,
         updateConfig: (basicLevel: BasicLevel, config: Config) => config.edit().withBasicLevel(basicLevel).build(),
         options: [
@@ -306,6 +707,7 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
     },
     {
         title: "Characters",
+        style: RowStyle.SEGMENTED,
         isChecked: (cgChip: CGChip, config: Config) => cgChip === config.cgChip,
         updateConfig: (cgChip: CGChip, config: Config) => config.edit().withCGChip(cgChip).build(),
         options: [
@@ -321,6 +723,7 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
     },
     {
         title: "RAM",
+        style: RowStyle.SEGMENTED,
         isChecked: (ramSize: RamSize, config: Config) => ramSize === config.ramSize,
         updateConfig: (ramSize: RamSize, config: Config) => config.edit().withRamSize(ramSize).build(),
         isAvailable: (ramSize: RamSize, config: Config) => getRamSizes(config.modelType).includes(ramSize),
@@ -352,9 +755,14 @@ const HARDWARE_OPTION_BLOCKS: OptionBlock<any>[] = [
         ]
     },
 ];
-const VIEW_OPTION_BLOCKS: OptionBlock<any>[] = [
+
+/**
+ * The display options that aren't switches.
+ */
+const DISPLAY_OPTION_BLOCKS: OptionBlock<any>[] = [
     {
-        title: "Display",
+        title: "Look",
+        style: RowStyle.SEGMENTED,
         isChecked: (displayType: DisplayType, config: Config) => displayType === config.displayType,
         updateConfig: (displayType: DisplayType, config: Config) => config.edit().withDisplayType(displayType).build(),
         options: [
@@ -370,73 +778,47 @@ const VIEW_OPTION_BLOCKS: OptionBlock<any>[] = [
     },
     {
         title: "Phosphor",
+        style: RowStyle.PHOSPHOR,
         isChecked: (phosphor: Phosphor, config: Config) => phosphor === config.phosphor,
         updateConfig: (phosphor: Phosphor, config: Config) => config.edit().withPhosphor(phosphor).build(),
         options: [
             {
                 label: "White",
                 value: Phosphor.WHITE,
+                color: WHITE_PHOSPHOR_COLOR,
             },
             {
                 label: "Green",
                 value: Phosphor.GREEN,
+                color: GREEN_PHOSPHOR_COLOR,
             },
             {
                 label: "Amber",
                 value: Phosphor.AMBER,
-            },
-        ]
-    },
-    {
-        title: "Reflection",
-        isChecked: (reflection: boolean, config: Config) => reflection === config.reflection,
-        updateConfig: (reflection: boolean, config: Config) => config.edit().withReflection(reflection).build(),
-        options: [
-            {
-                label: "Off",
-                value: false,
-            },
-            {
-                label: "Use Camera",
-                value: true,
-            },
-        ]
-    },
-    {
-        title: "Design Grid",
-        isChecked: (grid: boolean, config: Config) => grid === config.grid,
-        updateConfig: (grid: boolean, config: Config) => config.edit().withGrid(grid).build(),
-        options: [
-            {
-                label: "Hide",
-                value: false,
-            },
-            {
-                label: "Show",
-                value: true,
-            },
-        ]
-    },
-    {
-        title: "Bezel",
-        feature: "bezel",
-        isChecked: (bezel: boolean, config: Config) => bezel === config.bezel,
-        updateConfig: (bezel: boolean, config: Config) => config.edit().withBezel(bezel).build(),
-        options: [
-            {
-                label: "Hide",
-                value: false,
-            },
-            {
-                label: "Show",
-                value: true,
+                color: AMBER_PHOSPHOR_COLOR,
             },
         ]
     },
 ];
+
+// The display switches. The bezel is only offered by apps that can draw one.
+const BEZEL_OPTION_BLOCK = makeSwitchBlock("Show Bezel", undefined,
+    config => config.bezel,
+    (bezel, config) => config.edit().withBezel(bezel).build());
+const GRID_OPTION_BLOCK = makeSwitchBlock("Show Design Grid", undefined,
+    config => config.grid,
+    (grid, config) => config.edit().withGrid(grid).build());
+const REFLECTION_OPTION_BLOCK = makeSwitchBlock("Show Reflection", "Uses your camera. Authentic look only.",
+    config => config.reflection,
+    (reflection, config) => config.edit().withReflection(reflection).build());
+
+/**
+ * The printer options.
+ */
 const PRINTER_OPTION_BLOCKS: OptionBlock<any>[] = [
     {
-        title: "Printer Model",
+        title: "Model",
+        style: RowStyle.SEGMENTED,
         isChecked: (printerModel: PrinterModel, config: Config) => printerModel === config.printerModel,
         updateConfig: (printerModel: PrinterModel, config: Config) => config.edit().withPrinterModel(printerModel).build(),
         options: [
@@ -451,225 +833,245 @@ const PRINTER_OPTION_BLOCKS: OptionBlock<any>[] = [
         ]
     },
     {
-        title: "Ink Color",
+        title: "Ink",
+        style: RowStyle.INK,
         isChecked: (inkColor: InkColor, config: Config) => inkColor === config.inkColor,
         updateConfig: (inkColor: InkColor, config: Config) => config.edit().withInkColor(inkColor).build(),
         options: [
             {
-                label: rgbToCss(adjustColor(inkColorToRgb(InkColor.BLACK), 0.8)),
+                label: "Black",
                 value: InkColor.BLACK,
+                color: rgbToCss(adjustColor(inkColorToRgb(InkColor.BLACK), 0.8)),
             },
             {
-                label: rgbToCss(adjustColor(inkColorToRgb(InkColor.RED), 0.8)),
+                label: "Red",
                 value: InkColor.RED,
+                color: rgbToCss(adjustColor(inkColorToRgb(InkColor.RED), 0.8)),
             },
             {
-                label: rgbToCss(adjustColor(inkColorToRgb(InkColor.BLUE), 0.8)),
+                label: "Blue",
                 value: InkColor.BLUE,
+                color: rgbToCss(adjustColor(inkColorToRgb(InkColor.BLUE), 0.8)),
             },
             {
-                // Cheat and use the green from the OK button so that the two greens don't clash.
-                label: gAcceptButtonColor,
+                label: "Green",
                 value: InkColor.GREEN,
+                // Cheat and use the green from the OK button so that the two greens don't clash.
+                color: gAcceptButtonColor,
             },
         ]
     },
 ];
 
-// Type of panel to show.
-export enum PanelType {
-    // Model, RAM, etc.
-    HARDWARE,
-    // Phosphor color, background, etc.
-    VIEW,
-    // Printer, plotter, etc.
-    PRINTER,
-}
-
-// Get the right options blocks for the panel type.
-function optionBlocksForPanelType(panelType: PanelType): OptionBlock<any>[] {
-    switch (panelType) {
-        case PanelType.HARDWARE:
-        default:
-            return HARDWARE_OPTION_BLOCKS;
-
-        case PanelType.VIEW:
-            return VIEW_OPTION_BLOCKS;
-
-        case PanelType.PRINTER:
-            return PRINTER_OPTION_BLOCKS;
-    }
-}
-
 /**
- * Whether the given CSS color is dark.
- *
- * @param color an CSS color in the form "#rrggbb".
+ * Make an element with an optional class name and text. The class name gets our prefix, so that
+ * the host page's own styles (which often use names like "row" or "body") can't reach the drawer.
  */
-function isDarkColor(color: string): boolean {
-    if (!color.startsWith("#") || color.length !== 7) {
-        throw new Error("isDarkColor: not a color (" + color + ")");
+function makeElement<K extends keyof HTMLElementTagNameMap>(tagName: K, className?: string,
+                                                            text?: string): HTMLElementTagNameMap[K] {
+
+    const node = document.createElement(tagName);
+    if (className !== undefined) {
+        node.className = gCssPrefix + "-" + className;
     }
-
-    const red = parseInt(color.substring(1, 3), 16);
-    const grn = parseInt(color.substring(3, 5), 16);
-    const blu = parseInt(color.substring(5, 7), 16);
-    const gray = red*0.3 + grn*0.6 + blu*0.1;
-
-    return gray < 110;
+    if (text !== undefined) {
+        node.textContent = text;
+    }
+    return node;
 }
 
-let gRadioButtonCounter = 1;
+// Counter to give each row label a unique ID.
+let gNextLabelId = 1;
+
+// The one drawer shared by all settings panels on the page, created when first needed.
+let gDrawer: HTMLElement | undefined = undefined;
+
+// The settings panel whose contents are in the drawer, if the drawer is open.
+let gOwner: SettingsPanel | undefined = undefined;
+
+// Counts closings, so that a drawer that's reopened while it slides out isn't then hidden.
+let gCloseCount = 0;
 
 /**
- * A full-screen control panel for configuring the emulator.
+ * Get the shared drawer, making it on the first call.
+ */
+function getDrawer(): HTMLElement {
+    if (gDrawer === undefined) {
+        const drawer = document.createElement("aside");
+        drawer.classList.add(gDrawerCssClass);
+        drawer.setAttribute("popover", "manual");
+        drawer.setAttribute("aria-label", "Settings");
+        document.body.appendChild(drawer);
+        gDrawer = drawer;
+
+        // Close on Esc, when the focus is in the drawer. (Elsewhere it's the emulator's, which uses it
+        // for Break.) We listen on the body instead of the document because some pages stop
+        // propagation at the body.
+        document.body.addEventListener("keydown", event => {
+            const inDrawer = event.target instanceof Node && drawer.contains(event.target);
+            if (gOwner !== undefined && inDrawer && event.key === "Escape" &&
+                !event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+
+                event.preventDefault();
+                // Keep page-level handlers (like a library panel that closes on Esc) from also seeing it.
+                event.stopPropagation();
+                gOwner.close();
+            }
+        });
+    }
+
+    return gDrawer;
+}
+
+/**
+ * A controller for the settings drawer, which slides in from the side of the window. Only one
+ * drawer exists per page, and it shows the settings of whichever panel opened it last.
  */
 export class SettingsPanel {
     private onOpen: (() => void) | undefined;
     private onClose: (() => void) | undefined;
-    public readonly panelType: PanelType;
     private readonly configurable: Configurable;
-    private readonly panelNode: HTMLElement;
-    private readonly displayedOptions: DisplayedOption<any>[] = [];
-    private readonly acceptButton: HTMLElement;
+    private readonly options: SettingsPanelOptions;
+    private readonly displayedBlocks: DisplayedBlock[] = [];
+    private staged: Config;
+    private closeButton: HTMLButtonElement | undefined;
+    private revertButton: HTMLButtonElement | undefined;
+    private rebootButton: HTMLButtonElement | undefined;
 
     /**
-     * @param screenNode the node to cover with the panel.
      * @param configurable what to configure.
-     * @param panelType which settings to show.
-     * @param features which optional features the app supports.
+     * @param options which sections to show and where to open.
      */
-    constructor(screenNode: HTMLElement, configurable: Configurable, panelType: PanelType,
-                features: SettingsPanelFeatures = {}) {
-
-        this.panelType = panelType;
+    constructor(configurable: Configurable, options: SettingsPanelOptions) {
         this.configurable = configurable;
+        this.options = options;
+        this.staged = configurable.getConfig();
 
         // Make global CSS if necessary.
         SettingsPanel.configureStyle();
-
-        screenNode.classList.add(gScreenNodeCssClass);
-
-        this.panelNode = document.createElement("div");
-        this.panelNode.classList.add(gPanelCssClass);
-        screenNode.appendChild(this.panelNode);
-
-        const div = document.createElement("div");
-        this.panelNode.appendChild(div);
-
-        for (const block of optionBlocksForPanelType(panelType)) {
-            if (block.feature !== undefined && features[block.feature] !== true) {
-                continue;
-            }
-
-            const name = gCssPrefix + "-" + gRadioButtonCounter++;
-
-            const blockDiv = document.createElement("div");
-            div.appendChild(blockDiv);
-
-            const h1 = document.createElement("h1");
-            h1.innerText = block.title;
-            blockDiv.appendChild(h1);
-
-            const optionsDiv = document.createElement("div");
-            optionsDiv.classList.add(gOptionsClass);
-            blockDiv.appendChild(optionsDiv);
-
-            for (const option of block.options) {
-                const id = gCssPrefix + "-" + gRadioButtonCounter++;
-
-                const input = document.createElement("input");
-                input.id = id;
-                input.type = "radio";
-                input.name = name;
-                optionsDiv.appendChild(input);
-
-                const label = document.createElement("label");
-                label.htmlFor = id;
-                if (option.label.startsWith("#")) {
-                    // It's a color, show a swatch.
-                    label.classList.add(gColorButtonClass);
-                    label.style.backgroundColor = option.label;
-                    if (isDarkColor(option.label)) {
-                        label.classList.add(gDarkColorButtonClass);
-                    }
-                } else {
-                    label.innerText = option.label;
-                }
-                optionsDiv.appendChild(label);
-
-                const displayedOption = new DisplayedOption(input, label, block, option);
-                input.addEventListener("change", () => this.optionChanged(displayedOption));
-                this.displayedOptions.push(displayedOption);
-            }
-        }
-
-        const buttonsDiv = document.createElement("div");
-        buttonsDiv.classList.add(gButtonsClass);
-        div.appendChild(buttonsDiv);
-
-        this.acceptButton = document.createElement("a");
-        this.acceptButton.classList.add(gAcceptButtonCssClass);
-        this.acceptButton.addEventListener("click", (event) => {
-            event.preventDefault();
-            this.accept();
-        });
-        buttonsDiv.appendChild(this.acceptButton);
-        this.configureAcceptButton(this.configurable.getConfig());
-
-        const cancelButton = document.createElement("a");
-        cancelButton.innerText = "Cancel";
-        cancelButton.addEventListener("click", (event) => {
-            event.preventDefault();
-            this.close();
-        });
-        buttonsDiv.appendChild(cancelButton);
-
-        // Close panel on Esc.
-        const body = document.querySelector("body") as HTMLBodyElement;
-        body.addEventListener("keydown", event => {
-            if (this.isOpen() && !event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey) {
-                switch (event.key) {
-                    case "Enter":
-                        event.preventDefault();
-                        this.accept();
-                        break;
-
-                    case "Escape":
-                        event.preventDefault();
-                        this.close();
-                        break;
-                }
-            }
-        });
     }
 
     /**
-     * Open the settings panel.
+     * Open the settings drawer with this panel's settings, closing whatever other panel owns it.
      */
     public open(): void {
+        if (gOwner === this) {
+            return;
+        }
+
+        if (gOwner !== undefined) {
+            gOwner.close();
+        }
+
+        const drawer = getDrawer();
+        this.staged = this.configurable.getConfig();
+        this.buildContents(drawer);
+        drawer.classList.toggle(gLeftCssClass, this.options.side === "left");
+
+        // If it's still sliding out, keep it from being hidden when that's done, and slide it back in.
+        gCloseCount += 1;
+        drawer.classList.remove(gClosingCssClass);
+        drawer.classList.add(gShownCssClass);
+        // Old browsers don't have popovers. The CSS class is enough to show the drawer there.
+        if (typeof drawer.showPopover === "function") {
+            const alreadyShowing = drawer.matches(":popover-open");
+            if (!alreadyShowing) {
+                drawer.showPopover();
+            }
+        }
+        gOwner = this;
+
+        this.closeButton?.focus();
+
         if (this.onOpen !== undefined) {
             this.onOpen();
         }
-
-        // Configure options.
-        for (const displayedOption of this.displayedOptions) {
-            displayedOption.input.checked = displayedOption.block.isChecked(displayedOption.option.value, this.configurable.getConfig());
-        }
-        this.updateEnabledOptions();
-
-        this.panelNode.classList.add(gShownCssClass);
     }
 
     /**
-     * Whether the panel is being shown.
+     * Close the settings drawer if this panel has it open. Changes that haven't been rebooted are discarded.
+     * The panel counts as closed right away, while the drawer slides out.
+     */
+    public close(): void {
+        if (gOwner !== this || gDrawer === undefined) {
+            return;
+        }
+
+        const drawer = gDrawer;
+        gOwner = undefined;
+        SettingsPanel.slideOut(drawer);
+        this.staged = this.configurable.getConfig();
+
+        // Return focus to the page. (The IDE's emulator only takes keys when the body has focus.)
+        const activeElement = document.activeElement;
+        if (activeElement instanceof HTMLElement && drawer.contains(activeElement)) {
+            activeElement.blur();
+        }
+
+        if (this.onClose !== undefined) {
+            this.onClose();
+        }
+    }
+
+    /**
+     * Slide the drawer out, then hide it, unless it's reopened before the slide is done. With no
+     * animation (the user prefers reduced motion), it's hidden right away.
+     */
+    private static slideOut(drawer: HTMLElement): void {
+        gCloseCount += 1;
+        const closeCount = gCloseCount;
+        drawer.classList.add(gClosingCssClass);
+
+        const hide = (): void => {
+            if (closeCount !== gCloseCount) {
+                // Reopened meanwhile, or already hidden.
+                return;
+            }
+            gCloseCount += 1;
+            drawer.classList.remove(gShownCssClass, gClosingCssClass);
+            if (typeof drawer.hidePopover === "function") {
+                drawer.hidePopover();
+            }
+        };
+
+        // An animation is canceled (and its promise rejected) if the drawer is reopened mid-slide.
+        const animations = drawer.getAnimations().map(animation => animation.finished);
+        Promise.all(animations).then(hide, () => undefined);
+
+        // Animations don't run while the page isn't drawn (as in a background tab), so don't count on it.
+        window.setTimeout(hide, 500);
+    }
+
+    /**
+     * Open the drawer if it's closed, and close it if this panel has it open.
+     */
+    public toggle(): void {
+        if (this.isOpen()) {
+            this.close();
+        } else {
+            this.open();
+        }
+    }
+
+    /**
+     * Whether this panel owns the open drawer.
      */
     public isOpen(): boolean {
-        return this.panelNode.classList.contains(gShownCssClass);
+        return gOwner === this;
     }
 
     /**
-     * Add a function to call after the panel closes. Is called after already-registered functions.
+     * Whether the keyboard focus is in this panel's drawer, so that keys should go to the drawer
+     * rather than to the emulator. The drawer isn't modal: clicking the page (like the emulator's
+     * screen) moves the focus out of it, and the emulator gets keys again with the drawer still open.
+     */
+    public hasKeyboardFocus(): boolean {
+        const activeElement = document.activeElement;
+        return this.isOpen() && gDrawer !== undefined && activeElement !== null && gDrawer.contains(activeElement);
+    }
+
+    /**
+     * Add a function to call after the panel opens. Is called after already-registered functions.
      */
     public addOnOpen(onOpen: () => void): void {
         const oldOnOpen = this.onOpen;
@@ -691,112 +1093,368 @@ export class SettingsPanel {
     }
 
     /**
-     * Accept the changes, configure the machine, and close the dialog box.
+     * Get the sections that this panel shows.
      */
-    private accept(): void {
-        this.configurable.setConfig(this.getConfig());
-        this.close();
-    }
+    private getSections(): Section[] {
+        const sections: Section[] = [];
 
-    /**
-     * Close the settings panel.
-     */
-    private close(): void {
-        this.panelNode.classList.remove(gShownCssClass);
-
-        if (this.onClose !== undefined) {
-            this.onClose();
+        if (this.options.machine === true) {
+            sections.push({
+                title: "Machine",
+                immediate: false,
+                blocks: MACHINE_OPTION_BLOCKS,
+            });
         }
-    }
 
-    /**
-     * Handle the user selecting an option. Its side effects on other settings (such as selecting the
-     * Model III resetting the character generator) are applied last so that they win over what the
-     * other blocks currently have selected, and the other blocks' radio buttons are updated to match.
-     */
-    private optionChanged(changedOption: DisplayedOption<any>): void {
-        const config = changedOption.block.updateConfig(changedOption.option.value, this.getConfig());
-
-        // Note which option is checked in each block, to see which blocks change on their own.
-        const oldChecked = new Map<OptionBlock<any>, DisplayedOption<any>>();
-        for (const displayedOption of this.displayedOptions) {
-            if (displayedOption.input.checked) {
-                oldChecked.set(displayedOption.block, displayedOption);
+        if (this.options.display === true) {
+            const blocks = [...DISPLAY_OPTION_BLOCKS];
+            if (this.options.bezel === true) {
+                blocks.push(BEZEL_OPTION_BLOCK);
             }
+            blocks.push(GRID_OPTION_BLOCK, REFLECTION_OPTION_BLOCK);
+            sections.push({
+                title: "Display",
+                immediate: true,
+                blocks,
+            });
         }
 
-        for (const displayedOption of this.displayedOptions) {
-            displayedOption.input.checked = displayedOption.block.isChecked(displayedOption.option.value, config);
+        if (this.options.printer === true) {
+            sections.push({
+                title: "Printer",
+                immediate: true,
+                blocks: PRINTER_OPTION_BLOCKS,
+            });
         }
+
+        return sections;
+    }
+
+    /**
+     * Replace the contents of the drawer with this panel's header and sections.
+     */
+    private buildContents(drawer: HTMLElement): void {
+        this.displayedBlocks.length = 0;
+
+        const header = makeElement("header", "header");
+        header.appendChild(makeElement("h2", "title", "Settings"));
+        const closeButton = makeElement("button", "close");
+        closeButton.type = "button";
+        closeButton.setAttribute("aria-label", "Close settings");
+        closeButton.innerHTML = X_ICON;
+        closeButton.addEventListener("click", () => this.close());
+        header.appendChild(closeButton);
+        this.closeButton = closeButton;
+
+        this.revertButton = undefined;
+        this.rebootButton = undefined;
+        const body = makeElement("div", "body");
+        for (const section of this.getSections()) {
+            body.appendChild(this.buildSection(section));
+        }
+
+        drawer.replaceChildren(header, body);
+        this.refresh();
+    }
+
+    /**
+     * Make the node for a section. A section whose changes wait for a reboot ends with
+     * the Revert and Reboot buttons.
+     */
+    private buildSection(section: Section): HTMLElement {
+        const node = makeElement("section", "section");
+        node.appendChild(makeElement("h3", "section-title", section.title));
+
+        const rows = makeElement("div", "rows");
+        node.appendChild(rows);
+        for (const block of section.blocks) {
+            rows.appendChild(this.buildBlock(block, section.immediate));
+        }
+
+        if (!section.immediate) {
+            node.appendChild(this.buildRebootButtons());
+        }
+
+        return node;
+    }
+
+    /**
+     * Make the row for one block of options.
+     */
+    private buildBlock(block: OptionBlock<any>, immediate: boolean): HTMLElement {
+        const changedDot = makeElement("span", "dot");
+        changedDot.setAttribute("aria-hidden", "true");
+        const changedText = makeElement("span", "vh", " (changed)");
+        const displayedBlock = new DisplayedBlock(block, immediate, changedDot, changedText);
+        this.displayedBlocks.push(displayedBlock);
+
+        const style = block.style;
+        switch (style) {
+            case RowStyle.SWITCH: {
+                const option = block.options[0];
+                const button = makeElement("button", "switch");
+                button.type = "button";
+                button.setAttribute("role", "switch");
+
+                const text = makeElement("span");
+                text.appendChild(makeElement("span", "switch-label", block.title));
+                text.appendChild(changedDot);
+                text.appendChild(changedText);
+                if (block.hint !== undefined) {
+                    text.appendChild(makeElement("span", "switch-hint", block.hint));
+                }
+                const track = makeElement("span", "track");
+                track.appendChild(makeElement("span", "knob"));
+                button.append(text, track);
+
+                this.addDisplayedOption(displayedBlock, button, option);
+                return button;
+            }
+
+            case RowStyle.SEGMENTED:
+            case RowStyle.PHOSPHOR:
+            case RowStyle.INK: {
+                const labelId = gCssPrefix + "-label-" + block.title.toLowerCase().replace(/\W+/g, "-") +
+                    "-" + gNextLabelId++;
+                const row = makeElement("div", "row");
+                const label = makeElement("span", "label");
+                label.id = labelId;
+                label.appendChild(document.createTextNode(block.title));
+                label.appendChild(changedDot);
+                label.appendChild(changedText);
+                row.appendChild(label);
+
+                const group = makeElement("div", SettingsPanel.groupClassName(style));
+                group.setAttribute("role", "group");
+                group.setAttribute("aria-labelledby", labelId);
+                row.appendChild(group);
+
+                for (const option of block.options) {
+                    const button = makeElement("button");
+                    button.type = "button";
+                    switch (style) {
+                        case RowStyle.SEGMENTED:
+                            button.textContent = option.label;
+                            break;
+
+                        case RowStyle.PHOSPHOR: {
+                            const swatch = makeElement("span", "swatch");
+                            if (option.color !== undefined) {
+                                swatch.style.backgroundColor = option.color;
+                            }
+                            button.append(swatch, option.label);
+                            break;
+                        }
+
+                        case RowStyle.INK: {
+                            button.setAttribute("aria-label", option.label);
+                            const circle = makeElement("span", "circle");
+                            if (option.color !== undefined) {
+                                circle.style.backgroundColor = option.color;
+                            }
+                            button.appendChild(circle);
+                            break;
+                        }
+
+                        default:
+                            assertNever(style);
+                    }
+                    group.appendChild(button);
+                    this.addDisplayedOption(displayedBlock, button, option);
+                }
+
+                return row;
+            }
+
+            default:
+                assertNever(style);
+        }
+    }
+
+    /**
+     * Get the CSS class for the container of the buttons of a block with the given style.
+     */
+    private static groupClassName(style: RowStyle): string {
+        switch (style) {
+            case RowStyle.SEGMENTED:
+                return "seg";
+
+            case RowStyle.PHOSPHOR:
+                return "phosphors";
+
+            case RowStyle.INK:
+                return "inks";
+
+            case RowStyle.SWITCH:
+                return "switches";
+
+            default:
+                assertNever(style);
+        }
+    }
+
+    /**
+     * Register a button as showing an option, and listen for clicks on it.
+     */
+    private addDisplayedOption(displayedBlock: DisplayedBlock, button: HTMLButtonElement, option: Option): void {
+        const displayedOption = new DisplayedOption(button, displayedBlock, option);
+        displayedBlock.options.push(displayedOption);
+        button.addEventListener("click", () => this.optionClicked(displayedOption));
+    }
+
+    /**
+     * Make the Revert and Reboot buttons, which are disabled until a setting needs a reboot.
+     */
+    private buildRebootButtons(): HTMLElement {
+        const buttons = makeElement("div", "actions");
+        const revertButton = makeElement("button", "revert", "Revert");
+        revertButton.type = "button";
+        revertButton.addEventListener("click", () => {
+            this.staged = this.configurable.getConfig();
+            this.refresh();
+            this.closeButton?.focus();
+        });
+        const rebootButton = makeElement("button", "reboot", "Reboot");
+        rebootButton.type = "button";
+        rebootButton.addEventListener("click", () => {
+            this.configurable.setConfig(this.staged);
+            // The user is probably done, and wants to see the machine boot.
+            this.close();
+        });
+        buttons.append(revertButton, rebootButton);
+
+        this.revertButton = revertButton;
+        this.rebootButton = rebootButton;
+        return buttons;
+    }
+
+    /**
+     * Get the value that clicking the option would select, given the config. For a switch that's the
+     * opposite of the current state.
+     */
+    private static valueToSelect(displayedOption: DisplayedOption, config: Config): any {
+        const block = displayedOption.block.block;
+        const style = block.style;
+        switch (style) {
+            case RowStyle.SEGMENTED:
+            case RowStyle.PHOSPHOR:
+            case RowStyle.INK:
+                return displayedOption.option.value;
+
+            case RowStyle.SWITCH:
+                return !block.isChecked(true, config);
+
+            default:
+                assertNever(style);
+        }
+    }
+
+    /**
+     * Get the option that's selected in the block for the config, if any. (A switch that's off has none.)
+     */
+    private static selectedOption(displayedBlock: DisplayedBlock, config: Config): DisplayedOption | undefined {
+        return displayedBlock.options.find(displayedOption =>
+            displayedBlock.block.isChecked(displayedOption.option.value, config));
+    }
+
+    /**
+     * Handle the user clicking an option. Its side effects on other settings (such as selecting the
+     * Model III resetting the character generator) are applied by the block, and other blocks'
+     * buttons are updated to match.
+     */
+    private optionClicked(clicked: DisplayedOption): void {
+        const displayedBlock = clicked.block;
+        const block = displayedBlock.block;
+        const value = SettingsPanel.valueToSelect(clicked, this.staged);
+
+        // Note which option is selected in each block, to see which blocks change on their own.
+        const oldSelected = new Map<DisplayedBlock, DisplayedOption | undefined>();
+        for (const otherBlock of this.displayedBlocks) {
+            oldSelected.set(otherBlock, SettingsPanel.selectedOption(otherBlock, this.staged));
+        }
+
+        if (displayedBlock.immediate) {
+            // Apply to the machine right away, and keep the staged config in step with it.
+            this.configurable.setConfig(block.updateConfig(value, this.configurable.getConfig()));
+        }
+        this.staged = block.updateConfig(value, this.staged);
+
+        this.refresh();
 
         // Flash the new choice in every other block that moved, so the user sees it.
-        for (const displayedOption of this.displayedOptions) {
-            if (displayedOption.input.checked &&
-                displayedOption.block !== changedOption.block &&
-                oldChecked.get(displayedOption.block) !== displayedOption) {
+        for (const otherBlock of this.displayedBlocks) {
+            const newSelected = SettingsPanel.selectedOption(otherBlock, this.staged);
+            if (otherBlock !== displayedBlock && newSelected !== undefined &&
+                newSelected !== oldSelected.get(otherBlock)) {
 
-                SettingsPanel.flash(displayedOption.label);
+                SettingsPanel.flash(newSelected.button);
             }
         }
-
-        this.updateEnabledOptions();
     }
 
     /**
-     * Briefly ring the label, restarting the animation if it's already running.
+     * Briefly ring the button, restarting the animation if it's already running.
      */
-    private static flash(label: HTMLLabelElement): void {
-        label.classList.remove(gFlashCssClass);
+    private static flash(button: HTMLElement): void {
+        button.classList.remove(gFlashCssClass);
         // Force a reflow so that adding the class again restarts the animation.
-        void label.offsetWidth;
-        label.classList.add(gFlashCssClass);
-        label.addEventListener("animationend", () => label.classList.remove(gFlashCssClass), {once: true});
+        void button.offsetWidth;
+        button.classList.add(gFlashCssClass);
+        button.addEventListener("animationend", () => button.classList.remove(gFlashCssClass), {once: true});
     }
 
     /**
-     * Update which options are enabled and shown based on the current selection.
+     * Update the buttons, change dots, and Revert and Reboot buttons from the staged config.
      */
-    private updateEnabledOptions(): void {
-        const config = this.getConfig();
-        for (const displayedOption of this.displayedOptions) {
-            const isAvailable = displayedOption.block.isAvailable;
-            const hidden = isAvailable !== undefined && !isAvailable(displayedOption.option.value, config);
-            displayedOption.input.hidden = hidden;
-            displayedOption.label.hidden = hidden;
+    private refresh(): void {
+        const liveConfig = this.configurable.getConfig();
+        const staged = this.staged;
 
-            const enabled = displayedOption.block.updateConfig(displayedOption.option.value, config).isValid();
-            displayedOption.input.disabled = !enabled;
-        }
+        for (const displayedBlock of this.displayedBlocks) {
+            const block = displayedBlock.block;
 
-        this.configureAcceptButton(config);
-    }
+            for (const displayedOption of displayedBlock.options) {
+                const option = displayedOption.option;
+                const button = displayedOption.button;
 
-    /**
-     * Set the accept button to be OK or Reboot.
-     */
-    private configureAcceptButton(config: Config) {
-        if (config.needsReboot(this.configurable.getConfig())) {
-            this.acceptButton.classList.add(gRebootButtonCssClass);
-            this.acceptButton.innerText = "Reboot";
-        } else {
-            this.acceptButton.classList.remove(gRebootButtonCssClass);
-            this.acceptButton.innerText = "OK";
-        }
-    }
+                const isAvailable = block.isAvailable;
+                button.hidden = isAvailable !== undefined && !isAvailable(option.value, staged);
 
-    /**
-     * Make a new config from the user's currently selected options.
-     */
-    private getConfig(): Config {
-        let config = this.configurable.getConfig();
+                const checked = block.isChecked(option.value, staged);
+                const style = block.style;
+                switch (style) {
+                    case RowStyle.SEGMENTED:
+                    case RowStyle.PHOSPHOR:
+                    case RowStyle.INK:
+                        button.setAttribute("aria-pressed", String(checked));
+                        break;
 
-        for (const displayedOption of this.displayedOptions) {
-            if (displayedOption.input.checked) {
-                config = displayedOption.block.updateConfig(displayedOption.option.value, config);
+                    case RowStyle.SWITCH:
+                        button.setAttribute("aria-checked", String(checked));
+                        break;
+
+                    default:
+                        assertNever(style);
+                }
+
+                const value = SettingsPanel.valueToSelect(displayedOption, staged);
+                button.disabled = !block.updateConfig(value, staged).isValid();
             }
+
+            const liveSelected = SettingsPanel.selectedOption(displayedBlock, liveConfig);
+            const stagedSelected = SettingsPanel.selectedOption(displayedBlock, staged);
+            const changed = liveSelected !== stagedSelected;
+            displayedBlock.changedDot.hidden = !changed;
+            displayedBlock.changedText.hidden = !changed;
         }
 
-        return config;
+        const needsReboot = staged.needsReboot(liveConfig);
+        if (this.revertButton !== undefined) {
+            this.revertButton.disabled = !needsReboot;
+        }
+        if (this.rebootButton !== undefined) {
+            this.rebootButton.disabled = !needsReboot;
+        }
     }
 
     /**

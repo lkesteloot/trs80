@@ -3,7 +3,7 @@ export {CanvasScreen, ScreenMouseEvent, ScreenMousePosition, type ScreenMouseEve
     Selection, FULL_SCREEN_SELECTION, EMPTY_SELECTION} from "./CanvasScreen.js";
 export {Trs80WebScreen} from "./Trs80WebScreen.js";
 export {ControlPanel} from "./ControlPanel.js";
-export {SettingsPanel, PanelType, type SettingsPanelFeatures} from "./SettingsPanel.js";
+export {SettingsPanel, type SettingsPanelOptions} from "./SettingsPanel.js";
 export {WebProgressBar} from "./WebProgressBar.js";
 export {DriveIndicators} from "./DriveIndicators.js";
 export {Bezel, BEZEL_PHOTO_CSS_CLASS} from "./Bezel.js";

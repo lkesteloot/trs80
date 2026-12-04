@@ -14,7 +14,6 @@ import {
     ControlPanel,
     DriveIndicators,
     loadTrs80Config,
-    PanelType,
     saveTrs80Config,
     SettingsPanel,
     WebKeyboard,
@@ -128,22 +127,20 @@ export class Emulator {
             this.trs80.setRunningState(RunningState.STARTED);
         };
 
-        const hardwareSettingsPanel = new SettingsPanel(this.screen.getNode(), this.trs80, PanelType.HARDWARE);
-        const viewPanel = new SettingsPanel(this.screen.getNode(), this.trs80, PanelType.VIEW);
+        // Open on the left, since the emulator is at the top of the right-hand column.
+        const settingsPanel = new SettingsPanel(this.trs80, {machine: true, display: true, side: "left"});
         this.controlPanel = new ControlPanel(this.screen.getNode());
         this.controlPanel.addResetButton(reboot);
-        this.controlPanel.addSettingsButton(hardwareSettingsPanel);
-        this.controlPanel.addSettingsButton(viewPanel);
+        this.controlPanel.addSettingsButton(settingsPanel);
         this.controlPanel.addMuteButton(soundPlayer);
 
         // Save the TRS-80 config when it changes.
         this.trs80.onConfig.subscribe(configChange =>
             saveTrs80Config(configChange.newConfig, LOCAL_STORAGE_CONFIG_KEY));
 
-        // Disable keyboard when a settings panel is open.
+        // The emulator gets no keys while focus is in the settings drawer.
         keyboard.addInterceptKeys(() =>
-            !hardwareSettingsPanel.isOpen() &&
-            !viewPanel.isOpen());
+            !settingsPanel.hasKeyboardFocus());
 
         const driveIndicators = new DriveIndicators(this.screen.getNode(), this.trs80.getMaxDrives());
         this.trs80.onMotorOn.subscribe(drive => driveIndicators.setActiveDrive(drive));
