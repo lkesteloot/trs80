@@ -2,6 +2,7 @@ import {adjustColor, CSS_PREFIX, rgbToCss} from "./Utils.js";
 import {BasicLevel, CGChip, Config, Configurable, DisplayType, InkColor, ModelType, Phosphor, PrinterModel, RamSize, getRamSizes} from "trs80-emulator";
 import {assertNever} from "z80-base";
 import {inkColorToRgb} from "./WebPrinter.js";
+import {X_ICON} from "./LucideIcons.js";
 
 const gCssPrefix = CSS_PREFIX + "-settings-panel";
 const gDrawerCssClass = gCssPrefix + "-drawer";
@@ -166,6 +167,11 @@ const GLOBAL_CSS = `
     background-color: transparent;
     color: #e0e0e0;
     cursor: pointer;
+}
+
+.${gDrawerCssClass} .${gCssPrefix}-close svg {
+    width: 22px;
+    height: 22px;
 }
 
 .${gDrawerCssClass} .${gCssPrefix}-close:hover:not(:disabled) {
@@ -507,14 +513,6 @@ const GLOBAL_CSS = `
     background-color: #383838;
     color: #707070;
 }
-`;
-
-// An inline stroke icon of an X.
-const CLOSE_ICON = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none"
-     stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-    <path d="M5 5L19 19M19 5L5 19"/>
-</svg>
 `;
 
 /**
@@ -1143,7 +1141,7 @@ export class SettingsPanel {
         const closeButton = makeElement("button", "close");
         closeButton.type = "button";
         closeButton.setAttribute("aria-label", "Close settings");
-        closeButton.innerHTML = CLOSE_ICON;
+        closeButton.innerHTML = X_ICON;
         closeButton.addEventListener("click", () => this.close());
         header.appendChild(closeButton);
         this.closeButton = closeButton;
