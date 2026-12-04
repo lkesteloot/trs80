@@ -77,7 +77,8 @@ function readBytes(volume: { readSector(sectorPosition: SectorPosition): { data:
  * have them (see "Which DOSes share a layout" in FLOPPY_FORMATS.md): the GAT, a dense HIT of 128 slots, 32-byte
  * entries, and the version banner on cylinder 1. Cylinder 0 is double density here, unlike the DOS's, which
  * doesn't matter to the writer, since it never allocates there. Cylinders 0, 1 and 17 are all marked used, as on a
- * system disk, so cylinder 1's granules are used but unclaimed, as the DOS's system files' are.
+ * system disk, so cylinder 1's granules are used but unclaimed, as the DOS's system files' would be if the HIT's
+ * table didn't list them, and it lists none here.
  *
  * @param patch changes the GAT (sector 1 of the directory cylinder) and the HIT (sector 2) before the disk is
  * decoded, or undefined to leave them.
@@ -108,7 +109,7 @@ function make27Fixture(patch?: (gat: Uint8Array, hit: Uint8Array) => void,
     gat.fill(0x20, 0xE0, 0xFF);
     gat[0xE0] = 0x0D;
     gat[0xFF] = 0x0D;
-    // The system file table, which we don't decode, holds no slots here.
+    // The system file table holds no files here.
     hit.fill(0xFF, 0xD0, 0x100);
 
     const sectorData: [SectorPosition, Uint8Array][] = [];
@@ -422,7 +423,7 @@ describe("TrsdosWriter on TRSDOS 2.7 and 2.8 disks", () => {
         writer.flush();
     });
 
-    it("repairs a granule that the GAT says is free, but keeps the granules that no entry claims", () => {
+    it("repairs a granule that the GAT says is free, and finds the granules that no file claims", () => {
         // HELLO/BAS's second granule free in the GAT.
         const {overlay, trsdos, writer} = make27Fixture(gat => {
             gat[8] = 0x01;
@@ -433,17 +434,78 @@ describe("TrsdosWriter on TRSDOS 2.7 and 2.8 disks", () => {
 
         const result = writer.repair();
         expect(result.changes).to.eql(["Marked 1 granule used in the GAT for HELLO/BAS."]);
-        // Cylinder 1's granules are used and unclaimed, as the DOS's system files' are, and kept.
-        expect(result.freeableUnclaimed).to.eql([]);
-        expect(result.keptUnclaimed.map(granule => granule.lump)).to.include(1);
+        // Cylinder 1's granules are used and unclaimed, since the HIT's table lists no system files, and could be
+        // freed. The boot cylinder's are kept.
+        expect(result.freeableUnclaimed.map(granule => granule.lump)).to.eql([1, 1, 1, 1, 1, 1]);
+        expect(result.keptUnclaimed.map(granule => granule.lump)).to.include(0);
         const newTrsdos = writer.flush();
         expect(readBytes(overlay, newTrsdos.getGatPosition())[8]).to.equal(0x03);
         expect(problems(newTrsdos)).to.eql([]);
     });
 
-    it("refuses to free unclaimed granules", () => {
-        const {writer} = make27Fixture();
-        expect(() => writer.repair({freeUnclaimed: true})).to.throw(TrsdosWriteError, "system files");
+    it("frees unclaimed granules, but not the system files' or the boot cylinder's", () => {
+        // Cylinder 3's first granule used, which no file claims.
+        const {overlay, trsdos, writer} = make27Fixture((gat, hit) => {
+            putSystemFileTable(gat, hit);
+            gat[3] = 0x01;
+        });
+        expect(checkTrsdos(trsdos).findings.map(finding => finding.kind))
+            .to.include(TrsdosFindingKind.USED_BUT_UNCLAIMED);
+
+        const result = writer.repair({freeUnclaimed: true});
+        expect([...new Set(result.keptUnclaimed.map(granule => granule.lump))]).to.eql([0]);
+        const newTrsdos = writer.flush();
+        expect([...readBytes(overlay, newTrsdos.getGatPosition()).subarray(0, 4)]).to.eql([0x3F, 0x3F, 0x03, 0x00]);
+        expect(problems(newTrsdos)).to.eql([]);
+        expect(newTrsdos.findFile("SYS0/SYS")).to.not.equal(undefined);
+        expect(newTrsdos.findFile("SYS5/SYS")).to.not.equal(undefined);
+    });
+});
+
+/**
+ * Put a system file table in the 2.7 test disk's HIT (see "TRSDOS 2.7 system files" in FLOPPY_FORMATS.md),
+ * as a patch for {@link make27Fixture}: SYS0 in cylinder 1's first five granules (15 sectors), and SYS5 in its
+ * last granule and on for 8 sectors in all, into cylinder 2, as on 2.8's own disks. Slot 2 counts no sectors,
+ * and the other slots have the 0xFF cylinder of an empty one. Marks cylinder 2's first two granules used.
+ */
+function putSystemFileTable(gat: Uint8Array, hit: Uint8Array): void {
+    hit.set([0x0F, 0x01], 0xD0);
+    hit.set([0x00, 0x03], 0xD0 + 2*2);
+    hit.set([0xA8, 0x01], 0xD0 + 2*5);
+    gat[2] = 0x03;
+}
+
+describe("Trsdos system files of TRSDOS 2.7 and 2.8 disks", () => {
+    it("lists the files in the HIT's table, as many sectors long as their slots say", () => {
+        const {trsdos} = make27Fixture(putSystemFileTable);
+        const systemFiles = trsdos.getDirEntries(true).filter(dirEntry => dirEntry.getFilename("/").startsWith("SYS"));
+        expect(systemFiles.map(dirEntry => dirEntry.getFilename("/")).sort()).to.eql(["SYS0/SYS", "SYS5/SYS"]);
+        expect(trsdos.getDirEntries(false).map(dirEntry => dirEntry.getFilename("/")))
+            .to.not.include("SYS0/SYS");
+        expect(problems(trsdos)).to.eql([]);
+        // Every granule but the boot cylinder's is claimed.
+        expect(checkTrsdos(trsdos).findings.map(finding => finding.message).join("\n"))
+            .to.not.match(/cylinder 1|cylinder 2/);
+    });
+
+    it("reads a file that runs on into the next cylinder, ending partway through a granule", () => {
+        const {overlay, trsdos} = make27Fixture(putSystemFileTable);
+        const positions = [
+            ...[16, 17, 18].map(sector => SectorPosition.make(1, 0, sector)),
+            ...[1, 2, 3, 4, 5, 6].map(sector => SectorPosition.make(2, 0, sector)),
+        ];
+        positions.forEach((position, i) => overlay.writeSector(position, new Uint8Array(256).fill(i + 1)));
+
+        const contents = trsdos.readFile(getFile(trsdos, "SYS5/SYS"));
+        expect(contents.length).to.equal(8*256);
+        expect([...contents.filter((_, i) => i % 256 === 0)]).to.eql([1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(trsdos.readFile(getFile(trsdos, "SYS0/SYS")).length).to.equal(15*256);
+    });
+
+    it("can't delete or rename them", () => {
+        const {writer} = make27Fixture(putSystemFileTable);
+        expect(() => writer.deleteFile(getFile(writer, "SYS0/SYS"))).to.throw(TrsdosWriteError, "system file");
+        expect(() => writer.renameFile(getFile(writer, "SYS5/SYS"), name("SYS5/OLD"))).to.throw(TrsdosWriteError, "system file");
     });
 });
 

@@ -1006,7 +1006,7 @@ export class TrsdosWriter {
             throw new TrsdosWriteError(`${name} has been deleted`);
         }
         if (!this.slotsByEntry.has(dirEntry)) {
-            throw new TrsdosWriteError(`${name} is a system file that TRSDOS 1.3 doesn't list in its directory, ` +
+            throw new TrsdosWriteError(`${name} is a system file that this DOS doesn't list in its directory, ` +
                 `so it can't be replaced`);
         }
         if (this.isProtectedEntry(dirEntry)) {
@@ -1678,7 +1678,7 @@ export class TrsdosWriter {
      * overlay until {@link flush}.
      *
      * The 2.3 family's layouts, TRSDOS 1.3's and TRSDOS 2.7's are supported. BOOT/SYS and DIR/SYS can't be deleted,
-     * and neither can TRSDOS 1.3's system files, which have no directory entries.
+     * and neither can TRSDOS 1.3's and 2.7's system files, which have no directory entries.
      *
      * @param dirEntry the file's primary entry, from {@link findFile} or the writer's directory.
      * @throws TrsdosWriteError if the file can't be deleted.
@@ -1693,7 +1693,7 @@ export class TrsdosWriter {
             throw new TrsdosWriteError(`${name} has already been deleted`);
         }
         if (!this.slotsByEntry.has(dirEntry)) {
-            throw new TrsdosWriteError(`${name} is a system file that TRSDOS 1.3 doesn't list in its directory, ` +
+            throw new TrsdosWriteError(`${name} is a system file that this DOS doesn't list in its directory, ` +
                 `so it can't be deleted`);
         }
         if (this.isProtectedEntry(dirEntry)) {
@@ -1891,7 +1891,7 @@ export class TrsdosWriter {
             throw new TrsdosWriteError(`${name} has been deleted`);
         }
         if (!this.slotsByEntry.has(dirEntry)) {
-            throw new TrsdosWriteError(`${name} is a system file that TRSDOS 1.3 doesn't list in its directory, ` +
+            throw new TrsdosWriteError(`${name} is a system file that this DOS doesn't list in its directory, ` +
                 `so it can't be renamed`);
         }
         if (this.isProtectedEntry(dirEntry)) {
@@ -1988,7 +1988,7 @@ export class TrsdosWriter {
         }
         const slot = this.slotsByEntry.get(dirEntry);
         if (slot === undefined) {
-            throw new TrsdosWriteError(`${name} is a system file that TRSDOS 1.3 doesn't list in its directory, ` +
+            throw new TrsdosWriteError(`${name} is a system file that this DOS doesn't list in its directory, ` +
                 `so its attributes can't be changed`);
         }
 
@@ -2445,9 +2445,8 @@ export class TrsdosWriter {
      *   a name, or any such entry on a TRSDOS 1.3 disk (which has no extended entries, and where bit 7 of the first
      *   byte is unused), may be a file with an unusual flag byte, so it is left alone and reported as remaining.
      * - With {@link TrsdosRepairOptions.freeUnclaimed}, a granule that the GAT marks used and no file claims is
-     *   freed, unless it is on the boot cylinder or locked out. (Directory granules aren't unclaimed.) This is refused
-     *   on TRSDOS 2.7, whose system files have no directory entries and are listed in a table we don't read, so
-     *   their granules look unclaimed.
+     *   freed, unless it is on the boot cylinder or locked out. (Directory granules aren't unclaimed, and neither are
+     *   TRSDOS 1.3's and 2.7's system files, which the HIT sector lists.)
      *
      * - With {@link TrsdosRepairOptions.fixProgramSizes}, a program whose directory size ends before its transfer
      *   record, which is further into its last sector, gets the size that reaches it (see "Programs that run past
@@ -2472,23 +2471,6 @@ export class TrsdosWriter {
         if (otherChanges) {
             throw new TrsdosWriteError("A repair must be the only change made in a writer");
         }
-        switch (this.trsdos.version) {
-            case TrsdosVersion.V2_3:
-            case TrsdosVersion.V1_3:
-                break;
-
-            case TrsdosVersion.V2_7:
-                if (options.freeUnclaimed === true) {
-                    throw new TrsdosWriteError("Freeing unclaimed granules isn't supported on TRSDOS 2.7 disks: the " +
-                        "DOS's system files have no directory entries, and the table that says where they are isn't " +
-                        "read yet, so their granules would look unclaimed and be freed");
-                }
-                break;
-
-            default:
-                assertNever(this.trsdos.version);
-        }
-
         const originalFindings = checkTrsdos(this.trsdos).findings;
         const layoutDoubt = originalFindings.find(finding =>
             trsdosFindingKindSeverity(finding.kind) === TrsdosFindingSeverity.LAYOUT);
@@ -2763,10 +2745,8 @@ export class TrsdosWriter {
      * those that are never freed: the boot cylinder's, and locked-out ones. (A TRSDOS 1.3 GAT has no lockout
      * bits, but it has a table of cylinders that don't exist or are flawed, and a granule on such a cylinder
      * is kept too. Under NEWDOS/80's rules, a granule that the GAT's existence table says doesn't exist, or that
-     * is in a lump the DOS doesn't allocate, is kept as well.) On TRSDOS 2.7 none is freed, since the DOS's system
-     * files, which aren't in the directory, look unclaimed (see {@link repair}), and under MultiDOS's rules none
-     * is either, since some editions keep their resident on the boot track or below the directory, outside
-     * any file.
+     * is in a lump the DOS doesn't allocate, is kept as well.) Under MultiDOS's rules none is freed, since some
+     * editions keep their resident on the boot track or below the directory, outside any file.
      *
      * @param free whether to free the granules.
      * @param changes the user-facing lines, to which the line for this fix is added.
@@ -2783,7 +2763,6 @@ export class TrsdosWriter {
         for (const granule of this.granuleMap.getUsedButUnclaimedGranules()) {
             const neverFreed = granule.lump === 0 || granule.lockedOut ||
                 (existenceTable !== undefined && (existenceTable[granule.lump] ?? 0) !== 0) ||
-                this.trsdos.version === TrsdosVersion.V2_7 ||
                 this.ruleSet === TrsdosRuleSet.MULTIDOS ||
                 (this.ruleSet === TrsdosRuleSet.NEWDOS_80 &&
                     this.isNeverAllocated(granule.lump*this.trsdos.granulesPerLump + granule.granule));

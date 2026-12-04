@@ -48,7 +48,7 @@ export class TrsdosGranule {
 
     /**
      * The primary entries of the files whose extents include this granule, each at most once. System
-     * files are included, and so are TRSDOS 1.3's synthesized SYS files.
+     * files are included, and so are TRSDOS 1.3's and 2.7's synthesized SYS files.
      */
     public readonly owners: TrsdosDirEntry[] = [];
 
@@ -148,7 +148,7 @@ export class TrsdosGranuleMap {
             (trsdos.disk instanceof FloppyDisk ||
                 (trsdos.disk instanceof SectorOverlay && trsdos.disk.base instanceof FloppyDisk));
 
-        // The directory's range, as in Trsdos.getTrsdos13SystemFiles().
+        // The directory's range, as in Trsdos.getHitSystemFiles().
         const dirStart = trsdos.dirLumpNumber*granulesPerLump;
         const dirEnd = dirStart + trsdos.granulesPerDir;
 

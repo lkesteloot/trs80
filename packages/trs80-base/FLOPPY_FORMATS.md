@@ -153,7 +153,8 @@ beyond the list above:
 - The HIT is dense, the same as 1.3's: `hitIndex = sectorIndex *
   dirEntriesPerSector + entryIndex`. Every HIT byte equals its entry's name hash
   on all four disks checked entry by entry. It occupies the first 128 bytes of
-  the sector (16 entry sectors of 8); the rest holds a table we don't decode.
+  the sector (16 entry sectors of 8); the system file table starts at 0xD0 (see
+  "TRSDOS 2.7 system files").
 - The boot sector's byte 1 (after the `FE`) is the directory cylinder, 17, on all
   25 disks in the 2.7 layout, whose boot sectors all match one of the 2.7 entries
   in the boot sector table ("Boot sector code by DOS"). Since the system files are
@@ -439,6 +440,45 @@ overlay *n*. Measured on the 80 disks that decode in the 1.3 layout:
 - **Damaged tables** are filtered by range: on `peter/01 - [BAD DISK] 3D Maze 3D
   Bowl` slots 8-14 hold cylinders up to 240, or no granules, and are skipped, as
   are slots that start in the directory.
+
+## TRSDOS 2.7 system files
+
+TRSDOS 2.7DD, 2.7SD and 2.8 have no directory entries for their system files
+either, and keep a table like 1.3's in the HIT sector: after the 128 hash bytes,
+24 two-byte slots at 0xD0 (`SYSOFF` in Tandy's `SYSLOAD.SRC`), slot *n* for
+SYS*n*, 0 through 23, granule byte first and then the cylinder. Two things differ
+from 1.3:
+
+- **Bits 4-0 of the granule byte count sectors, not granules** (bits 7-5 are the
+  first granule, as in 1.3), so a file can end partway through a granule, and no
+  file is longer than 31 sectors. A file runs on from its first granule through
+  that many sectors, into the next cylinder if need be: 2.8's SYS5 (`A8 01`) is 8
+  sectors from cylinder 1 sector 16, ending at cylinder 2 sector 5. `getDirEntries()`
+  makes each file that many sectors long.
+- **A cylinder of 0xFF marks a slot with no file** (2.7SD's SYS18 is `FF FF`).
+
+SYS0 is a load module that the boot sector reads; SYS1-SYS23 are raw sector
+images, which `SYSLD` reads sector by sector to the overlay's ORG (0x4E00, 0x5000
+or 0x5200). Measured on 17 disks (eleven 2.7DD, Tandy's and Percom's adapters;
+five 2.8DD; one 2.7SD): on the 16 double-density disks every file read this way
+is byte-identical to one read by a separate DMK reader that walks the sectors as
+`SYSLD` does, and on three of them to the files a disassembly of the DOS was
+built from. Every 2.7DD/2.8 file starts on cylinder 1 or later.
+
+- **2.7SD keeps SYS0 on cylinder 0** (`2E 00`: granule 1, 14 sectors), whose
+  sectors are numbered from 0 like any Model I boot track. Its boot sector loads
+  SYS0 from track 0 sector 2 (`LD DE,0002H`), wrapping to sector 1 of the next
+  track after sector 9. So `logicalToPhysical()` numbers 2.7's cylinder 0 from 0
+  when the boot track starts at sector 0 and has as many sectors as the other
+  tracks (2.7SD only; 2.7DD's single-density cylinder 0 is shorter, holds no file,
+  and is mapped as before).
+- **2.7SD's SYS9 count is wrong**, like 1.3's SYS3: its slot (`97 15`) says 23
+  sectors, but SYS11 starts 16 sectors in. Clipping at the next system file, as for
+  1.3, gives 16 sectors, which match 2.8DD's SYS9 in 4,066 of 4,096 bytes and end
+  in the same E5 filler.
+- The GAT marks these files' granules used. Without the table, `check` reported
+  about 70 granules "used that no file claims" on every system disk, and `map`
+  drew them as `u`; with it, only cylinder 0's boot granules are left.
 
 ## The TRSDOS 1.3 layout's DOSes
 

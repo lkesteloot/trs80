@@ -979,6 +979,34 @@ function getFirstSectorNumber(version: TrsdosVersion): number {
 }
 
 /**
+ * The number that the DOS gives the first sector of cylinder 0 side 0, which is usually the same as on
+ * the other tracks ({@link getFirstSectorNumber}). TRSDOS 2.7SD's cylinder 0 is the Model I ROM's boot
+ * track, whose sectors are numbered from 0, not 1 like the rest of the disk, and it keeps a file there:
+ * SYS0, which its boot sector reads from track 0 sector 2 on. That's told by a boot track that starts at
+ * sector 0 and has as many sectors as the other tracks. (2.7DD's single-density cylinder 0 is shorter
+ * than its other tracks and holds no file, so it's left as it is.) See "TRSDOS 2.7 system files" in
+ * FLOPPY_FORMATS.md.
+ */
+function getBootTrackFirstSectorNumber(version: TrsdosVersion, geometry: VolumeGeometry): number {
+    const firstSectorNumber = getFirstSectorNumber(version);
+    switch (version) {
+        case TrsdosVersion.V2_3:
+        case TrsdosVersion.V1_3:
+            return firstSectorNumber;
+
+        case TrsdosVersion.V2_7: {
+            const bootTrack = geometry.bootTrack;
+            const fullBootTrackFromZero = bootTrack !== undefined && bootTrack.firstSectorNumber === 0 &&
+                bootTrack.lastSectorNumber + 1 === geometry.modalDataSectorSpan;
+            return fullBootTrackFromZero ? 0 : firstSectorNumber;
+        }
+
+        default:
+            assertNever(version);
+    }
+}
+
+/**
  * Represents the position of a directory entry.
  */
 class DirEntryPosition {
@@ -1443,13 +1471,20 @@ const TRSDOS13_SYSTEM_FILE_COUNT = 15;
 export class TrsdosHitInfo {
     // 80 bytes for Model III, 128 bytes for Model I 2.7, 256 bytes for Models 1 and 4:
     public readonly hit: Uint8Array;
-    // TRSDOS 1.3 only: the extent of each system file, indexed by its number (SYS0, SYS1, ...),
+    // TRSDOS 1.3 and 2.7 only: the extent of each system file, indexed by its number (SYS0, SYS1, ...),
     // undefined where there's none. Empty for the other versions.
     public readonly systemFiles: (TrsdosExtent | undefined)[];
+    // TRSDOS 2.7 only: the number of sectors in each system file, parallel to systemFiles, since 2.7's
+    // table counts sectors rather than granules. Empty for the other versions, whose system files fill
+    // their granules.
+    public readonly systemFileSectorCounts: (number | undefined)[];
 
-    constructor(hit: Uint8Array, systemFiles: (TrsdosExtent | undefined)[]) {
+    constructor(hit: Uint8Array, systemFiles: (TrsdosExtent | undefined)[],
+                systemFileSectorCounts: (number | undefined)[] = []) {
+
         this.hit = hit;
         this.systemFiles = systemFiles;
+        this.systemFileSectorCounts = systemFileSectorCounts;
     }
 }
 
@@ -1473,12 +1508,56 @@ function decodeTrsdos13SystemFiles(binary: Uint8Array): (TrsdosExtent | undefine
 }
 
 /**
+ * The number of system file slots in a TRSDOS 2.7DD/2.8 HIT sector, SYS0 through SYS23.
+ */
+const TRSDOS27_SYSTEM_FILE_COUNT = 24;
+
+/**
+ * Where TRSDOS 2.7DD/2.8's system file table starts in the HIT sector (SYSOFF in Tandy's SYSLOAD.SRC).
+ */
+const TRSDOS27_SYSTEM_FILE_TABLE = 0xD0;
+
+/**
+ * The 2.7 system file table's slot for one file: its extent in whole granules, and its length in sectors.
+ */
+interface Trsdos27SystemFileSlot {
+    extent: TrsdosExtent;
+    sectorCount: number;
+}
+
+/**
+ * Decode the extents of TRSDOS 2.7DD/2.8's system files, which have no directory entries. The HIT sector
+ * holds one two-byte slot for each at 0xD0, through SYS23 at 0xFE: a granule byte, then the cylinder. Unlike
+ * 1.3's, the granule byte's low five bits count sectors, not granules, and a file runs on from its first
+ * granule through as many sectors as that says, into the next cylinder if need be. A cylinder of 0xFF marks
+ * a slot with no file (a data disk). See "TRSDOS 2.7 system files" in FLOPPY_FORMATS.md.
+ */
+function decodeTrsdos27SystemFiles(binary: Uint8Array, sectorsPerGranule: number): (Trsdos27SystemFileSlot | undefined)[] {
+    const slots: (Trsdos27SystemFileSlot | undefined)[] = [];
+
+    for (let i = 0; i < TRSDOS27_SYSTEM_FILE_COUNT; i++) {
+        const granuleByte = binary[TRSDOS27_SYSTEM_FILE_TABLE + 2*i];
+        const cylinderNumber = binary[TRSDOS27_SYSTEM_FILE_TABLE + 2*i + 1];
+        const sectorCount = granuleByte & 0x1F;
+        if (cylinderNumber === 0xFF || sectorCount === 0) {
+            slots.push(undefined);
+        } else {
+            const granuleCount = Math.ceil(sectorCount / sectorsPerGranule);
+            slots.push({extent: new TrsdosExtent(cylinderNumber, granuleByte >> 5, granuleCount), sectorCount});
+        }
+    }
+
+    return slots;
+}
+
+/**
  * Decode the Hash Index Table sector.
  */
-function decodeHitInfo(binary: Uint8Array, version: TrsdosVersion): TrsdosHitInfo {
+function decodeHitInfo(binary: Uint8Array, version: TrsdosVersion, sectorsPerGranule: number): TrsdosHitInfo {
     // One byte for each file.
     let hitLength: number;
     let systemFiles: (TrsdosExtent | undefined)[];
+    let systemFileSectorCounts: (number | undefined)[] = [];
     switch (version) {
         case TrsdosVersion.V2_3:
             hitLength = 256;
@@ -1490,18 +1569,21 @@ function decodeHitInfo(binary: Uint8Array, version: TrsdosVersion): TrsdosHitInf
             systemFiles = decodeTrsdos13SystemFiles(binary);
             break;
 
-        case TrsdosVersion.V2_7:
-            // Up to 16 entry sectors of 8 entries. The rest of the sector holds a table we don't decode.
+        case TrsdosVersion.V2_7: {
+            // Up to 16 entry sectors of 8 entries. The system file table starts at 0xD0.
             hitLength = 128;
-            systemFiles = [];
+            const slots = decodeTrsdos27SystemFiles(binary, sectorsPerGranule);
+            systemFiles = slots.map(slot => slot?.extent);
+            systemFileSectorCounts = slots.map(slot => slot?.sectorCount);
             break;
+        }
 
         default:
             assertNever(version);
     }
     const hit = binary.subarray(0, hitLength);
 
-    return new TrsdosHitInfo(hit, systemFiles);
+    return new TrsdosHitInfo(hit, systemFiles, systemFileSectorCounts);
 }
 
 /**
@@ -2472,6 +2554,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     public readonly lumpsAreCylinders: boolean;
     public readonly lumpTerm: string;
     /**
+     * The number of the first sector of cylinder 0 side 0, as {@link logicalToPhysical} numbers them.
+     * The same as {@link firstSectorNumber} except on TRSDOS 2.7SD (see {@link getBootTrackFirstSectorNumber}).
+     */
+    private readonly bootTrackFirstSectorNumber: number;
+    /**
      * An integer score estimating whether we think this is a valid TRSDOS disk and configuration.
      * Negative scores mean that we're pretty sure this isn't a TRSDOS disk. Higher scores are better.
      */
@@ -2542,6 +2629,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                 Math.floor(geometry.cylinderCount*this.sectorsPerCylinder / this.sectorsPerGranule));
         this.lumpsAreCylinders = this.sectorsPerLump === this.sectorsPerCylinder && this.firstDataCylinder === 0;
         this.lumpTerm = this.lumpsAreCylinders ? "cylinder" : "lump";
+        // Before getGatInfo(), which maps sectors with it.
+        this.bootTrackFirstSectorNumber = getBootTrackFirstSectorNumber(version, geometry);
 
         // Before evaluate(), which decodes the directory and uses the strict GAT check.
         const gatInfo = this.getGatInfo();
@@ -3133,7 +3222,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
         const sectorsPerTrack = this.geometry.modalDataSectorSpan;
         const side = Math.floor(cylinderSectorIndex / sectorsPerTrack);
-        const sectorNumber = getFirstSectorNumber(this.version) + cylinderSectorIndex % sectorsPerTrack;
+        const firstSectorNumber = cylinderNumber === 0 && side === 0 ?
+            this.bootTrackFirstSectorNumber : this.firstSectorNumber;
+        const sectorNumber = firstSectorNumber + cylinderSectorIndex % sectorsPerTrack;
 
         const sectorPosition = SectorPosition.make(cylinderNumber, side, sectorNumber);
         if (debug) {
@@ -3199,7 +3290,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         if (hitSector === undefined) {
             return "Can't read HIT sector";
         }
-        return decodeHitInfo(hitSector.data, this.version);
+        return decodeHitInfo(hitSector.data, this.version, this.sectorsPerGranule);
     }
 
     /**
@@ -3323,12 +3414,12 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
         const slots = [...slotsByPosition.values()];
 
-        // TRSDOS 1.3's system files aren't in the directory.
-        const trsdos13SystemFiles = typeof hitInfo === "string" ? [] :
-            this.getTrsdos13SystemFiles(hitInfo, slots.map(slot => slot.dirEntry));
+        // TRSDOS 1.3's and 2.7's system files aren't in the directory.
+        const hitSystemFiles = typeof hitInfo === "string" ? [] :
+            this.getHitSystemFiles(hitInfo, slots.map(slot => slot.dirEntry));
 
         // The files are the primary entries, leaving out the extended ones.
-        const files = [...trsdos13SystemFiles, ...slots.map(slot => slot.dirEntry)]
+        const files = [...hitSystemFiles, ...slots.map(slot => slot.dirEntry)]
             .filter(d => !d.isExtendedEntry());
 
         return {slots, files};
@@ -3571,18 +3662,20 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
-     * Make directory entries for TRSDOS 1.3's system files, whose extents are in the HIT sector
-     * rather than the directory, named SYS0/SYS through SYS14/SYS by their slots. Empty for the
-     * other versions. Skips slots whose extents can't be right (no granules, past the disk or the
-     * lump, or in the directory), and clips each extent where the next system file or the directory
-     * begins, because Tandy's system disks give SYS3 three granules where it has one. Also skips a
+     * Make directory entries for TRSDOS 1.3's and 2.7's system files, whose extents are in the HIT
+     * sector rather than the directory, named SYS0/SYS through SYS14/SYS (1.3) or SYS23/SYS (2.7) by
+     * their slots. Empty for the other versions. Skips slots whose extents can't be right (no
+     * granules, past the disk or the lump, or in the directory), and clips each extent where the
+     * next system file or the directory begins, because Tandy's 1.3 system disks give SYS3 three
+     * granules where it has one (and 2.7SD gives SYS9 23 sectors where it has 16). Also skips a
      * system file that shares a granule with a file in the directory, whose entry the HIT vouches
-     * for: the HIT's table outlives the system files on disks that were written over. See "TRSDOS
-     * 1.3 system files" in FLOPPY_FORMATS.md.
+     * for: the HIT's table outlives the system files on disks that were written over. On 2.7 a
+     * file's size is the number of sectors its slot gives (clipped the same way), since 2.7 counts
+     * sectors there. See "TRSDOS 1.3 system files" and "TRSDOS 2.7 system files" in FLOPPY_FORMATS.md.
      *
      * @param dirEntries the files in the directory.
      */
-    private getTrsdos13SystemFiles(hitInfo: TrsdosHitInfo, dirEntries: TrsdosDirEntry[]): TrsdosDirEntry[] {
+    private getHitSystemFiles(hitInfo: TrsdosHitInfo, dirEntries: TrsdosDirEntry[]): TrsdosDirEntry[] {
         // The first granule of the directory and of each system file, counting from the start of the disk.
         const dirStart = this.dirLumpNumber*this.granulesPerLump;
         const dirEnd = dirStart + this.granulesPerDir;
@@ -3626,11 +3719,14 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             }
 
             const granuleCount = end - start;
+            // 1.3's files fill their granules; 2.7's slot says how many sectors.
+            const sectorCount = Math.min(granuleCount*this.sectorsPerGranule,
+                hitInfo.systemFileSectorCounts[i] ?? Number.MAX_SAFE_INTEGER);
             const filename = ("SYS" + i).padEnd(8, " ") + "SYS";
             // In use, system, and invisible, like the 2.3 family's system files, with no date or passwords.
             const flags = 0x58;
             systemFiles.push(new TrsdosDirEntry(this.version, flags, 0, 0, undefined, undefined, undefined,
-                0, 256, filename, undefined, undefined, granuleCount*this.sectorsPerGranule, undefined, undefined,
+                0, 256, filename, undefined, undefined, sectorCount, undefined, undefined,
                 [new TrsdosExtent(extent.cylinderNumber, extent.granuleOffset, granuleCount)]));
         }
 

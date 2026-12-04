@@ -256,14 +256,10 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       The reservations also differ by DOS (16 DECs in LDOS, 16 or 2 in TRSDOS 6,
       2 in NEWDOS/80, which puts SYS14-29 in entries 2 and 3) and cover only the
       first eight directory sectors; see the table in "The HIT".
-- [ ] **TRSDOS 2.7's system-file table** (HIT 0xD0-0xFF, 24 two-byte slots:
-      cylinder in byte 1, starting granule in bits 7-5 of byte 0 and a count of
-      *sectors* in bits 4-0; Ira Goldklang's disk format reference, "Item 23") isn't
-      decoded, so the DOS's own system files look like used but unclaimed granules.
-      Because of that the writer refuses `repair --free-unclaimed` on 2.7 disks
-      (it would free them). Decoding the table as 1.3's is decoded
-      (`getTrsdos13SystemFiles()`) would let that work, and would list the files.
-      Note that one count on 2.7SD is wrong (slot 9 runs 7 sectors into slot 11).
+- [x] **TRSDOS 2.7's system-file table** (HIT 0xD0-0xFF) is decoded by
+      `getHitSystemFiles()`, as 1.3's is, so `dir --system` lists SYS0-SYS23 and
+      `repair --free-unclaimed` works on 2.7 disks (see "TRSDOS 2.7 system files"
+      in `FLOPPY_FORMATS.md`). Contributed by Ira Goldklang (issue #70).
 - [ ] **TRSDOS 2.7's extended directory entries.** The entries have the 2.3
       family's FE link at bytes 30-31, and the DOS's KILL follows it, but none of
       the 24 2.7-layout disks has a file with more than one extent, let alone an
