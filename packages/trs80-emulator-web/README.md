@@ -5,16 +5,10 @@ This project makes it easy to embed [the TRS-80 emulator](../trs80-emulator/READ
 
 # Credits
 
-Icons from the Noun Project:
-
-* [Reset](https://thenounproject.com/term/reset/3012384) by Adrien Coquet
-* [Camera](https://thenounproject.com/term/camera/1841396) by Untashable
-* [Previous](https://thenounproject.com/term/previous-track/658409) by Ariel Verber
-* [Settings](https://thenounproject.com/term/setting/3593545) by Cuputo
-* [Edit](https://thenounproject.com/term/edit/1072354) by i cons, US
-* [Checkmark](https://thenounproject.com/term/checkmark/1409439) by Deasy
-* [Cancel](https://thenounproject.com/term/close/1609004) by Rohith M S
-* [Mute](https://thenounproject.com/term/mute/1915537) by shashank singh
+Icons (in `src/LucideIcons.ts`) from [Lucide](https://lucide.dev), copyright &copy; Lucide Icons
+and Contributors, [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE). Some
+are derived from [Feather](https://github.com/feathericons/feather), copyright &copy; Cole Bemis,
+MIT license.
 
 Photos of the computers (in `src/bezels`) from [GPC](https://github.com/FastDogJo/GPC),
 copyright &copy; Joe Costolnick, MIT license. They were converted from PNG to WebP.
