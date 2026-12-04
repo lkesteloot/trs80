@@ -1,7 +1,9 @@
 import {
-    decodeTrs80File, type FileDamage, type FloppyDirEntry, type FloppyFileSystem, guessBasicDialect,
-    type KnownFloppyFileSystem, TrsdosDirEntry, type Trs80File, Trsdos, trsdosBasicDialect, TrsdosProtectionLevel,
-    trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost, XenixTar,
+    type BasicDialect, decodeTrs80File, DeletedFileEvidence, DeletedFileStatus, deletedFileStatusToString, type FileDamage, type FloppyDirEntry, type FloppyFileSystem,
+    findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, TrsdosDirEntry,
+    type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind, TrsdosProtectionLevel,
+    trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost, whyDeletedFileCantBeRestored,
+    XenixTar,
 } from "trs80-base";
 import {formatYmd, type DiskSession, selectByPatterns, trsdosPasswordIsSet} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -76,6 +78,25 @@ export interface TrsdosFileAttributes {
 }
 
 /**
+ * What a row that's a deleted file knows beyond a live row's facts.
+ */
+export interface DeletedRowInfo {
+    /** What finding the deleted file said about it. */
+    file: TrsdosDeletedFile;
+    /** Whether its data looks whole, so that downloading or extracting it is allowed. */
+    extractable: boolean;
+    /** Why it can't be undeleted, or undefined if it can. */
+    unkillRefusal: string | undefined;
+    /**
+     * The pattern that "unkill" takes to name this file: its plain "NAME/EXT" unless another deleted file (shown
+     * or not) has that name, and then "NAME/EXT@slot".
+     */
+    unkillPattern: string;
+    /** One short line for a tooltip, such as "Deleted, recoverable (CMD checked)", with the refusal if any. */
+    description: string;
+}
+
+/**
  * One row of a file listing.
  */
 export interface FileRow {
@@ -113,6 +134,8 @@ export interface FileRow {
     trs80File: Trs80File;
     /** Whether a "/" in the name separates directories (Xenix tar). */
     hasDirectories: boolean;
+    /** What's known of the file if it's a deleted one (listed only on request), and undefined for a live file. */
+    deleted: DeletedRowInfo | undefined;
 }
 
 /**
@@ -207,15 +230,229 @@ function getTrsdosAttributes(trsdos: Trsdos, entry: TrsdosDirEntry): TrsdosFileA
 }
 
 /**
+ * Whether a disk's deleted files can be listed, which is so when its file system is a TRSDOS-family one.
+ *
+ * @param session the disk's session.
+ */
+export function hasDeletedFileSupport(session: DiskSession): boolean {
+    return session.fileSystem instanceof Trsdos;
+}
+
+/**
+ * The words that describe a deleted file's status in a tooltip, as trs80-tool's "dir" does but with the status
+ * only, such as "recoverable (CMD checked)" or "overwritten by LABELS/BAS: sector 7 holds FORMAT's fill".
+ *
+ * @param file the deleted file.
+ */
+function deletedStatusText(file: TrsdosDeletedFile): string {
+    const contentNote = file.contentNote;
+    const owners = file.overwrittenBy.map(dirEntry => dirEntry.getFilename("/"));
+    if (file.lockedOut) {
+        owners.push("locked-out granules");
+    }
+    const ownersText = owners.length === 0 ? "" : " by " + (owners.length === 1 ? owners[0] :
+        owners.length === 2 ? owners[0] + " and " + owners[1] :
+            owners.slice(0, -1).join(", ") + ", and " + owners[owners.length - 1]);
+    const contentText = contentNote === undefined ? "" : (owners.length > 0 ? "; " : ": ") + contentNote;
+
+    switch (file.status) {
+        case DeletedFileStatus.RECOVERABLE:
+            switch (file.evidence) {
+                case DeletedFileEvidence.CONTENT:
+                    return contentNote === undefined ? "recoverable" : "recoverable (" + contentNote + ")";
+
+                case DeletedFileEvidence.ALLOCATION:
+                    return "probably recoverable";
+
+                default:
+                    assertNever(file.evidence);
+            }
+
+        case DeletedFileStatus.DOUBTFUL:
+            return "probably recoverable (GAT marks it used, no file owns it)";
+
+        case DeletedFileStatus.CONFLICT:
+            return "conflicts with " + file.conflictsWith.map(dirEntry => dirEntry.getFilename("/")).join(", ");
+
+        case DeletedFileStatus.PARTLY_OVERWRITTEN:
+        case DeletedFileStatus.OVERWRITTEN:
+            return deletedFileStatusToString(file.status) + ownersText + contentText;
+
+        default:
+            assertNever(file.status);
+    }
+}
+
+/**
+ * One short line about a deleted file for a tooltip, matching what trs80-tool's "dir" says, such as "Deleted,
+ * recoverable (CMD checked)", with " Can't be undeleted: <reason>." added when the file can't be.
+ *
+ * @param file the deleted file.
+ * @param unkillRefusal why it can't be undeleted, or undefined.
+ */
+function describeDeletedFile(file: TrsdosDeletedFile, unkillRefusal: string | undefined): string {
+    let prefix: string;
+    switch (file.kind) {
+        case TrsdosDeletedKind.KILLED:
+            prefix = "Deleted, ";
+            break;
+
+        case TrsdosDeletedKind.UNREACHABLE:
+            prefix = "Unreachable entry, ";
+            break;
+
+        default:
+            assertNever(file.kind);
+    }
+
+    const sizeNote = file.sizeUnknown ? ", size unknown (partial write)" : "";
+    const refusalText = unkillRefusal === undefined ? "" : " Can't be undeleted: " + unkillRefusal + ".";
+    return prefix + deletedStatusText(file) + sizeNote + "." + refusalText;
+}
+
+/**
+ * What building a row needs to know about the disk, worked out once for all its rows.
+ */
+interface RowContext {
+    session: DiskSession;
+    fileSystem: KnownFloppyFileSystem;
+    generic: FloppyFileSystem;
+    hasDirectories: boolean;
+    dialect: BasicDialect;
+}
+
+/**
+ * Make a row for a file, live or deleted.
+ *
+ * @param context the disk's facts.
+ * @param entry the file's directory entry.
+ * @param binary the file's bytes as the disk holds them.
+ * @param damage what's wrong with the file's bytes.
+ * @param deleted the file's deleted-file facts, or undefined for a live file.
+ */
+function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array, damage: FileDamage,
+                 deleted: DeletedRowInfo | undefined): FileRow {
+
+    const fileSystem = context.fileSystem;
+    const damaged = damage.isDamaged();
+    const hostName = entry.getFilename(".");
+
+    let trs80File: Trs80File;
+    let attributes: TrsdosFileAttributes | undefined = undefined;
+    let fullName = hostName;
+    let name: string;
+    let extension: string;
+    let dateText: string;
+    if (fileSystem instanceof Trsdos && entry instanceof TrsdosDirEntry) {
+        // A program's bytes can say that it's for the other BASIC than the DOS's.
+        const basicDialect = guessBasicDialect(binary) ?? trsdosBasicDialect(fileSystem);
+        trs80File = decodeTrs80File(binary, {filename: hostName, basicDialect});
+        attributes = getTrsdosAttributes(fileSystem, entry);
+        fullName = entry.getFilename("/");
+        name = entry.getBasename();
+        extension = entry.getExtension();
+        dateText = entry.getFullDateString().trim();
+    } else {
+        trs80File = decodeTrs80File(binary, {filename: hostName, basicDialect: context.dialect});
+        ({name, extension} = splitHostName(hostName));
+        const date = entry.getDate();
+        dateText = date === undefined ? "" : formatYmd(date);
+    }
+
+    let isHidden = entry.isHidden();
+    if (deleted !== undefined) {
+        // The name is only unique among the live files, and the slot makes this one so. It's also the form that
+        // "unkill" and "extract --deleted" accept.
+        fullName += "@" + deleted.file.hitIndex;
+        // An entry whose byte 0 was zeroed has lost its attributes, so what they say isn't evidence.
+        if (deleted.file.attributesUnknown) {
+            isHidden = false;
+        }
+    }
+
+    let extractBytes = binary;
+    if (fileSystem instanceof UcsdPascal && entry instanceof UcsdPascalFile && entry.isText()) {
+        extractBytes = ucsdPascalTextToHost(binary);
+    }
+
+    return {
+        entry,
+        name,
+        extension,
+        fullName,
+        hostName,
+        size: entry.getSize(),
+        date: entry.getDate(),
+        dateText,
+        isHidden,
+        isSystem: entry.isSystemFile(),
+        attributes,
+        kind: getFileKind(trs80File, binary, damaged),
+        damage: damaged ? damage : undefined,
+        bytes: binary,
+        extractBytes,
+        trs80File,
+        hasDirectories: context.hasDirectories,
+        deleted,
+    };
+}
+
+/**
+ * The rows for a TRSDOS-family disk's deleted files, in directory order.
+ *
+ * @param context the disk's facts.
+ * @param trsdos the file system.
+ * @param includeSystemFiles whether to include deleted system files.
+ */
+function getDeletedRows(context: RowContext, trsdos: Trsdos, includeSystemFiles: boolean): FileRow[] {
+    const files = findTrsdosDeletedFiles(trsdos).files;
+    const liveNames = new Set(trsdos.getDirEntries(true).map(entry => entry.getFilename("/").toUpperCase()));
+    const ruleSet = context.session.getWriteGate()?.ruleSet;
+
+    // How many deleted files (of all of them, whether shown or not) have each name.
+    const nameCounts = new Map<string, number>();
+    for (const file of files) {
+        const name = file.dirEntry.getFilename("/").toUpperCase();
+        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
+
+    const rows: FileRow[] = [];
+    for (const file of files) {
+        if (!includeSystemFiles && file.dirEntry.isSystemFile()) {
+            continue;
+        }
+
+        // Reading problems only, since overwritten sectors are what the verdict is about.
+        const damaged = file.contents.damage.hasReadProblems();
+        const unkillRefusal = whyDeletedFileCantBeRestored(file, damaged, ruleSet, liveNames);
+        const plainName = file.dirEntry.getFilename("/");
+        const unkillPattern = (nameCounts.get(plainName.toUpperCase()) ?? 0) > 1 ?
+            plainName + "@" + file.hitIndex : plainName;
+        const deleted: DeletedRowInfo = {
+            file,
+            extractable: isDeletedFileExtractable(file, damaged),
+            unkillRefusal,
+            unkillPattern,
+            description: describeDeletedFile(file, unkillRefusal),
+        };
+        rows.push(makeRow(context, file.dirEntry, file.contents.binary, file.contents.damage, deleted));
+    }
+
+    return rows;
+}
+
+/**
  * The rows of a file listing, in directory order, as trs80-tool's "dir" lists them. This reads every file, to
  * decode it and find its kind and damage, so it's not cheap on a big disk; call it when the disk changes, not on
  * every redraw.
  *
  * @param session the disk's session.
  * @param includeSystemFiles whether to include system files.
+ * @param includeDeleted whether to add the deleted files of a TRSDOS-family disk after the live ones. That scans
+ * the directory and the allocation map and reads every deleted file, so it's done only when asked for.
  * @returns the rows, or an empty array if the disk has no file system that we recognize.
  */
-export function getFileRows(session: DiskSession, includeSystemFiles: boolean): FileRow[] {
+export function getFileRows(session: DiskSession, includeSystemFiles: boolean, includeDeleted = false): FileRow[] {
     const fileSystem: KnownFloppyFileSystem | undefined = session.fileSystem;
     if (fileSystem === undefined) {
         return [];
@@ -223,62 +460,24 @@ export function getFileRows(session: DiskSession, includeSystemFiles: boolean): 
 
     // Every file system's entries are its own kind, which the generic interface can read.
     const generic = fileSystem as FloppyFileSystem;
-    const hasDirectories = fileSystem instanceof XenixTar;
-    const dialect = session.getBasicDialect();
+    const context: RowContext = {
+        session,
+        fileSystem,
+        generic,
+        hasDirectories: fileSystem instanceof XenixTar,
+        dialect: session.getBasicDialect(),
+    };
 
-    return generic.getDirEntries(includeSystemFiles).map(entry => {
+    const rows = generic.getDirEntries(includeSystemFiles).map(entry => {
         const {binary, damage} = generic.readFileWithDamage(entry);
-        const damaged = damage !== undefined && damage.isDamaged();
-        const hostName = entry.getFilename(".");
-
-        let trs80File: Trs80File;
-        let attributes: TrsdosFileAttributes | undefined = undefined;
-        let fullName = hostName;
-        let name: string;
-        let extension: string;
-        let dateText: string;
-        if (fileSystem instanceof Trsdos && entry instanceof TrsdosDirEntry) {
-            // A program's bytes can say that it's for the other BASIC than the DOS's.
-            const basicDialect = guessBasicDialect(binary) ?? trsdosBasicDialect(fileSystem);
-            trs80File = decodeTrs80File(binary, {filename: hostName, basicDialect});
-            attributes = getTrsdosAttributes(fileSystem, entry);
-            fullName = entry.getFilename("/");
-            name = entry.getBasename();
-            extension = entry.getExtension();
-            dateText = entry.getFullDateString().trim();
-        } else {
-            trs80File = decodeTrs80File(binary, {filename: hostName, basicDialect: dialect});
-            ({name, extension} = splitHostName(hostName));
-            const date = entry.getDate();
-            dateText = date === undefined ? "" : formatYmd(date);
-        }
-
-        let extractBytes = binary;
-        if (fileSystem instanceof UcsdPascal && entry instanceof UcsdPascalFile && entry.isText()) {
-            extractBytes = ucsdPascalTextToHost(binary);
-        }
-
-        const row: FileRow = {
-            entry,
-            name,
-            extension,
-            fullName,
-            hostName,
-            size: entry.getSize(),
-            date: entry.getDate(),
-            dateText,
-            isHidden: entry.isHidden(),
-            isSystem: entry.isSystemFile(),
-            attributes,
-            kind: getFileKind(trs80File, binary, damaged),
-            damage: damaged ? damage : undefined,
-            bytes: binary,
-            extractBytes,
-            trs80File,
-            hasDirectories,
-        };
-        return row;
+        return makeRow(context, entry, binary, damage, undefined);
     });
+
+    if (includeDeleted && fileSystem instanceof Trsdos) {
+        rows.push(... getDeletedRows(context, fileSystem, includeSystemFiles));
+    }
+
+    return rows;
 }
 
 /**

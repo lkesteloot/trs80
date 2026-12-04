@@ -172,6 +172,8 @@ export interface ExtractCommandOptions {
     lowercase?: boolean | undefined;
     /** Whether to mark damaged files in their names (--mark-damaged). */
     markDamaged?: boolean | undefined;
+    /** Whether the patterns name deleted files, as "NAME/EXT@slot" does (--deleted). */
+    deleted?: boolean | undefined;
 }
 
 /**
@@ -186,6 +188,7 @@ export function extractCommandLine(patterns: readonly string[], options: Extract
     words.value("--as", options.as);
     words.flag("--lowercase", options.lowercase);
     words.flag("--mark-damaged", options.markDamaged);
+    words.flag("--deleted", options.deleted);
     return makeLine("extract", patterns, words);
 }
 
@@ -196,6 +199,15 @@ export function extractCommandLine(patterns: readonly string[], options: Extract
  */
 export function killCommandLine(patterns: readonly string[]): string {
     return makeLine("kill", patterns, new OptionWords());
+}
+
+/**
+ * "unkill": restore deleted files.
+ *
+ * @param patterns the TRS-80 names or patterns, each with an optional "@" and directory slot.
+ */
+export function unkillCommandLine(patterns: readonly string[]): string {
+    return makeLine("unkill", patterns, new OptionWords());
 }
 
 /**

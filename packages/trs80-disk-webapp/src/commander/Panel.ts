@@ -418,7 +418,11 @@ export class Panel {
         if (file.isSystem) {
             row.classList.add("sys");
         }
-        if (file.damage !== undefined) {
+        if (file.deleted !== undefined) {
+            row.classList.add("del");
+            row.title = file.deleted.description;
+        }
+        if (file.damage !== undefined && file.deleted === undefined) {
             row.classList.add("bad");
             row.title = file.damage.toString();
         }

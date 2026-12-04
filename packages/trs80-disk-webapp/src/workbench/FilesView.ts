@@ -1,5 +1,5 @@
 import {TrsdosProtectionLevel} from "trs80-base";
-import {fileKindToString, type FileRow, filterRows, omitHiddenRows} from "../core/FileRows.js";
+import {fileKindToString, type FileRow, filterRows, hasDeletedFileSupport, omitHiddenRows} from "../core/FileRows.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {countOf, el, formatNumber, makeButton, makeCheckbox, makeSwitch} from "../core/Dom.js";
 import {canDragFilesOut, putFilesOnDrag, zipNameForDisk} from "../core/Extracting.js";
@@ -10,8 +10,8 @@ import type {DiskViewState} from "./ViewState.js";
  * What the Files view asks of the page when the user does something that needs more than the view itself.
  */
 export interface FilesViewHost {
-    /** The rows of the disk, with system files if asked. */
-    getRows(disk: OpenDisk, includeSystem: boolean): FileRow[];
+    /** The rows of the disk, with system files and deleted files if asked. */
+    getRows(disk: OpenDisk, includeSystem: boolean, includeDeleted?: boolean): FileRow[];
     /** The color of a file's swatch, or undefined for none. */
     getColor(disk: OpenDisk, fullName: string): string | undefined;
     /** How many other disks are open, which decides whether "Copy To…" is available. */
@@ -40,6 +40,8 @@ export interface FilesViewHost {
     attributes(rows: FileRow[]): void;
     /** Delete the files, after asking. */
     remove(rows: FileRow[]): void;
+    /** Restore the deleted files, which are all deleted rows. */
+    unkill(rows: FileRow[]): void;
     /** Show the sheet that copies the files to another disk. */
     copyTo(rows: FileRow[]): void;
 }
@@ -76,6 +78,7 @@ export class FilesView {
     private readonly filterInput = el("input");
     private readonly systemSwitch: {element: HTMLLabelElement, input: HTMLInputElement};
     private readonly hiddenSwitch: {element: HTMLLabelElement, input: HTMLInputElement};
+    private readonly deletedSwitch: {element: HTMLLabelElement, input: HTMLInputElement};
     private readonly lowercaseBox: {element: HTMLLabelElement, input: HTMLInputElement};
     private readonly markDamagedBox: {element: HTMLLabelElement, input: HTMLInputElement};
     private readonly tableWrap = el("div", "tablewrap");
@@ -113,7 +116,7 @@ export class FilesView {
         separator();
         add("rename", "Rename", () => this.withSelection(rows => this.startRename(rows[0])));
         add("attributes", "Attributes", () => this.withSelection(rows => host.attributes(rows)));
-        add("delete", "Delete", () => this.withSelection(rows => host.remove(rows)), "danger");
+        add("delete", "Delete", () => this.withSelection(rows => this.deleteOrUndelete(rows)), "danger");
         separator();
         add("copy", "Copy To…", () => this.withSelection(rows => host.copyTo(rows)));
         bar.append(el("span", "grow"));
@@ -142,7 +145,14 @@ export class FilesView {
                 this.host.selectionChanged();
             }
         }, "Also list files with the invisible attribute");
-        bar.append(this.filterInput, this.systemSwitch.element, this.hiddenSwitch.element);
+        this.deletedSwitch = makeSwitch("Show deleted files", false, checked => {
+            if (this.state !== undefined && this.disk !== undefined) {
+                this.state.showDeleted = checked;
+                this.render(this.disk, this.state);
+                this.host.selectionChanged();
+            }
+        }, "Also list deleted files, with whether their data is still there");
+        bar.append(this.filterInput, this.systemSwitch.element, this.hiddenSwitch.element, this.deletedSwitch.element);
 
         const table = el("table", "files", el("thead", "", el("tr", "",
             el("th", "", "Name"), el("th", "", "Ext"), el("th", "num", "Size"), el("th", "", "Date"),
@@ -208,6 +218,9 @@ export class FilesView {
         this.filterInput.value = state.filter;
         this.systemSwitch.input.checked = state.showSystem;
         this.hiddenSwitch.input.checked = state.showHidden;
+        this.deletedSwitch.input.checked = state.showDeleted;
+        // The switch is offered only where deleted files can be found.
+        this.deletedSwitch.element.style.display = hasDeletedFileSupport(disk.session) ? "" : "none";
         this.lowercaseBox.input.checked = state.extractLowercase;
         this.markDamagedBox.input.checked = state.extractMarkDamaged;
         this.renderTable();
@@ -225,7 +238,7 @@ export class FilesView {
 
         const hadFocus = this.tableWrap.contains(document.activeElement) && document.activeElement !== this.tableWrap &&
             !(document.activeElement instanceof HTMLInputElement);
-        const allRows = this.host.getRows(disk, state.showSystem);
+        const allRows = this.host.getRows(disk, state.showSystem, state.showDeleted);
         this.visibleRows = filterRows(omitHiddenRows(allRows, state.showHidden), state.filter);
 
         // Keep only the selected files that are still showing.
@@ -266,13 +279,18 @@ export class FilesView {
      * Make one row of the table.
      */
     private makeRow(disk: OpenDisk, state: DiskViewState, row: FileRow): HTMLElement {
-        const color = this.host.getColor(disk, row.fullName);
         const renaming = state.renaming === row.fullName;
         const nameCell = el("td", "name");
-        if (color !== undefined) {
-            const swatch = el("span", "swatch");
-            swatch.style.background = color;
-            nameCell.append(swatch);
+        if (row.deleted !== undefined) {
+            // A deleted file owns no space, so its swatch is the free space's color, which keeps the names aligned.
+            nameCell.append(el("span", "swatch free"));
+        } else {
+            const color = this.host.getColor(disk, row.fullName);
+            if (color !== undefined) {
+                const swatch = el("span", "swatch");
+                swatch.style.background = color;
+                nameCell.append(swatch);
+            }
         }
         if (renaming) {
             nameCell.append(this.makeRenameInput(row));
@@ -281,7 +299,11 @@ export class FilesView {
         }
 
         const pills = el("td");
-        const attributes = row.attributes;
+        // An entry whose first byte was zeroed has lost its attributes, so a deleted one isn't believed.
+        const attributes = row.deleted?.file.attributesUnknown === true ? undefined : row.attributes;
+        if (row.deleted !== undefined) {
+            pills.append(this.pill("DEL", row.deleted.extractable ? "" : "bad", row.deleted.description));
+        }
         if (row.isSystem) {
             pills.append(this.pill("SYS", "", "System file"));
         }
@@ -298,7 +320,7 @@ export class FilesView {
             pills.append(this.pill("BAD", "bad", row.damage.toString()));
         }
 
-        const tr = el("tr", (state.selected.has(row.fullName) ? "sel" : "") + (row.isHidden ? " dim" : ""),
+        const tr = el("tr", (state.selected.has(row.fullName) ? "sel" : "") + (row.isHidden || row.deleted !== undefined ? " dim" : ""),
             nameCell, el("td", "mono", renaming ? "" : row.extension), el("td", "num", formatNumber(row.size)),
             el("td", "", row.dateText), pills, el("td", "kind", fileKindToString(row.kind)));
         tr.dataset.name = row.fullName;
@@ -332,6 +354,11 @@ export class FilesView {
         this.cancelRenameTimer();
 
         const rows = state.selected.has(row.fullName) ? this.selectedRows() : [row];
+        if (rows.some(candidate => candidate.deleted?.extractable === false)) {
+            // A deleted file whose data isn't all there isn't written out.
+            event.preventDefault();
+            return;
+        }
         putFilesOnDrag(event.dataTransfer, rows, zipNameForDisk(disk.name),
             {lowercase: state.extractLowercase, markDamaged: state.extractMarkDamaged});
         event.dataTransfer.effectAllowed = "copy";
@@ -341,6 +368,17 @@ export class FilesView {
             document.body.append(label);
             event.dataTransfer.setDragImage(label, 0, 0);
             setTimeout(() => label.remove(), 0);
+        }
+    }
+
+    /**
+     * Delete the rows, or undelete them if they're all deleted files. (The buttons refuse a mix.)
+     */
+    private deleteOrUndelete(rows: FileRow[]): void {
+        if (rows.every(row => row.deleted !== undefined)) {
+            this.host.unkill(rows);
+        } else {
+            this.host.remove(rows);
         }
     }
 
@@ -424,7 +462,7 @@ export class FilesView {
             this.renderTable();
         } else {
             // The file has its new name, so the selection follows it.
-            const newRow = this.host.getRows(this.disk as OpenDisk, state.showSystem)
+            const newRow = this.host.getRows(this.disk as OpenDisk, state.showSystem, state.showDeleted)
                 .find(candidate => candidate.fullName.toUpperCase() === trimmed.toUpperCase());
             state.selected.clear();
             state.anchor = undefined;
@@ -502,8 +540,9 @@ export class FilesView {
      * Whether renaming is possible right now.
      */
     private renameEnabled(): boolean {
+        const rows = this.selectedRows();
         return this.disk !== undefined && this.disk.session.getReadOnlyReason() === undefined &&
-            this.selectedRows().length === 1;
+            rows.length === 1 && rows[0].deleted === undefined;
     }
 
     /**
@@ -565,7 +604,11 @@ export class FilesView {
             case "Backspace":
                 if (this.selectedRows().length > 0 && this.canChange()) {
                     event.preventDefault();
-                    this.host.remove(this.selectedRows());
+                    // The Delete button's rules decide, so that a refused selection does nothing.
+                    const entry = this.buttons.get("delete");
+                    if (entry !== undefined && !entry.button.disabled) {
+                        this.deleteOrUndelete(this.selectedRows());
+                    }
                 }
                 break;
 
@@ -666,16 +709,43 @@ export class FilesView {
         const attributesOk = count > 0 && rows.every(row => row.attributes !== undefined);
         const otherDisks = this.host.otherDiskCount();
 
+        // What a selection that includes deleted files changes. For live rows none of this applies.
+        const deletedRows = rows.filter(row => row.deleted !== undefined);
+        const allDeleted = count > 0 && deletedRows.length === count;
+        const unextractable = deletedRows.find(row => row.deleted?.extractable === false);
+        const extractOk = unextractable === undefined ? undefined :
+            "Can't extract " + unextractable.fullName + ". " + unextractable.deleted?.description;
+        const refused = deletedRows.find(row => row.deleted?.unkillRefusal !== undefined);
+        let deleteReason: string | undefined;
+        if (deletedRows.length > 0 && !allDeleted) {
+            deleteReason = "Select either live files or deleted files, not both.";
+        } else if (allDeleted) {
+            deleteReason = refused === undefined ? undefined :
+                "Can't undelete " + refused.name + (refused.extension === "" ? "" : "/" + refused.extension) +
+                ": " + refused.deleted?.unkillRefusal + ".";
+        } else {
+            deleteReason = count > 0 ? undefined : needsFile;
+        }
+        const deleteEntry = this.buttons.get("delete");
+        if (deleteEntry !== undefined) {
+            deleteEntry.button.textContent = allDeleted ? "Undelete" : "Delete";
+            deleteEntry.button.classList.toggle("danger", !allDeleted);
+        }
+
         const reasons: [string, string | undefined][] = [
             ["add", readOnlyReason],
-            ["extract", count > 0 ? undefined : needsFile],
-            ["folder", count > 0 ? undefined : needsFile],
+            ["extract", count > 0 ? extractOk : needsFile],
+            ["folder", count > 0 ? extractOk : needsFile],
             ["view", count === 1 ? undefined : needsOne],
-            ["rename", readOnlyReason ?? (count === 1 ? undefined : needsOne)],
-            ["attributes", readOnlyReason ?? (count === 0 ? needsFile : attributesOk ? undefined :
+            ["rename", readOnlyReason ?? (count !== 1 ? needsOne : deletedRows.length > 0 ?
+                "A deleted file can't be renamed. Undelete it first." : undefined)],
+            ["attributes", readOnlyReason ?? (count === 0 ? needsFile : deletedRows.length > 0 ?
+                "A deleted file's attributes can't be changed. Undelete it first." : attributesOk ? undefined :
                 "This disk's files have no attributes to change.")],
-            ["delete", readOnlyReason ?? (count > 0 ? undefined : needsFile)],
-            ["copy", count === 0 ? needsFile : otherDisks > 0 ? undefined : "Open or make another disk to copy to."],
+            ["delete", readOnlyReason ?? deleteReason],
+            ["copy", count === 0 ? needsFile : deletedRows.length > 0 ?
+                "Deleted files can't be copied. Undelete them first." :
+                otherDisks > 0 ? undefined : "Open or make another disk to copy to."],
         ];
         for (const [id, reason] of reasons) {
             const entry = this.buttons.get(id);

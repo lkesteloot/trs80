@@ -226,6 +226,13 @@ function attributeWords(row: FileRow): {short: string, long: string}[] {
     const passwords = attributes !== undefined && attributes.hasPasswords;
 
     const words: {short: string, long: string}[] = [];
+    if (row.deleted !== undefined) {
+        words.push({short: "Del", long: "Deleted"});
+        if (row.deleted.file.attributesUnknown) {
+            // The entry's first byte was zeroed, so what its attributes say isn't evidence.
+            return words;
+        }
+    }
     if (system) {
         words.push({short: "sys", long: "System file"});
     }

@@ -43,6 +43,9 @@ export interface ExtractResult {
 /** Added to the name of a file that had damage, if the user asked for that. Same as trs80-tool's. */
 const DAMAGED_SUFFIX = " [DAMAGED]";
 
+/** Added to the name of a deleted file whose name a live file in the same extraction has. Same as trs80-tool's. */
+const DELETED_SUFFIX = " [DELETED]";
+
 /**
  * Make a name that's safe to create in its folder. Names come from a disk image, which can hold anything, so the
  * characters that would let a name leave its folder (path separators, and the colon, which starts a drive on
@@ -61,8 +64,9 @@ function safeOutputName(name: string): string {
  *
  * @param row the file.
  * @param options how to name it.
+ * @param markDeleted whether to add " [DELETED]" to the name, before any " [DAMAGED]".
  */
-function outputPathComponents(row: FileRow, options: ExtractOptions): string[] {
+function outputPathComponents(row: FileRow, options: ExtractOptions, markDeleted = false): string[] {
     const filename = options.lowercase === true ? row.hostName.toLowerCase() : row.hostName;
     let components: string[];
     if (row.hasDirectories) {
@@ -74,6 +78,9 @@ function outputPathComponents(row: FileRow, options: ExtractOptions): string[] {
         components = [safeOutputName(filename)];
     }
 
+    if (markDeleted) {
+        components[components.length - 1] += DELETED_SUFFIX;
+    }
     if (row.damage !== undefined && options.markDamaged === true) {
         components[components.length - 1] += DAMAGED_SUFFIX;
     }
@@ -108,8 +115,14 @@ function makeUniquePath(components: string[], usedPaths: Set<string>): void {
 export function planExtraction(rows: readonly FileRow[], options: ExtractOptions = {}): ExtractedFile[] {
     const usedPaths = new Set<string>();
 
+    // A deleted file can share its name with a live file, so it gets " [DELETED]" when one is in this extraction.
+    const livePaths = new Set(rows.filter(row => row.deleted === undefined)
+        .map(row => outputPathComponents(row, options).join("/").toLowerCase()));
+
     return rows.map(row => {
-        const path = outputPathComponents(row, options);
+        const clashes = row.deleted !== undefined &&
+            livePaths.has(outputPathComponents(row, options).join("/").toLowerCase());
+        const path = outputPathComponents(row, options, clashes);
         makeUniquePath(path, usedPaths);
         return {row, path, bytes: row.extractBytes, date: row.date};
     });
@@ -129,6 +142,7 @@ function makeCommandLine(rows: readonly FileRow[], options: ExtractOptions, outD
         as,
         lowercase: options.lowercase === true ? true : undefined,
         markDamaged: options.markDamaged === true ? true : undefined,
+        deleted: rows.length > 0 && rows.every(row => row.deleted !== undefined) ? true : undefined,
     });
 }
 

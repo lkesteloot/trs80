@@ -5,7 +5,7 @@ import {
 } from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
-    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, goToHistoryPosition, kill,
+    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, goToHistoryPosition, kill, unkill,
     label as changeLabel, protect, redo, rename, repair, type RepairOptions, revert, trim, undo,
 } from "../core/Actions.js";
 import {
@@ -99,7 +99,7 @@ function describeTrim(result: TrimResult): string[] {
 export class Workbench implements FilesViewHost {
     private readonly store = new DiskStore();
     private readonly states = new Map<number, DiskViewState>();
-    private readonly rowCache = new Map<number, Map<boolean, FileRow[]>>();
+    private readonly rowCache = new Map<number, Map<string, FileRow[]>>();
     private readonly spaceCache = new Map<number, {use: SpaceUse | undefined, colors: Map<string, string>}>();
     private readonly historyMarks = new Map<number, HistoryMark>();
     private currentId: number | undefined = undefined;
@@ -440,26 +440,29 @@ export class Workbench implements FilesViewHost {
      * The selected rows of a disk, in table order, whichever view is showing.
      */
     private selectedRows(disk: OpenDisk, state: DiskViewState): FileRow[] {
-        const rows = filterRows(omitHiddenRows(this.getRows(disk, state.showSystem), state.showHidden), state.filter);
+        const rows = filterRows(omitHiddenRows(this.getRows(disk, state.showSystem, state.showDeleted), state.showHidden),
+            state.filter);
         return rows.filter(row => state.selected.has(row.fullName));
     }
 
     // ------------------------------------------------------------------ Facts about a disk, kept until it changes.
 
     /**
-     * The rows of a disk's files.
+     * The rows of a disk's files. Deleted files are scanned for only if they're asked for.
      */
-    public getRows(disk: OpenDisk, includeSystem: boolean): FileRow[] {
+    public getRows(disk: OpenDisk, includeSystem: boolean, includeDeleted = false): FileRow[] {
         let byInclude = this.rowCache.get(disk.id);
         if (byInclude === undefined) {
             byInclude = new Map();
             this.rowCache.set(disk.id, byInclude);
         }
 
-        let rows = byInclude.get(includeSystem);
+        const key = (includeSystem ? "s" : "") + (includeDeleted ? "d" : "");
+        let rows = byInclude.get(key);
         if (rows === undefined) {
-            rows = needsPartitionChoice(disk.session) ? [] : getFileRows(disk.session, includeSystem);
-            byInclude.set(includeSystem, rows);
+            rows = needsPartitionChoice(disk.session) ? [] :
+                getFileRows(disk.session, includeSystem, includeDeleted);
+            byInclude.set(key, rows);
         }
         return rows;
     }
@@ -1188,6 +1191,12 @@ export class Workbench implements FilesViewHost {
             return;
         }
 
+        if (rows.some(row => row.deleted !== undefined)) {
+            // Deleted files are already gone; the buttons offer Undelete for them instead.
+            this.messages.toast("Deleted files can't be deleted again.");
+            return;
+        }
+
         const title = rows.length === 1 ? "Delete " + rows[0].fullName + "?" : "Delete " + countOf(rows.length, "file") + "?";
         void confirmSheet(title, "The " + (rows.length === 1 ? "file is" : "files are") + " removed from the disk image " +
             "in memory. You can undo this until you close the page.", "Delete", true).then(async confirmed => {
@@ -1196,6 +1205,36 @@ export class Workbench implements FilesViewHost {
                 const names = rows.map(row => row.fullName);
                 await this.run(disk, () => kill(disk.session, names),
                     removed => removed.map(name => "Removed " + name + "."));
+            }
+        });
+    }
+
+    /** @inheritDoc */
+    public unkill(rows: FileRow[]): void {
+        const disk = this.currentDisk();
+        if (disk === undefined || rows.length === 0) {
+            return;
+        }
+
+        const patterns: string[] = [];
+        for (const row of rows) {
+            if (row.deleted === undefined) {
+                this.messages.toast("Live and deleted files can't be changed together.");
+                return;
+            }
+            patterns.push(row.deleted.unkillPattern);
+        }
+
+        void this.run(disk, () => unkill(disk.session, patterns), result => [
+            ... result.restored.map(name => "Restored " + name + "."),
+            ... result.skipped.map(skipped => "Skipped " + skipped.name + ": " + skipped.reason + "."),
+        ]).then(outcome => {
+            if (outcome.ok) {
+                // The restored files are live rows now, so the selection follows them.
+                const state = this.stateOf(disk);
+                state.selected = new Set(outcome.value.result.restored);
+                state.anchor = outcome.value.result.restored[0];
+                this.renderDisk(disk);
             }
         });
     }

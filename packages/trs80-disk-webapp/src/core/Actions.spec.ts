@@ -3,7 +3,7 @@ import {createHardDisk, DiskSession} from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {
     addPlanned, attrib, choosePartition, format, formatDryRun, goToHistoryPosition, kill, label, planAddFiles, protect, redo, rename, repair,
-    repairDryRun, revert, trim, trimDryRun, undo,
+    repairDryRun, revert, trim, trimDryRun, undo, unkill,
 } from "./Actions.js";
 import {getFileRows} from "./FileRows.js";
 import {planExtraction} from "./Extracting.js";
@@ -34,6 +34,37 @@ describe("Actions", () => {
         expect(names(session)).to.eql(["HELLO/BAS", "PROG/CMD"]);
         expect(redo(session).result.labels).to.eql(["kill HELLO/BAS"]);
         expect(names(session)).to.eql(["PROG/CMD"]);
+    });
+
+    it("undeletes a killed file, and undoes it", async () => {
+        const disk = await makeDiskWithFiles();
+        const session = disk.session;
+        const original = getFileRows(session, false)[0].bytes;
+        await kill(session, ["HELLO/BAS"]);
+        const deleted = getFileRows(session, false, true).find(row => row.deleted !== undefined)!;
+        expect(names(session)).to.eql(["PROG/CMD"]);
+
+        const {commandLine, result} = await unkill(session, [deleted.deleted!.unkillPattern]);
+        expect(commandLine).to.equal("unkill HELLO/BAS");
+        expect(result.restored).to.eql(["HELLO/BAS"]);
+        expect(names(session).sort()).to.eql(["HELLO/BAS", "PROG/CMD"]);
+        const restored = getFileRows(session, false, true);
+        expect(restored.every(row => row.deleted === undefined)).to.equal(true);
+        expect(Array.from(restored.find(row => row.fullName === "HELLO/BAS")!.bytes)).to.eql(Array.from(original));
+
+        undo(session);
+        expect(names(session)).to.eql(["PROG/CMD"]);
+        expect(getFileRows(session, false, true).filter(row => row.deleted !== undefined).length).to.equal(1);
+    });
+
+    it("marks a deleted file that shares a live file's name when extracting both", async () => {
+        const disk = await makeDiskWithFiles();
+        const session = disk.session;
+        await kill(session, ["HELLO/BAS"]);
+        await rename(session, "PROG/CMD", "HELLO/BAS");
+        const rows = getFileRows(session, false, true);
+        expect(rows.length).to.equal(2);
+        expect(planExtraction(rows).map(file => file.path.join("/"))).to.eql(["HELLO.BAS", "HELLO.BAS [DELETED]"]);
     });
 
     it("renames a file", async () => {

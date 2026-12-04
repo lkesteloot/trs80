@@ -69,6 +69,7 @@ button { font: inherit; color: inherit; background: none; border: none; padding:
 .row.up { color: var(--fg-muted); }
 .row.img { color: var(--disk); font-weight: 600; }
 .row.sys { color: var(--fg-muted); }
+.row.del { color: var(--fg-muted); font-style: italic; }
 .row.dir { color: var(--fg-strong); font-weight: 600; }
 .row.bad { color: var(--err); }
 .row.marked { color: var(--mark); font-weight: 600; }

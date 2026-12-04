@@ -1,7 +1,7 @@
 import {decodeTrs80File} from "trs80-base";
 import {DiskError, extractCommandLine, partitionDisplayName} from "trs80-disk";
 import {assertNever} from "z80-base";
-import {type ActionResult, choosePartition, redo, undo, kill} from "../core/Actions.js";
+import {type ActionResult, choosePartition, redo, undo, kill, unkill} from "../core/Actions.js";
 import {getDiskFacts, needsPartitionChoice} from "../core/DiskFacts.js";
 import {boot, describeBoot} from "../core/Booting.js";
 import {DiskStore} from "../core/DiskStore.js";
@@ -9,7 +9,7 @@ import {countOf, el} from "../core/Dom.js";
 import {
     downloadFile, downloadZip, extractToFolder, type ExtractOptions, planExtraction, putFilesOnDrag, zipNameForDisk,
 } from "../core/Extracting.js";
-import {type FileRow, getFileRows} from "../core/FileRows.js";
+import {type FileRow, getFileRows, hasDeletedFileSupport} from "../core/FileRows.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {
     DISK_IMAGE_ACCEPT, getDroppedInputs, openFiles, type OpenInput, type OpenResult, pickFiles, supportsFilePicker,
@@ -101,6 +101,7 @@ const HELP_SECTIONS: HelpSection[] = [
             ["Enter", "Open a disk image, a ZIP, or a folder, or view a file."],
             ["Backspace", "Go back out of a disk, a ZIP, or a folder, like Enter on the .. row."],
             ["Alt-H", "Show or hide system files."],
+            ["Alt-D", "Show or hide deleted files, on TRSDOS-family disks."],
         ],
     },
     {
@@ -135,7 +136,7 @@ const HELP_SECTIONS: HelpSection[] = [
                 "(in Chrome) extracts them, several as one ZIP."],
             ["F6", "Rename the file under the cursor."],
             ["F7", "Make a new disk."],
-            ["F8, Delete", "Delete the marked files."],
+            ["F8, Delete", "Delete the marked files, or undelete them if they're deleted files (see Alt-D)."],
             ["F9", "Change what the other panel shows: a quick view of the file under the cursor, the disk's info, " +
                 "the map, and back to its files."],
             ["F10, Ctrl-Z", "Undo the last change to the disk in the active panel. Shift-F10 or Shift-Ctrl-Z redoes it."],
@@ -192,6 +193,7 @@ export class Commander implements ActionHost {
 
     private activeIndex = 0;
     private showSystem = false;
+    private showDeleted = false;
     private busy = 0;
     private refreshQueued = false;
     private quickSequence = 0;
@@ -341,12 +343,13 @@ export class Commander implements ActionHost {
         let rows: FileRow[] = [];
         if (!needsPartitionChoice(session)) {
             try {
-                rows = getFileRows(session, this.showSystem);
+                rows = getFileRows(session, this.showSystem, this.showDeleted);
                 info.readOnlyReason = session.getReadOnlyReason();
                 if (session.fileSystem === undefined) {
                     info.note = "No file system found";
                 }
-                info.fileCount = rows.length;
+                // Deleted files aren't files of the disk, so they don't count.
+                info.fileCount = rows.filter(row => row.deleted === undefined).length;
                 info.freeBytes = session.getFreeSpace().freeBytes;
             } catch (e) {
                 if (!(e instanceof DiskError)) {
@@ -713,6 +716,7 @@ export class Commander implements ActionHost {
         const panel = this.active;
         const item = panel.currentItem();
         const diskFiles = panel.chosenItems().filter(chosen => chosen.kind === ItemKind.DISK_FILE);
+        const deletedRows = diskFiles.map(chosen => (chosen as DiskFileItem).row).filter(row => row.deleted !== undefined);
         const blocker = this.writeBlocker(panel);
         switch (number) {
             case 1:
@@ -726,6 +730,9 @@ export class Commander implements ActionHost {
                 if (diskFiles.length === 0) {
                     return no("Put the cursor on a file, or mark some.");
                 }
+                if (deletedRows.length > 0) {
+                    return no("A deleted file's attributes can't be changed. Undelete it first.");
+                }
                 return diskFiles.every(chosen => (chosen as DiskFileItem).row.attributes !== undefined) ? ok :
                     no("This file system has no attributes to change.");
             case 3:
@@ -736,6 +743,10 @@ export class Commander implements ActionHost {
             case 5: {
                 if (panel.chosenItems().length === 0) {
                     return no("Put the cursor on a file, or mark some.");
+                }
+                const unextractable = deletedRows.find(row => row.deleted?.extractable === false);
+                if (unextractable !== undefined) {
+                    return no("Can't copy " + unextractable.fullName + ". " + unextractable.deleted?.description);
                 }
                 if (this.other.mode !== PanelMode.FILES) {
                     return no("The other panel is showing " + panelModeToString(this.other.mode) + ". F9 brings its files back.");
@@ -749,6 +760,9 @@ export class Commander implements ActionHost {
                 if (blocker !== undefined) {
                     return no(blocker);
                 }
+                if (item !== undefined && item.kind === ItemKind.DISK_FILE && item.row.deleted !== undefined) {
+                    return no("A deleted file can't be renamed. Undelete it first.");
+                }
                 return item !== undefined && item.kind === ItemKind.DISK_FILE ? ok : no("Put the cursor on a file.");
             case 8:
                 if (panel.disk === undefined) {
@@ -757,7 +771,20 @@ export class Commander implements ActionHost {
                 if (blocker !== undefined) {
                     return no(blocker);
                 }
-                return diskFiles.length > 0 ? ok : no("Put the cursor on a file, or mark some.");
+                if (diskFiles.length === 0) {
+                    return no("Put the cursor on a file, or mark some.");
+                }
+                if (deletedRows.length > 0 && deletedRows.length < diskFiles.length) {
+                    return no("Marked files include live and deleted ones. Mark only one kind.");
+                }
+                {
+                    const refused = deletedRows.find(row => row.deleted?.unkillRefusal !== undefined);
+                    if (refused !== undefined) {
+                        return no("Can't undelete " + refused.name + (refused.extension === "" ? "" : "/" + refused.extension) +
+                            ": " + refused.deleted?.unkillRefusal + ".");
+                    }
+                }
+                return ok;
             case 10: {
                 const disk = panel.disk;
                 if (disk === undefined) {
@@ -772,6 +799,21 @@ export class Commander implements ActionHost {
     }
 
     /**
+     * A function key's label in the bar. F8 says "Undelete" when the files it would act on are all deleted ones.
+     *
+     * @param number the key's number.
+     */
+    private functionKeyLabel(number: number): string {
+        if (number === 8) {
+            const diskFiles = this.active.chosenItems().filter((item): item is DiskFileItem => item.kind === ItemKind.DISK_FILE);
+            if (diskFiles.length > 0 && diskFiles.every(item => item.row.deleted !== undefined)) {
+                return "Undelete";
+            }
+        }
+        return FUNCTION_KEY_LABELS[number - 1];
+    }
+
+    /**
      * Draw the function-key bar: the page's keys, or the viewer's while it's open.
      */
     private renderFunctionBar(): void {
@@ -782,7 +824,7 @@ export class Commander implements ActionHost {
             }
         } else {
             for (let number = 1; number <= 10; number++) {
-                keys.push({number, label: FUNCTION_KEY_LABELS[number - 1], ...this.keyState(number)});
+                keys.push({number, label: this.functionKeyLabel(number), ...this.keyState(number)});
             }
         }
 
@@ -919,7 +961,7 @@ export class Commander implements ActionHost {
         // Dropped outside the page, a disk's files are saved where they land (several as a ZIP).
         const rows = items.filter((dragged): dragged is DiskFileItem => dragged.kind === ItemKind.DISK_FILE)
             .map(dragged => dragged.row);
-        if (panel.disk !== undefined && rows.length > 0) {
+        if (panel.disk !== undefined && rows.length > 0 && !rows.some(row => row.deleted?.extractable === false)) {
             putFilesOnDrag(event.dataTransfer, rows, zipNameForDisk(panel.disk.name));
         }
         if (items.length > 1) {
@@ -1101,7 +1143,30 @@ export class Commander implements ActionHost {
             this.refreshNow();
             return true;
         }
+        if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyD") {
+            event.preventDefault();
+            this.toggleDeleted();
+            return true;
+        }
         return false;
+    }
+
+    /**
+     * Alt-D: show or hide the deleted files of TRSDOS-family disks.
+     */
+    private toggleDeleted(): void {
+        const disk = this.active.disk;
+        // Turning it off is always allowed, so that a disk that can't use it doesn't trap it on.
+        if (!this.showDeleted && disk !== undefined && !this.active.choosingPartition &&
+            !hasDeletedFileSupport(disk.session)) {
+            this.log.out("Deleted files can't be listed on this disk.");
+            return;
+        }
+
+        this.showDeleted = !this.showDeleted;
+        this.log.out(this.showDeleted ? "Showing deleted files." : "Hiding deleted files.");
+        this.listings.clear();
+        this.refreshNow();
     }
 
     /**
@@ -1938,7 +2003,7 @@ export class Commander implements ActionHost {
         const state = this.keyState(number);
         if (!state.enabled) {
             if (state.reason !== "") {
-                this.log.error(FUNCTION_KEY_LABELS[number - 1] + ": " + state.reason);
+                this.log.error(this.functionKeyLabel(number) + ": " + state.reason);
             }
             return;
         }
@@ -2008,6 +2073,10 @@ export class Commander implements ActionHost {
         }
         const rows = this.active.chosenItems().filter((item): item is DiskFileItem => item.kind === ItemKind.DISK_FILE)
             .map(item => item.row);
+        if (rows.some(row => row.deleted !== undefined)) {
+            this.log.error("A deleted file's attributes can't be changed. Undelete it first.");
+            return;
+        }
         openAttribDialog(this, disk, rows);
     }
 
@@ -2019,6 +2088,10 @@ export class Commander implements ActionHost {
         const disk = panel.disk;
         const item = panel.currentItem();
         if (disk === undefined || item === undefined || item.kind !== ItemKind.DISK_FILE) {
+            return;
+        }
+        if (item.row.deleted !== undefined) {
+            this.log.error("A deleted file can't be renamed. Undelete it first.");
             return;
         }
         openRenameDialog(this, disk, item.row, () => undefined);
@@ -2073,7 +2146,7 @@ export class Commander implements ActionHost {
     }
 
     /**
-     * F8 and Delete: delete the marked files, after asking.
+     * F8 and Delete: delete the marked files, after asking, or undelete them if they're all deleted files.
      */
     private async deleteChosen(): Promise<void> {
         const panel = this.active;
@@ -2084,6 +2157,16 @@ export class Commander implements ActionHost {
         const rows = panel.chosenItems().filter((item): item is DiskFileItem => item.kind === ItemKind.DISK_FILE)
             .map(item => item.row);
         if (rows.length === 0) {
+            return;
+        }
+
+        const deletedCount = rows.filter(row => row.deleted !== undefined).length;
+        if (deletedCount > 0) {
+            if (deletedCount < rows.length) {
+                this.log.error("F8: Marked files include live and deleted ones. Mark only one kind.");
+                return;
+            }
+            await this.undeleteRows(panel, disk, rows);
             return;
         }
 
@@ -2098,6 +2181,26 @@ export class Commander implements ActionHost {
         const outcome = await this.run(disk, () => kill(disk.session, names), removed => removed.map(name => "Removed " + name + "."));
         if (outcome.ok) {
             panel.marks.clear();
+        }
+    }
+
+    /**
+     * F8 on deleted files: restore them. It doesn't ask first, since F10 undoes it. (The key is off when one of them
+     * can't be restored, so that's not checked here.)
+     *
+     * @param panel the panel that shows them.
+     * @param disk its disk.
+     * @param rows the deleted files, all of which are deleted rows.
+     */
+    private async undeleteRows(panel: Panel, disk: OpenDisk, rows: FileRow[]): Promise<void> {
+        const patterns = rows.flatMap(row => row.deleted === undefined ? [] : [row.deleted.unkillPattern]);
+        const outcome = await this.run(disk, () => unkill(disk.session, patterns), result => [
+            ... result.restored.map(name => "Restored " + name + "."),
+            ... result.skipped.map(skipped => "Skipped " + skipped.name + ": " + skipped.reason + "."),
+        ]);
+        if (outcome.ok) {
+            panel.marks.clear();
+            this.moveCursorToFile(panel, outcome.value.restored[0]);
         }
     }
 
@@ -2209,6 +2312,11 @@ export class Commander implements ActionHost {
 
         const rows = items.filter((item): item is DiskFileItem => item.kind === ItemKind.DISK_FILE).map(item => item.row);
         if (rows.length === 0) {
+            return;
+        }
+        const unextractable = rows.find(row => row.deleted?.extractable === false);
+        if (unextractable !== undefined) {
+            this.log.error("Can't copy " + unextractable.fullName + ". " + unextractable.deleted?.description);
             return;
         }
         if (destination.disk !== undefined) {
@@ -2337,6 +2445,7 @@ export class Commander implements ActionHost {
                         outDir: undefined, as: undefined,
                         lowercase: options.lowercase === true ? true : undefined,
                         markDamaged: options.markDamaged === true ? true : undefined,
+                        deleted: rows.every(row => row.deleted !== undefined) ? true : undefined,
                     }));
                     this.log.out(planned.map(file => "Extracted " + file.path.join("/") + " to Your files.").join("\n"));
                 } else if (rows.length === 1) {

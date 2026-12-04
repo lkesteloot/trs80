@@ -87,8 +87,23 @@ export class Inspector {
             this.makeFullScreenButton(row),
             el("h3", "", ...this.swatch(disk, row.fullName), row.fullName),
             el("div", "sub", describeRow(row)),
+            ...(row.deleted === undefined ? [] : [el("div", "sub", row.deleted.description)]),
             preview,
-            el("div", "actions", makeButton("Extract", () => this.host.extract([row]))));
+            el("div", "actions", this.makeExtractButton("Extract", [row])));
+    }
+
+    /**
+     * Make a button that extracts files, which is disabled when one of them is a deleted file whose data isn't all
+     * there.
+     */
+    private makeExtractButton(label: string, rows: FileRow[]): HTMLButtonElement {
+        const button = makeButton(label, () => this.host.extract(rows));
+        const unextractable = rows.find(row => row.deleted?.extractable === false);
+        if (unextractable !== undefined) {
+            button.disabled = true;
+            button.title = "Can't extract " + unextractable.fullName + ".";
+        }
+        return button;
     }
 
     /**
@@ -118,7 +133,7 @@ export class Inspector {
             el("h3", "", countOf(rows.length, "file")),
             el("div", "sub", formatNumber(bytes) + " bytes in all"),
             list,
-            el("div", "actions", makeButton("Extract as ZIP", () => this.host.extract(rows))));
+            el("div", "actions", this.makeExtractButton("Extract as ZIP", rows)));
     }
 
     /**

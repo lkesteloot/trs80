@@ -85,6 +85,8 @@ export class DiskViewState {
     public showSystem = false;
     /** Whether hidden (invisible) files are listed. */
     public showHidden = false;
+    /** Whether the disk's deleted files are listed too (TRSDOS-family disks only). */
+    public showDeleted = false;
     /** The wildcard filter, or "" for none. */
     public filter = "";
     /** The file being renamed in place, by its name as the disk shows it, or undefined. */

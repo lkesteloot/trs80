@@ -5,7 +5,7 @@ import {
     changeDiskInfo, DiskError, DiskSession, type DiskTemplateSource, formatFloppy, formatFloppyCommandLine,
     type FormatFloppyRequest, formatYmd, killCommandLine, killFiles, labelCommandLine, planAdd, protectCommandLine,
     partitionCommandLine, renameCommandLine, renameFile, type RenameResult, repairCommandLine, repairDisk, type RepairResult,
-    revertCommandLine, setWriteProtect, trimCommandLine, trimDisk, type TrimRequest, type TrimResult,
+    revertCommandLine, setWriteProtect, trimCommandLine, trimDisk, type TrimRequest, type TrimResult, unkillCommandLine, unkillFiles, type UnkillResult,
 } from "trs80-disk";
 
 // Every change that a page can make to a disk, one function each, so that both pages make them the same way.
@@ -51,6 +51,18 @@ async function runAction<T>(session: DiskSession, commandLine: string, operation
  */
 export async function kill(session: DiskSession, patterns: string[]): Promise<ActionResult<string[]>> {
     return runAction(session, killCommandLine(patterns), () => killFiles(session, patterns));
+}
+
+/**
+ * Restore deleted files whose data is still there, in one undoable step.
+ *
+ * @param session the disk's session.
+ * @param patterns the names of the files to restore, each with an optional "@slot" (see FileRows'
+ * DeletedRowInfo.unkillPattern).
+ * @returns the names of the files restored, and those that were skipped.
+ */
+export async function unkill(session: DiskSession, patterns: string[]): Promise<ActionResult<UnkillResult>> {
+    return runAction(session, unkillCommandLine(patterns), () => unkillFiles(session, patterns));
 }
 
 /**

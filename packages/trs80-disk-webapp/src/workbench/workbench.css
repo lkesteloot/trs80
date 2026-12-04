@@ -436,6 +436,7 @@ table.addplan { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cell.unclaimed, .swatch.unclaimed { background: radial-gradient(circle, var(--danger) 0 1.6px, transparent 2px) 0 0 / 5px 5px, color-mix(in srgb, var(--danger) 18%, transparent); }
 .swatch.dir { background: var(--fg-strong); }
 .swatch.sys { background: var(--sys); }
+.swatch.free { background: var(--free); box-shadow: inset 0 0 0 1px var(--line); }
 .swatch.kind { border-radius: 3px; }
 .cell.sd, .swatch.sd { background: #859900; }
 .cell.dd, .swatch.dd { background: var(--accent); }
