@@ -9,6 +9,12 @@ const gShownCssClass = gCssPrefix + "-shown";
 /** The class of the photo, so that a page can dim it in a dark theme. */
 export const BEZEL_PHOTO_CSS_CLASS = gCssPrefix + "-photo";
 const gScreenCssClass = gCssPrefix + "-screen";
+/**
+ * The class of an element that fills the screen's frame and should be clipped to the glass,
+ * like the screen itself. Canvases inside it aren't clipped on their own, since they may not
+ * fill the frame.
+ */
+export const BEZEL_GLASS_CSS_CLASS = gCssPrefix + "-glass";
 const gLedCssClass = gCssPrefix + "-led";
 const gLedOffCssClass = gCssPrefix + "-led-off";
 const gLedOnCssClass = gCssPrefix + "-led-on";
@@ -40,9 +46,11 @@ const GLOBAL_CSS = `
 }
 
 /* Clip the screen to the photo's hole: everywhere the photo is transparent. The custom
-   properties line the photo up with the screen. */
-.${gScreenCssClass} canvas,
-.${gScreenCssClass} textarea {
+   properties line the photo up with the screen, so they only fit elements that fill the
+   screen's frame. */
+.${gScreenCssClass} canvas:not(.${BEZEL_GLASS_CSS_CLASS} canvas),
+.${gScreenCssClass} textarea,
+.${gScreenCssClass} .${BEZEL_GLASS_CSS_CLASS} {
     mask-image: linear-gradient(black, black), var(--bezel-mask-image);
     mask-size: 100% 100%, var(--bezel-mask-size);
     mask-position: 0 0, var(--bezel-mask-position);
