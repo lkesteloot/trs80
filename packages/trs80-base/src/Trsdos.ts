@@ -771,6 +771,54 @@ function isMultiDosBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
 }
 
 /**
+ * Whether the boot sector is Tandy's Model I TRSDOS 2.7 or 2.8 (the system disk's, or the data disk's
+ * stub), whose byte 1 is the directory cylinder. Undefined (no boot sector we recognize) isn't.
+ */
+function isTrsdos27BootSectorDos(bootSectorDos: BootSectorDos | undefined): boolean {
+    if (bootSectorDos === undefined) {
+        return false;
+    }
+
+    switch (bootSectorDos) {
+        case BootSectorDos.TRSDOS_2_7:
+        case BootSectorDos.TRSDOS_2_7_STUB:
+        case BootSectorDos.TRSDOS_2_7_SD:
+            return true;
+
+        case BootSectorDos.TRSDOS_1:
+        case BootSectorDos.TRSDOS_2:
+        case BootSectorDos.VTOS_3:
+        case BootSectorDos.LDOS:
+        case BootSectorDos.TRSDOS_6:
+        case BootSectorDos.TRSDOS_6_0_STUB:
+        case BootSectorDos.TRSDOS_6_1_STUB:
+        case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.DOSPLUS_3:
+        case BootSectorDos.DOSPLUS_EMPTY:
+        case BootSectorDos.DOSPLUS_IV:
+        case BootSectorDos.NEWDOS_80:
+        case BootSectorDos.NEWDOS_80_3:
+        case BootSectorDos.MULTIDOS_1_0:
+        case BootSectorDos.MULTIDOS_1_0_STUB:
+        case BootSectorDos.MULTIDOS_1_5_STUB:
+        case BootSectorDos.MULTIDOS_1_7_STUB:
+        case BootSectorDos.MULTIDOS_II:
+        case BootSectorDos.MULTIDOS_ESOTERIC:
+        case BootSectorDos.ULTRADOS_4_1:
+        case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.ULTRADOS_4_2:
+        case BootSectorDos.DOUBLEDOS:
+        case BootSectorDos.DOUBLEDOS_STUB:
+        case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.BFLOADER:
+            return false;
+
+        default:
+            assertNever(bootSectorDos);
+    }
+}
+
+/**
  * Whether the bytes starting at the offset are these, given as space-separated hex. False if
  * there are no bytes.
  */
@@ -2463,13 +2511,13 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.lumpsAreCylinders = this.sectorsPerLump === this.sectorsPerCylinder && this.firstDataCylinder === 0;
         this.lumpTerm = this.lumpsAreCylinders ? "cylinder" : "lump";
 
-        // Before evaluate(), which decodes the directory.
+        // Before evaluate(), which decodes the directory and uses the strict GAT check.
         const gatInfo = this.getGatInfo();
+        this.gatPassesStrictCheck = typeof gatInfo !== "string" &&
+            gatInfo.hasValidHighBits(this.granulesPerLump, this.lumpCount, this.version);
         this.hasTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
             (gatInfo.osVersion === 0x53 || gatInfo.osVersion === 0x63);
         this.evaluation = this.evaluate();
-        this.gatPassesStrictCheck = typeof gatInfo !== "string" &&
-            gatInfo.hasValidHighBits(this.granulesPerLump, this.lumpCount, this.version);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
         this.dosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
         this.protectionNames = trsdosProtectionNamesFor(this.version, this.dosName);
@@ -2730,8 +2778,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const hashesVouch = hashHits > 0 && hashHits >= 2*hashMisses;
         switch (this.version) {
             case TrsdosVersion.V2_3:
-                if (hashHits < 2) {
-                    // Even blank disks have DIR/SYS and BOOT/SYS.
+                if (hashHits < 2 && !(hashHits === 1 && dirSysConfirmsDir)) {
+                    // Even blank disks have DIR/SYS and BOOT/SYS, except on DOSes whose directory
+                    // doesn't list BOOT/SYS (MultiDOS 1.x and 2.00), where DIR/SYS naming this
+                    // directory's lump is enough.
                     return { score: -1, reason: "Didn't find required system files" };
                 }
                 break;
@@ -2744,7 +2794,23 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
             case TrsdosVersion.V2_7:
                 if (!hashesVouch) {
-                    return { score: -1, reason: "Hashes don't vouch for the layout" };
+                    // These DOSes keep their system files in a table in the HIT, not in the
+                    // directory, so an emptied or freshly formatted directory has no hashes. Then
+                    // the boot sector must vouch: it names the family and the directory cylinder
+                    // (its byte 1). The GAT's strict check alone is too weak, since a zeroed GAT
+                    // passes it for every candidate cylinder. Cheap conditions first, so the boot
+                    // sector is read only when needed.
+                    const emptyDirectory = hashHits === 0 && hashMisses === 0 && badExtentEntries === 0;
+                    let bootSectorVouches = false;
+                    if (emptyDirectory && this.gatPassesStrictCheck) {
+                        const bootSector = this.getBootSector();
+                        bootSectorVouches = bootSector !== undefined &&
+                            isTrsdos27BootSectorDos(bootSector.dos) &&
+                            bootSector.data[1] === this.dirLumpNumber;
+                    }
+                    if (!bootSectorVouches) {
+                        return { score: -1, reason: "Hashes don't vouch for the layout" };
+                    }
                 }
                 break;
 
@@ -4664,15 +4730,42 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
  * @return the file system, or undefined if the disk doesn't decode with that layout.
  */
 export function decodeTrsdosWithLayout(disk: DiskVolume, like: Trsdos): Trsdos | undefined {
-    const candidate = new Trsdos(disk, disk.getGeometry(), like.version, like.allocationSides,
-        like.granulesPerLump, like.sectorsPerGranule, like.dirLumpNumber, like.granulesPerDir,
-        like.firstDataCylinder, like.hitIgnored, like.newdos80Partition);
+    const candidate = makeCandidateWithLayout(disk, like);
 
     // decodeTrsdos() accepts a reading that ignores the HIT only if its GAT passes the strict check.
     if (candidate.hitIgnored && !candidate.gatPassesStrictCheck) {
         return undefined;
     }
     return findBestCandidate([candidate]);
+}
+
+/**
+ * Why a disk doesn't decode with the layout of an earlier decoding, the reason that
+ * {@link decodeTrsdosWithLayout} returns undefined. For error messages.
+ *
+ * @param disk the disk, which may be the same one that "like" is on, or an overlay on it.
+ * @param like the earlier decoding, whose layout is used.
+ * @return why the layout is rejected, or undefined if it isn't.
+ */
+export function explainTrsdosWithLayoutFailure(disk: DiskVolume, like: Trsdos): string | undefined {
+    const candidate = makeCandidateWithLayout(disk, like);
+
+    if (candidate.hitIgnored && !candidate.gatPassesStrictCheck) {
+        return "The HIT doesn't match the directory, and the GAT fails the strict check";
+    }
+    return candidate.evaluation.score < 0 ? candidate.evaluation.reason : undefined;
+}
+
+/**
+ * The candidate that reads a disk with the layout of an earlier decoding, whether or not it passes.
+ *
+ * @param disk the disk, which may be the same one that "like" is on, or an overlay on it.
+ * @param like the earlier decoding, whose layout is used.
+ */
+function makeCandidateWithLayout(disk: DiskVolume, like: Trsdos): Trsdos {
+    return new Trsdos(disk, disk.getGeometry(), like.version, like.allocationSides,
+        like.granulesPerLump, like.sectorsPerGranule, like.dirLumpNumber, like.granulesPerDir,
+        like.firstDataCylinder, like.hitIgnored, like.newdos80Partition);
 }
 
 /**

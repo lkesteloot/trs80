@@ -4,7 +4,7 @@ import {HardDiskPartition} from "./HardDiskPartition.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {
     decodeDirEntry, decodeTrsdos, decodeTrsdosHardDiskPartition, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
-    hashForFilename, TRSDOS_13_EXTENTS_PER_ENTRY,
+    explainTrsdosWithLayoutFailure, hashForFilename, TRSDOS_13_EXTENTS_PER_ENTRY,
     TRSDOS_BLANK_PASSWORD_HASH, type Trsdos, type Trsdos23TimeStamp, trsdos23TimeStampToWord,
     type TrsdosDirEntry, type TrsdosDirectory, type TrsdosDirSlot, TrsdosProtectionLevel, TrsdosVersion,
 } from "./Trsdos.js";
@@ -2926,12 +2926,31 @@ export class TrsdosWriter {
 
         const newTrsdos = decodeTrsdosOnOverlay(this.overlay, this.trsdos);
         if (newTrsdos === undefined) {
-            throw new TrsdosWriteError("After the change, the disk doesn't decode as a TRSDOS disk");
+            let message = "After the change, the disk doesn't decode as a TRSDOS disk";
+            const reason = explainTrsdosWithLayoutFailure(this.overlay, this.trsdos);
+            if (reason !== undefined) {
+                message += ": " + reason;
+            }
+            message += this.emptyDirectoryHint();
+            throw new TrsdosWriteError(message);
         }
         this.verify(newTrsdos);
 
         this.flushed = true;
         return newTrsdos;
+    }
+
+    /**
+     * A sentence to add to an error about the disk's layout when the change leaves the directory
+     * empty. The directory's hashes are the main evidence of the layout, so a disk with none may
+     * not be recognized, unless something else vouches for it (see Trsdos.evaluate()).
+     *
+     * @return the sentence, starting with a period, or an empty string if the directory has files.
+     */
+    private emptyDirectoryHint(): string {
+        const directoryEmpty = this.getFiles().length === 0 && this.added.length === 0;
+        return directoryEmpty ?
+            ". With no files in its directory, nothing on the disk shows its layout, so keep at least one file" : "";
     }
 
     /**
@@ -3222,7 +3241,7 @@ export class TrsdosWriter {
         for (const field of layoutFields) {
             if (oldTrsdos[field] !== newTrsdos[field]) {
                 throw new TrsdosWriteError(`After the change, the disk's ${field} reads as ${newTrsdos[field]} ` +
-                    `instead of ${oldTrsdos[field]}`);
+                    `instead of ${oldTrsdos[field]}${this.emptyDirectoryHint()}`);
             }
         }
 

@@ -148,12 +148,16 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       `sectors` could say "outside the file system" there, or list those
       cylinders apart. Similarly, "missing" covers both a sector with no ID
       and an ID with no data mark after it.
-- [ ] **The hit floor.** The `hashHits < 2` floor in `evaluate()` would reject
-      a blank TRSDOS 2.3B data disk, which may have no entries at all, and a
-      blank MultiDOS or UltraDOS disk, which has no BOOT/SYS. Use "≥1 hit, or a
-      strict GAT pass". (`issue-1/m1-trsdos-blank.dmk` passes now that TRSDOS
-      2.x's 0x2C DIR/SYS hash counts as a hit. The 1.3 blank disk,
-      `m3-trsdos-blank.dmk`, has no entries, but the floor applies only to 2.3.)
+- [ ] **The hit floor.** The 2.3 layout's floor in `evaluate()` is two hits, or
+      one when it's DIR/SYS naming the candidate's directory lump, which covers
+      MultiDOS 1.x and 2.00, whose directories have no BOOT/SYS (#67). It still
+      rejects a blank TRSDOS 2.3B data disk, which may have no entries at all,
+      and possibly a blank UltraDOS disk (no BOOT/SYS, and unknown whether it has
+      DIR/SYS). A zero-hit rule needs evidence beyond the strict GAT check, which a
+      zeroed GAT passes: perhaps the boot sector naming the candidate's cylinder,
+      as the 2.7 layout's empty-directory rule does. (`issue-1/m1-trsdos-blank.dmk`
+      passes now that TRSDOS 2.x's 0x2C DIR/SYS hash counts as a hit. The 1.3 blank
+      disk, `m3-trsdos-blank.dmk`, has no entries, but Tandy's filler vouches for it.)
 - [ ] **Boot byte 2 as evidence.** It names the directory cylinder (or NEWDOS/80's
       starting lump) on all 76 decoded Model I/4 disks. Candidates use it only to
       accept a DIR/SYS that points elsewhere (`Super Utility [Set 3]`, see

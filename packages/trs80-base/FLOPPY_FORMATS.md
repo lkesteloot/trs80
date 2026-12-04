@@ -154,6 +154,13 @@ beyond the list above:
   dirEntriesPerSector + entryIndex`. Every HIT byte equals its entry's name hash
   on all four disks checked entry by entry. It occupies the first 128 bytes of
   the sector (16 entry sectors of 8); the rest holds a table we don't decode.
+- The boot sector's byte 1 (after the `FE`) is the directory cylinder, 17, on all
+  25 disks in the 2.7 layout, whose boot sectors all match one of the 2.7 entries
+  in the boot sector table ("Boot sector code by DOS"). Since the system files are
+  in the HIT's table, not the directory, an empty directory (killed down to nothing,
+  or presumably a freshly formatted data disk, which we don't have) has no hashes to vouch
+  for the layout; `evaluate()` then accepts it only if the GAT passes the strict
+  check and the boot sector is a 2.7 one naming this cylinder (#67).
 - The extent granule count is stored as is, not minus one as in the 2.3 family
   (`granuleCountBasis` 0, like 1.3): file sizes fit exactly that way.
 - Dates are 1.3's: the low nibble of byte 1 is the month, byte 2 is the year minus

@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import {decodeTrsdos, hashForFilename, type Trsdos, type TrsdosDirEntry, TrsdosVersion} from "./Trsdos.js";
+import {decodeTrsdos, explainTrsdosWithLayoutFailure, hashForFilename, type Trsdos, type TrsdosDirEntry, TrsdosVersion} from "./Trsdos.js";
 import {checkTrsdos, TrsdosFindingKind, TrsdosFindingSeverity, trsdosFindingKindSeverity} from "./TrsdosCheck.js";
 import {readTrsdosDiskInfo} from "./TrsdosDiskInfo.js";
 import {parseTrsdosFilename, type TrsdosFilename} from "./TrsdosFilename.js";
@@ -482,5 +482,71 @@ describe("Trsdos DOS name of TRSDOS 2.7 and 2.8 disks without a banner", () => {
         const bootSector = new Uint8Array(256);
         bootSector.set([0xFE, 0x11, 0x31, 0xFF, 0x41, 0x3E, 0xA0]);
         expect(make27Fixture(undefined, {bootSector}).trsdos.nameAndVersion).to.eql("TRSDOS 2.8.0");
+    });
+});
+
+describe("Killing every file on a TRSDOS 2.7 or 2.8 disk", () => {
+    /**
+     * A system boot sector of Tandy's 2.8, as FORMAT writes it: the prefix, and 2.8's release bytes.
+     */
+    function systemBootSector(): Uint8Array {
+        const bootSector = new Uint8Array(256);
+        bootSector.set([0xFE, 0x11, 0x3E, 0x81, 0x32, 0xEE, 0x37]);
+        bootSector.set([0x01, 0x21, 0x58], 0xF6);
+        return bootSector;
+    }
+
+    /**
+     * The data disk's stub boot sector.
+     */
+    function stubBootSector(): Uint8Array {
+        const bootSector = new Uint8Array(256);
+        bootSector.set([0xFE, 0x11, 0xF3, 0x31, 0x71, 0x40, 0xCD, 0xC9, 0x01]);
+        return bootSector;
+    }
+
+    /**
+     * Kill every file the writer has.
+     */
+    function killAll(writer: TrsdosWriter): void {
+        for (const dirEntry of writer.getFiles()) {
+            writer.deleteFile(dirEntry);
+        }
+    }
+
+    it("leaves an empty 2.7 disk that still names 2.8, with a system boot sector", () => {
+        const {trsdos, writer} = make27Fixture(undefined, {noBanner: true, bootSector: systemBootSector()});
+        expect(trsdos.nameAndVersion).to.eql("TRSDOS 2.8");
+        killAll(writer);
+        const newTrsdos = writer.flush();
+        expect(newTrsdos.version).to.equal(TrsdosVersion.V2_7);
+        expect(newTrsdos.getDirEntries(true).length).to.equal(0);
+        expect(newTrsdos.nameAndVersion).to.eql(trsdos.nameAndVersion);
+    });
+
+    it("leaves an empty 2.7 disk with the data disk's stub boot sector", () => {
+        const {trsdos, writer} = make27Fixture(undefined, {noBanner: true, bootSector: stubBootSector()});
+        killAll(writer);
+        const newTrsdos = writer.flush();
+        expect(newTrsdos.version).to.equal(TrsdosVersion.V2_7);
+        expect(newTrsdos.getDirEntries(true).length).to.equal(0);
+        expect(newTrsdos.nameAndVersion).to.eql(trsdos.nameAndVersion);
+    });
+
+    it("refuses, saying to keep a file, when the boot sector isn't a 2.7 one", () => {
+        const {writer} = make27Fixture();
+        killAll(writer);
+        expect(() => writer.flush()).to.throw(TrsdosWriteError, /keep at least one file$/);
+    });
+
+    it("doesn't take an empty directory whose boot sector names another cylinder as 2.7", () => {
+        const bootSector = systemBootSector();
+        bootSector[1] = DIR_CYLINDER + 1;
+        const {overlay, trsdos, writer} = make27Fixture(undefined, {noBanner: true, bootSector: systemBootSector()});
+        killAll(writer);
+        writer.flush();
+        overlay.writeSector(SectorPosition.make(0, 0, 1), bootSector);
+        expect(explainTrsdosWithLayoutFailure(overlay, trsdos)).to.equal("Hashes don't vouch for the layout");
+        expect(decodeTrsdos(overlay)?.version).to.not.equal(TrsdosVersion.V2_7);
     });
 });

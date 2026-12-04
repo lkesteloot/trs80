@@ -706,6 +706,28 @@ for (const [label, make] of FIXTURES) {
             expect(problems(newTrsdos)).to.eql([]);
         });
 
+        it("decodes a disk whose only directory entry is DIR/SYS, which MultiDOS's directory doesn't pair with BOOT/SYS", () => {
+            const {overlay, trsdos} = make();
+            // Erase every entry but DIR/SYS, and its hash, as a disk with no marker has.
+            const hit = readBytes(overlay, trsdos.getHitPosition()).slice();
+            for (const slot of trsdos.getDirectory().slots) {
+                if (slot.dirEntry.getFilename("/") !== "DIR/SYS") {
+                    const {sectorPosition, offset} = trsdos.getDirEntryLocation(slot.hitIndex);
+                    const sector = readBytes(overlay, sectorPosition).slice();
+                    sector.fill(0, offset, offset + trsdos.dirEntryLength);
+                    overlay.writeSector(sectorPosition, sector);
+                    hit[slot.hitIndex] = 0;
+                }
+            }
+            overlay.writeSector(trsdos.getHitPosition(), hit);
+            const newTrsdos = decodeTrsdos(overlay);
+            expect(newTrsdos).to.not.be.undefined;
+            expect(newTrsdos!.version).to.equal(trsdos.version);
+            expect(newTrsdos!.dirLumpNumber).to.equal(trsdos.dirLumpNumber);
+            expect(newTrsdos!.granulesPerLump).to.equal(trsdos.granulesPerLump);
+            expect(newTrsdos!.getDirEntries(true).map(dirEntry => dirEntry.getFilename("/"))).to.eql(["DIR/SYS"]);
+        });
+
         it("won't kill, rename, replace or change FORMAT's marker or DIR/SYS", () => {
             const {makeWriter} = make();
             const writer = makeWriter();
@@ -908,5 +930,29 @@ describe("MultiDOS disks with a cylinder past the GAT's end", () => {
         // The test disk's GAT has cylinder 34 free, so the GAT contradicts that size.
         expect(findTrsdosDiskSize(trsdos, disk)).to.equal("GAT byte 0xCD says 34 cylinders, but the GAT uses cylinder 34");
         expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);
+    });
+});
+
+describe("The TRSDOS 2.3 hash floor", () => {
+    it("doesn't decode a 2.3-layout disk whose only entry is not DIR/SYS", () => {
+        const disk = makeTrsdos23TestDisk([
+            {name: "HELLO/BAS", extents: [{lump: 5, granuleOffset: 0, granuleCount: 2}], size: 2000},
+        ]);
+        const trsdos = decodeTrsdos(disk);
+        expect(trsdos).to.not.be.undefined;
+        // Erase DIR/SYS and BOOT/SYS, leaving only HELLO/BAS.
+        const overlay = new SectorOverlay(disk);
+        const hit = readBytes(overlay, trsdos!.getHitPosition()).slice();
+        for (const slot of trsdos!.getDirectory().slots) {
+            if (slot.dirEntry.getFilename("/") !== "HELLO/BAS") {
+                const {sectorPosition, offset} = trsdos!.getDirEntryLocation(slot.hitIndex);
+                const sector = readBytes(overlay, sectorPosition).slice();
+                sector.fill(0, offset, offset + trsdos!.dirEntryLength);
+                overlay.writeSector(sectorPosition, sector);
+                hit[slot.hitIndex] = 0;
+            }
+        }
+        overlay.writeSector(trsdos!.getHitPosition(), hit);
+        expect(decodeTrsdos(overlay)).to.be.undefined;
     });
 });
