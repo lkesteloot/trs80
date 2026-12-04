@@ -350,7 +350,7 @@ async function main(): Promise<void> {
             infile: "CMD, 3BN, ROM, or BIN",
         })
         .option("--listing", "generate listing file instead of assembly")
-        .option('--org <address>', "where to assume the binary is loaded")
+        .option('--org <address>', "where to assume the binary is loaded, or to relocate a relocatable module")
         .option("--entry <addresses>", "add entry points of binary (comma-separated)")
         .option("--no-labels", "do not generate labels for jump targets")
         .option("--no-known", "do not use labels for known ROM locations")

@@ -2465,6 +2465,28 @@ the suite hold exactly those: `CD 40` in the entries of files with no password, 
 password gives.) Being 16 bits, a hash has thousands of short passwords that match,
 so it can't be reversed to *the* password, only to *a* password.
 
+## Tandy's relocatable CMD modules
+
+TRSDOS 2.7DD/2.8 (Model I) and Model III TRSDOS 1.3I ship some drivers (ULC, ICSPRTDR) as relocatable
+modules in CMD form. The file starts with a type 0x06 header chunk whose data is a flag byte (0x80 or
+0x90), two zero bytes, and a 6-character name. The code is assembled from address 0x0000. Wherever an
+instruction holds a two-byte address inside the module, those two bytes are left out of the load blocks
+and stored in a chunk of their own: type 0x04, length 3, data `0F lo hi`. The next load block (type 0x01)
+starts exactly two bytes after the previous one ended. The file ends with `02 02 00 00`. Concatenating
+the load data and the `lo hi` pairs in file order gives the module as it is in memory at 0x0000.
+
+Evidence: ULC on the TRSDOS 2.7DD and 2.8 system disks (15 relocated words, a 0x1E6-byte image) and
+ICSPRTDR on Model III TRSDOS 1.3I (7 words, 0xDF bytes). In both, every relocated word points inside the
+module, and the load addresses chain exactly. This isn't in any manual; it was worked out from the files
+(first by the reporter of issue #66).
+
+LDOS uses type 0x04 for "end of PDS member", with different contents, and other files have stray type 0x04
+chunks, so neither a type 0x04 chunk nor the lack of one identifies a format alone. The meaning of 0x0F, and
+of the header's flag byte, is unknown. Addresses outside the module stay in the load blocks: ULC calls the
+ROM's delay routine with a plain `CD 60 00`. So shown at 0x0000, a module's own addresses and the ROM's would
+be confused. `CmdProgram.getRelocatableImage()` reassembles a module and relocates it, and the disassembler
+shows it at 0x8000 by default.
+
 ## File sizes
 
 In the 2.3 family, `sectorCount` includes the partly-filled last sector and the

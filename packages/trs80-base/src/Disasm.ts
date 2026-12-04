@@ -5,7 +5,9 @@ import {Disasm} from "z80-disasm";
 import {SystemChunk, SystemProgram} from "./SystemProgram.js";
 import {TRS80_MODEL_III_BASIC_TOKENS, TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS} from "./BasicTokens.js";
 import {TRS80_MODEL_III_KNOWN_LABELS} from "./KnownLabels.js";
-import {CmdLoadBlockChunk, CmdProgram, CmdTransferAddressChunk} from "./CmdProgram.js";
+import {
+    CmdLoadBlockChunk, CmdProgram, CmdTransferAddressChunk, RELOCATABLE_MODULE_DEFAULT_ADDRESS
+} from "./CmdProgram.js";
 import {Level1Program} from "./Level1Program.js";
 import {BootSector} from "./BootSector.js";
 
@@ -121,16 +123,28 @@ export function disasmForTrs80(): Disasm {
 }
 
 /**
- * Create and configure a disassembler for the specified program.
+ * Create and configure a disassembler for the specified program. A Tandy relocatable CMD module
+ * (see CmdProgram.getRelocatableImage()) is relocated to relocatableAddress and added as one image.
+ *
+ * @param program the program to disassemble.
+ * @param relocatableAddress where to relocate the program to, if it's a relocatable module.
  */
-export function disasmForTrs80Program(program: SystemProgram | CmdProgram | Level1Program | BootSector): Disasm {
-    const disasm = disasmForTrs80();
+export function disasmForTrs80Program(program: SystemProgram | CmdProgram | Level1Program | BootSector,
+                                      relocatableAddress = RELOCATABLE_MODULE_DEFAULT_ADDRESS): Disasm {
 
-    if (program.entryPointAddress !== undefined) {
-        disasm.addLabel(program.entryPointAddress, "main");
-        disasm.addEntryPoint(program.entryPointAddress);
+    const disasm = disasmForTrs80();
+    const relocatableImage = program.className === "CmdProgram" ?
+        program.getRelocatableImage(relocatableAddress) : undefined;
+    const entryPointAddress = relocatableImage !== undefined ?
+        relocatableImage.entryPointAddress ?? relocatableImage.address : program.entryPointAddress;
+
+    if (entryPointAddress !== undefined) {
+        disasm.addLabel(entryPointAddress, "main");
+        disasm.addEntryPoint(entryPointAddress);
     }
-    if (program.className === "CmdProgram") {
+    if (relocatableImage !== undefined) {
+        disasm.addChunk(relocatableImage.data, relocatableImage.address);
+    } else if (program.className === "CmdProgram") {
         for (const chunk of program.chunks) {
             if (chunk instanceof CmdLoadBlockChunk) {
                 disasm.addChunk(chunk.loadData, chunk.address);

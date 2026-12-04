@@ -1,5 +1,33 @@
 import {describe, expect, it} from "vitest";
-import {CmdIsamDirectoryEntryChunk, decodeCmdProgram} from "./CmdProgram.js";
+import {CmdIsamDirectoryEntryChunk, CmdProgram, decodeCmdProgram} from "./CmdProgram.js";
+import {disasmForTrs80Program} from "./Disasm.js";
+
+/**
+ * Decode a CMD program from bytes that must be valid.
+ */
+function decodeCmd(bytes: number[]): CmdProgram {
+    const program = decodeCmdProgram(new Uint8Array(bytes));
+    if (program === undefined) {
+        throw new Error("not a CMD program");
+    }
+    return program;
+}
+
+/**
+ * Make a small synthetic relocatable module: "ld a,0xFF", then "ld (nn),a" whose address word
+ * is held out in a type 0x04 chunk, then "ret". The image is 3E FF 32 05 00 C9 at 0x0000.
+ *
+ * @param secondBlockAddress where the second load block starts (0x0005 when well-formed).
+ * @param relocatedChunk the type 0x04 chunk, with its type and length bytes.
+ */
+function makeRelocatableModule(secondBlockAddress = 0x0005, relocatedChunk = [0x04, 0x03, 0x0F, 0x05, 0x00]): number[] {
+    return [
+        0x01, 0x05, 0x00, 0x00, 0x3E, 0xFF, 0x32,
+        ... relocatedChunk,
+        0x01, 0x03, secondBlockAddress & 0xFF, secondBlockAddress >> 8, 0xC9,
+        0x02, 0x02, 0x00, 0x00,
+    ];
+}
 
 describe("cmd program", () => {
     it("keeps the file offset and sector offset of an ISAM directory entry separate", () => {
@@ -18,5 +46,49 @@ describe("cmd program", () => {
 
         const withTransfer = decodeCmdProgram(new Uint8Array([...loadBlock, 0x02, 0x02, 0x00, 0x50]));
         expect(withTransfer?.entryPointAddress).to.equal(0x5000);
+    });
+    it("takes the transfer address from the first two bytes of a longer chunk", () => {
+        const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x03, 0x01, 0x50, 0xE5]);
+        expect(program.entryPointAddress).to.equal(0x5001);
+    });
+    it("reassembles a Tandy relocatable module", () => {
+        const image = decodeCmd(makeRelocatableModule()).getRelocatableImage(0x0000);
+        expect(image?.address).to.equal(0x0000);
+        expect(image?.entryPointAddress).to.equal(0x0000);
+        expect(Array.from(image?.data ?? [])).to.eql([0x3E, 0xFF, 0x32, 0x05, 0x00, 0xC9]);
+    });
+    it("relocates a Tandy relocatable module", () => {
+        const image = decodeCmd(makeRelocatableModule()).getRelocatableImage(0x5200);
+        expect(image?.address).to.equal(0x5200);
+        expect(image?.entryPointAddress).to.equal(0x5200);
+        // Only the held-out word moves.
+        expect(Array.from(image?.data ?? [])).to.eql([0x3E, 0xFF, 0x32, 0x05, 0x52, 0xC9]);
+    });
+    it("isn't relocatable if the load blocks don't chain", () => {
+        expect(decodeCmd(makeRelocatableModule(0x0003)).getRelocatableImage()).to.be.undefined;
+    });
+    it("isn't relocatable if the type 4 chunk doesn't start with 0x0F", () => {
+        const program = decodeCmd(makeRelocatableModule(0x0005, [0x04, 0x03, 0x0E, 0x05, 0x00]));
+        expect(program.getRelocatableImage()).to.be.undefined;
+    });
+    it("isn't relocatable if the type 4 chunk isn't three bytes long", () => {
+        const program = decodeCmd(makeRelocatableModule(0x0005, [0x04, 0x04, 0x0F, 0x05, 0x00, 0x00]));
+        expect(program.getRelocatableImage()).to.be.undefined;
+    });
+    it("isn't relocatable if there's an ISAM directory entry", () => {
+        const isamEntry = [0x08, 0x06, 0x01, 0x00, 0x00, 0x03, 0x00, 0x80];
+        const program = decodeCmd([...isamEntry, ...makeRelocatableModule()]);
+        expect(program.getRelocatableImage()).to.be.undefined;
+    });
+    it("isn't relocatable without a type 4 chunk", () => {
+        const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x02, 0x00, 0x50]);
+        expect(program.getRelocatableImage()).to.be.undefined;
+    });
+    it("disassembles a relocatable module with its words in place", () => {
+        const disasm = disasmForTrs80Program(decodeCmd(makeRelocatableModule()));
+        const instructions = disasm.disassemble();
+        const instruction = instructions.find(i => i.address === 0x8002);
+        expect(instruction).to.not.be.undefined;
+        expect(Array.from(instruction?.bin ?? [])).to.eql([0x32, 0x05, 0x80]);
     });
 });

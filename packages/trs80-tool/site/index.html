@@ -732,7 +732,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 
             <p>If the program is a <code>.CMD</code>, <code>.SYS</code>, or <code>.3BN</code> file, it is loaded into the correct place
             in memory. If it’s a <code>.ROM</code> or <code>.BIN</code> file, it is loaded at 0x0000. A boot sector, even one
-            saved as a <code>.BIN</code> file, is loaded at 0x4200.</p>
+            saved as a <code>.BIN</code> file, is loaded at 0x4200. A relocatable module, the form of some drivers on
+            Tandy’s TRSDOS 2.7DD, 2.8, and Model III TRSDOS 1.3I, is relocated to 0x8000.</p>
             <p>The disassembler tries to guess which bytes are code and which are data by
             following the path of the program, starting with its main entry point.</p>
 
@@ -740,7 +741,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <tr>
                     <td><code>--org ADDRESS</code></td>
                     <td>Load a <code>.ROM</code> or <code>.BIN</code> file, or a boot sector, at this address
-                        rather than 0x0000 (0x4200 for a boot sector).</td>
+                        rather than 0x0000 (0x4200 for a boot sector). Also relocates a relocatable
+                        module (such as ULC on TRSDOS 2.8) to this address rather than 0x8000.</td>
                 </tr>
                 <tr>
                     <td><code>--entry ADDRESSES</code></td>

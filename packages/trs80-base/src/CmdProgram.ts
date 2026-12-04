@@ -29,6 +29,19 @@ export const CMD_PDS_DIRECTORY_ENTRY = 0x0C;
 export const CMD_YANKED_LOAD_BLOCK = 0x10;
 export const CMD_MAX_TYPE = 0x1F;
 
+/**
+ * The first data byte of a type 0x04 chunk that holds one relocated word in Tandy's relocatable
+ * modules. The meaning of the value itself is unknown.
+ */
+export const CMD_RELOCATED_WORD_FLAG = 0x0F;
+
+/**
+ * Where to show a relocatable module by default. Its own addresses are offsets from 0, so at 0 they'd
+ * be confused with the ROM's addresses that it calls; here they're clear of the ROM and of the
+ * DOS, and their low bytes are still the module's offsets.
+ */
+export const RELOCATABLE_MODULE_DEFAULT_ADDRESS = 0x8000;
+
 export const MAX_CMD_CHUNK_DATA_SIZE = 256;
 
 /**
@@ -117,7 +130,9 @@ export class CmdLoadBlockChunk extends CmdAbstractChunk {
 }
 
 /**
- * A chunk for jumping to the start of the program.
+ * A chunk for jumping to the start of the program. The address is its first two bytes, even if the
+ * chunk is longer, because the DOS's loader reads those two and ignores the length (Model III TRSDOS
+ * 1.3I's ICSPRTDR has a length of 3).
  */
 export class CmdTransferAddressChunk extends CmdAbstractChunk {
     public readonly className = "CmdTransferAddressChunk";
@@ -126,7 +141,7 @@ export class CmdTransferAddressChunk extends CmdAbstractChunk {
 
     constructor(offset: number, data: Uint8Array) {
         super(offset, data);
-        this.address = data.length === 2 ? word(data[1], data[0]) : 0;
+        this.address = data.length >= 2 ? word(data[1], data[0]) : 0;
     }
 
     /**
@@ -245,6 +260,26 @@ export type CmdChunk = CmdLoadBlockChunk |
     CmdUnknownChunk;
 
 /**
+ * A relocatable module put back together as it would be in memory once loaded.
+ */
+export interface CmdRelocatableImage {
+    /**
+     * Where the module was relocated to, which is where the image's first byte belongs.
+     */
+    address: number;
+
+    /**
+     * The module's bytes, with each relocated word back in place and relocated.
+     */
+    data: Uint8Array;
+
+    /**
+     * The relocated entry point, if the file has a transfer address.
+     */
+    entryPointAddress: number | undefined;
+}
+
+/**
  * Class representing a CMD (machine language) program. If the "error" field is set, then something
  * went wrong with the program and the data may be partially loaded.
  */
@@ -280,6 +315,79 @@ export class CmdProgram extends AbstractTrs80File {
             }
         }
         return true;
+    }
+
+    /**
+     * Reassemble a Tandy relocatable module. TRSDOS 2.7DD/2.8 (Model I) and Model III TRSDOS 1.3I
+     * ship some drivers in this form. The code is assembled from address 0, and each two-byte
+     * module-relative address inside it is left out of the load blocks and stored in a 3-byte
+     * type 0x04 chunk of its own, "0F lo hi", at the point where it belongs. The next load block
+     * starts exactly two bytes after the previous one ended. The format is undocumented and was
+     * worked out from the files; see FLOPPY_FORMATS.md.
+     *
+     * Concatenating the load data and the relocated words in file order gives the module as it
+     * would be in memory at its first load block's address. Adding the distance it's moved to each
+     * relocated word, as the DOS's loader must, gives it anywhere else.
+     *
+     * @param address where to relocate the module to.
+     * @returns the image, or undefined if this file isn't a relocatable module.
+     */
+    public getRelocatableImage(address = RELOCATABLE_MODULE_DEFAULT_ADDRESS): CmdRelocatableImage | undefined {
+        // The words aren't relocated until we know the origin, so keep their offsets in the image.
+        const parts: Uint8Array[] = [];
+        const relocatedWordOffsets: number[] = [];
+        let imageLength = 0;
+        let origin: number | undefined = undefined;
+        let endAddress = 0;
+
+        for (const chunk of this.chunks) {
+            if (chunk instanceof CmdLoadBlockChunk) {
+                if (chunk.type !== CMD_LOAD_BLOCK) {
+                    // Yanked block.
+                    return undefined;
+                }
+                if (origin === undefined) {
+                    origin = chunk.address;
+                } else if (chunk.address !== endAddress) {
+                    return undefined;
+                }
+                parts.push(chunk.loadData);
+                imageLength += chunk.loadData.length;
+                endAddress = chunk.address + chunk.loadData.length;
+            } else if (chunk instanceof CmdIsamDirectoryEntryChunk) {
+                // A real PDS file.
+                return undefined;
+            } else if (chunk instanceof CmdTransferAddressChunk) {
+                // Ignore everything after it, like the disassembler does.
+                break;
+            } else if (chunk.type === CMD_END_OF_PDS_MEMBER) {
+                if (origin === undefined || chunk.rawData.length !== 3 ||
+                    chunk.rawData[0] !== CMD_RELOCATED_WORD_FLAG) {
+
+                    return undefined;
+                }
+                parts.push(chunk.rawData.slice(1));
+                relocatedWordOffsets.push(imageLength);
+                imageLength += 2;
+                endAddress += 2;
+            }
+        }
+
+        if (origin === undefined || relocatedWordOffsets.length === 0) {
+            return undefined;
+        }
+
+        const distance = address - origin;
+        const data = concatByteArrays(parts);
+        for (const offset of relocatedWordOffsets) {
+            const value = (word(data[offset + 1], data[offset]) + distance) & 0xFFFF;
+            data[offset] = lo(value);
+            data[offset + 1] = hi(value);
+        }
+        const entryPointAddress = this.entryPointAddress === undefined ? undefined :
+            (this.entryPointAddress + distance) & 0xFFFF;
+
+        return {address, data, entryPointAddress};
     }
 
     /**

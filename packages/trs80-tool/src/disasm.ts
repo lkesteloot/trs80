@@ -3,7 +3,8 @@ import {
     BYTES_PER_SECTOR,
     CMD_END_OF_PDS_MEMBER,
     CmdIsamDirectoryEntryChunk,
-    CmdLoadBlockChunk, CmdProgram, addModel3RomEntryPoints, decodeBootSector, decodeTrs80File, disasmForTrs80,
+    CmdLoadBlockChunk, CmdProgram, RELOCATABLE_MODULE_DEFAULT_ADDRESS, addModel3RomEntryPoints, decodeBootSector,
+    decodeTrs80File, disasmForTrs80,
     disasmForTrs80Program, type Trs80File } from "trs80-base";
 import {toHex, toHexByte } from "z80-base";
 import {Disasm, HexFormat, instructionsToText, InstructionsToTextConfig } from "z80-disasm";
@@ -13,16 +14,12 @@ import {ToolError} from "./utils.js";
 
 /**
  * Whether the CMD file is structured as a Partial Data Set. Some LDOS SYS files
- * are like this, and must be disassembled differently.
+ * are like this, and must be disassembled differently. A PDS file is identified by its
+ * ISAM directory entries: type 0x04 chunks alone don't make one, since other files
+ * (such as Tandy's relocatable modules) use them too.
  */
 function isPdsFile(trs80File: CmdProgram): boolean {
-    for (const chunk of trs80File.chunks) {
-        if (chunk.type === CMD_END_OF_PDS_MEMBER) {
-            return true;
-        }
-    }
-
-    return false;
+    return trs80File.chunks.some(chunk => chunk instanceof CmdIsamDirectoryEntryChunk);
 }
 
 /**
@@ -153,6 +150,17 @@ export function disasm(filename: string, makeListing: boolean, org: number | und
             }
             if (!hasLoadBlocks(trs80File)) {
                 throw new ToolError("Can't disassemble " + inputFile.filename + ": the CMD program loads nothing");
+            }
+            {
+                // Tandy's relocatable modules, shown where the user says, or out of the ROM's way.
+                const relocatableAddress = org ?? RELOCATABLE_MODULE_DEFAULT_ADDRESS;
+                const relocatableImage = trs80File.getRelocatableImage(relocatableAddress);
+                if (relocatableImage !== undefined) {
+                    console.log("; Relocatable module, shown relocated to 0x" + toHex(relocatableAddress, 4) + ".");
+                    disasm = disasmForTrs80Program(trs80File, relocatableAddress);
+                    mainEntryPoint = relocatableImage.entryPointAddress ?? relocatableAddress;
+                    break;
+                }
             }
             // FALLTHROUGH.
         case "SystemProgram":
