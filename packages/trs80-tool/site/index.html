@@ -300,23 +300,8 @@
                 </tr>
                 <tr>
                     <td><code>--deleted</code></td>
-                    <td>Also list deleted files, after the live ones, each with a note saying whether its data is
-                        still there (<code>deleted, recoverable</code>, <code>deleted, overwritten by
-                        LABELS.BAS</code>, and so on). This works on TRSDOS, LDOS, LS-DOS, DOSPLUS, and NEWDOS/80
-                        disks. Some DOSes (TRSDOS 2.3 among them) wipe the directory entry of a deleted file, so
-                        there is nothing to list, and so do some utilities that kill files on any DOS, so an empty list
-                        doesn’t prove which DOS did it. The verdict comes from the disk’s allocation and, for CMD
-                        programs, tokenized BASIC programs, and text files, from their contents: a file whose
-                        structure checks out is <code>recoverable (CMD checked)</code>, one with sectors of a
-                        format’s fill, or whose structure breaks, is <code>partly overwritten</code>, and
-                        two deleted files that claim the same space are told apart by which one’s contents hold
-                        together. Other files can only be <code>probably recoverable</code>. With
-                        <code>--json</code>, each deleted file says whether <code>extract --deleted</code> would
-                        write it (<code>extractable</code>), whether its verdict rests on its
-                        <code>content</code> or on <code>allocation</code> alone (<code>evidence</code>), and
-                        each disk says whether its deleted files can be listed
-                        (<code>deletedFiles</code>), and a file that <a href="disk.html#unkill"><code>disk
-                        unkill</code></a> would refuse says why (<code>unkillRefusal</code>).</td>
+                    <td>Also list deleted files. See <a href="#extract"><code>extract --deleted</code></a>
+                        and <a href="disk.html#unkill"><code>disk unkill</code></a>.</td>
                 </tr>
                 <tr>
                     <td><code>--json</code></td>
@@ -581,14 +566,12 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                 </tr>
                 <tr>
                     <td><code>--deleted</code></td>
-                    <td>Extract deleted files instead of the live files (see
+                    <td>Extract deleted files <em>instead</em> of the live files (see
                         <a href="#dir"><code>dir --deleted</code></a>). Names and wildcards match only the deleted
                         files. Only those whose data is whole (recoverable, or marked used with no owner, and
                         undamaged, with a known size) are written; the others are reported as skipped.
                         Two deleted files can have the same name, so a name can end in <code>@</code> and a
-                        directory slot to pick one, as in <code>HELLO.BAS@37</code>. <code>dir --deleted</code>
-                        shows the slot after any deleted file whose name another file shares. A deleted file’s name gets <code> [DELETED]</code> added if a live file on the
-                        disk has the same name.</td>
+                        directory slot to pick one, as in <code>HELLO.BAS@37</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--mark-deleted</code></td>
@@ -856,8 +839,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <p>Runs an <a href="https://modelcontextprotocol.io/" rel="nofollow">MCP</a> server on
             stdin/stdout, which lets an AI assistant drive a TRS-80 directly. The assistant can boot
             a ROM, type at it, run it for an exact number of clock cycles, and inspect the screen,
-            memory, and registers. The machine stays running between requests, so the assistant can
-            explore interactively instead of guessing.</p>
+            memory, and registers. The machine stays running between requests.</p>
 
             <p>You don’t run this command yourself. Your AI tool starts it for you, so what you do
             is tell that tool about it. With
@@ -875,96 +857,6 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
         }
     }
 }</code></pre></div>
-
-            <p>In both cases <code>trs80-tool</code> must be on your <code>PATH</code>. If it isn’t,
-            use the full path to the binary instead. MCP servers are started when your AI tool
-            starts, so restart it after adding this.</p>
-
-            <p>These are the tools the assistant gets:</p>
-
-            <ul>
-                <li><code>boot</code> — start a Model I, III, or 4, either with the stock Basic ROM or
-                    with a <code>.cmd</code> file that replaces the ROM, and with any amount of RAM the
-                    model was sold with (a Model 4 has 64 or 128&nbsp;KB). On the stock ROM it answers the
-                    <code>Memory Size?</code> question, and <code>Cass?</code> too on the Model III
-                    and 4 (the Model I doesn’t ask it), and waits for <code>READY</code>. A Model 4’s
-                    own software boots from a disk with <code>mount_disk</code> and <code>reset</code>.</li>
-                <li><code>load_program</code> — load and start a program file on the running machine.
-                    On a Model 4, a TRSDOS 6 program runs by booting LS-DOS 6.3.1 with the program on a
-                    disk in drive 1.</li>
-                <li><code>mount_disk</code> — put a floppy disk image (optionally gzipped, <code>.gz</code>) in a
-                    numbered drive, without rebooting, for programs that need more than one disk.</li>
-                <li><code>reset</code> — reset the machine, keeping the disks mounted, which is how
-                    you boot from a disk you just mounted.</li>
-                <li><code>load_basic</code> — put a Basic listing straight into memory on the stock ROM,
-                    much faster than typing it.</li>
-                <li><code>type</code> — type text at the keyboard, waiting until the ROM or DOS has taken every key.</li>
-                <li><code>key</code> — press or release a single key and leave it that way, for
-                    programs that care whether a key is held down.</li>
-                <li><code>run</code> — run for a number of clock cycles or emulated seconds.</li>
-                <li><code>step</code> — single-step the CPU.</li>
-                <li><code>run_until_pc</code> — run until the program counter reaches an address.</li>
-                <li><code>run_until_screen</code> — run until some text appears on the screen, and
-                    report roughly how long it took.</li>
-                <li><code>run_until_memory</code> — run until a memory location holds a value, and
-                    report exactly how long it took. This is how you time a program precisely, for
-                    example by waiting for the first and last bytes of a screen fill.</li>
-                <li><code>screen</code> — read the screen as text, in any of the Model 4’s screen modes.</li>
-                <li><code>read_memory</code>, <code>write_memory</code>, <code>registers</code>.</li>
-                <li><code>search_memory</code> — find a byte sequence, for locating code in ROM.</li>
-                <li><code>disassemble</code> — disassemble straight out of memory, ROM included.</li>
-                <li><code>profile_pc</code> — run for a while and report where the program counter
-                    spent its time, as a histogram of the hottest addresses.</li>
-                <li><code>call_routine</code> — call a machine-language routine with chosen registers
-                    and report exactly how many clock cycles it took, the way another program calling
-                    it would see it.</li>
-                <li><code>screenshot</code> — write the screen to a PNG, drawn as the web emulator
-                    draws it, in any screen mode.</li>
-                <li><code>record_start</code> and <code>record_stop</code> — record an MP4 of
-                    everything the machine does in between. Frames are taken at a fixed interval of
-                    emulated time, so the video plays back at true speed and shows honestly how fast
-                    a program is. Needs <code>ffmpeg</code> on your <code>PATH</code>.</li>
-            </ul>
-
-            <p>Timings are reported in Z80 clock cycles (t-states) rather than wall-clock time, so
-            they’re exact and repeatable no matter how fast the emulator happens to run on your
-            machine.</p>
-
-            <p>The server also runs some commands on disk images on your computer. Each one returns
-            the JSON that the command prints with <code>--json</code>, on one line. A program that
-            makes many calls, such as a GUI, pays for starting Node once, not on every call:</p>
-
-            <ul>
-                <li><code>dir</code>, <code>info</code>, <code>sectors</code> — as
-                    <a href="#dir"><code>dir --json</code></a>,
-                    <a href="#info"><code>info --json</code></a>, and
-                    <a href="#sectors"><code>sectors --json</code></a>, for a list of files.
-                    <code>sectors</code> takes <code>protection</code> as <code>--protection</code>.
-                    <code>dir</code> and <code>info</code> take <code>cpmFormat</code> as
-                    <code>--cpm-format</code>, and <code>dir</code> takes <code>deleted</code> as
-                    <code>--deleted</code>.</li>
-                <li><code>disk</code> — run <a href="disk.html">disk commands</a> on one image, as
-                    <code>disk IMAGE --dry-run --json …</code> would. Nothing is saved, and
-                    <code>extract</code> is refused, so this tool never changes a file.
-                    <code>wouldHaveChanged</code> in its result says whether the commands would
-                    have changed the image. Both <code>disk</code> and <code>disk_write</code> take
-                    <code>cpmFormat</code> as <code>--cpm-format</code>.</li>
-                <li><code>disk_write</code> — the same, but changes are saved, as
-                    <code>disk IMAGE --json …</code> does, and <code>extract</code> writes host files.</li>
-            </ul>
-
-            <p>Only <code>disk_write</code> changes files. It’s a separate tool so that your AI tool
-            can ask before every write while still letting reads through. When a document reports a
-            failure, such as a file that isn’t there or a disk command that fails, the result is
-            marked as an error. The document is returned whole, and its <code>errorCode</code>
-            fields hold the <a href="#exit-status">exit status</a> the command would have given.
-            Requests run one at a time, in the order they arrive.</p>
-
-            <p>A program that isn’t an AI tool can use these too. Start <code>trs80-tool mcp</code>,
-            then write one JSON-RPC request per line to its standard input and read one reply per
-            line from its standard output:</p>
-
-            <div><pre><code>{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"disk","arguments":{"image":"game.dmk","words":["info",":","dir"]}}}</code></pre></div>
 
             <h3 id="help"><code>help</code></h3>
             <p>The <code>help</code> command shows more specific information about other commands:</p>
@@ -1066,6 +958,21 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  changes with its version ("trs80-tool v2.9.0: ..."), web app changes with
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
+
+            <h3 id="2026-12-03">December 3, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.5.0:
+                    <ul>
+                        <li><a href="#dir"><code>dir</code></a> has a new <code>--deleted</code> flag, which
+                            also lists deleted files on TRSDOS-family disks, and whether their data is still
+                            there.</li>
+                        <li><a href="#extract"><code>extract --deleted</code></a> extracts the deleted files
+                            whose data is still there, and <code>--include-partial</code> also takes those that
+                            are partly overwritten.</li>
+                        <li><a href="disk.html#unkill"><code>disk unkill</code></a> restores deleted files.</li>
+                    </ul>
+                </li>
+            </ul>
 
             <h3 id="2026-12-02">December 2, 2026</h3>
             <ul>
