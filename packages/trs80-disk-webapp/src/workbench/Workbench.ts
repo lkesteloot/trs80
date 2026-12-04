@@ -1197,16 +1197,9 @@ export class Workbench implements FilesViewHost {
             return;
         }
 
-        const title = rows.length === 1 ? "Delete " + rows[0].fullName + "?" : "Delete " + countOf(rows.length, "file") + "?";
-        void confirmSheet(title, "The " + (rows.length === 1 ? "file is" : "files are") + " removed from the disk image " +
-            "in memory. You can undo this until you close the page.", "Delete", true).then(async confirmed => {
-
-            if (confirmed) {
-                const names = rows.map(row => row.fullName);
-                await this.run(disk, () => kill(disk.session, names),
-                    removed => removed.map(name => "Removed " + name + "."));
-            }
-        });
+        // It doesn't ask first, since undo brings the files back.
+        const names = rows.map(row => row.fullName);
+        void this.run(disk, () => kill(disk.session, names), removed => removed.map(name => "Removed " + name + "."));
     }
 
     /** @inheritDoc */

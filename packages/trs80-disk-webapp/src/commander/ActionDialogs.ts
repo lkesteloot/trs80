@@ -76,14 +76,15 @@ function describePlanItem(item: AddPlanItem, overwrite: boolean): {text: string,
         return {text: item.problem, className: "bad"};
     }
 
-    const parts = [...item.conversionMessages];
+    // This is a preview, so it's worded as what adding will do.
+    const parts = [...item.plannedConversionMessages];
     if (item.existingName !== undefined) {
         if (overwrite) {
             return {text: [...parts, "replaces the " + item.existingName + " that's on the disk"].join("; "), className: "rep"};
         }
         return {text: "already on the disk: tick Replace to overwrite it", className: "bad"};
     }
-    return {text: parts.length === 0 ? "added as it is" : parts.join("; "), className: ""};
+    return {text: parts.length === 0 ? "copies it as it is" : parts.join("; "), className: ""};
 }
 
 /**

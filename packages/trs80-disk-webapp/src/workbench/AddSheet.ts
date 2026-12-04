@@ -309,7 +309,7 @@ export class AddSheet {
             if (!this.included[index]) {
                 elements.nameInput.value = "";
                 elements.nameInput.readOnly = true;
-                elements.what.textContent = "Not added";
+                elements.what.textContent = "Won't be added";
                 return;
             }
 
@@ -345,10 +345,11 @@ export class AddSheet {
         }
 
         const parts: string[] = [];
-        if (item.conversionMessages.length > 0) {
-            parts.push(...item.conversionMessages);
+        // This is a preview, so it's worded as what adding will do.
+        if (item.plannedConversionMessages.length > 0) {
+            parts.push(...item.plannedConversionMessages);
         } else {
-            parts.push("Copied byte for byte.");
+            parts.push("Copies byte for byte.");
         }
         if (item.nameChanged) {
             parts.push("Becomes " + item.name + ".");

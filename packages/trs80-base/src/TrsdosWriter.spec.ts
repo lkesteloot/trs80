@@ -2460,6 +2460,7 @@ describe("TrsdosWriter.repair", () => {
 
         const result = writer.repair();
         expect(result.changes).to.eql(["Fixed the HIT byte of HELLO/BAS."]);
+        expect(result.plannedChanges).to.eql(["Fix the HIT byte of HELLO/BAS."]);
         const newTrsdos = writer.flush();
 
         expect(problemKinds(newTrsdos)).to.eql([]);
@@ -2581,7 +2582,7 @@ describe("TrsdosWriter.repair", () => {
         const {writer} = makeFixture([HELLO, WORLD]);
         const result = writer.repair();
         expect(result).to.eql({
-            changes: [], remaining: [], keptUnclaimed: [], freeableUnclaimed: [], fixablePrograms: [], markableMissing: [],
+            changes: [], plannedChanges: [], remaining: [], keptUnclaimed: [], freeableUnclaimed: [], fixablePrograms: [], markableMissing: [],
         });
         expect(writer.hasChanges()).to.eql(false);
         expect(problemKinds(writer.flush())).to.eql([]);

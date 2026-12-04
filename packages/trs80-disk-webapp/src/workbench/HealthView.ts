@@ -282,7 +282,8 @@ export class HealthView {
             card.append(opts);
         }
 
-        const changes = plan.result.repaired.changes;
+        // This is a preview, so it's worded as what repairing will do.
+        const changes = plan.result.repaired.plannedChanges;
         card.append(el("p", "hint", "Repair would:"));
         if (changes.length > 0) {
             card.append(el("ul", "repairlist", ...changes.map(change => el("li", "", change))));

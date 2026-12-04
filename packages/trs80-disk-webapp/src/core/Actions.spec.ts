@@ -302,6 +302,7 @@ describe("planAddFiles and addPlanned", () => {
         expect(plan.every(item => item.problem === undefined)).to.equal(true);
         expect(plan[0].source.label).to.equal("notes.txt");
         expect(plan[0].conversionMessages).to.eql(["Converted line endings of notes.txt."]);
+        expect(plan[0].plannedConversionMessages).to.eql(["Converts line endings of notes.txt."]);
         expect(plan[1].conversionMessages.length).to.be.greaterThan(0);
         // Planning changes nothing.
         expect(names(disk.session)).to.eql([]);

@@ -161,11 +161,12 @@ export class TrimSheet {
             this.plan.replaceChildren(...describeNothing(result).map(line => el("p", "", line)));
             return;
         }
-        const children: HTMLElement[] = [el("ul", "repairlist", ...result.removed.map(line => el("li", "", line)))];
-        if (result.kept.length > 0) {
-            children.push(el("p", "hint", "It keeps:"), el("ul", "repairlist", ...result.kept.map(line => el("li", "", line))));
+        // This is a preview, so it's worded as what trimming will do.
+        const children: HTMLElement[] = [el("ul", "repairlist", ...result.plannedRemoved.map(line => el("li", "", line)))];
+        if (result.plannedKept.length > 0) {
+            children.push(el("ul", "repairlist", ...result.plannedKept.map(line => el("li", "", line))));
         }
-        children.push(el("p", "", "The image goes from " + countOf(result.oldCylinderCount, "cylinder") + " and " +
+        children.push(el("p", "", "The image will go from " + countOf(result.oldCylinderCount, "cylinder") + " and " +
             countOf(result.oldSideCount, "side") + " to " + countOf(result.newCylinderCount, "cylinder") + " and " +
             countOf(result.newSideCount, "side") + ", and from " + formatNumber(result.oldSize) + " to " +
             formatNumber(result.newSize) + " bytes."));

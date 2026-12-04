@@ -444,6 +444,28 @@ export interface TrsdosRepairRemaining {
 }
 
 /**
+ * The sentences that a repair collects about what it changes, worded both ways: as done, for after the repair,
+ * and as planned, for a preview of it.
+ */
+class RepairChanges {
+    /** The sentences worded as done, such as "Fixed the HIT byte of HELLO/BAS.". */
+    public readonly done: string[] = [];
+    /** The same sentences worded as planned, such as "Fix the HIT byte of HELLO/BAS.". */
+    public readonly planned: string[] = [];
+
+    /**
+     * Add one change.
+     *
+     * @param done the sentence worded as done.
+     * @param planned the sentence worded as planned.
+     */
+    public add(done: string, planned: string): void {
+        this.done.push(done);
+        this.planned.push(planned);
+    }
+}
+
+/**
  * What {@link TrsdosWriter.repair} did.
  */
 export interface TrsdosRepairResult {
@@ -452,6 +474,12 @@ export interface TrsdosRepairResult {
      * Empty if there was nothing to fix.
      */
     changes: string[];
+
+    /**
+     * The same sentences worded for a preview of the repair, before it's done, such as "Mark 2 granules used in the
+     * GAT for HELLO/CMD.". (A dry run is a real repair of a copy, so its {@link changes} are worded as done.)
+     */
+    plannedChanges: string[];
 
     /**
      * The damage that it can't fix, in the order {@link checkTrsdos} reports it.
@@ -2466,7 +2494,7 @@ export class TrsdosWriter {
             throw new TrsdosWriteError("Can't repair a disk whose layout is in doubt: " + layoutDoubt.message);
         }
 
-        const changes: string[] = [];
+        const changes = new RepairChanges();
         const remaining: TrsdosRepairRemaining[] = [];
 
         this.repairClaimedButFree(changes);
@@ -2499,7 +2527,8 @@ export class TrsdosWriter {
             fixedProgramSizes: options.fixProgramSizes === true,
             markedMissingUsed: options.markMissingUsed === true,
         };
-        return {changes, remaining, keptUnclaimed, freeableUnclaimed, fixablePrograms, markableMissing};
+        return {changes: changes.done, plannedChanges: changes.planned, remaining, keptUnclaimed, freeableUnclaimed,
+            fixablePrograms, markableMissing};
     }
 
     /**
@@ -2539,7 +2568,7 @@ export class TrsdosWriter {
      *
      * @param changes the user-facing lines, to which the lines for this fix are added.
      */
-    private repairClaimedButFree(changes: string[]): void {
+    private repairClaimedButFree(changes: RepairChanges): void {
         const fixed = new Set<TrsdosGranule>();
         for (const file of this.directory.files) {
             // A granule that two files claim is fixed, and mentioned, once.
@@ -2554,8 +2583,9 @@ export class TrsdosWriter {
                 this.gat.bytes[granule.lump] |= 1 << granule.granule;
                 this.gat.dirty = true;
             }
-            changes.push(`Marked ${granules.length.toLocaleString()} ${granules.length === 1 ? "granule" : "granules"} ` +
-                `used in the GAT for ${file.getFilename("/")}.`);
+            const what = `${granules.length.toLocaleString()} ${granules.length === 1 ? "granule" : "granules"} ` +
+                `used in the GAT for ${file.getFilename("/")}.`;
+            changes.add("Marked " + what, "Mark " + what);
         }
     }
 
@@ -2567,7 +2597,7 @@ export class TrsdosWriter {
      * @param remaining the damage that isn't fixed, to which the mismatches left alone are added.
      * @return the number of mismatches left alone.
      */
-    private repairHitBytes(changes: string[], remaining: TrsdosRepairRemaining[]): number {
+    private repairHitBytes(changes: RepairChanges, remaining: TrsdosRepairRemaining[]): number {
         const primaryOfExtended = findPrimariesOfExtendedEntries(this.directory.files);
 
         // The number of bytes fixed for each file, by primary entry, in directory order.
@@ -2597,8 +2627,9 @@ export class TrsdosWriter {
         }
 
         for (const [primary, count] of fixedCounts) {
-            changes.push(count === 1 ? `Fixed the HIT byte of ${primary.getFilename("/")}.` :
-                `Fixed ${count.toLocaleString()} HIT bytes of ${primary.getFilename("/")}.`);
+            const what = count === 1 ? `the HIT byte of ${primary.getFilename("/")}.` :
+                `${count.toLocaleString()} HIT bytes of ${primary.getFilename("/")}.`;
+            changes.add("Fixed " + what, "Fix " + what);
         }
         return unfixed;
     }
@@ -2611,7 +2642,7 @@ export class TrsdosWriter {
      * @param remaining the damage that isn't fixed, to which the orphans left alone are added.
      * @return the number of orphans left alone.
      */
-    private repairOrphanExtendedEntries(changes: string[], remaining: TrsdosRepairRemaining[]): number {
+    private repairOrphanExtendedEntries(changes: RepairChanges, remaining: TrsdosRepairRemaining[]): number {
         const primaryOfExtended = findPrimariesOfExtendedEntries(this.directory.files);
         const decs: string[] = [];
         let unfixed = 0;
@@ -2641,10 +2672,11 @@ export class TrsdosWriter {
         if (decs.length > 0) {
             const shown = decs.slice(0, MAX_DECS_IN_MESSAGE).join(", ") +
                 (decs.length > MAX_DECS_IN_MESSAGE ? `, and ${decs.length - MAX_DECS_IN_MESSAGE} more` : "");
-            changes.push(decs.length === 1 ?
-                `Deleted the extended directory entry at DEC ${shown}, which isn't part of any file.` :
-                `Deleted ${decs.length.toLocaleString()} extended directory entries that aren't part of any file ` +
-                `(DEC ${shown}).`);
+            const what = decs.length === 1 ?
+                `the extended directory entry at DEC ${shown}, which isn't part of any file.` :
+                `${decs.length.toLocaleString()} extended directory entries that aren't part of any file ` +
+                `(DEC ${shown}).`;
+            changes.add("Deleted " + what, "Delete " + what);
         }
         return unfixed;
     }
@@ -2670,7 +2702,7 @@ export class TrsdosWriter {
      * @return the contents that each fixed file must read as afterwards, by primary entry, and the programs
      * that could be fixed but weren't because {@code fix} is false.
      */
-    private repairProgramsPastEof(fix: boolean, changes: string[]):
+    private repairProgramsPastEof(fix: boolean, changes: RepairChanges):
         { fixed: Map<TrsdosDirEntry, Uint8Array>, fixable: TrsdosDirEntry[] } {
 
         const expected = new Map<TrsdosDirEntry, Uint8Array>();
@@ -2717,8 +2749,9 @@ export class TrsdosWriter {
             copy.dirty = true;
 
             expected.set(file, program.binary);
-            changes.push(`Set ${file.getFilename("/")}'s size to ${newSize.toLocaleString()} bytes, ` +
-                `the end of the program, from ${oldSize.toLocaleString()}.`);
+            const what = `${file.getFilename("/")}'s size to ${newSize.toLocaleString()} bytes, ` +
+                `the end of the program, from ${oldSize.toLocaleString()}.`;
+            changes.add("Set " + what, "Set " + what);
         }
         return {fixed: expected, fixable};
     }
@@ -2738,7 +2771,7 @@ export class TrsdosWriter {
      * @return the granules that are never freed, and those that would be freed but were not because
      * {@code free} is false.
      */
-    private repairUnclaimed(free: boolean, changes: string[]): { kept: TrsdosGranule[], freeable: TrsdosGranule[] } {
+    private repairUnclaimed(free: boolean, changes: RepairChanges): { kept: TrsdosGranule[], freeable: TrsdosGranule[] } {
         const gatInfo = this.trsdos.getGatInfo();
         const existenceTable = this.trsdos.version === TrsdosVersion.V1_3 && typeof gatInfo !== "string" ?
             gatInfo.lockOut : undefined;
@@ -2764,8 +2797,9 @@ export class TrsdosWriter {
         }
 
         if (freedCount > 0) {
-            changes.push(`Freed ${freedCount.toLocaleString()} ${freedCount === 1 ? "granule" : "granules"} ` +
-                `that the GAT marked used and no file claims.`);
+            const granules = `${freedCount.toLocaleString()} ${freedCount === 1 ? "granule" : "granules"}`;
+            changes.add(`Freed ${granules} that the GAT marked used and no file claims.`,
+                `Free ${granules} that the GAT marks used and no file claims.`);
         }
         return {kept, freeable};
     }
@@ -2779,7 +2813,7 @@ export class TrsdosWriter {
      * @param changes the user-facing lines, to which the line for this fix is added.
      * @return the number marked, and the granules that could have been marked (none if they were).
      */
-    private repairMissing(mark: boolean, changes: string[]): { marked: number, markable: TrsdosGranule[] } {
+    private repairMissing(mark: boolean, changes: RepairChanges): { marked: number, markable: TrsdosGranule[] } {
         const missing = findUnusableFreeGranules(this.trsdos, this.granuleMap).missing;
         if (!mark) {
             return {marked: 0, markable: missing};
@@ -2791,8 +2825,9 @@ export class TrsdosWriter {
             this.freeGranules[granule.lump*this.trsdos.granulesPerLump + granule.granule] = false;
         }
         if (missing.length > 0) {
-            changes.push(`Marked ${missing.length.toLocaleString()} ${missing.length === 1 ? "granule" : "granules"} ` +
-                `used in the GAT that the image doesn't fully hold.`);
+            const what = `${missing.length.toLocaleString()} ${missing.length === 1 ? "granule" : "granules"} ` +
+                `used in the GAT that the image doesn't fully hold.`;
+            changes.add("Marked " + what, "Mark " + what);
         }
         return {marked: missing.length, markable: []};
     }

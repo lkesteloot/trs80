@@ -766,6 +766,8 @@ export interface AddPlanItem {
     contents: Uint8Array | undefined;
     /** What the conversion did, such as "Tokenized hello.bas.", to show when the file is added. */
     conversionMessages: string[];
+    /** The same, worded for a preview before the file is added, such as "Tokenizes hello.bas.". */
+    plannedConversionMessages: string[];
     /** The name (as the disk shows it) of the file already on the disk that this would replace, or undefined. */
     existingName: string | undefined;
 }
@@ -839,6 +841,7 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
             nameChanged: false,
             contents: undefined,
             conversionMessages: [],
+            plannedConversionMessages: [],
             existingName: undefined,
         };
         items.push(item);
@@ -867,6 +870,7 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
         }
         item.contents = imported.contents;
         item.conversionMessages = imported.messages;
+        item.plannedConversionMessages = imported.plannedMessages;
 
         if (options.as !== undefined) {
             const parsed = isCpm ? parseCpmFilename(options.as) : parseTrsdosFilename(options.as);

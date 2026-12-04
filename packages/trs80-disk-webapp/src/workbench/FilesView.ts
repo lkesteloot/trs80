@@ -38,7 +38,7 @@ export interface FilesViewHost {
     rename(row: FileRow, newName: string): Promise<string | undefined>;
     /** Show the attributes sheet for the files. */
     attributes(rows: FileRow[]): void;
-    /** Delete the files, after asking. */
+    /** Delete the files. */
     remove(rows: FileRow[]): void;
     /** Restore the deleted files, which are all deleted rows. */
     unkill(rows: FileRow[]): void;

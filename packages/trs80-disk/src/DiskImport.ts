@@ -75,6 +75,46 @@ export interface ImportResult {
     extension: string | undefined;
     /** What was done, one sentence each, such as "Tokenized hello.bas.". Empty if nothing changed. */
     messages: string[];
+    /** The same sentences worded for a preview, before the file is added, such as "Tokenizes hello.bas.". */
+    plannedMessages: string[];
+}
+
+/**
+ * One thing that a conversion did, worded both ways: as done, for after the file is added, and as planned, for a
+ * preview.
+ */
+interface ConversionNote {
+    done: string;
+    planned: string;
+}
+
+/**
+ * A note that the file was converted, such as "Converted hello.txt to a CMD program.".
+ *
+ * @param what what follows the verb, without the period.
+ */
+function convertedNote(what: string): ConversionNote {
+    return {done: "Converted " + what + ".", planned: "Converts " + what + "."};
+}
+
+/**
+ * A note that the file was tokenized, such as "Tokenized hello.bas.".
+ *
+ * @param what what follows the verb, without the period.
+ */
+function tokenizedNote(what: string): ConversionNote {
+    return {done: "Tokenized " + what + ".", planned: "Tokenizes " + what + "."};
+}
+
+/**
+ * Make an import's result from its notes.
+ *
+ * @param contents the bytes to store.
+ * @param extension the extension the file should have, or undefined to keep the host file's.
+ * @param notes what the conversion did.
+ */
+function makeImportResult(contents: Uint8Array, extension: string | undefined, notes: readonly ConversionNote[]): ImportResult {
+    return {contents, extension, messages: notes.map(note => note.done), plannedMessages: notes.map(note => note.planned)};
 }
 
 /**
@@ -93,7 +133,7 @@ export function importHostFile(hostName: string, bytes: Uint8Array, options: Imp
     checkImportOptions(options);
 
     if (options.binary) {
-        return {contents: bytes, extension: undefined, messages: []};
+        return makeImportResult(bytes, undefined, []);
     }
     if (options.text) {
         return importTextFile(hostName, bytes);
@@ -110,7 +150,7 @@ export function importHostFile(hostName: string, bytes: Uint8Array, options: Imp
     } else if (TEXT_FILE_EXTENSIONS.includes(hostExtension)) {
         return importTextFile(hostName, bytes);
     } else {
-        return {contents: bytes, extension: undefined, messages: []};
+        return makeImportResult(bytes, undefined, []);
     }
 }
 
@@ -151,13 +191,13 @@ export function importCpmHostFile(hostName: string, bytes: Uint8Array, options: 
     }
     // A file of no bytes stays one: a lone Ctrl-Z would make it a record.
     if (!isText || bytes.length === 0) {
-        return {contents: bytes, extension: undefined, messages: []};
+        return makeImportResult(bytes, undefined, []);
     }
 
     const contents = convertToCpmText(bytes);
-    const messages = contents.length !== bytes.length || contents.some((b, i) => b !== bytes[i]) ?
-        ["Converted line endings of " + hostName + "."] : [];
-    return {contents, extension: undefined, messages};
+    const notes = contents.length !== bytes.length || contents.some((b, i) => b !== bytes[i]) ?
+        [convertedNote("line endings of " + hostName)] : [];
+    return makeImportResult(contents, undefined, notes);
 }
 
 /**
@@ -209,11 +249,11 @@ export function checkImportOptions(options: Pick<ImportOptions, "ascii" | "binar
  */
 function importTextFile(hostName: string, bytes: Uint8Array): ImportResult {
     const contents = convertLineEndings(bytes);
-    const messages: string[] = [];
+    const notes: ConversionNote[] = [];
     if (contents.length !== bytes.length || contents.some((b, i) => b !== bytes[i])) {
-        messages.push("Converted line endings of " + hostName + ".");
+        notes.push(convertedNote("line endings of " + hostName));
     }
-    return {contents, extension: undefined, messages};
+    return makeImportResult(contents, undefined, notes);
 }
 
 /**
@@ -304,22 +344,14 @@ function importBasicFile(hostName: string, bytes: Uint8Array, ascii: boolean, ba
 
     // Not tokenized, so it should be text.
     if (ascii) {
-        return {
-            contents: ensureFinalCr(convertLineEndings(bytes)),
-            extension: undefined,
-            messages: [],
-        };
+        return makeImportResult(ensureFinalCr(convertLineEndings(bytes)), undefined, []);
     }
 
     const tokenized = parseBasicText(bytes, basic);
     if (typeof tokenized === "string") {
         throw new DiskError(basicTextErrorMessage(hostName, bytes, tokenized, basic));
     }
-    return {
-        contents: tokenized,
-        extension: undefined,
-        messages: ["Tokenized " + hostName + forBasicNote(basic) + "."],
-    };
+    return makeImportResult(tokenized, undefined, [tokenizedNote(hostName + forBasicNote(basic))]);
 }
 
 /**
@@ -335,11 +367,11 @@ function importBasicFile(hostName: string, bytes: Uint8Array, ascii: boolean, ba
 function basicProgramResult(hostName: string, program: BasicProgram, sourceBasic: BasicDialect, ascii: boolean,
                             basic: BasicDialect, extension: string): ImportResult {
 
-    const messages: string[] = [];
+    const notes: ConversionNote[] = [];
     let contents: Uint8Array;
     if (ascii) {
         contents = ensureFinalCr(convertLineEndings(latin1Bytes(program.asAscii())));
-        messages.push("Converted " + hostName + " to text" + readAsNote(sourceBasic) + ".");
+        notes.push(convertedNote(hostName + " to text" + readAsNote(sourceBasic)));
     } else if (sourceBasic !== basic) {
         // The text of the program is the same in any BASIC, so tokenize it again for the disk's.
         const tokenized = parseBasicText(program.asAscii(), basic);
@@ -349,15 +381,15 @@ function basicProgramResult(hostName: string, program: BasicProgram, sourceBasic
                 "text, or --binary to copy it as it is.");
         }
         contents = tokenized;
-        messages.push("Converted " + hostName + " from " + basicDialectToString(sourceBasic) + " to " +
-            basicDialectToString(basic) + " BASIC tokens.");
+        notes.push(convertedNote(hostName + " from " + basicDialectToString(sourceBasic) + " to " +
+            basicDialectToString(basic) + " BASIC tokens"));
     } else {
         contents = diskFormatBasic(program.binary);
         if (contents !== program.binary) {
-            messages.push("Converted " + hostName + " from cassette to disk format.");
+            notes.push(convertedNote(hostName + " from cassette to disk format"));
         }
     }
-    return {contents, extension: extension === "" ? undefined : extension, messages};
+    return makeImportResult(contents, extension === "" ? undefined : extension, notes);
 }
 
 /**
@@ -496,11 +528,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "SystemProgram": {
             const baseName = stemOf(hostName).toUpperCase();
             const cmdProgram = trs80File.toCmdProgram(baseName);
-            return {
-                contents: cmdProgram.binary,
-                extension: "CMD",
-                messages: ["Converted " + hostName + " to a CMD program."],
-            };
+            return makeImportResult(cmdProgram.binary, "CMD", [convertedNote(hostName + " to a CMD program")]);
         }
 
         case "BasicProgram":

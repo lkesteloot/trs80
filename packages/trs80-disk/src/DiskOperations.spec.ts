@@ -73,7 +73,8 @@ describe("DiskTrim", () => {
         expect(result.trimmed).to.equal(true);
         if (result.trimmed) {
             expect(result.newSize).to.be.lessThan(result.oldSize);
-            expect(result.removed.length).to.equal(1);
+            expect(result.removed).to.eql(["Removed cylinders 40-79."]);
+            expect(result.plannedRemoved).to.eql(["Removes cylinders 40-79."]);
             expect(result.cylindersReason).to.equal(TrimCylindersReason.REQUESTED);
             expect([result.oldCylinderCount, result.newCylinderCount]).to.eql([80, 40]);
             expect([result.oldSideCount, result.newSideCount]).to.eql([1, 1]);

@@ -60,8 +60,8 @@ function checkConversion(disk: OpenDisk, format: FloppyImageFormat): ConversionC
     if (sectorsAfter < sectorsBefore) {
         warnings.push(format === FloppyImageFormat.JV1 ?
             "JV1 holds only single-density, single-sided tracks, so " + (sectorsBefore - sectorsAfter) + " of the " +
-            sectorsBefore + " sectors are left out." :
-            (sectorsBefore - sectorsAfter) + " of the " + sectorsBefore + " sectors can't be held, and are left out.");
+            sectorsBefore + " sectors will be left out." :
+            (sectorsBefore - sectorsAfter) + " of the " + sectorsBefore + " sectors can't be held, and will be left out.");
     }
     if (format === FloppyImageFormat.JV1 && getWriteProtect(disk.session) === true) {
         warnings.push("JV1 has no write-protect flag, so the copy won't be write-protected.");

@@ -173,6 +173,28 @@ function findCylindersWithData(floppy: FloppyDisk, isDropped: (cylinder: number,
 }
 
 /**
+ * Sentences about what's dropped, such as "Removed side 1.", or "Removes side 1." for a preview of a trim not yet
+ * done.
+ *
+ * @param phrases the plan's phrases, without the verb.
+ * @param done whether the trim has been done.
+ */
+function removedSentences(phrases: readonly string[], done: boolean): string[] {
+    return phrases.map(phrase => (done ? "Removed " : "Removes ") + phrase + ".");
+}
+
+/**
+ * Sentences about why cylinders past the disk's end were kept, such as "Kept cylinder 40: …", or "Keeps cylinder
+ * 40: …" for a preview of a trim not yet done.
+ *
+ * @param phrases the plan's phrases, without the verb.
+ * @param done whether the trim has been done.
+ */
+function keptSentences(phrases: readonly string[], done: boolean): string[] {
+    return phrases.map(phrase => (done ? "Kept " : "Keeps ") + phrase + ".");
+}
+
+/**
  * What trimDisk() decided to keep and why.
  */
 interface TrimPlan {
@@ -182,9 +204,15 @@ interface TrimPlan {
     keepSides: number;
     /** Why cylinders are dropped, or undefined if none are. */
     cylindersReason: TrimCylindersReason | undefined;
-    /** What to tell the user about what's dropped, one sentence each. Empty if nothing is. */
+    /**
+     * What's dropped, one phrase each without the verb, such as "side 1". Empty if nothing is. The verb is added by
+     * {@link removedSentences}, in the tense the caller needs.
+     */
     removed: string[];
-    /** Why cylinders past the disk's end were kept, one sentence each. Only for a plain trim. */
+    /**
+     * Why cylinders past the disk's end were kept, one phrase each without the verb, such as "cylinder 40: it shows
+     * signs of copy protection". Only for a plain trim. See {@link keptSentences}.
+     */
     kept: string[];
     /** For a plain trim, what's past the disk's end. */
     tail: FloppyTail | undefined;
@@ -250,7 +278,7 @@ function chooseDefaultCylinders(session: DiskSession, signs: ProtectionSign[]):
     const keptCylinders = tail.cylinders.filter(tailCylinder => tailCylinder.cylinder < tail.dropFrom);
     const kept = groupCylinders(keptCylinders,
         tailCylinder => describeTailKeepReason(tail, tailCylinder, geometry.sideCount))
-        .map(group => "Kept " + cylinderRangeText(group.first, group.last) + ": " + group.text + ".");
+        .map(group => cylinderRangeText(group.first, group.last) + ": " + group.text);
 
     let removed: string | undefined = undefined;
     if (tail.size !== undefined && tail.dropFrom < geometry.cylinderCount) {
@@ -258,8 +286,8 @@ function chooseDefaultCylinders(session: DiskSession, signs: ProtectionSign[]):
         const groups = groupCylinders(dropped, describeDroppedCylinder);
         const what = groups.length === 1 ? groups[0].text : groups.map(group =>
             (group.first === group.last ? group.first : group.first + "-" + group.last) + " " + group.text).join(", ");
-        removed = "Removed " + cylinderRangeText(tail.dropFrom, geometry.cylinderCount - 1) + " (past the disk's " +
-            tail.size.cylinderCount + " cylinders, from " + tail.size.source + "; " + what + ").";
+        removed = cylinderRangeText(tail.dropFrom, geometry.cylinderCount - 1) + " (past the disk's " +
+            tail.size.cylinderCount + " cylinders, from " + tail.size.source + "; " + what + ")";
     }
 
     return {keep: tail.dropFrom, removed, kept, tail};
@@ -493,7 +521,7 @@ function makePlan(session: DiskSession, requestedCylinders: number | undefined, 
             reason = TrimCylindersReason.REQUESTED;
             checkDroppedProtection(floppy, signs, cylinder => cylinder >= keepCylinders,
                 cylinderRangeText(keepCylinders, geometry.cylinderCount - 1));
-            removed.push("Removed " + cylinderRangeText(keepCylinders, geometry.cylinderCount - 1) + ".");
+            removed.push(cylinderRangeText(keepCylinders, geometry.cylinderCount - 1));
         }
     }
 
@@ -521,7 +549,7 @@ function makePlan(session: DiskSession, requestedCylinders: number | undefined, 
     }
 
     if (keepSides < geometry.sideCount) {
-        removed.push("Removed side 1.");
+        removed.push("side 1");
     }
 
     return {keepCylinders, keepSides, cylindersReason: keepCylinders < geometry.cylinderCount ? reason : undefined,
@@ -562,10 +590,17 @@ export enum TrimCylindersReason {
  */
 export interface TrimDoneResult {
     trimmed: true;
-    /** What was dropped, one sentence each. */
+    /** What was dropped, one sentence each, such as "Removed side 1.". */
     removed: string[];
-    /** Why cylinders past the disk's end were kept, one sentence each. */
+    /** Why cylinders past the disk's end were kept, one sentence each, such as "Kept cylinder 40: …". */
     kept: string[];
+    /**
+     * The sentences of {@link removed} worded for a preview of the trim, before it's done, such as "Removes side 1.".
+     * (A dry run is a real trim of a copy, so its result is worded as done.)
+     */
+    plannedRemoved: string[];
+    /** The sentences of {@link kept} worded for a preview, such as "Keeps cylinder 40: …". */
+    plannedKept: string[];
     /** Why cylinders were dropped, or undefined if none were. */
     cylindersReason: TrimCylindersReason | undefined;
     /** The image's cylinders before. */
@@ -663,7 +698,7 @@ export function trimDisk(session: DiskSession, options: TrimRequest): TrimResult
             reason = TrimNothingReason.KEPT;
         }
         return {
-            trimmed: false, reason, cylinderCount: geometry.cylinderCount, kept: plan.kept,
+            trimmed: false, reason, cylinderCount: geometry.cylinderCount, kept: keptSentences(plan.kept, true),
             diskCylinderCount: plan.tail?.size?.cylinderCount, diskSizeSource: plan.tail?.size?.source,
             unproven: plan.tail?.unproven,
         };
@@ -686,8 +721,10 @@ export function trimDisk(session: DiskSession, options: TrimRequest): TrimResult
     session.setFloppy(trimmed);
     return {
         trimmed: true,
-        removed: plan.removed,
-        kept: plan.kept,
+        removed: removedSentences(plan.removed, true),
+        kept: keptSentences(plan.kept, true),
+        plannedRemoved: removedSentences(plan.removed, false),
+        plannedKept: keptSentences(plan.kept, false),
         cylindersReason: plan.cylindersReason,
         oldCylinderCount: geometry.cylinderCount,
         newCylinderCount: plan.keepCylinders,

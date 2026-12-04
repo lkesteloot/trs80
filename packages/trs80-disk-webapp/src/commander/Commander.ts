@@ -2146,7 +2146,7 @@ export class Commander implements ActionHost {
     }
 
     /**
-     * F8 and Delete: delete the marked files, after asking, or undelete them if they're all deleted files.
+     * F8 and Delete: delete the marked files, or undelete them if they're all deleted files.
      */
     private async deleteChosen(): Promise<void> {
         const panel = this.active;
@@ -2170,14 +2170,8 @@ export class Commander implements ActionHost {
             return;
         }
 
+        // It doesn't ask first, since F10 brings the files back.
         const names = rows.map(row => row.fullName);
-        const confirmed = await this.dialogs.confirm(
-            rows.length === 1 ? "Delete " + names[0] + "?" : "Delete " + countOf(rows.length, "file") + "?",
-            (rows.length === 1 ? "The file is" : "The files are") + " removed from the disk image in memory. You can undo " +
-                "this with F10 until you close the disk.", "Delete");
-        if (!confirmed) {
-            return;
-        }
         const outcome = await this.run(disk, () => kill(disk.session, names), removed => removed.map(name => "Removed " + name + "."));
         if (outcome.ok) {
             panel.marks.clear();
