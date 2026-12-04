@@ -3,7 +3,7 @@ import {CanvasScreen} from "./CanvasScreen.js";
 import {ControlPanel} from "./ControlPanel.js";
 import {InkColor, LinePrinter, Printer, PrinterModel, Trs80} from "trs80-emulator";
 import {addPrinterCssFontToPage, PRINTER_REGULAR_FONT_FAMILY} from "./PrinterFonts.js";
-import {PanelType, SettingsPanel} from "./SettingsPanel.js";
+import {SettingsPanel} from "./SettingsPanel.js";
 import {Fp215, PenColor} from "fp-215";
 import { rgbToCss } from "./Utils.js";
 
@@ -101,8 +101,9 @@ export class WebPrinter extends FlipCardSideAdapter implements Printer {
 
         this.node.append(this.linePrinterPaper, this.plotterPaper);
 
-        this.settingsPanel = new SettingsPanel(this.getNode(), trs80, PanelType.PRINTER);
-        this.settingsPanel.addOnClose(() => {
+        // The printer settings apply immediately, and may be changed from any settings drawer.
+        this.settingsPanel = new SettingsPanel(trs80, {printer: true});
+        trs80.onConfig.subscribe(() => {
             this.syncPrinterModel();
             this.syncPenColor();
         });
@@ -125,10 +126,10 @@ export class WebPrinter extends FlipCardSideAdapter implements Printer {
     }
 
     /**
-     * Whether the printer settings panel is open.
+     * Whether keyboard focus is in the printer settings drawer.
      */
-    public isSettingsPanelOpen(): boolean {
-        return this.settingsPanel.isOpen();
+    public settingsPanelHasKeyboardFocus(): boolean {
+        return this.settingsPanel.hasKeyboardFocus();
     }
 
     printChar(ch: number): void {

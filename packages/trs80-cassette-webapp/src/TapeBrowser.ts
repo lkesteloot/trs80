@@ -8,7 +8,6 @@ import {
     CanvasScreen,
     ControlPanel,
     flashNode,
-    PanelType,
     SettingsPanel,
     WebKeyboard,
     WebProgressBar
@@ -738,11 +737,14 @@ export class TapeBrowser {
         }
         screenDiv.append(screen.getNode());
 
-        const viewPanel = new SettingsPanel(screen.getNode(), screen, PanelType.VIEW);
+        const settingsPanel = new SettingsPanel(screen, {display: true});
         const controlPanel = new ControlPanel(screen.getNode());
-        controlPanel.addSettingsButton(viewPanel);
+        controlPanel.addSettingsButton(settingsPanel);
 
-        return new Pane(div);
+        const pane = new Pane(div);
+        // Don't leave the drawer showing the settings of a screen that's no longer shown.
+        pane.didHide = () => settingsPanel.close();
+        return pane;
     }
 
     private makeEdtasmPane(program: Program): Pane {
@@ -804,8 +806,7 @@ export class TapeBrowser {
             }
         };
 
-        const hardwareSettingsPanel = new SettingsPanel(screen.getNode(), trs80, PanelType.HARDWARE);
-        const viewPanel = new SettingsPanel(screen.getNode(), trs80, PanelType.VIEW);
+        const settingsPanel = new SettingsPanel(trs80, {machine: true, display: true});
         const controlPanel = new ControlPanel(screen.getNode());
         controlPanel.addResetButton(reboot);
         if (cassette !== undefined) {
@@ -821,17 +822,15 @@ export class TapeBrowser {
                 this.tape.saveUserData();
             });
         }
-        controlPanel.addSettingsButton(hardwareSettingsPanel);
-        controlPanel.addSettingsButton(viewPanel);
+        controlPanel.addSettingsButton(settingsPanel);
         if (cassette !== undefined) {
             const progressBar = new WebProgressBar(screen.getNode());
             cassette.setProgressBar(progressBar);
         }
 
-        // Disable keyboard when a settings panel is open.
+        // The emulator gets no keys while focus is in the settings drawer.
         keyboard.addInterceptKeys(() =>
-            !hardwareSettingsPanel.isOpen() &&
-            !viewPanel.isOpen());
+            !settingsPanel.hasKeyboardFocus());
 
         reboot();
 
@@ -843,6 +842,8 @@ export class TapeBrowser {
         pane.didHide = () => {
             trs80.setRunningState(RunningState.STOPPED);
             screen.setVisible(false);
+            // Don't leave the drawer showing the settings of a machine that's no longer shown.
+            settingsPanel.close();
         };
         return pane;
     }

@@ -2,7 +2,7 @@ import type {FloppyDisk} from "trs80-base";
 import type {BootModel, BootModelChoice} from "trs80-disk";
 import {BasicLevel, CassettePlayer, Config, DisplayType, getDefaultRamSize, ModelType, RunningState, Trs80} from "trs80-emulator";
 import {
-    Bezel, CanvasScreen, ControlPanel, DriveIndicators, FlipCard, loadTrs80Config, PanelType, saveTrs80Config,
+    Bezel, CanvasScreen, ControlPanel, DriveIndicators, FlipCard, loadTrs80Config, saveTrs80Config,
     SettingsPanel, WebKeyboard, WebSoundPlayer,
 } from "trs80-emulator-web";
 import {assertNever} from "z80-base";
@@ -103,15 +103,13 @@ class Machine {
         const bezel = new Bezel(this.node, screen, flipCard, this.trs80);
         this.node.append(bezel.node);
 
-        // The hover buttons on the screen. The model is the hardware panel's.
-        const hardwarePanel = new SettingsPanel(screen.getNode(), this.trs80, PanelType.HARDWARE);
-        const viewPanel = new SettingsPanel(screen.getNode(), this.trs80, PanelType.VIEW, {bezel: true});
+        // The hover buttons on the screen. The settings drawer holds the model.
+        const settingsPanel = new SettingsPanel(this.trs80, {machine: true, display: true, bezel: true});
         const controlPanel = new ControlPanel(screen.getNode());
         controlPanel.addResetButton(() => this.reboot());
-        controlPanel.addSettingsButton(hardwarePanel);
-        controlPanel.addSettingsButton(viewPanel);
+        controlPanel.addSettingsButton(settingsPanel);
         controlPanel.addMuteButton(soundPlayer);
-        keyboard.addInterceptKeys(() => this.isOpen && !hardwarePanel.isOpen() && !viewPanel.isOpen());
+        keyboard.addInterceptKeys(() => this.isOpen && !settingsPanel.hasKeyboardFocus());
 
         // The bezel lights the drive's LED where its photo shows the drives, and the screen's indicators otherwise.
         const driveIndicators = new DriveIndicators(screen.getNode(), this.trs80.getMaxDrives());
