@@ -601,7 +601,7 @@ export interface FileJson extends ContainerJson {
     deleted?: DeletedFileJson;
     /**
      * "extract" only: the file's contents, in base64. Missing for a deleted file that "extract --deleted"
-     * skips because its data isn't known to be intact (anything but "recoverable").
+     * skips: one that isn't extractable (see DeletedFileJson.extractable), unless "--include-partial" takes it.
      */
     contents?: string;
     /**

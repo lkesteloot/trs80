@@ -663,7 +663,7 @@ export function findTrsdosDeletedFiles(trsdos: Trsdos): {files: TrsdosDeletedFil
         const ruleSet = identifyTrsdosRuleSet(trsdos).ruleSet;
         const killZeroesEntry = ruleSet !== undefined && trsdosKillZeroesEntry(ruleSet);
         if (killZeroesEntry) {
-            note = `${trsdos.nameAndVersion}'s KILL zeroes the directory entries of killed files, so none can be listed`;
+            note = `${trsdos.nameAndVersion}'s KILL zeroes the directory entries of killed files, which is probably why none were found`;
         }
     }
 

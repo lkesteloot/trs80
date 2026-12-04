@@ -189,12 +189,12 @@ describe("findTrsdosDeletedFiles", () => {
         expect(findTrsdosDeletedFiles(trsdos).files).to.eql([]);
     });
 
-    it("says that TRSDOS 2.x zeroes killed entries, so none can be listed", () => {
+    it("says that TRSDOS 2.x zeroes killed entries, which is probably why none were found", () => {
         const {trsdos} = makeFixture([HELLO, WORLD]);
         const killed = deleteFiles(trsdos, TrsdosRuleSet.TRSDOS_2, ["HELLO/BAS"]);
         const {files, note} = findTrsdosDeletedFiles(killed);
         expect(files).to.eql([]);
-        expect(note).to.eql(`${killed.nameAndVersion}'s KILL zeroes the directory entries of killed files, so none can be listed`);
+        expect(note).to.eql(`${killed.nameAndVersion}'s KILL zeroes the directory entries of killed files, which is probably why none were found`);
     });
 
     it("says a file is overwritten, or partly overwritten, when live files hold its granules", () => {
