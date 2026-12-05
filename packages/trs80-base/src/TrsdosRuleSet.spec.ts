@@ -65,8 +65,9 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [{...makeDosName(DosFamily.DOSPLUS, "3.1", "3.2"), fromPasswordsOnly: true}, undefined],
     [makeDosName(DosFamily.DOSPLUS, "4.0"), undefined],
     [makeDosName(DosFamily.DOSPLUS_II, "A.00"), undefined],
-    [makeDosName(DosFamily.DOSPLUS_IV, "1.0"), undefined],
-    [makeDosName(DosFamily.DOSPLUS_IV), undefined],
+    [makeDosName(DosFamily.DOSPLUS_IV, "1.0"), TrsdosRuleSet.DOSPLUS_IV],
+    // Its FORMAT's data disks name no version, and 1.0 is the only one.
+    [makeDosName(DosFamily.DOSPLUS_IV), TrsdosRuleSet.DOSPLUS_IV],
     [makeDosName(DosFamily.DOSPLUS), undefined],
     [makeDosName(DosFamily.NEWDOS_80, "2.0"), TrsdosRuleSet.NEWDOS_80],
     [makeDosName(DosFamily.NEWDOS_80, "2.0", "2.5", "2.74"), TrsdosRuleSet.NEWDOS_80],
@@ -237,6 +238,13 @@ describe("rule set names", () => {
         expect(parseTrsdosRuleSet("newdos-80")).to.equal(TrsdosRuleSet.NEWDOS_80);
         expect(parseTrsdosRuleSet("NEWDOS/80")).to.equal(TrsdosRuleSet.NEWDOS_80);
         expect(parseTrsdosRuleSet("newdos80")).to.equal(TrsdosRuleSet.NEWDOS_80);
+    });
+
+    it("accepts the DOSPLUS IV names", () => {
+        expect(parseTrsdosRuleSet("dosplus-iv")).to.equal(TrsdosRuleSet.DOSPLUS_IV);
+        expect(parseTrsdosRuleSet("DOSPLUS-4")).to.equal(TrsdosRuleSet.DOSPLUS_IV);
+        expect(parseTrsdosRuleSet("dosplus4")).to.equal(TrsdosRuleSet.DOSPLUS_IV);
+        expect(parseTrsdosRuleSet("dosplus")).to.equal(TrsdosRuleSet.DOSPLUS);
     });
 
     it("rejects other names", () => {

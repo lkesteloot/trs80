@@ -2939,6 +2939,33 @@ sector field vary, so hashes land in the first 8 bytes of each 32, which in a
 SYS files are not on the disk", so a NEWDOS/80 decoder must not assume entries 0 and
 1 of each sector are reserved.
 
+### Writing DOSPLUS IV
+
+DOSPLUS IV 1.0 (Micro Systems Software, 1983-85), the Model 4 DOSPLUS, has its own rule set
+(`TrsdosRuleSet.DOSPLUS_IV`). It is LDOS 5's in everything but four things. Measured on Ira's 16 disks (every
+release from 1983-07 to 1985-01; 35, 40 and 42 cylinders, one and two sides) and checked by booting DOSPLUS IV
+itself (December 2026):
+
+- **Entries and dates.** The directory is the LDOS layout on cylinder 20, GAT 0xCB = 0x60 (as TRSDOS 6.0 writes),
+  and the entries carry LDOS's file dates in bytes 1 and 2: the distribution files have `01 2C` (January 5, 1984)
+  and DIR shows them as "Updated 01/05/84". A file that DOSPLUS IV saves gets the same form with byte 1's bit 6
+  set (`4C 25` for December 4, 1985), which is what the LDOS writer produces. DOSPLUS 3 has no file dates, so its
+  rules don't fit. A file written with no date (`50 00`) shows as `--/--/--`, as DOSPLUS IV's own dateless
+  entries do.
+- **System files** are at DEC 0x00 (BOOT/SYS), 0x01 (DIR/SYS), 0x02-0x0F (SYS0-SYS13, entry 0 of each of the
+  first sixteen directory sectors) and 0x20-0x22 (SYS14-SYS16), on all 16 disks. LDOS keeps only entries 0 and 1
+  of the first eight sectors, so the writer also keeps entry 0 of sectors 8-15 (`dosplusIvSystemFileDecs()`). It
+  leaves entry 0 of any sector after those (on two-sided disks) free, since no system file was seen there.
+- **Basic.** DOSPLUS IV's BASIC/CMD is TRSDOS 6's ("BASIC 01.00.00 for TRSDOS Version 6"), so programs are
+  tokenized for Model 4 BASIC.
+- **KILL** clears all of byte 0 and leaves the rest of the entry and a zero HIT byte, as on the three dead entries
+  on Ira's disks and on one killed under the DOS. The writer does the same.
+- **AUTO** stays in the GAT, as LDOS 5 keeps it (TRSDOS 6 moved it to cylinder 0), and the disk name keeps its
+  case ("DOS:IVa"), as DOSPLUS 3's does.
+
+DOSPLUS IV's FORMAT writes DOSPLUS 3.5's empty boot sector and no banner, so its data disks are named "DOSPLUS
+IV" with no version. Since 1.0 was the only release, `ruleSetForDosName()` gives those the DOSPLUS IV rules too.
+
 ### Writing NEWDOS/80
 
 What the writer (`TrsdosRuleSet.NEWDOS_80`, `--dos newdos-80`) does, and the rules behind it. It covers

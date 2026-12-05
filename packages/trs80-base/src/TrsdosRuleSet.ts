@@ -57,18 +57,42 @@ export enum TrsdosRuleSet {
      * cylinders or, on "P" density disks, NEWDOS/80-style lumps. See "Writing MultiDOS" in FLOPPY_FORMATS.md.
      */
     MULTIDOS,
+
+    /**
+     * DOSPLUS IV 1.0 (Micro Systems Software), the Model 4 DOSPLUS. Its directory is LDOS's, with LDOS's
+     * file dates, and it keeps its AUTO command in the GAT as LDOS 5 does, but its system files are in
+     * other slots (SYS0-SYS13 at DECs 0x02-0x0F, SYS14-SYS16 at 0x20-0x22), its Basic is TRSDOS 6's,
+     * its KILL clears all of byte 0, and it keeps mixed-case disk names. See "Writing DOSPLUS IV" in
+     * FLOPPY_FORMATS.md.
+     */
+    DOSPLUS_IV,
 }
 
 /**
- * Whether the DOS's KILL zeroes the whole directory entry, as TRSDOS 2.2, 2.3 and 1.3 do, rather than
- * clearing only the in-use bit and leaving the name and extents for an undelete. See "Deleting a file" in
- * FLOPPY_FORMATS.md.
+ * How much of a killed file's directory entry a DOS's KILL clears, besides its HIT byte.
  */
-export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
+export enum TrsdosKillClearing {
+    /** Only the in-use bit of byte 0, leaving the name and extents for an undelete. */
+    IN_USE_BIT,
+    /** All of byte 0, leaving the rest of the entry. */
+    BYTE_0,
+    /** The whole entry. */
+    WHOLE_ENTRY,
+}
+
+/**
+ * How much of a killed file's directory entry the DOS's KILL clears. TRSDOS 2.2, 2.3 and 1.3 zero the whole
+ * entry, DOSPLUS IV zeroes byte 0, and the others clear only the in-use bit. See "Deleting a file" and
+ * "Writing DOSPLUS IV" in FLOPPY_FORMATS.md.
+ */
+export function trsdosKillClearing(ruleSet: TrsdosRuleSet): TrsdosKillClearing {
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
         case TrsdosRuleSet.TRSDOS_1_3:
-            return true;
+            return TrsdosKillClearing.WHOLE_ENTRY;
+
+        case TrsdosRuleSet.DOSPLUS_IV:
+            return TrsdosKillClearing.BYTE_0;
 
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.TRSDOS_6:
@@ -79,10 +103,26 @@ export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
             // NEWDOS/80's KILL clears only the in-use bit and the HIT byte (NEWDOS/80 Version 2.0 manual,
             // PDF page 98), and so does MultiDOS's, whose RESTOR sets the bit again (see "Writing MultiDOS"
             // in FLOPPY_FORMATS.md).
-            return false;
+            return TrsdosKillClearing.IN_USE_BIT;
 
         default:
             assertNever(ruleSet);
+    }
+}
+
+/**
+ * Whether the DOS's KILL zeroes the whole directory entry, leaving nothing for an undelete to find.
+ */
+export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
+    const clearing = trsdosKillClearing(ruleSet);
+    switch (clearing) {
+        case TrsdosKillClearing.WHOLE_ENTRY:
+            return true;
+        case TrsdosKillClearing.IN_USE_BIT:
+        case TrsdosKillClearing.BYTE_0:
+            return false;
+        default:
+            assertNever(clearing);
     }
 }
 
@@ -118,6 +158,7 @@ export function trsdosExtendedEntriesUnsupported(ruleSet: TrsdosRuleSet): string
 
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
@@ -149,6 +190,8 @@ export function trsdosRuleSetToString(ruleSet: TrsdosRuleSet): string {
             return "NEWDOS/80";
         case TrsdosRuleSet.MULTIDOS:
             return "MultiDOS 1.x and 2.00";
+        case TrsdosRuleSet.DOSPLUS_IV:
+            return "DOSPLUS IV";
         default:
             assertNever(ruleSet);
     }
@@ -176,6 +219,8 @@ export function trsdosRuleSetCliName(ruleSet: TrsdosRuleSet): string {
             return "newdos-80";
         case TrsdosRuleSet.MULTIDOS:
             return "multidos";
+        case TrsdosRuleSet.DOSPLUS_IV:
+            return "dosplus-iv";
         default:
             assertNever(ruleSet);
     }
@@ -193,6 +238,7 @@ export const TRSDOS_RULE_SETS: readonly TrsdosRuleSet[] = [
     TrsdosRuleSet.TRSDOS_2_7,
     TrsdosRuleSet.NEWDOS_80,
     TrsdosRuleSet.MULTIDOS,
+    TrsdosRuleSet.DOSPLUS_IV,
 ];
 
 /**
@@ -214,6 +260,8 @@ export function trsdosRuleSetAliases(ruleSet: TrsdosRuleSet): string[] {
             return ["newdos80", "newdos/80"];
         case TrsdosRuleSet.MULTIDOS:
             return [];
+        case TrsdosRuleSet.DOSPLUS_IV:
+            return ["dosplus-4", "dosplus4", "dosplusiv"];
         default:
             assertNever(ruleSet);
     }
@@ -249,6 +297,7 @@ export function trsdosRuleSetLayout(ruleSet: TrsdosRuleSet): TrsdosVersion {
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.DOSPLUS_IV:
             return TrsdosVersion.V2_3;
         case TrsdosRuleSet.TRSDOS_2_7:
             return TrsdosVersion.V2_7;
@@ -284,7 +333,8 @@ const NEWDOS_PLUS_VERSIONS = ["2.1"];
  *
  * - TRSDOS 2.3B, which differs from 2.3, and TRSDOS 3.0, a later rewrite.
  * - NEWDOS+ 2.2, which hasn't been checked.
- * - DOSPLUS 4.0, which is another machine's, and DOSPLUS with no version, which is 4.0 or 3.4a.
+ * - DOSPLUS 4.0, which is another machine's, and DOSPLUS with no version, which is 4.0 or 3.4a. (DOSPLUS
+ *   IV, the Model 4 DOSPLUS, is a family of its own.)
  *
  * @param family the DOS's family.
  * @param version one of its releases.
@@ -335,10 +385,14 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.NEWDOS_PLUS:
             return isOneOf(NEWDOS_PLUS_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 : undefined;
 
+        case DosFamily.DOSPLUS_IV:
+            // Only 1.0 was released (1.00 in its banner; the releases of 1983-85 differ only in their
+            // programs). A disk that names no version is handled in ruleSetForFirstCandidate().
+            return version.major() === 1 ? TrsdosRuleSet.DOSPLUS_IV : undefined;
+
         case DosFamily.UNKNOWN:
         case DosFamily.VTOS:
         case DosFamily.DOSPLUS_II:
-        case DosFamily.DOSPLUS_IV:
         case DosFamily.NEWDOS_86:
         case DosFamily.NEWDOS_90:
         case DosFamily.G_DOS:
@@ -353,7 +407,7 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
-            // DOSPLUS IV and II are other machines; SuperDOS, DOS500 and RAPIDOS, on the TRSDOS 1.3
+            // DOSPLUS II is another machine's; SuperDOS, DOS500 and RAPIDOS, on the TRSDOS 1.3
             // layout, have rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
             // a MultiDOS release; the rest we haven't written rules for.
             return undefined;
@@ -369,7 +423,16 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
  */
 function ruleSetForFirstCandidate(name: DosName, layout: TrsdosVersion): TrsdosRuleSet | undefined {
     // DOSPLUS's passwords on a GAT that another DOS wrote don't make the disk DOSPLUS's to write.
-    if (name.fromPasswordsOnly === true || name.versions.length === 0) {
+    if (name.fromPasswordsOnly === true) {
+        return undefined;
+    }
+    // DOSPLUS IV had one release, 1.0, so a disk that names the family without a version follows its rules
+    // too: one that its FORMAT made carries no banner, only DOSPLUS's empty boot sector and BOOT/SYS's DD 23
+    // password on a GAT of 0x60 (see Trsdos.dosName).
+    if (name.family === DosFamily.DOSPLUS_IV && name.versions.length === 0) {
+        return trsdosRuleSetLayout(TrsdosRuleSet.DOSPLUS_IV) === layout ? TrsdosRuleSet.DOSPLUS_IV : undefined;
+    }
+    if (name.versions.length === 0) {
         return undefined;
     }
 
@@ -442,6 +505,8 @@ export function trsdosRuleSetBasicDialect(ruleSet: TrsdosRuleSet): BasicDialect 
         case TrsdosRuleSet.MULTIDOS:
             return BasicDialect.MODEL_III;
         case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.DOSPLUS_IV:
+            // DOSPLUS IV's BASIC/CMD is TRSDOS 6's ("BASIC 01.00.00 for TRSDOS Version 6").
             return BasicDialect.MODEL_4;
         default:
             assertNever(ruleSet);

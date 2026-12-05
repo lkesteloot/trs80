@@ -512,6 +512,7 @@ export function gatProvesSides(trsdos: Trsdos): boolean {
             gatIsReliable = false;
             break;
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
             gatIsReliable = true;
             break;

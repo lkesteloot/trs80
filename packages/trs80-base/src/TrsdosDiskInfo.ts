@@ -72,6 +72,7 @@ export function trsdosGatDateYearRange(ruleSet: TrsdosRuleSet, hasTimeStamps: bo
             return {first: 1978, last};
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.TRSDOS_2_7:
@@ -143,6 +144,7 @@ export function trsdosKeepsAutoInSystemInformation(ruleSet: TrsdosRuleSet | unde
         case TrsdosRuleSet.TRSDOS_2:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.TRSDOS_2_7:
         case TrsdosRuleSet.NEWDOS_80:

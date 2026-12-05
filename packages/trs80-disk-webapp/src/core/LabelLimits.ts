@@ -47,6 +47,7 @@ export function getLabelLimits(trsdos: Trsdos, ruleSet: TrsdosRuleSet, info: Trs
         case TrsdosRuleSet.TRSDOS_2:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
@@ -62,6 +63,7 @@ export function getLabelLimits(trsdos: Trsdos, ruleSet: TrsdosRuleSet, info: Trs
     let upperCaseName: boolean;
     switch (ruleSet) {
         case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.MULTIDOS:
             upperCaseName = false;
             break;

@@ -220,6 +220,7 @@ describe("help dos", () => {
             "  trsdos-2.7  TRSDOS 2.7 and 2.8 (also trsdos-2.8)",
             "  newdos-80   NEWDOS/80 (also newdos80, newdos/80)",
             "  multidos    MultiDOS 1.x and 2.00",
+            "  dosplus-iv  DOSPLUS IV (also dosplus-4, dosplus4, dosplusiv)",
         ]);
     });
 

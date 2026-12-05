@@ -20,6 +20,12 @@ const SYSTEM_FILE_ENTRIES_PER_SECTOR = 2;
 const NEWDOS80_SYSTEM_FILE_ENTRIES_PER_SECTOR = 4;
 
 /**
+ * The number of directory sectors whose entry 0 holds a DOSPLUS IV system file (BOOT/SYS, DIR/SYS, and
+ * SYS0-SYS13).
+ */
+const DOSPLUS_IV_SYSTEM_FILE_SECTOR_COUNT = 16;
+
+/**
  * The GAT byte that holds TRSDOS 6's disk flags, and the flag that marks a data disk. See "GAT bytes
  * 0xCB-0xCD" in FLOPPY_FORMATS.md.
  */
@@ -47,6 +53,22 @@ function systemFileDecs(trsdos: Trsdos): number[] {
     for (let entryIndex = 0; entryIndex < SYSTEM_FILE_ENTRIES_PER_SECTOR; entryIndex++) {
         for (let sectorIndex = 0; sectorIndex < SYSTEM_FILE_SECTOR_COUNT; sectorIndex++) {
             decs.push(trsdos.dirEntryToHitNumber(sectorIndex, entryIndex));
+        }
+    }
+    return decs;
+}
+
+/**
+ * The DECs that DOSPLUS IV's system files occupy, or might: entry 0 of the first sixteen directory sectors
+ * (BOOT/SYS at 0x00, DIR/SYS at 0x01, SYS0-SYS13 at 0x02-0x0F), and entry 1 of the first eight (SYS14-SYS16
+ * at 0x20-0x22, and the five after them, which the LDOS line also keeps for system files). See "Writing
+ * DOSPLUS IV" in FLOPPY_FORMATS.md.
+ */
+function dosplusIvSystemFileDecs(trsdos: Trsdos): number[] {
+    const decs = systemFileDecs(trsdos);
+    for (const {sectorIndex} of trsdos.getDirSectors()) {
+        if (sectorIndex >= SYSTEM_FILE_SECTOR_COUNT && sectorIndex < DOSPLUS_IV_SYSTEM_FILE_SECTOR_COUNT) {
+            decs.push(trsdos.dirEntryToHitNumber(sectorIndex, 0));
         }
     }
     return decs;
@@ -102,6 +124,9 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
         case TrsdosRuleSet.MULTIDOS:
             return new Set(multidosReservedDecs(trsdos));
 
+        case TrsdosRuleSet.DOSPLUS_IV:
+            return new Set(dosplusIvSystemFileDecs(trsdos));
+
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.TRSDOS_2_7:
             return new Set();
@@ -131,6 +156,7 @@ function placesFilesByHash(ruleSet: TrsdosRuleSet): boolean {
         case TrsdosRuleSet.TRSDOS_2:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.TRSDOS_2_7:

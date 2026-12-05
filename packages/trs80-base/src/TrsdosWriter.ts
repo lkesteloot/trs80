@@ -31,7 +31,8 @@ import {
     NEWDOS80_MAX_EXTENT_LUMP, newdos80DosLumpCount, newdos80GranuleNeverAllocated, newdos80IsVersion1,
 } from "./TrsdosNewdos80.js";
 import {
-    trsdosExtendedEntriesUnsupported, trsdosKillZeroesEntry, TrsdosRuleSet, trsdosRuleSetLayout, trsdosRuleSetToString,
+    trsdosExtendedEntriesUnsupported, TrsdosKillClearing, trsdosKillClearing, TrsdosRuleSet, trsdosRuleSetLayout,
+    trsdosRuleSetToString,
 } from "./TrsdosRuleSet.js";
 
 /**
@@ -151,6 +152,7 @@ export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boole
             return {first: FIRST_YEAR, last: LAST_YEAR_WITHOUT_TIME_STAMP};
 
         case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
             return {first: FIRST_YEAR, last: hasTimeStamps ? LAST_YEAR_WITH_TIME_STAMP : LAST_YEAR_WITHOUT_TIME_STAMP};
 
@@ -1262,6 +1264,7 @@ export class TrsdosWriter {
                 break;
 
             case TrsdosRuleSet.LDOS_5:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
                 // The DOS sets this bit on any file it writes.
                 byte1 |= BYTE1_MODIFIED;
@@ -1579,6 +1582,7 @@ export class TrsdosWriter {
             }
 
             case TrsdosRuleSet.LDOS_5:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6: {
                 if (date === undefined) {
                     // No date: month 0 says the date was not set, and bit 4 says the system date wasn't
@@ -1643,6 +1647,7 @@ export class TrsdosWriter {
 
             case TrsdosRuleSet.TRSDOS_2:
             case TrsdosRuleSet.LDOS_5:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
             case TrsdosRuleSet.DOSPLUS:
             case TrsdosRuleSet.NEWDOS_80:
@@ -2004,6 +2009,7 @@ export class TrsdosWriter {
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
             case TrsdosRuleSet.LDOS_5:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
             case TrsdosRuleSet.DOSPLUS:
             case TrsdosRuleSet.TRSDOS_1_3:
@@ -2103,6 +2109,7 @@ export class TrsdosWriter {
                         `${trsdosRuleSetToString(this.ruleSet)} disks don't store file dates`);
 
                 case TrsdosRuleSet.LDOS_5:
+                case TrsdosRuleSet.DOSPLUS_IV:
                 case TrsdosRuleSet.TRSDOS_6:
                 case TrsdosRuleSet.TRSDOS_1_3:
                 case TrsdosRuleSet.TRSDOS_2_7:
@@ -2209,6 +2216,7 @@ export class TrsdosWriter {
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
             case TrsdosRuleSet.LDOS_5:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
             case TrsdosRuleSet.DOSPLUS:
             case TrsdosRuleSet.TRSDOS_1_3:
@@ -2343,8 +2351,9 @@ export class TrsdosWriter {
         }
         switch (this.ruleSet) {
             case TrsdosRuleSet.DOSPLUS:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.MULTIDOS:
-                // Both keep mixed-case names ("Multidos").
+                // These keep mixed-case names ("Multidos", DOSPLUS IV's "DOS:IVa").
                 return trimmed;
 
             case TrsdosRuleSet.TRSDOS_2:
@@ -2986,19 +2995,37 @@ export class TrsdosWriter {
     /**
      * Delete one directory entry in memory: clear its in-use bit and its HIT byte, as the DOS's own KILL does. The
      * KILLs of TRSDOS 1.3 (Model III TRSDOS Commented, PDF page 77) and of TRSDOS 2.2 and 2.3 (SYS3/SYS at 5005H)
-     * also zero the rest of the entry, so it does here under their rules. The others, TRSDOS 2.7 and 2.8 among them,
-     * leave the rest, which their UNKILL needs, as do NEWDOS/80's and MultiDOS's. See "Deleting a file" in
-     * FLOPPY_FORMATS.md.
+     * also zero the rest of the entry, so it does here under their rules, and DOSPLUS IV's zeroes all of byte 0. The
+     * others, TRSDOS 2.7 and 2.8 among them, leave the rest, which their UNKILL needs, as do NEWDOS/80's and
+     * MultiDOS's. See "Deleting a file" and "Writing DOSPLUS IV" in FLOPPY_FORMATS.md.
      */
     private clearDirEntry(slot: TrsdosDirSlot): void {
         const {sectorPosition, offset} = this.trsdos.getDirEntryLocation(slot.hitIndex);
         const copy = this.getDirSectorCopy(sectorPosition);
 
-        const zeroEntry = trsdosKillZeroesEntry(this.ruleSet);
-        const length = zeroEntry ? this.trsdos.dirEntryLength : 1;
+        // How many bytes of the entry to clear, and which bits of them to keep.
+        let length: number;
+        let keptBits: number;
+        const clearing = trsdosKillClearing(this.ruleSet);
+        switch (clearing) {
+            case TrsdosKillClearing.WHOLE_ENTRY:
+                length = this.trsdos.dirEntryLength;
+                keptBits = 0;
+                break;
+            case TrsdosKillClearing.BYTE_0:
+                length = 1;
+                keptBits = 0;
+                break;
+            case TrsdosKillClearing.IN_USE_BIT:
+                length = 1;
+                keptBits = ~FLAG_IN_USE;
+                break;
+            default:
+                assertNever(clearing);
+        }
         for (let i = 0; i < length; i++) {
             const oldByte = copy.bytes[offset + i];
-            const newByte = zeroEntry ? 0 : oldByte & ~FLAG_IN_USE;
+            const newByte = oldByte & keptBits;
             if (newByte !== oldByte) {
                 copy.bytes[offset + i] = newByte;
                 copy.dirty = true;

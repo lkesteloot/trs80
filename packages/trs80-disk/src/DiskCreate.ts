@@ -484,7 +484,8 @@ export function getSessionFormatDos(session: DiskSession): TrsdosFormatDos | und
         case TrsdosRuleSet.TRSDOS_2_7:
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.MULTIDOS:
-            // We have no NEWDOS/80 or MultiDOS boot sector to write.
+        case TrsdosRuleSet.DOSPLUS_IV:
+            // We have no NEWDOS/80, MultiDOS or DOSPLUS IV boot sector to write.
             return undefined;
         default:
             assertNever(ruleSet);

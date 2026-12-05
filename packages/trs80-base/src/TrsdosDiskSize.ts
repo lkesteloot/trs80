@@ -261,6 +261,7 @@ export function findDosDiskSize(trsdos: Trsdos, floppy: FloppyDisk, use: TrsdosC
                 size = "we don't know where TRSDOS 2.7 records a disk's size";
                 break;
             case TrsdosRuleSet.LDOS_5:
+            case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
                 size = ldosDiskSize(trsdos, floppy);
                 break;
