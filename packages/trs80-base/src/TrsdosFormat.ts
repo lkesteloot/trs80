@@ -40,7 +40,8 @@ export enum TrsdosFormatDos {
     TRSDOS_1_3,
 
     /**
-     * LDOS 5.3 for the Model I (single density) and the Model III (double density).
+     * LDOS 5.3 for the Model I (single density, or double under its FDUBL doubler driver) and the Model III
+     * (double density).
      */
     LDOS_5_3,
 
@@ -135,8 +136,9 @@ export interface TrsdosFormatOptions {
 
     /**
      * Single or double density. Defaults to what the DOS and model use: TRSDOS 2.3 is single only,
-     * TRSDOS 1.3 double only, and the LDOS line takes either (a double-density LDOS disk for the
-     * Model I, whose cylinder 0 is single density, isn't supported).
+     * TRSDOS 1.3 double only, and the LDOS line takes either. A Model I LDOS data disk in double density is
+     * double density on every cylinder, as FORMAT makes it under FDUBL; the single-density cylinder 0 that
+     * some Model I double-density disks have is SOLE's, which makes a system disk bootable.
      */
     density?: Density | undefined;
 
@@ -563,9 +565,6 @@ function makePlan(options: TrsdosFormatOptions): FormatPlan | string {
     const dosName = trsdosFormatDosToString(dos);
 
     const density = options.density ?? defaultDensity(options);
-    if (dos === TrsdosFormatDos.LDOS_5_3 && options.model === 1 && density === Density.DOUBLE) {
-        return "A double-density LDOS disk for the Model I has a single-density cylinder 0, which isn't supported.";
-    }
     const layout = chooseLayout(dos, density);
     if (typeof layout === "string") {
         return layout;

@@ -299,9 +299,15 @@ describe("formatTrsdosDataDisk", () => {
         const model3 = decode(format({dos: TrsdosFormatDos.LDOS_5_3, model: 3, cylinders: 40, sides: 1}));
         expect(model3.granulesPerLump).to.eql(3);
 
-        // The Model I's double-density disks have a cylinder 0 that we don't make.
-        expect(formatTrsdosDataDisk({dos: TrsdosFormatDos.LDOS_5_3, model: 1, density: Density.DOUBLE, cylinders: 40, sides: 1}))
-            .to.be.a("string");
+        // A Model I data disk in double density, as LDOS's FORMAT makes it under FDUBL, is double density on
+        // every cylinder, cylinder 0 included.
+        const model1Double = format({dos: TrsdosFormatDos.LDOS_5_3, model: 1, density: Density.DOUBLE, cylinders: 40,
+            sides: 1});
+        expect(decode(model1Double).granulesPerLump).to.eql(3);
+        const geometry = model1Double.getGeometry();
+        expect(geometry.bootTrack?.modalDensity).to.eql(Density.DOUBLE);
+        expect(geometry.bootTrack?.mixedDensity).to.eql(false);
+        expect(geometry.homogeneous).to.eql(true);
     });
 
     it("puts the directory cylinder in the boot sectors we write", () => {

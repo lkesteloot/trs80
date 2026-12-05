@@ -44,7 +44,8 @@ function makeFormatOptionSpecs(forceDescription: string): DiskOptionSpec[] {
         {
             name: "--model",
             valueName: "1|3|4",
-            description: "the TRS-80 the disk is for, which only decides ldos-5.3's density: single for 1, else double",
+            description: "the TRS-80 the disk is for, which only decides ldos-5.3's default density (single for 1, " +
+                "else double) and its boot sectors",
         },
         {
             name: "--name",

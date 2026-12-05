@@ -105,6 +105,11 @@ interface BootSectorSource {
 const BOOT_SECTORS: BootSectorSource[] = [
     {key: "ldos-5.3-single", source: "formatted/m1-ldos-blank.dmk", nameAndVersion: "LDOS 5.3.1", sectors: [0, 1]},
     {key: "ldos-5.3-double", source: "formatted/m3-ldos-blank.dmk", nameAndVersion: "LDOS 5.3.1", sectors: [0, 1]},
+    // Ira formatted this one with the Model I LDOS 5.3.1 under FDUBL (trs80 issue #80).
+    {
+        key: "ldos-5.3-double-model1", source: "ira/LDOS 5.3.1 Model I DD data disk (FORMAT under FDUBL).dmk",
+        nameAndVersion: "LDOS 5.3.1", sectors: [0, 1], from: "collection",
+    },
     {key: "lsdos-6.3", source: "formatted/m4-lsdos-blank.dmk", nameAndVersion: "LS-DOS 6.3.1", sectors: [0, 1]},
     {key: "trsdos-6.2", source: "formatted/m4-trsdos-blank.dmk", nameAndVersion: "TRSDOS 6.2", sectors: [0, 1]},
     {key: "trsdos-1.3", source: "formatted/m3-trsdos-blank.dmk", nameAndVersion: "TRSDOS 1.3.2, 1.3I or 1.4", sectors: [1, 2]},

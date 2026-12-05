@@ -4614,6 +4614,16 @@ except the drive-select bits in the media block (see below).
   the only DOS-specific code on the disk and how most tools identify the formatter, which is why
   `formatTrsdosDataDisk()` takes them from the caller; it patches byte 2 and nothing else (the
   boot step rate, for one, stays as in the source disk).
+- **A Model I LDOS disk in double density** (Ira's, from LDOS 5.3.1's FORMAT under the FDUBL doubler
+  driver, December 2026) is double density on every cylinder, cylinder 0 included: 18 sectors, the same
+  layout as the Model III's. The single-density cylinder 0 (10 sectors) that some Model I
+  double-density LDOS disks have is SOLE's, which makes a system disk bootable by the Model I's ROM; a
+  data disk doesn't get one. Our Model III double-density disk with the same name, date and size matched
+  it in all 720 sectors but the two boot sectors, which are the Model I's: the single-density Model I
+  pair except byte 2 and the boot step rate (sector 0 byte 0xBC, the seek command, 0x1B rather than
+  0x18; sector 1 byte 0x10, the rate ORed into the drive's DCT, 0x03 rather than 0x00). Ira answered
+  FORMAT's step-rate question with Enter, so 0x1B and 0x03 are its default there; the single-density
+  blank's rate came from however trs80gp's disk was made.
 
 **TRSDOS 1.3** writes much less. The boot sector is cylinder 0 sector 1 (byte 0 0xFE, byte 1 the
 directory cylinder, 17) and sector 2 holds "Not a SYSTEM Disk", both with data address mark 0xF8;
@@ -4628,8 +4638,8 @@ for the AUTO command. The HIT in sector 2 is zeros except the sixteen system fil
 DIR/SYS entries.
 
 **Not measured**: two-sided or 80-cylinder TRSDOS 2.3 and 1.3 (neither DOS formats them), single
-density on the Model 4 (the hardware LS-DOS image is the only evidence), and a double-density LDOS
-disk for the Model I, whose cylinder 0 is single density. `formatTrsdosDataDisk()` refuses the last.
+density on the Model 4 (the hardware LS-DOS image is the only evidence), and two-sided or 80-cylinder
+double-density LDOS disks for the Model I (only the one-sided 40-cylinder one above).
 
 ## Hard disk images
 

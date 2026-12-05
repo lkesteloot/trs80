@@ -44,6 +44,7 @@ to `formatTrsdosDataDisk`, so that a disk we make has the same boot sectors as t
 |---|---|---|
 | `ldos-5.3-single` | LDOS 5.3 for the Model I (single density) | 0 and 1 (they differ) |
 | `ldos-5.3-double` | LDOS 5.3 for the Model III (double density) | 0 and 1 |
+| `ldos-5.3-double-model1` | LDOS 5.3 for the Model I (double density, under FDUBL; `--model 1`) | 0 and 1 (they differ) |
 | `lsdos-6.3` | LS-DOS 6.3 | 0 and 1 |
 | `trsdos-6.2` | TRSDOS 6.2 | 0 and 1 |
 | `trsdos-1.3` | TRSDOS 1.3 | 1 and 2 |
@@ -81,6 +82,6 @@ disks don't support here.
 
 `npx tsx tools/ExtractTemplates.ts [SOURCE_DIR [HARD_DISK_DIR [COLLECTION_DIR [CONFIG_DIR]]]]`, from `packages/trs80-tool`, reads the
 source images (the floppies from the first directory, the hard disk partitions from the second, the
-Montezuma Micro disks from the whole collection in the third, and the disks that CONFIG saved from the fourth),
+Montezuma Micro disks and Ira's Model I double-density LDOS disk from the whole collection in the third, and the disks that CONFIG saved from the fourth),
 checks that each decodes as the DOS it should, and rewrites everything here. It is only needed when a
 template is added or replaced.

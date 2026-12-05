@@ -17,8 +17,8 @@ import {NODE_TEMPLATES} from "./NodeTemplates.js";
 import {openDiskSession, sessionInputFiles} from "./DiskFiles.js";
 
 /** The disk engine's getDataDiskBootSectors() with the tool's embedded templates. */
-function getDataDiskBootSectors(dos: TrsdosFormatDos, density: Density) {
-    return getBootSectorsFrom(NODE_TEMPLATES, dos, density);
+function getDataDiskBootSectors(dos: TrsdosFormatDos, density: Density, model?: 1 | 3 | 4) {
+    return getBootSectorsFrom(NODE_TEMPLATES, dos, density, model);
 }
 
 /** The disk engine's loadSystemDiskTemplate() with the tool's embedded templates. */
@@ -56,6 +56,8 @@ interface BootSectorCase {
     dos: TrsdosFormatDos;
     /** The disk's density. */
     density: Density;
+    /** The model given with --model, if any. */
+    model?: 1 | 3 | 4;
     /** The sector numbers that the boot sectors are in, on cylinder 0 side 0. */
     sectors: number[];
     /** The offset in the first boot sector of the directory cylinder, which the formatter patches. */
@@ -67,9 +69,11 @@ const BOOT_SECTOR_CASES: BootSectorCase[] = [
         directoryCylinderOffset: 2},
     {words: ["trsdos-1.3"], dos: TrsdosFormatDos.TRSDOS_1_3, density: Density.DOUBLE, sectors: [1, 2],
         directoryCylinderOffset: 1},
-    {words: ["ldos-5.3", "--model", "1"], dos: TrsdosFormatDos.LDOS_5_3, density: Density.SINGLE,
+    {words: ["ldos-5.3", "--model", "1"], dos: TrsdosFormatDos.LDOS_5_3, density: Density.SINGLE, model: 1,
         sectors: [0, 1], directoryCylinderOffset: 2},
-    {words: ["ldos-5.3", "--model", "3"], dos: TrsdosFormatDos.LDOS_5_3, density: Density.DOUBLE,
+    {words: ["ldos-5.3", "--model", "1", "--density", "double"], dos: TrsdosFormatDos.LDOS_5_3,
+        density: Density.DOUBLE, model: 1, sectors: [0, 1], directoryCylinderOffset: 2},
+    {words: ["ldos-5.3", "--model", "3"], dos: TrsdosFormatDos.LDOS_5_3, density: Density.DOUBLE, model: 3,
         sectors: [0, 1], directoryCylinderOffset: 2},
     {words: ["trsdos-6.2"], dos: TrsdosFormatDos.TRSDOS_6_2, density: Density.DOUBLE, sectors: [0, 1],
         directoryCylinderOffset: 2},
@@ -383,7 +387,7 @@ describe("disk create and format", () => {
             await runDisk("create", ...bootCase.words);
             const floppy = openDiskSession(imagePathname).floppy;
 
-            const bundled = getDataDiskBootSectors(bootCase.dos, bootCase.density);
+            const bundled = getDataDiskBootSectors(bootCase.dos, bootCase.density, bootCase.model);
             expect(bundled).to.not.eql(undefined);
             expect(bundled?.length).to.eql(bootCase.sectors.length);
             bootCase.sectors.forEach((sectorNumber, i) => {
@@ -401,6 +405,10 @@ describe("disk create and format", () => {
     it("has boot sectors for the combinations we measured and none for the others", () => {
         expect(getDataDiskBootSectors(TrsdosFormatDos.LDOS_5_3, Density.SINGLE)).to.not.eql(undefined);
         expect(getDataDiskBootSectors(TrsdosFormatDos.LDOS_5_3, Density.DOUBLE)).to.not.eql(undefined);
+        // The Model I's double-density sectors are its own boot code, not the Model III's.
+        const model1 = getDataDiskBootSectors(TrsdosFormatDos.LDOS_5_3, Density.DOUBLE, 1);
+        expect(model1).to.not.eql(undefined);
+        expect(model1).to.not.eql(getDataDiskBootSectors(TrsdosFormatDos.LDOS_5_3, Density.DOUBLE, 3));
         expect(getDataDiskBootSectors(TrsdosFormatDos.LSDOS_6_3, Density.SINGLE)).to.eql(undefined);
         expect(getDataDiskBootSectors(TrsdosFormatDos.TRSDOS_6_2, Density.SINGLE)).to.eql(undefined);
     });

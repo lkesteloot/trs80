@@ -75,7 +75,8 @@ function effectiveDensity(formatOptions: TrsdosFormatOptions): Density {
  * @throws DiskError with the reason, if the DOS can't make a disk like that.
  */
 function makeBlankDisk(session: DiskSession, formatOptions: TrsdosFormatOptions): FloppyDisk {
-    const bootSectors = getDataDiskBootSectors(session.templates, formatOptions.dos, effectiveDensity(formatOptions));
+    const bootSectors = getDataDiskBootSectors(session.templates, formatOptions.dos, effectiveDensity(formatOptions),
+        formatOptions.model);
     const floppy = formatTrsdosDataDisk({... formatOptions, bootSectors});
     if (typeof floppy === "string") {
         throw new DiskError(floppy);

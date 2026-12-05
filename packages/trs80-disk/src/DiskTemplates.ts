@@ -221,17 +221,22 @@ export function getMontezumaNoSystemBootSector(source: DiskTemplateSource, secto
 }
 
 /**
- * The key in the boot-sector table for a DOS and density, or undefined if we don't have the DOS's own
- * boot sectors for that combination (the DOS's FORMAT was only measured at one density for some).
+ * The key in the boot-sector table for a DOS, density and model, or undefined if we don't have the DOS's own
+ * boot sectors for that combination (the DOS's FORMAT was only measured at one density for some). Only LDOS's
+ * depend on the model: its Model I double-density sectors are the Model I's code, with the step rate that
+ * FORMAT offered by default under FDUBL.
  */
-function bootSectorKey(dos: TrsdosFormatDos, density: Density): string | undefined {
+function bootSectorKey(dos: TrsdosFormatDos, density: Density, model: 1 | 3 | 4 | undefined): string | undefined {
     switch (dos) {
         case TrsdosFormatDos.TRSDOS_2_3:
             return density === Density.SINGLE ? "trsdos-2.3" : undefined;
         case TrsdosFormatDos.TRSDOS_1_3:
             return density === Density.DOUBLE ? "trsdos-1.3" : undefined;
         case TrsdosFormatDos.LDOS_5_3:
-            return density === Density.SINGLE ? "ldos-5.3-single" : "ldos-5.3-double";
+            if (density === Density.SINGLE) {
+                return "ldos-5.3-single";
+            }
+            return model === 1 ? "ldos-5.3-double-model1" : "ldos-5.3-double";
         case TrsdosFormatDos.TRSDOS_6_2:
             return density === Density.DOUBLE ? "trsdos-6.2" : undefined;
         case TrsdosFormatDos.LSDOS_6_3:
@@ -247,13 +252,14 @@ function bootSectorKey(dos: TrsdosFormatDos, density: Density): string | undefin
  * @param source where the templates come from.
  * @param dos the DOS.
  * @param density the disk's density.
+ * @param model the TRS-80 the disk is for, if the user said: LDOS's double-density sectors differ on the Model I.
  * @return the sectors in the order that {@link TrsdosFormatOptions.bootSectors} takes them, or undefined
  * if we have none for that DOS and density, in which case the caller should leave that option out.
  */
-export function getDataDiskBootSectors(source: DiskTemplateSource, dos: TrsdosFormatDos,
-                                       density: Density): Uint8Array[] | undefined {
+export function getDataDiskBootSectors(source: DiskTemplateSource, dos: TrsdosFormatDos, density: Density,
+                                       model: 1 | 3 | 4 | undefined): Uint8Array[] | undefined {
 
-    const key = bootSectorKey(dos, density);
+    const key = bootSectorKey(dos, density, model);
     return key === undefined ? undefined : decodeBootSectors(source, key);
 }
 
