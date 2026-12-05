@@ -67,7 +67,8 @@ const SUPER_UTILITY_BOOT_SECTORS: readonly SuperUtilityBootSector[] = [
 ];
 
 // Names (in upper case) of the files that hold the boot track, in the DOSes that have one.
-const BOOT_FILENAMES = new Set(["BOOT/SYS", "DOS/SYS", "RESIDENT/SYS"]);
+// MultiDOS 1.x calls it DOS/SYS, and 1.7 to 6.20 SYSRES/SYS (some 1.7 disks RESIDENT/SYS, as MultiDOS II does).
+const BOOT_FILENAMES = new Set(["BOOT/SYS", "DOS/SYS", "RESIDENT/SYS", "SYSRES/SYS"]);
 
 /**
  * A banner in a system disk's system files, and which of their texts to search for it.
@@ -4510,7 +4511,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         // other density belong to the other machine (on a dual-boot disk, the Model III's boot and
         // unwritten fill; see FLOPPY_FORMATS.md). The file has the boot sector and the sectors in the
         // DOS's own density, and the rest of its granules don't exist. MultiDOS calls its boot file
-        // DOS/SYS, and MultiDOS II calls it Resident/sys. If the disk has no boot track at all,
+        // DOS/SYS and later SYSRES/SYS (on the Model I's double-density disks it claims all of cylinder 0
+        // as 18 sectors), and MultiDOS II calls it Resident/sys. If the disk has no boot track at all,
         // those sectors are missing from the image, so we don't filter them.
         const filename = firstDirEntry.getFilename("/").toUpperCase();
         const bootTrack = this.geometry.bootTrack;

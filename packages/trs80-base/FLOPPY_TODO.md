@@ -308,8 +308,6 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         That would also let `attrib` set passwords and dates. **Decided** (November 2026): until then it refuses
         them, since an entry a later release wrote keeps its date and password in each other's bytes, and
         overwriting them would corrupt it.
-      - The Model I double-density disks of 2.10, 5.00 and 5.10 stay read-only: their SYSRES/SYS reads as missing
-        8 sectors, as on the 1.7D disks.
       - Disks with a volume on each side (`SI=2`): none is in the collection, so the second volume isn't read
         either. The writer refuses a two-sided image that allocates one side, or whose side-1 IDs say side 0.
       - GATs whose 0xCC and 0xCD describe more cylinders than the image (two 1.71 disks of 35 cylinders whose GAT

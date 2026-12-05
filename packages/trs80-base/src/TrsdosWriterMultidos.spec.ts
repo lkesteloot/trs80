@@ -120,6 +120,8 @@ interface DdFile {
 interface DdLayout {
     /** Whether it's "P" density (a single-density cylinder 0, then lumps of 10 sectors), or else cylinder lumps. */
     pDensity: boolean;
+    /** Whether cylinder 0 is a single-density boot track of 10 sectors, as on the Model I's double-density disks. */
+    sdBootTrack?: boolean;
     /** The image's sides, 1 or 2. Only the cylinder-lump disks have two. */
     sides: number;
     /** The sides that the file system allocates. */
@@ -202,6 +204,8 @@ interface DdOptions {
     usedGranules?: [number, number][];
     /** A change to the GAT and the HIT before they're written. */
     patch?: Patch;
+    /** More files. */
+    extraFiles?: DdFile[];
     /**
      * A 41st cylinder past the 40 that the GAT describes, as an imager might add: formatted like the disk with
      * filler, formatted like the disk with data in its first sector, unformatted, or a re-read of cylinder 39.
@@ -280,7 +284,7 @@ function makeDdFixture(layout: DdLayout, options: DdOptions = {}) {
         disk = makeDmkImage(makeDdTracks(layout, cylinders, options), imageCylinders, layout.sides);
     } else {
         disk = makeBlankFloppy(LDOS_DD_TRACK_LAYOUT, cylinders, layout.sides,
-            {cylinder0Layout: layout.pDensity ? LDOS_SD_TRACK_LAYOUT : undefined});
+            {cylinder0Layout: layout.pDensity || layout.sdBootTrack === true ? LDOS_SD_TRACK_LAYOUT : undefined});
     }
     if (disk === undefined) {
         throw new Error("Can't make the test disk");
@@ -296,6 +300,7 @@ function makeDdFixture(layout: DdLayout, options: DdOptions = {}) {
             passwords: [0x12, 0x34, 0x56, 0x78]},
         {rawName: "HELLO   BAS", dec: 0x42, flags: 0x10, size: 2000, fill: 0x48,
             extent: {lump: helloLump, granule: helloGranule, granuleCount: 2}},
+        ...options.extraFiles ?? [],
     ];
 
     const gat = new Uint8Array(256).fill(0xFF);
@@ -1269,5 +1274,44 @@ describe("TrsdosWriter under the rules of MultiDOS 4.01 and later", () => {
         expect(multidos4DateWords(undefined)).to.eql({bytes16And17: 0, bytes18And19: 0});
         // 0x5B77 is 11/23/2025, as on a file that trs80-tool added and MultiDOS 4.01's DIR shows as 11/23/25.
         expect(multidos4DateWords(new Date(2025, 10, 23))).to.eql({bytes16And17: 0x775B, bytes18And19: 0});
+    });
+});
+
+describe("MultiDOS's resident on a Model I double-density disk", () => {
+    /**
+     * A Model I double-density disk: a single-density boot track of 10 sectors, then 18-sector cylinders of three
+     * 6-sector granules, with the resident file in DEC 0xEF claiming all three granules of cylinder 0 and two of
+     * cylinder 1 for 26 sectors, as on MultiDOS 2.10's and 5.10's Model I disks.
+     *
+     * @param residentName the resident's raw name.
+     */
+    function makeModel1DdFixture(residentName: string) {
+        const layout: DdLayout = {
+            pDensity: false, sdBootTrack: true, sides: 1, allocSides: 1, sectorsPerGranule: 6, granulesPerLump: 3,
+            dirLump: 17, dirGranules: 3, lumpCount: 40,
+        };
+        return makeDdFixture(layout, {
+            usedGranules: [[0, 1], [0, 2], [1, 0], [1, 1]],
+            extraFiles: [{rawName: residentName, dec: 0xEF, flags: 0x5F, size: 26*256, fill: undefined,
+                extent: {lump: 0, granule: 0, granuleCount: 5}}],
+        });
+    }
+
+    it("reads SYSRES/SYS without the sectors that the single-density boot track doesn't have", () => {
+        const {trsdos} = makeModel1DdFixture("SYSRES  SYS");
+        const sysres = getFile(trsdos, "SYSRES/SYS");
+        const positions = trsdos.getFileSectorPositions(sysres);
+        // Sectors 0-9 of the boot track and the first 8 of cylinder 1, not sectors 10-17 of cylinder 0.
+        expect(positions.filter(position => position.cylinderNumber === 0).map(position => position.sectorNumber))
+            .to.eql([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        expect(positions.filter(position => position.cylinderNumber === 1)).to.have.length(8);
+        expect(trsdos.readFileWithDamage(sysres).damage.isDamaged()).to.be.false;
+        expect(problems(trsdos)).to.eql([]);
+    });
+
+    it("still counts the missing sectors of a file that isn't the resident", () => {
+        const {trsdos} = makeModel1DdFixture("OTHER   SYS");
+        const damage = trsdos.readFileWithDamage(getFile(trsdos, "OTHER/SYS")).damage;
+        expect(damage.missingSectors).to.have.length(8);
     });
 });

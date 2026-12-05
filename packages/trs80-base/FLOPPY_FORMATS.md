@@ -2029,11 +2029,18 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
   cylinder 40 is 18 sectors of `6D B6`, the filler of 1.7's free sectors on every Model III 1.7 disk, so it's
   written. MultiDOS 1.7's own DIR shows that written copy as `39 log 39 phy cyls` (the last cylinder, so 40
   cylinders), with the free granules we count. The two `MultiDOS v1.7D [M1][DD]` disks' cylinder 40 has its own IDs
-  but holds an earlier format's data (an adventure game's room text), so they're refused, as they are for
-  damage anyway (SYSRES/SYS is missing 8 sectors). Still refused, 7 of the 1.x and 2.00 disks: two 1.71 disks whose
+  but holds an earlier format's data (an adventure game's room text), so they're refused. (Their SYSRES/SYS used
+  to read as missing 8 sectors, which aren't damage: see "The resident on a Model I double-density disk" below.)
+  Still refused, 7 of the 1.x and 2.00 disks: two 1.71 disks whose
   GAT says 40 cylinders on a 35-cylinder image, a 1.3P disk whose GAT says 70 lumps on 35 cylinders, two 1.5K disks
   with `DD DD`, a 1.3a disk with `28 45`, and a 1.6 disk (`Boss`) whose `12 12` reads as 18 cylinders on a
   40-cylinder image, with nothing in the GAT past cylinder 17, but a tail too long to call empty.
+- **The resident on a Model I double-density disk.** The boot track is single density, 10 sectors, but the resident
+  file (SYSRES/SYS, or RESIDENT/SYS on some 1.7 disks) claims all three 6-sector granules of cylinder 0 and two of
+  cylinder 1 (26 sectors on 2.10 and 5.x, 30 on 1.7D and 2.00), as if cylinder 0 had 18 sectors. Sectors 10-17 of
+  cylinder 0 were never formatted, so they're left out of the file as they are of BOOT/SYS on other DOSes, and the
+  file isn't counted as damaged. The DOS doesn't load its resident through this entry: 1.7D, 2.00 and 2.10 for the
+  Model I boot from these disks in trs80-tool's emulator, and their DIR and FREE agree with ours (December 2026).
 - **Lockout table.** 0x60-0xBF is LDOS's lockout table, by granule (FORMAT locks out flawed granules), except on
   "P" density disks and hard disks, which have none (FORMAT leaves 0xFF). The granule map already ignores it where
   lumps aren't cylinders, which covers "P" density.
@@ -2103,8 +2110,9 @@ emulator, and confirmed by Hester's source for MultiDOS 5.10 and Esoteric 3.20 (
   disk and on a data disk that the DOS's own FORMAT made: DIR lists the files with the right sizes, dates and
   attributes and the free granules that `free` gives; COPY reads every file back byte for byte; RUN and LIST of the
   tokenized program work; KILL and SAVE under the DOS leave a disk that `check` passes.
-- **Still read-only:** the Model I double-density disks of 2.10, 5.00 and 5.10 (7 of the 54), whose SYSRES/SYS reads
-  as missing 8 sectors, as on the 1.7D disks above.
+- **Model I double-density disks** of 2.10, 5.00 and 5.10 (7 of the 54) are written too: their SYSRES/SYS claims
+  sectors that the single-density boot track doesn't have, which aren't damage (see "The resident on a Model I
+  double-density disk" above, #73).
 
 ### MultiDOS system disks without a banner
 
