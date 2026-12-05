@@ -4124,6 +4124,22 @@ entries after a terminator, none out of order, and every file's doubling matches
 its flags (checked by recomputing IDAM CRCs at both strides). Sector size codes
 are 128, 256, 512, 1024.
 
+**DMK files can hold a cylinder that the header doesn't count.** gw2dmk can
+read one cylinder past the last and store it without counting it: the file is
+one or two tracks longer than the header says. Ira counts nine such images in
+his archive; for four of them the DOS proves the disk ends before that cylinder.
+Emulators go by the header, so they don't see it. The reader loads such a
+cylinder only when the file holds every track that the header counts, and then
+takes each side whose whole track is in the file and is clearly real data:
+sectors, every ID good and naming that cylinder, and every data CRC good. The
+first side that fails ends it, so a re-read of the last cylinder (whose IDs name
+that one) or noise is left out. Those tracks are never written, since emulators
+wouldn't see the change (`sectorWriteProblem()`), so free granules there count
+as missing; `trim` can keep the cylinder, and then counts it in the header.
+Two disks of ours gained a cylinder this way (December 2026, #49): SmartNet's
+84-11 Drive 1 got back cylinder 42 side 0 of its NEWDOS/80 files, and a Small C
+disk (2 of 4) got a blank formatted cylinder 35.
+
 **Track lengths can exceed the spec's 0x2940.** Eric Smith's dmklib (and its
 `rfloppy` imager) stores an 8" double-density track as 0x2900 bytes plus the
 header, so 0x2980, and sizes other tracks as `rate × 7500 / rpm` plus the header,

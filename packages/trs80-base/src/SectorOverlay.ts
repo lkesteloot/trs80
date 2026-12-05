@@ -66,6 +66,13 @@ export class SectorOverlay implements DiskVolume {
     }
 
     /**
+     * Why the sector can't be written, which is up to the base.
+     */
+    public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
+        return this.base.sectorWriteProblem?.(sectorPosition);
+    }
+
+    /**
      * The boot track as Latin-1 text, like FloppyDisk's, but reading through the overlay so that
      * uncommitted changes show. It isn't cached.
      */
@@ -164,7 +171,8 @@ export class SectorOverlay implements DiskVolume {
 
 /**
  * The sector that a write of this many bytes would replace, or why the write would be refused: the sector
- * isn't on the disk (no ID, or no data field), or it's another size. This is the test that
+ * isn't on the disk (no ID, or no data field), it's another size, or the volume can't write it
+ * ({@link DiskVolume.sectorWriteProblem}). This is the test that
  * {@link SectorOverlay.writeSector} makes, apart from write protection, which is the disk's and not the
  * sector's; the allocator and the check use it to tell which free granules can really be written.
  *
@@ -183,7 +191,7 @@ export function findWritableSector(volume: DiskVolume, sectorPosition: SectorPos
     if (length !== existing.data.length) {
         return `the data is ${length} bytes but the sector holds ${existing.data.length}`;
     }
-    return existing;
+    return volume.sectorWriteProblem?.(sectorPosition) ?? existing;
 }
 
 /**

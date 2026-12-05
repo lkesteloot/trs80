@@ -448,11 +448,18 @@ class DmkTrack {
      * Sectors in this track.
      */
     public readonly sectors: DmkSector[] = [];
+    /**
+     * Whether the header's track count includes this track. One it doesn't is in the file after the
+     * counted ones, where some imagers leave the cylinder past the last; see {@link readUncountedTracks}.
+     * Emulators don't read it, so it's never written.
+     */
+    public readonly countedByHeader: boolean;
 
-    constructor(floppyDisk: DmkFloppyDisk, trackPosition: TrackPosition, offset: number) {
+    constructor(floppyDisk: DmkFloppyDisk, trackPosition: TrackPosition, offset: number, countedByHeader: boolean) {
         this.floppyDisk = floppyDisk;
         this.trackPosition = trackPosition;
         this.offset = offset;
+        this.countedByHeader = countedByHeader;
     }
 }
 
@@ -635,11 +642,26 @@ export class DmkFloppyDisk extends FloppyDisk {
     }
 
     /**
+     * Why a sector that reads can't be written: it's on a track that the header doesn't count, which
+     * emulators don't read, so a file written there would be lost to them. Undefined for every other
+     * sector.
+     */
+    public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
+        const sector = this.sectorMap.get(sectorPosition.key());
+        if (sector === undefined || sector.track.countedByHeader) {
+            return undefined;
+        }
+        return `it's on cylinder ${sector.track.trackPosition.cylinderNumber}, past the ${this.trackCount} ` +
+            "that the DMK header counts, which emulators don't read";
+    }
+
+    /**
      * Write the data field of the sector at a physical position: its data address mark, data,
      * and a new CRC. The sector's ID field and size don't change.
      *
      * @throws if the disk is write-protected, has no such sector, the sector has no data field (an ID
-     * with no data after it, which we have no room to add one to), or the data is the wrong size.
+     * with no data after it, which we have no room to add one to), the sector is on a track that the
+     * header doesn't count ({@link sectorWriteProblem}), or the data is the wrong size.
      */
     public writeSector(sectorPosition: SectorPosition, data: SectorData): void {
         TRS80_FLOPPY_LOGGER.trace(`DMK: Writing sector ${sectorPosition.key()}`);
@@ -653,6 +675,10 @@ export class DmkFloppyDisk extends FloppyDisk {
         }
         if (sector.dataIndex === undefined) {
             throw new Error(`DMK sector ${sectorPosition.key()} has no data field to write`);
+        }
+        const writeProblem = this.sectorWriteProblem(sectorPosition);
+        if (writeProblem !== undefined) {
+            throw new Error(`can't write DMK sector ${sectorPosition.key()}: ${writeProblem}`);
         }
         const length = sector.getSectorSize();
         if (data.data.length !== length) {
@@ -718,16 +744,18 @@ export class DmkFloppyDisk extends FloppyDisk {
      * Format a track by replacing its bytes and its table of ID address marks, the way the
      * format was designed to be written. Works for any layout that fits in the track.
      *
-     * @return whether successful, which it isn't if the disk lacks the track or is write-protected.
+     * @return whether successful, which it isn't if the disk lacks the track, the header doesn't count it, or
+     * the disk is write-protected.
      */
     public formatTrack(formattedTrack: FormattedTrack): boolean {
         if (this.isWriteProtected()) {
             return false;
         }
 
-        // The file has a fixed set of tracks; we can't add any.
+        // The file has a fixed set of tracks; we can't add any, and we don't write the ones that the
+        // header doesn't count.
         const track = this.tracks.find(track => track.trackPosition.equals(formattedTrack.trackPosition));
-        if (track === undefined) {
+        if (track === undefined || !track.countedByHeader) {
             return false;
         }
 
@@ -765,6 +793,181 @@ export class DmkFloppyDisk extends FloppyDisk {
     public isWriteProtected(): boolean {
         // Our file's state or the mounted state.
         return this.writeProtected || this.mountedWriteProtected;
+    }
+}
+
+/**
+ * Read a track's table of pointers to its ID address marks, and make its sectors.
+ *
+ * @param floppyDisk the disk, whose binary holds the track.
+ * @param trackPosition where the track is on the disk.
+ * @param trackOffset where the track (its table of pointers) starts in the binary.
+ * @param countedByHeader whether the header's track count includes this track.
+ * @param alwaysUseStride1 whether the image's header says not to double single-density bytes.
+ */
+function readDmkTrack(floppyDisk: DmkFloppyDisk, trackPosition: TrackPosition, trackOffset: number,
+                      countedByHeader: boolean, alwaysUseStride1: boolean): DmkTrack {
+
+    const binary = floppyDisk.binary;
+    const trackLength = floppyDisk.trackLength;
+    const track = new DmkTrack(floppyDisk, trackPosition, trackOffset, countedByHeader);
+
+    // Read the track header. The term "IDAM" in the comment below refers to the "ID access mark",
+    // where "ID" is referring to the sector ID, the few bytes just before the sector data.
+
+    // [DMK] Each side of each track has a 128 (80H) byte header which contains an offset pointer
+    // to each IDAM in the track. This allows a maximum of 64 sector IDAMs/track. This is more than
+    // twice what an 8 inch disk would require and 3.5 times that of a normal TRS-80 5 inch DD disk.
+    // This should more than enough for any protected disk also.
+    //
+    // [DMK] These IDAM pointers MUST adhere to the following rules:
+    //
+    // * Each pointer is a 2 byte offset to the FEh byte of the IDAM. In double byte single density
+    //   the pointer is to the first FEh.
+    // * The offset includes the 128 byte header. For example, an IDAM 10h bytes into the track would
+    //   have a pointer of 90h, 10h+80h=90h.
+    // * The IDAM offsets MUST be in ascending order with no unused or bad pointers.
+    // * If all the entries are not used the header is terminated with a 0000h entry. Unused entries
+    //   must also be zero filled.
+    // * Any IDAMs overwritten during a sector write command should have their entry removed from the
+    //   header and all other pointer entries shifted to fill in.
+    // * The IDAM pointers are created during the track write command (format). A completed track write
+    //   MUST remove all previous IDAM pointers. A partial track write (aborted with the forced interrupt
+    //   command) MUST have its previous pointers that were not overwritten added to the new IDAM pointers.
+    // * The pointer bytes are stored in reverse order (LSB/MSB).
+    //
+    // [DMK] Each IDAM pointer has two flags. Bit 15 is set if the sector is double density. Bit 14 is
+    // currently undefined. These bits must be masked to get the actual sector offset. For example,
+    // an offset to an IDAM at byte 90h would be 0090h if single density and 8090h if double density.
+
+    for (let sectorIndex = 0; sectorIndex < TRACK_HEADER_SIZE/2; sectorIndex++) {
+        const sectorInfo = getSectorInfo(binary, trackOffset, sectorIndex);
+        if (sectorInfo !== undefined) {
+            // Skip a pointer whose ID field (the mark and six more bytes) runs past the end of
+            // the track. Its bytes would come from the next track's header, and can decode as
+            // a real sector's ID and then hide that sector.
+            const byteStride = sectorInfo.density === Density.DOUBLE || alwaysUseStride1 ? 1 : 2;
+            const idFieldFits = sectorInfo.offset + 7*byteStride <= trackLength;
+            if (idFieldFits) {
+                track.sectors.push(new DmkSector(track, sectorInfo.density, alwaysUseStride1, sectorInfo.offset));
+            }
+        }
+    }
+    return track;
+}
+
+/**
+ * Read the tracks of the cylinder after the last one that the header counts, where some imagers
+ * store a cylinder that they read but didn't count (see "DMK files can hold a cylinder that the
+ * header doesn't count" in FLOPPY_FORMATS.md). Each side
+ * is taken only if the file holds all of its bytes and it's clearly real data: it has sectors,
+ * and every one has a good ID naming that cylinder and a data field with a good CRC. Anything
+ * less could be a re-read of the last cylinder or noise, so the first side that fails ends the
+ * search. The tracks taken are added to the disk, marked as not counted by the header.
+ *
+ * @param floppyDisk the disk, with every track that the header counts already read.
+ * @param sideCount the sides per cylinder, by the header.
+ * @param alwaysUseStride1 whether the image's header says not to double single-density bytes.
+ * @param annotations the list to add the tracks' annotations to.
+ */
+function readUncountedTracks(floppyDisk: DmkFloppyDisk, sideCount: number, alwaysUseStride1: boolean,
+                             annotations: ProgramAnnotation[]): void {
+
+    const cylinder = floppyDisk.trackCount;
+    if (cylinder >= DMK_MAX_CYLINDERS) {
+        return;
+    }
+    const trackLength = floppyDisk.trackLength;
+    for (let side = 0; side < sideCount; side++) {
+        const trackOffset = FILE_HEADER_SIZE + (cylinder*sideCount + side)*trackLength;
+        const wholeTrackInFile = trackOffset + trackLength <= floppyDisk.binary.length;
+        if (!wholeTrackInFile) {
+            return;
+        }
+        const track = readDmkTrack(floppyDisk, new TrackPosition(cylinder, side), trackOffset, false,
+            alwaysUseStride1);
+        const isRealData = track.sectors.length > 0 && track.sectors.every(sector =>
+            sector.getCylinderNumber() === cylinder && sector.hasValidIdCrc() &&
+            sector.dataIndex !== undefined && sector.getDataCrc() === sector.computeDataCrc());
+        if (!isRealData) {
+            return;
+        }
+        annotateDmkTrack(track, annotations);
+        floppyDisk.tracks.push(track);
+    }
+}
+
+/**
+ * Add a track's annotations: its table of pointers, and each sector's ID and data fields.
+ *
+ * @param track the track, with its sectors.
+ * @param annotations the list to add them to.
+ */
+function annotateDmkTrack(track: DmkTrack, annotations: ProgramAnnotation[]): void {
+    const trackOffset = track.offset;
+    annotations.push(new ProgramAnnotation(`Track ${track.trackPosition.cylinderNumber} header`,
+        trackOffset, trackOffset + TRACK_HEADER_SIZE));
+
+    for (const sector of track.sectors) {
+        let i = trackOffset + sector.offset;
+        const byteStride = sector.getByteStride();
+
+        annotations.push(new ProgramAnnotation("Sector ID access mark (" +
+            (sector.density === Density.DOUBLE ? "double" : "single") + " density)",
+            i, i + byteStride));
+        i += byteStride;
+
+        annotations.push(new ProgramAnnotation("Cylinder " + sector.getCylinderNumber(),
+            i, i + byteStride));
+        i += byteStride;
+
+        annotations.push(new ProgramAnnotation("Side " + sector.getSide(),
+            i, i + byteStride));
+        i += byteStride;
+
+        annotations.push(new ProgramAnnotation("Sector " + sector.getSectorNumber(),
+            i, i + byteStride));
+        i += byteStride;
+
+        const sectorLength = sector.getSectorSize();
+        annotations.push(new ProgramAnnotation("Length " + sectorLength, i, i + byteStride));
+        i += byteStride;
+
+        const actualIdamCrc = sector.getIdamCrc();
+        const expectedIdamCrc = sector.computeIdamCrc();
+        let idamCrcLabel = "IDAM CRC";
+        if (actualIdamCrc === expectedIdamCrc) {
+            idamCrcLabel += " (valid)";
+        } else {
+            idamCrcLabel += ` (got 0x${toHexWord(actualIdamCrc)}, expected 0x${toHexWord(expectedIdamCrc)})`;
+        }
+        annotations.push(new ProgramAnnotation(idamCrcLabel, i, i + 2*byteStride));
+        i += 2*byteStride;
+
+        if (sector.dataIndex !== undefined) {
+            // Skip the padding between the ID and the data.
+            i = trackOffset + sector.offset + (sector.dataIndex - 1) * byteStride;
+
+            annotations.push(new ProgramAnnotation("Data access mark" + (sector.isDeleted() ? " (deleted)" : ""),
+                i, i + byteStride));
+            i += byteStride;
+
+            annotations.push(new ProgramAnnotation("Sector data", i, i + sectorLength * byteStride));
+            i += sectorLength * byteStride;
+
+            const actualDataCrc = sector.getDataCrc();
+            const expectedDataCrc = sector.computeDataCrc();
+            if (actualDataCrc !== undefined && expectedDataCrc !== undefined) {
+                let dataCrcLabel = "Data CRC";
+                if (actualDataCrc === expectedDataCrc) {
+                    dataCrcLabel += " (valid)";
+                } else {
+                    dataCrcLabel += ` (got 0x${toHexWord(actualDataCrc)}, expected 0x${toHexWord(expectedDataCrc)})`;
+                }
+                annotations.push(new ProgramAnnotation(dataCrcLabel, i, i + 2 * byteStride));
+                i += 2 * byteStride;
+            }
+        }
     }
 }
 
@@ -928,119 +1131,15 @@ export function decodeDmkFloppyDisk(binary: Uint8Array, options: FloppyDecodeOpt
             if (floppyDisk.tracks.length === presentTrackCount) {
                 break;
             }
-            const trackOffset = binaryOffset;
-            const trackPosition = new TrackPosition(cylinder, side);
-            const track = new DmkTrack(floppyDisk, trackPosition, trackOffset);
-
-            // Read the track header. The term "IDAM" in the comment below refers to the "ID access mark",
-            // where "ID" is referring to the sector ID, the few bytes just before the sector data.
-
-            // [DMK] Each side of each track has a 128 (80H) byte header which contains an offset pointer
-            // to each IDAM in the track. This allows a maximum of 64 sector IDAMs/track. This is more than
-            // twice what an 8 inch disk would require and 3.5 times that of a normal TRS-80 5 inch DD disk.
-            // This should more than enough for any protected disk also.
-            //
-            // [DMK] These IDAM pointers MUST adhere to the following rules:
-            //
-            // * Each pointer is a 2 byte offset to the FEh byte of the IDAM. In double byte single density
-            //   the pointer is to the first FEh.
-            // * The offset includes the 128 byte header. For example, an IDAM 10h bytes into the track would
-            //   have a pointer of 90h, 10h+80h=90h.
-            // * The IDAM offsets MUST be in ascending order with no unused or bad pointers.
-            // * If all the entries are not used the header is terminated with a 0000h entry. Unused entries
-            //   must also be zero filled.
-            // * Any IDAMs overwritten during a sector write command should have their entry removed from the
-            //   header and all other pointer entries shifted to fill in.
-            // * The IDAM pointers are created during the track write command (format). A completed track write
-            //   MUST remove all previous IDAM pointers. A partial track write (aborted with the forced interrupt
-            //   command) MUST have its previous pointers that were not overwritten added to the new IDAM pointers.
-            // * The pointer bytes are stored in reverse order (LSB/MSB).
-            //
-            // [DMK] Each IDAM pointer has two flags. Bit 15 is set if the sector is double density. Bit 14 is
-            // currently undefined. These bits must be masked to get the actual sector offset. For example,
-            // an offset to an IDAM at byte 90h would be 0090h if single density and 8090h if double density.
-
-            for (let sectorIndex = 0; sectorIndex < TRACK_HEADER_SIZE/2; sectorIndex++) {
-                const sectorInfo = getSectorInfo(binary, trackOffset, sectorIndex);
-                if (sectorInfo !== undefined) {
-                    // Skip a pointer whose ID field (the mark and six more bytes) runs past the end of
-                    // the track. Its bytes would come from the next track's header, and can decode as
-                    // a real sector's ID and then hide that sector.
-                    const byteStride = sectorInfo.density === Density.DOUBLE || alwaysUseStride1 ? 1 : 2;
-                    const idFieldFits = sectorInfo.offset + 7*byteStride <= trackLength;
-                    if (idFieldFits) {
-                        track.sectors.push(new DmkSector(track, sectorInfo.density, alwaysUseStride1, sectorInfo.offset));
-                    }
-                }
-            }
-            annotations.push(new ProgramAnnotation(`Track ${cylinder} header`,
-                binaryOffset, binaryOffset + TRACK_HEADER_SIZE));
-
-            for (const sector of track.sectors) {
-                let i = trackOffset + sector.offset;
-                const byteStride = sector.getByteStride();
-
-                annotations.push(new ProgramAnnotation("Sector ID access mark (" +
-                    (sector.density === Density.DOUBLE ? "double" : "single") + " density)",
-                    i, i + byteStride));
-                i += byteStride;
-
-                annotations.push(new ProgramAnnotation("Cylinder " + sector.getCylinderNumber(),
-                    i, i + byteStride));
-                i += byteStride;
-
-                annotations.push(new ProgramAnnotation("Side " + sector.getSide(),
-                    i, i + byteStride));
-                i += byteStride;
-
-                annotations.push(new ProgramAnnotation("Sector " + sector.getSectorNumber(),
-                    i, i + byteStride));
-                i += byteStride;
-
-                const sectorLength = sector.getSectorSize();
-                annotations.push(new ProgramAnnotation("Length " + sectorLength, i, i + byteStride));
-                i += byteStride;
-
-                const actualIdamCrc = sector.getIdamCrc();
-                const expectedIdamCrc = sector.computeIdamCrc();
-                let idamCrcLabel = "IDAM CRC";
-                if (actualIdamCrc === expectedIdamCrc) {
-                    idamCrcLabel += " (valid)";
-                } else {
-                    idamCrcLabel += ` (got 0x${toHexWord(actualIdamCrc)}, expected 0x${toHexWord(expectedIdamCrc)})`;
-                }
-                annotations.push(new ProgramAnnotation(idamCrcLabel, i, i + 2*byteStride));
-                i += 2*byteStride;
-
-                if (sector.dataIndex !== undefined) {
-                    // Skip the padding between the ID and the data.
-                    i = trackOffset + sector.offset + (sector.dataIndex - 1) * byteStride;
-
-                    annotations.push(new ProgramAnnotation("Data access mark" + (sector.isDeleted() ? " (deleted)" : ""),
-                        i, i + byteStride));
-                    i += byteStride;
-
-                    annotations.push(new ProgramAnnotation("Sector data", i, i + sectorLength * byteStride));
-                    i += sectorLength * byteStride;
-
-                    const actualDataCrc = sector.getDataCrc();
-                    const expectedDataCrc = sector.computeDataCrc();
-                    if (actualDataCrc !== undefined && expectedDataCrc !== undefined) {
-                        let dataCrcLabel = "Data CRC";
-                        if (actualDataCrc === expectedDataCrc) {
-                            dataCrcLabel += " (valid)";
-                        } else {
-                            dataCrcLabel += ` (got 0x${toHexWord(actualDataCrc)}, expected 0x${toHexWord(expectedDataCrc)})`;
-                        }
-                        annotations.push(new ProgramAnnotation(dataCrcLabel, i, i + 2 * byteStride));
-                        i += 2 * byteStride;
-                    }
-                }
-            }
-
+            const track = readDmkTrack(floppyDisk, new TrackPosition(cylinder, side), binaryOffset, true,
+                alwaysUseStride1);
+            annotateDmkTrack(track, annotations);
             floppyDisk.tracks.push(track);
             binaryOffset += trackLength;
         }
+    }
+    if (presentTrackCount === expectedTrackCount) {
+        readUncountedTracks(floppyDisk, sideCount, alwaysUseStride1, annotations);
     }
 
     floppyDisk.computeSectorMap();

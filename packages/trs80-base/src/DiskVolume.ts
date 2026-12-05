@@ -67,6 +67,13 @@ export interface DiskVolume {
     hasSectorData(sectorPosition: SectorPosition): boolean;
 
     /**
+     * Why a sector that reads can't be written, as a clause, or undefined if it can. Volumes that can
+     * write every sector they read leave this out; a DMK has it for the tracks that its header
+     * doesn't count. {@link findWritableSector} asks it, so the allocator and the check do too.
+     */
+    sectorWriteProblem?(sectorPosition: SectorPosition): string | undefined;
+
+    /**
      * The contents of the boot track as Latin-1 text, one character per byte, for finding strings
      * that FORMAT wrote there. Returns an empty string if there's no boot track.
      */

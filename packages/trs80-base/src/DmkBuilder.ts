@@ -131,8 +131,9 @@ export function makeBlankFloppy(layout: TrackLayout, cylinderCount: number, side
  * Make a copy of a DMK image that keeps only some of its tracks, such as the first 40 cylinders of an
  * 80-cylinder image, or only the front side. The kept tracks are copied byte for byte, so their
  * contents and the track length are the same; only the header changes, with the new cylinder count
- * and the single-sided flag if only one side is left. Nothing here knows about file systems, so the
- * caller decides what's safe to drop.
+ * and the single-sided flag if only one side is left. A cylinder past the header's count that the
+ * reader took (see readUncountedTracks()) can be kept, and is then counted. Nothing here knows about
+ * file systems, so the caller decides what's safe to drop.
  *
  * @param disk the image to copy. It isn't changed.
  * @param cylinderCount the cylinders to keep, from cylinder 0.
@@ -158,7 +159,9 @@ export function trimDmkFloppyDisk(disk: DmkFloppyDisk, cylinderCount: number, si
     // The new layout, in DMK's order: all sides of cylinder 0, then of cylinder 1, and so on.
     const oldSideCount = (disk.flags & FLAG_SINGLE_SIDED) !== 0 ? 1 : 2;
     const newSideCount = Math.min(oldSideCount, sideCount);
-    const newCylinderCount = Math.min(disk.trackCount, cylinderCount);
+    const fileCylinderCount = Math.max(disk.trackCount,
+        ...disk.tracks.map(track => track.trackPosition.cylinderNumber + 1));
+    const newCylinderCount = Math.min(fileCylinderCount, cylinderCount);
     const sourceOffsets: (number | undefined)[] = [];
     for (let cylinder = 0; cylinder < newCylinderCount; cylinder++) {
         for (let side = 0; side < newSideCount; side++) {

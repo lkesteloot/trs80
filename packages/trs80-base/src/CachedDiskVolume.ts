@@ -71,6 +71,13 @@ export class CachedDiskVolume implements DiskVolume {
     }
 
     /**
+     * Why the sector can't be written, from the disk each time, since it's rarely asked.
+     */
+    public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
+        return this.disk.sectorWriteProblem?.(sectorPosition);
+    }
+
+    /**
      * The boot track's text, asking the disk only the first time.
      */
     public getBootTrackText(): string {

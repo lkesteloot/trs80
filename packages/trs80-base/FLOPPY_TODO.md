@@ -436,11 +436,6 @@ ends with them, grouped by message.
 None of these blocks anything. Each disk's sidecar in the regression suite says
 more.
 
-- `ira/no-extract/SmartNet ... [84-11-xx Drive 1].dmk`: the DMK header says 42
-  tracks, but the file holds a 43rd track's side 0 (cylinder 42, all 18 sectors
-  with good IDs) after them. Files reach cylinder 45, so reading that track would
-  recover 18 of the 156 missing sectors. Decide whether the reader should load
-  whole tracks past the header's count.
 - `lanhawk/Archive2a/ARCH067.DSK`, `ARCH146.DSK`, `ARCH158.DSK`: 0xCB is 0x50, but
   BOOT/SYS has the DOSPLUS 3.2.1-3.4 FORMAT's passwords, so they're "DOSPLUS 3.2.1, 3.3 or 3.4"
   (November 2026), which we don't write to, since something else wrote the GAT. Their boot sector is byte for byte the `F3 FE` one of eight DOSPLUS 3.3
