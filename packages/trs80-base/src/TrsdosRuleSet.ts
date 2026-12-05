@@ -66,6 +66,21 @@ export enum TrsdosRuleSet {
      * FLOPPY_FORMATS.md.
      */
     DOSPLUS_IV,
+
+    /**
+     * MultiDOS 2.10 (1987), which is MultiDOS 2.00's in everything but bytes 18 and 19 of a directory entry:
+     * they hold a time stamp in LDOS 5.3's form (hour, minute, year since 1980) where the access password was.
+     * See "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md.
+     */
+    MULTIDOS_2_10,
+
+    /**
+     * MultiDOS 4.01 (2005) and later, and V. B. Hester's Esoteric for the Model 4, whose FORMAT writes the same
+     * disk. Their entries keep the (one) password hash in bytes 1 and 2 and the date and time in bytes 16 to 19,
+     * in MS-DOS's form; otherwise they're MultiDOS 2.00's. See "Writing MultiDOS 2.10 and later" in
+     * FLOPPY_FORMATS.md.
+     */
+    MULTIDOS_4,
 }
 
 /**
@@ -100,9 +115,11 @@ export function trsdosKillClearing(ruleSet: TrsdosRuleSet): TrsdosKillClearing {
         case TrsdosRuleSet.TRSDOS_2_7:
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             // NEWDOS/80's KILL clears only the in-use bit and the HIT byte (NEWDOS/80 Version 2.0 manual,
             // PDF page 98), and so does MultiDOS's, whose RESTOR sets the bit again (see "Writing MultiDOS"
-            // in FLOPPY_FORMATS.md).
+            // in FLOPPY_FORMATS.md). MultiDOS 2.10 and 4.01 were seen doing it in the emulator (0x18 -> 0x08).
             return TrsdosKillClearing.IN_USE_BIT;
 
         default:
@@ -138,7 +155,7 @@ export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
  * - NEWDOS/80: written, because 24 of the 25 extended entries on the NEWDOS/80 version 2 disks that we
  *   measured are in the form that we write for LDOS ("Writing NEWDOS/80" in FLOPPY_FORMATS.md).
  * - MultiDOS: not written, since only one of the MultiDOS 1.x and 2.00 disks we measured has an extended
- *   entry, which isn't enough to say what the DOS writes in one.
+ *   entry, which isn't enough to say what the DOS writes in one. The later releases' rule sets follow it.
  * - TRSDOS 1.3 has no extended entries, so the question doesn't arise.
  *
  * @param ruleSet the rules the disk is written under.
@@ -153,6 +170,8 @@ export function trsdosExtendedEntriesUnsupported(ruleSet: TrsdosRuleSet): string
                 "has one";
 
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             return "writing MultiDOS's extended directory entries isn't supported, since too few disks we've " +
                 "seen have one";
 
@@ -192,6 +211,10 @@ export function trsdosRuleSetToString(ruleSet: TrsdosRuleSet): string {
             return "MultiDOS 1.x and 2.00";
         case TrsdosRuleSet.DOSPLUS_IV:
             return "DOSPLUS IV";
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            return "MultiDOS 2.10";
+        case TrsdosRuleSet.MULTIDOS_4:
+            return "MultiDOS 4.01 and later";
         default:
             assertNever(ruleSet);
     }
@@ -221,6 +244,10 @@ export function trsdosRuleSetCliName(ruleSet: TrsdosRuleSet): string {
             return "multidos";
         case TrsdosRuleSet.DOSPLUS_IV:
             return "dosplus-iv";
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            return "multidos-2.10";
+        case TrsdosRuleSet.MULTIDOS_4:
+            return "multidos-4";
         default:
             assertNever(ruleSet);
     }
@@ -239,6 +266,8 @@ export const TRSDOS_RULE_SETS: readonly TrsdosRuleSet[] = [
     TrsdosRuleSet.NEWDOS_80,
     TrsdosRuleSet.MULTIDOS,
     TrsdosRuleSet.DOSPLUS_IV,
+    TrsdosRuleSet.MULTIDOS_2_10,
+    TrsdosRuleSet.MULTIDOS_4,
 ];
 
 /**
@@ -262,6 +291,10 @@ export function trsdosRuleSetAliases(ruleSet: TrsdosRuleSet): string[] {
             return [];
         case TrsdosRuleSet.DOSPLUS_IV:
             return ["dosplus-4", "dosplus4", "dosplusiv"];
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            return ["multidos-2.1"];
+        case TrsdosRuleSet.MULTIDOS_4:
+            return ["esoteric"];
         default:
             assertNever(ruleSet);
     }
@@ -298,6 +331,8 @@ export function trsdosRuleSetLayout(ruleSet: TrsdosRuleSet): TrsdosVersion {
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.MULTIDOS:
         case TrsdosRuleSet.DOSPLUS_IV:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             return TrsdosVersion.V2_3;
         case TrsdosRuleSet.TRSDOS_2_7:
             return TrsdosVersion.V2_7;
@@ -317,6 +352,10 @@ const TRSDOS_2_7_VERSIONS = ["2.7", "2.7DD", "2.7SD", "2.8", "2.8.0"];
 
 // MultiDOS 2.00 as its banner and Ira's table of FORMAT's GAT bytes name it.
 const MULTIDOS_2_00_VERSIONS = ["2.00", "2.0.0", "2.0"];
+
+// MultiDOS 2.10 as its banners name it: "Version 2.10" on the Model I and III, "2.1.0" in the Model 4 disks'
+// names. Its FORMAT's data disks are "MultiDOS 2.10" too (the 1.7 stub with 0xFF at GAT 0xCB).
+const MULTIDOS_2_10_VERSIONS = ["2.10", "2.1.0", "2.1"];
 
 // Apparat's NEWDOS 2.1 and 3.0, built on TRSDOS 2.1, fill in their directories as TRSDOS 2.x does: no
 // file dates, blank password hashes, and system files only in TRSDOS 2.x's reserved slots. NEWDOS+ 3.0
@@ -373,11 +412,23 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
 
         case DosFamily.MULTIDOS:
             // Every 1.x and 2.00, whose directory entries have the date in bytes 1 and 2 and the password
-            // hashes in bytes 16 to 19. From 2.10 the access password bytes can hold a time stamp, and from
-            // 4.01 bytes 1 and 2 hold the access password and bytes 16 to 19 the date and time, which we
-            // haven't confirmed well enough to write (see "Writing MultiDOS" in FLOPPY_FORMATS.md).
-            return version.major() === 1 || MULTIDOS_2_00_VERSIONS.some(text => version.is(text)) ?
-                TrsdosRuleSet.MULTIDOS : undefined;
+            // hashes in bytes 16 to 19. In 2.10 bytes 18 and 19 hold a time stamp instead of the access
+            // password, and from 4.01 (there was no 3.x) bytes 1 and 2 hold the password and bytes 16 to 19
+            // the date and time. See "Writing MultiDOS" and "Writing MultiDOS 2.10 and later" in
+            // FLOPPY_FORMATS.md.
+            if (version.major() === 1 || isOneOf(MULTIDOS_2_00_VERSIONS)) {
+                return TrsdosRuleSet.MULTIDOS;
+            }
+            if (isOneOf(MULTIDOS_2_10_VERSIONS)) {
+                return TrsdosRuleSet.MULTIDOS_2_10;
+            }
+            return (version.major() ?? 0) >= 4 ? TrsdosRuleSet.MULTIDOS_4 : undefined;
+
+        case DosFamily.ESOTERIC:
+            // Hester's Model 4 DOS after MultiDOS 4.01, whose FORMAT writes the same disk as MultiDOS 4.01's
+            // and later ones, and whose entries are in the same form in every release (see "Writing MultiDOS
+            // 2.10 and later" in FLOPPY_FORMATS.md).
+            return TrsdosRuleSet.MULTIDOS_4;
 
         case DosFamily.NEWDOS:
             return isOneOf(NEWDOS_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 : undefined;
@@ -399,7 +450,6 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.H_DOS:
         case DosFamily.DOUBLEDOS:
         case DosFamily.MULTIDOS_II:
-        case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
@@ -431,6 +481,14 @@ function ruleSetForFirstCandidate(name: DosName, layout: TrsdosVersion): TrsdosR
     // password on a GAT of 0x60 (see Trsdos.dosName).
     if (name.family === DosFamily.DOSPLUS_IV && name.versions.length === 0) {
         return trsdosRuleSetLayout(TrsdosRuleSet.DOSPLUS_IV) === layout ? TrsdosRuleSet.DOSPLUS_IV : undefined;
+    }
+    // MultiDOS 4.01 and later, and Esoteric, format the same data disk, with nothing that names the release
+    // (Trsdos.decodeMultiDosVersion() names it "MultiDOS or Esoteric"), and all of them follow one rule set.
+    // A MultiDOS with no version and no Esoteric beside it could be any release, so it isn't written.
+    const isMultidosOrEsoteric = (name.family === DosFamily.MULTIDOS && name.or?.family === DosFamily.ESOTERIC) ||
+        name.family === DosFamily.ESOTERIC;
+    if (isMultidosOrEsoteric && name.versions.length === 0) {
+        return trsdosRuleSetLayout(TrsdosRuleSet.MULTIDOS_4) === layout ? TrsdosRuleSet.MULTIDOS_4 : undefined;
     }
     if (name.versions.length === 0) {
         return undefined;
@@ -503,6 +561,10 @@ export function trsdosRuleSetBasicDialect(ruleSet: TrsdosRuleSet): BasicDialect 
         case TrsdosRuleSet.TRSDOS_2_7:
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
+            // MultiDOS's SUPERBASIC takes the Model III's tokens on its Model 4 releases too (run under 6.20 and
+            // Esoteric 3.20).
             return BasicDialect.MODEL_III;
         case TrsdosRuleSet.TRSDOS_6:
         case TrsdosRuleSet.DOSPLUS_IV:

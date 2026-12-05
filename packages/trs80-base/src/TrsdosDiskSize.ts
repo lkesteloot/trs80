@@ -269,6 +269,8 @@ export function findDosDiskSize(trsdos: Trsdos, floppy: FloppyDisk, use: TrsdosC
                 size = dosplusDiskSize(trsdos);
                 break;
             case TrsdosRuleSet.MULTIDOS:
+            case TrsdosRuleSet.MULTIDOS_2_10:
+            case TrsdosRuleSet.MULTIDOS_4:
                 size = multidosDiskSize(trsdos);
                 break;
             default:

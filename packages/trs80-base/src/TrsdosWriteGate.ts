@@ -11,7 +11,7 @@ import {Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {newdos80DirectorySizeRecorded, newdos80LayoutProblem} from "./TrsdosNewdos80.js";
-import {multidosLayoutProblem, namesMultidos} from "./TrsdosMultidos.js";
+import {isMultidosRuleSet, multidosLayoutProblem, namesMultidos} from "./TrsdosMultidos.js";
 import {findProtectionSigns} from "./CopyProtection.js";
 import {
     analyzeFloppyTail, describeTailKeepReason, findNonBlankTailCylinder, TailKeepReason,
@@ -353,12 +353,15 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
     if (ruleSet === TrsdosRuleSet.NEWDOS_80) {
         return newdos80LayoutProblem(trsdos);
     }
-    if (ruleSet === TrsdosRuleSet.MULTIDOS) {
-        return multidosLayoutProblem(trsdos, volume) ?? tailProblem(trsdos, volume);
+    if (ruleSet !== undefined && isMultidosRuleSet(ruleSet)) {
+        return multidosLayoutProblem(trsdos, volume, ruleSet) ?? tailProblem(trsdos, volume);
     }
     if (ruleSet !== undefined && namesMultidos(trsdos.dosName)) {
+        const own = identifyTrsdosRuleSet(trsdos).ruleSet;
+        const multidosRuleSet = own !== undefined && isMultidosRuleSet(own) ? own : TrsdosRuleSet.MULTIDOS;
         return `This disk says it's ${dosNameToString(trsdos.dosName)}, which is written only under ` +
-            `MultiDOS's rules (--dos multidos), not under --dos ${trsdosRuleSetCliName(ruleSet)}.`;
+            `MultiDOS's rules (--dos ${trsdosRuleSetCliName(multidosRuleSet)}), not under ` +
+            `--dos ${trsdosRuleSetCliName(ruleSet)}.`;
     }
     if (!trsdos.lumpsAreCylinders) {
         return "This disk allocates space in lumps that aren't whole cylinders (as NEWDOS/80 does), " +
@@ -507,6 +510,8 @@ export function gatProvesSides(trsdos: Trsdos): boolean {
             return table !== undefined && table.sectorsPerTrack === trsdos.sectorsPerCylinder;
         }
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             // MultiDOS 1.x's GAT doesn't record the sides, and multidosLayoutProblem() refuses a two-sided
             // image that allocates one side, which is the only case this is asked about.
             gatIsReliable = false;

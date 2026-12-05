@@ -16,11 +16,11 @@ import {findTrsdosDeletedFiles} from "./TrsdosDeletedFiles.js";
 import {readTrsdosDiskInfo} from "./TrsdosDiskInfo.js";
 import {findTrsdosDiskSize} from "./TrsdosDiskSize.js";
 import {parseTrsdosFilename, type TrsdosFilename} from "./TrsdosFilename.js";
-import {multidosGatSize, multidosLayoutProblem, multidosReservedDecs} from "./TrsdosMultidos.js";
+import {multidos4ReservedDecs, multidosGatSize, multidosLayoutProblem, multidosReservedDecs} from "./TrsdosMultidos.js";
 import {identifyTrsdosRuleSet, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {makeTrsdos23TestDisk, type TestFile} from "./TrsdosTestDisk.js";
 import {evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind} from "./TrsdosWriteGate.js";
-import {TrsdosWriteError, TrsdosWriter} from "./TrsdosWriter.js";
+import {multidos4DateWords, TrsdosWriteError, TrsdosWriter} from "./TrsdosWriter.js";
 
 /**
  * The boot sector code after the 3-byte prefix of MultiDOS 1.5 and 1.6's data disks, which with GAT byte 0xCB
@@ -632,7 +632,7 @@ describe("The write gate on MultiDOS disks", () => {
         expect(layoutBlockers(trsdos)[0]).to.contain("GAT bytes 0xCC and 0xCD (0x28 and 0x28)");
         expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);
         const good = makeSdFixture();
-        expect(multidosLayoutProblem(good.trsdos, good.disk)).to.be.undefined;
+        expect(multidosLayoutProblem(good.trsdos, good.disk, TrsdosRuleSet.MULTIDOS)).to.be.undefined;
     });
 
     it("refuses a two-sided image that allocates one side, since the second could be its own volume", () => {
@@ -650,15 +650,19 @@ describe("The write gate on MultiDOS disks", () => {
             "disk with a directory on each side, so writing it isn't supported."]);
     });
 
-    it("refuses the releases that it has no rules for, even with --dos multidos", () => {
+    it("writes a later release only under its own rules", () => {
         // MultiDOS 2.10's stub and GAT byte.
         const {trsdos} = makeDdFixture(DS_LAYOUT, {patch: gat => gat[0xCB] = 0xFF});
         expect(trsdos.nameAndVersion).to.equal("MultiDOS 2.10");
         const gate = evaluateTrsdosWriteGate(trsdos);
-        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
-        expect(gate.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
+        expect(gate.ruleSet).to.equal(TrsdosRuleSet.MULTIDOS_2_10);
+        expect(gate.access).to.equal(TrsdosWriteAccess.WRITABLE);
         expect(layoutBlockers(trsdos, TrsdosRuleSet.MULTIDOS)).to.eql(["This disk says it's MultiDOS 2.10, and only " +
             "MultiDOS 1.x and 2.00 disks are written under MultiDOS's rules."]);
+        expect(layoutBlockers(trsdos, TrsdosRuleSet.MULTIDOS_4)).to.eql(["This disk says it's MultiDOS 2.10, and only " +
+            "MultiDOS 4.01 and later disks are written under --dos multidos-4."]);
+        expect(layoutBlockers(trsdos, TrsdosRuleSet.LDOS_5)).to.eql(["This disk says it's MultiDOS 2.10, which is " +
+            "written only under MultiDOS's rules (--dos multidos-2.10), not under --dos ldos-5."]);
     });
 
     it("writes a MultiDOS disk under MultiDOS's rules only", () => {
@@ -1112,5 +1116,158 @@ describe("The TRSDOS 2.3 hash floor", () => {
         }
         overlay.writeSector(trsdos!.getHitPosition(), hit);
         expect(decodeTrsdos(overlay)).to.be.undefined;
+    });
+});
+
+/**
+ * The data-disk boot code after the 3-byte prefix that the FORMATs of MultiDOS 4.01 to 6.20 and of Esoteric write,
+ * which names the disk "MultiDOS or Esoteric".
+ */
+const STUB_4_01 = [0xCD, 0x0B, 0x00, 0x11, 0x10, 0x00, 0x19, 0x7E, 0x23, 0xCD, 0x33, 0x00, 0xB7, 0x20, 0xF8];
+
+/**
+ * The double-sided test disk as MultiDOS 2.10's FORMAT leaves it (the 1.7 stub with 0xFF at GAT 0xCB), or as
+ * MultiDOS 4.01's and later ones do (their own stub).
+ *
+ * @param release which FORMAT.
+ */
+function makeLaterFixture(release: "2.10" | "4.01") {
+    const {disk} = makeDdFixture(DS_LAYOUT, {patch: gat => gat[0xCB] = 0xFF});
+    if (release === "4.01") {
+        const boot = new Uint8Array(256);
+        boot.set([0x81, 0xFE, DS_LAYOUT.dirLump, ...STUB_4_01]);
+        const setup = new SectorOverlay(disk);
+        setup.writeSector(SectorPosition.make(0, 0, 0), boot);
+        setup.commit();
+    }
+    const overlay = new SectorOverlay(disk);
+    const trsdos = decodeTrsdos(overlay);
+    if (trsdos === undefined) {
+        throw new Error("The test disk didn't decode");
+    }
+    const ruleSet = identifyTrsdosRuleSet(trsdos).ruleSet;
+    if (ruleSet === undefined) {
+        throw new Error("The test disk has no rule set");
+    }
+    return {disk, overlay, trsdos, makeWriter: () => new TrsdosWriter(trsdos, ruleSet)};
+}
+
+describe("TrsdosWriter under MultiDOS 2.10's rules", () => {
+    it("names the disk and writes it under them", () => {
+        const {trsdos} = makeLaterFixture("2.10");
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS 2.10");
+        expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.equal(TrsdosRuleSet.MULTIDOS_2_10);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
+    it("adds a file with the date in bytes 1 and 2, the blank update password, and a time stamp in 18 and 19", () => {
+        const {trsdos, makeWriter} = makeLaterFixture("2.10");
+        const writer = makeWriter();
+        const contents = makeContents(700);
+        writer.addFile(name("NEWFILE/DAT"), contents, {date: new Date(1987, 11, 4, 15, 31)});
+        const newTrsdos = writer.flush();
+        const entry = entryOf(newTrsdos, "NEWFILE/DAT");
+        // As MultiDOS 2.10's own SAVE wrote PROG1/BAS at 15:31 on 12/04/87: 0C 27 ... 96 42 7B E7.
+        expect([...entry.bytes.subarray(0, 3)]).to.eql([0x10, 0x0C, 0x27]);
+        expect([...entry.bytes.subarray(16, 20)]).to.eql([0x96, 0x42, 0x7B, 0xE7]);
+        expect(multidosReservedDecs(trsdos)).to.not.include(entry.dec);
+        expect(newTrsdos.readFile(getFile(newTrsdos, "NEWFILE/DAT"))).to.eql(contents);
+        expect(problems(newTrsdos)).to.eql([]);
+    });
+
+    it("adds a file with no date as zeros, and refuses a year that the time stamp can't hold", () => {
+        const {makeWriter} = makeLaterFixture("2.10");
+        const writer = makeWriter();
+        expect(() => writer.addFile(name("LATE/DAT"), makeContents(10), {date: new Date(2012, 0, 1)}))
+            .to.throw(TrsdosWriteError, "give a date from 1980 to 2011");
+        writer.addFile(name("UNDATED/DAT"), makeContents(10));
+        const entry = entryOf(writer.flush(), "UNDATED/DAT").bytes;
+        expect([entry[1], entry[2], entry[16], entry[17], entry[18], entry[19]]).to.eql([0, 0, 0x96, 0x42, 0, 0]);
+    });
+
+    it("kills a file by clearing bit 4 of byte 0, as 2.10's KILL does", () => {
+        const {trsdos, makeWriter} = makeLaterFixture("2.10");
+        const writer = makeWriter();
+        const hello = entryOf(trsdos, "HELLO/BAS");
+        writer.deleteFile(getFile(writer, "HELLO/BAS"));
+        const newTrsdos = writer.flush();
+        const after = readBytes(newTrsdos.disk, hello.position).slice(hello.offset, hello.offset + 32);
+        const expected = hello.bytes.slice();
+        expected[0] &= ~0x10;
+        expect(after).to.eql(expected);
+    });
+
+    it("refuses passwords and dates in attrib, and keeps a replaced file's bytes", () => {
+        const {makeWriter} = makeLaterFixture("2.10");
+        const writer = makeWriter();
+        const hello = getFile(writer, "HELLO/BAS");
+        expect(() => writer.setAttributes(hello, {updatePassword: "SECRET"})).to.throw(TrsdosWriteError, "passwords");
+        expect(() => writer.setAttributes(hello, {date: new Date(1987, 1, 20)})).to.throw(TrsdosWriteError, "date");
+        const result = writer.replaceFile(hello, makeContents(300), {date: new Date(1987, 1, 1)});
+        expect(result.warning).to.include("date was ignored");
+    });
+});
+
+describe("TrsdosWriter under the rules of MultiDOS 4.01 and later", () => {
+    it("names a data disk that their FORMATs made, and writes it under them", () => {
+        const {trsdos} = makeLaterFixture("4.01");
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS or Esoteric");
+        expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.equal(TrsdosRuleSet.MULTIDOS_4);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+        expect(layoutBlockers(trsdos, TrsdosRuleSet.MULTIDOS)).to.have.length(1);
+    });
+
+    it("adds a file with the blank password in bytes 1 and 2 and the date and time in 16 to 19", () => {
+        const {trsdos, makeWriter} = makeLaterFixture("4.01");
+        const writer = makeWriter();
+        const contents = makeContents(1000);
+        writer.addFile(name("NEWFILE/DAT"), contents, {date: new Date(2025, 11, 4, 15, 36, 2)});
+        const newTrsdos = writer.flush();
+        const entry = entryOf(newTrsdos, "NEWFILE/DAT");
+        // As MultiDOS 4.01's own SAVE wrote PROG1/BAS at 15:36:02 on 12/04/25: 96 42 ... 5B 84 7C 81.
+        expect([...entry.bytes.subarray(0, 3)]).to.eql([0x10, 0x96, 0x42]);
+        expect([...entry.bytes.subarray(16, 20)]).to.eql([0x5B, 0x84, 0x7C, 0x81]);
+        expect(multidos4ReservedDecs(trsdos)).to.not.include(entry.dec);
+        expect(newTrsdos.readFile(getFile(newTrsdos, "NEWFILE/DAT"))).to.eql(contents);
+        expect(problems(newTrsdos)).to.eql([]);
+    });
+
+    it("adds a file with no date as zeros in 16 to 19, and refuses a year past 2043", () => {
+        const {makeWriter} = makeLaterFixture("4.01");
+        const writer = makeWriter();
+        expect(() => writer.addFile(name("LATE/DAT"), makeContents(10), {date: new Date(2044, 0, 1)}))
+            .to.throw(TrsdosWriteError, "give a date from 1980 to 2043");
+        writer.addFile(name("UNDATED/DAT"), makeContents(10));
+        const entry = entryOf(writer.flush(), "UNDATED/DAT").bytes;
+        expect([...entry.subarray(1, 3)]).to.eql([0x96, 0x42]);
+        expect([...entry.subarray(16, 20)]).to.eql([0, 0, 0, 0]);
+    });
+
+    it("kills a file by clearing bit 4 of byte 0, as 4.01's KILL does", () => {
+        const {trsdos, makeWriter} = makeLaterFixture("4.01");
+        const writer = makeWriter();
+        const hello = entryOf(trsdos, "HELLO/BAS");
+        writer.deleteFile(getFile(writer, "HELLO/BAS"));
+        const newTrsdos = writer.flush();
+        const after = readBytes(newTrsdos.disk, hello.position).slice(hello.offset, hello.offset + 32);
+        const expected = hello.bytes.slice();
+        expected[0] &= ~0x10;
+        expect(after).to.eql(expected);
+    });
+
+    it("keeps the slots of 4.01's Basic overlays and of the hard disk residents free of new files", () => {
+        const {trsdos} = makeLaterFixture("4.01");
+        const decs = [...reservedDecs(trsdos, TrsdosRuleSet.MULTIDOS_4)];
+        expect(decs).to.include.members([...multidosReservedDecs(trsdos), 0x40, 0x43, 0x44, 0x64, 0x65]);
+        // A 16-sector directory has no sector 24.
+        expect(decs).to.not.include(0x38);
+        expect([...reservedDecs(trsdos, TrsdosRuleSet.MULTIDOS_2_10)].sort((a, b) => a - b))
+            .to.eql(multidosReservedDecs(trsdos).sort((a, b) => a - b));
+    });
+
+    it("packs the date and time as MS-DOS does, high byte first", () => {
+        expect(multidos4DateWords(undefined)).to.eql({bytes16And17: 0, bytes18And19: 0});
+        // 0x5B77 is 11/23/2025, as on a file that trs80-tool added and MultiDOS 4.01's DIR shows as 11/23/25.
+        expect(multidos4DateWords(new Date(2025, 10, 23))).to.eql({bytes16And17: 0x775B, bytes18And19: 0});
     });
 });

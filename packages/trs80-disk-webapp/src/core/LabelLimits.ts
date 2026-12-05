@@ -38,6 +38,8 @@ export function getLabelLimits(trsdos: Trsdos, ruleSet: TrsdosRuleSet, info: Trs
     let autoLength: number | undefined;
     switch (ruleSet) {
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             // Its AUTO commands start with a flag character that we haven't worked out.
             autoLength = undefined;
             break;
@@ -65,6 +67,8 @@ export function getLabelLimits(trsdos: Trsdos, ruleSet: TrsdosRuleSet, info: Trs
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             upperCaseName = false;
             break;
         case TrsdosRuleSet.TRSDOS_2:

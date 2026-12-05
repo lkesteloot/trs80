@@ -1,6 +1,6 @@
 import {assertNever} from "z80-base";
 import type {Trsdos} from "./Trsdos.js";
-import {multidosReservedDecs} from "./TrsdosMultidos.js";
+import {multidos4ReservedDecs, multidosReservedDecs} from "./TrsdosMultidos.js";
 import {newdos80IsSystemDisk} from "./TrsdosNewdos80.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
@@ -122,10 +122,17 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
             return newdos80IsSystemDisk(trsdos) ? new Set(newdos80SystemFileDecs(trsdos)) : new Set([0, 1]);
 
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            // 2.10 keeps its system files where 2.00 does: entries 0 and 1 of the first sectors, and DIR/SYS and
+            // SYSRES/SYS in entries 6 and 7 of the last.
             return new Set(multidosReservedDecs(trsdos));
 
         case TrsdosRuleSet.DOSPLUS_IV:
             return new Set(dosplusIvSystemFileDecs(trsdos));
+
+        case TrsdosRuleSet.MULTIDOS_4:
+            // The same, and a few more slots for the Basic overlays and hard disk residents of 4.01 on.
+            return new Set(multidos4ReservedDecs(trsdos));
 
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.TRSDOS_2_7:
@@ -161,6 +168,8 @@ function placesFilesByHash(ruleSet: TrsdosRuleSet): boolean {
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.TRSDOS_2_7:
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             return false;
 
         default:

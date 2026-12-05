@@ -297,19 +297,19 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         and would still get TRSDOS 2.x's rules. **Decided** (December 2026, issue #68): not until someone asks.
       - NEWDOS+ 2.2 ("NEWDOS - VERSION 2.2"), which hasn't been checked; extended entries, of which the disks have
         too few; and create and format.
-- [ ] **Writing MultiDOS: what's left.** The writer covers 1.x and 2.00 (see "Writing MultiDOS" in
-      FLOPPY_FORMATS.md). Not written:
-      - 2.10 and 4.01 on (about 57 suite disks). What's needed, in order:
-        1. Decode their entries. 2.10's access password bytes (18-19) hold a big-endian time stamp in LDOS 5.3's
-           form; 4.01 on keep the access password in bytes 1-2 and the date in bytes 16-19. The decoder reads
-           neither: 4.01's files show the blank hash as 08/06/1982 and its system files as month 15.
-        2. Tell which release wrote each entry, since a later release's file can be copied to an earlier disk.
-           That would also let `attrib` set passwords and dates on 1.x disks. **Decided** (November 2026): until
-           then it refuses them, since an entry a later release wrote keeps its date and password in each
-           other's bytes, and overwriting them would corrupt it.
-        3. Measure the rest on those disks as for 1.x: new entries' bytes, the system files' DECs, the GAT's
-           0xCC/0xCD form, and what KILL leaves.
-        4. Then a rule set for them, or a variant of MULTIDOS.
+- [ ] **Writing MultiDOS: what's left.** The writer covers 1.x and 2.00, 2.10, and 4.01 on with Esoteric (see
+      "Writing MultiDOS" and "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md; #72). Left:
+      - Decode the later releases' entries. 2.10's access password bytes (18-19) hold a big-endian time stamp in
+        LDOS 5.3's form, which isn't shown, since `hasTimeStamps` is only set from GAT 0xCB = 0x53 or 0x63. 4.01
+        on keep the password in bytes 1-2 and the date and time in 16-19, which the decoder reads as a date and
+        passwords: every file, the writer's included, shows the blank hash as 08/06/1982, and system files show
+        month 15. The date's top bit is a flag, not part of the year.
+      - Tell which release wrote each entry, since a later release's file can be copied to an earlier disk.
+        That would also let `attrib` set passwords and dates. **Decided** (November 2026): until then it refuses
+        them, since an entry a later release wrote keeps its date and password in each other's bytes, and
+        overwriting them would corrupt it.
+      - The Model I double-density disks of 2.10, 5.00 and 5.10 stay read-only: their SYSRES/SYS reads as missing
+        8 sectors, as on the 1.7D disks.
       - Disks with a volume on each side (`SI=2`): none is in the collection, so the second volume isn't read
         either. The writer refuses a two-sided image that allocates one side, or whose side-1 IDs say side 0.
       - GATs whose 0xCC and 0xCD describe more cylinders than the image (two 1.71 disks of 35 cylinders whose GAT
@@ -319,7 +319,7 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - Extended entries (one disk has one), and the AUTO command, whose leading `#` or `!` we haven't worked out.
         **Decided** (November 2026): both stay refused until a disk or the manual shows what MultiDOS writes.
       - A MultiDOS disk with no version (`Bright-412` is 2.0 by its label but has no banner or stub that says so),
-        MultiDOS II, and the "MultiDOS or Esoteric" disks.
+        and MultiDOS II. ("MultiDOS or Esoteric", what the FORMATs of 4.01 on write, is written as 4.01's.)
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
 - [ ] **Protection level names on TRSDOS 1.3 and 2.7** are TRSDOS 6's (1

@@ -212,22 +212,24 @@ describe("help dos", () => {
             "that doesn't say which DOS wrote it or to override what it says.",
             "",
             "The names are:",
-            "  trsdos-2    TRSDOS 2.x",
-            "  trsdos-1.3  TRSDOS 1.3",
-            "  ldos-5      LDOS 5",
-            "  trsdos-6    TRSDOS 6 and LS-DOS 6 (also ldos-6, ls-dos-6)",
-            "  dosplus     DOSPLUS 3",
-            "  trsdos-2.7  TRSDOS 2.7 and 2.8 (also trsdos-2.8)",
-            "  newdos-80   NEWDOS/80 (also newdos80, newdos/80)",
-            "  multidos    MultiDOS 1.x and 2.00",
-            "  dosplus-iv  DOSPLUS IV (also dosplus-4, dosplus4, dosplusiv)",
+            "  trsdos-2       TRSDOS 2.x",
+            "  trsdos-1.3     TRSDOS 1.3",
+            "  ldos-5         LDOS 5",
+            "  trsdos-6       TRSDOS 6 and LS-DOS 6 (also ldos-6, ls-dos-6)",
+            "  dosplus        DOSPLUS 3",
+            "  trsdos-2.7     TRSDOS 2.7 and 2.8 (also trsdos-2.8)",
+            "  newdos-80      NEWDOS/80 (also newdos80, newdos/80)",
+            "  multidos       MultiDOS 1.x and 2.00",
+            "  dosplus-iv     DOSPLUS IV (also dosplus-4, dosplus4, dosplusiv)",
+            "  multidos-2.10  MultiDOS 2.10 (also multidos-2.1)",
+            "  multidos-4     MultiDOS 4.01 and later (also esoteric)",
         ]);
     });
 
     it("wraps at a narrow width", () => {
         const lines = helpLines("dos", 50);
-        expect(lines).to.include("  trsdos-6    TRSDOS 6 and LS-DOS 6 (also ldos-6,");
-        expect(lines).to.include("              ls-dos-6)");
+        expect(lines).to.include("  trsdos-6       TRSDOS 6 and LS-DOS 6 (also");
+        expect(lines).to.include("                 ldos-6, ls-dos-6)");
         for (const line of lines) {
             expect(line.length).to.be.at.most(50);
         }

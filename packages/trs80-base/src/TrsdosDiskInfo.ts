@@ -68,6 +68,13 @@ const SYSINFO_DISK_TYPE_OFFSET = 0xC0;
 export function trsdosGatDateYearRange(ruleSet: TrsdosRuleSet, hasTimeStamps: boolean): {first: number, last: number} {
     const last = hasTimeStamps ? 2011 : 1999;
     switch (ruleSet) {
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            // Its file time stamps hold the years to 2011, as LDOS 5.3's do.
+            return {first: 1980, last: 2011};
+        case TrsdosRuleSet.MULTIDOS_4:
+            // Its DATE takes two-digit years past 1999 (its FORMAT writes "12/04/25" for 2025), and its file
+            // dates go to 2043 (see "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md).
+            return {first: 1980, last: 2043};
         case TrsdosRuleSet.TRSDOS_2:
             return {first: 1978, last};
         case TrsdosRuleSet.TRSDOS_1_3:
@@ -149,6 +156,8 @@ export function trsdosKeepsAutoInSystemInformation(ruleSet: TrsdosRuleSet | unde
         case TrsdosRuleSet.TRSDOS_2_7:
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
             return false;
         default:
             assertNever(ruleSet);

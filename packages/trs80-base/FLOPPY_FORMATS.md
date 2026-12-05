@@ -1976,8 +1976,9 @@ What the writer (`TrsdosRuleSet.MULTIDOS`, `--dos multidos`) does, and why. The 
 the DOS's own rules here are Ira's reading of the MultiDOS manuals (1982, 1984, 2010) in issue #28, and the rest was
 measured on the 162 disks of the collection that are named MultiDOS (November 2026).
 
-- **Releases.** Only 1.x (every edition letter: D, S, P, K, a, c, d) and 2.00 are written. Their directory entries
-  have the date in bytes 1 and 2 and the password hashes in bytes 16 to 19. The later ones don't:
+- **Releases.** Only 1.x (every edition letter: D, S, P, K, a, c, d) and 2.00 are written under these rules. Their
+  directory entries have the date in bytes 1 and 2 and the password hashes in bytes 16 to 19. The later ones don't,
+  and have rule sets of their own (see "Writing MultiDOS 2.10 and later"):
   - **2.10**'s access password bytes (18-19) hold a big-endian time stamp in LDOS 5.3's form (hour, minute, year
     since 1980): `00 05`, `00 06`, `00 07` on most of its files (Ira: FIXDATE in 2.1x).
   - **4.01 on** keep the access password in bytes 1 and 2 (`96 42`, the blank hash, on nearly every user file, which
@@ -2051,7 +2052,59 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
   (Model I, single density). DIR lists the right files and free granules, COPY reads the added files into memory
   byte for byte, and new files that the DOS writes afterwards take the free space we left.
 - **Not written:** create and format (Ira gives FORMAT's track layout in #28, but we have no MultiDOS boot sector to
-  write), and the releases above.
+  write), MultiDOS II, and a MultiDOS that names no release.
+
+### Writing MultiDOS 2.10 and later
+
+MultiDOS 2.10 (`TrsdosRuleSet.MULTIDOS_2_10`, `--dos multidos-2.10`) and MultiDOS 4.01 to 6.20 with Esoteric
+(`TrsdosRuleSet.MULTIDOS_4`, `--dos multidos-4`) are written by "Writing MultiDOS" in everything but bytes 1, 2 and
+16 to 19 of a new file's entry. Measured on Ira's 54 disks of these releases (December 2026: 2.10 and 2.1.0 for the
+Model I, III and 4; 4.01, 5.00, 5.10 for the Model I and III; 5.11, 6.00, 6.20 and Esoteric 3.20 for the Model 4) and 14
+more of Esoteric 2.11, 2.12, 3.00 and 3.20, checked by booting 2.10, 4.01, 5.10, 6.20 and Esoteric 3.20 in trs80-tool's
+emulator, and confirmed by Hester's source for MultiDOS 5.10 and Esoteric 3.20 (#72):
+
+| Bytes | 1.x, 2.00 | 2.10 | 4.01 on, Esoteric |
+|---|---|---|---|
+| 1-2 | date | date | the password hash (`96 42` blank) |
+| 16-17 | update password | update password | date, high byte first: year since 1980 << 9, month << 5, day |
+| 18-19 | access password | time stamp, LDOS 5.3's form (hour, minute, year since 1980) | time, high byte first: hour << 11, minute << 5, seconds / 2 |
+
+- **2.10.** All 229 entries on its 5 disks have a time stamp in bytes 18 and 19 whose year agrees with byte 2's,
+  and its own SAVE writes `0C 27` and `96 42 7B E7` for 15:31 on 12/04/87, as does the writer. COPY keeps a file's
+  bytes. A file with no date gets zeros in bytes 1, 2, 18 and 19, which 2.10's DIR shows as `00/00/00 00:00`.
+  The years are 1980 to 2011.
+- **4.01 on.** All 1,670 user files on the 49 disks have `96 42` in bytes 1 and 2 and a valid date and time in 16
+  to 19, from 1980 to 2023. The DOS's own SAVE writes `96 42` and `5B 84 7C 81` for 15:36:02 on 12/04/25, and a
+  password (COPY's `.PW`) goes in bytes 1 and 2. The Esoteric releases from 2.11 (2005) to 3.20 (2023) all write
+  this form (704 user files on 14 disks). Bit 15 of the date word (bit 7 of byte 16) isn't part of the year: Hester's
+  CLOSE builds byte 16 from the two-digit year since 1980 (shifted left one, with the month's top bit in bit 0) and
+  keeps bit 7 from the old byte, and his memory disk drivers (MEGADISK, XMEMDISK) set it on the files they write.
+  It's set on 106 of the 758 system files' dates (FORMAT gives BOOT/SYS `DB 84` on a day when SAVE gives a user
+  file `5B 84`) and on 12 user files. The writer leaves it clear on a new file, so its years are 1980 to 2043, and
+  `--overwrite` keeps bytes 16 to 19 as they were. KILL (CLOSE's `CKILL`) frees the granules, clears bit 4 of byte
+  0 and zeroes the HIT byte, as the writer does. A file with no date gets zeros
+  in 16 to 19 (DIR: `00/00/00 00:00:00`). The decoder still reads bytes 1 and 2 as a date (`96 42` is 06/08/1982)
+  and 16 to 19 as passwords, on these disks' own files as on the ones written.
+- **Data disks.** 2.10's FORMAT writes the 1.7 stub with 0xFF at GAT 0xCB, which names the disk "MultiDOS 2.10".
+  The FORMATs of 4.01, 5.10, 6.20 and Esoteric 3.20 write the same data disk (the 6.20 and Esoteric ones byte for
+  byte; 4.01's differs at byte 0xFA of the boot sector, 0x00 where the others have 0x22), named "MultiDOS or
+  Esoteric", and that name gets `MULTIDOS_4`. Both put BOOT/SYS at DEC 0 and DIR/SYS at DEC 1, with no NoDOS/Ind
+  marker.
+- **KILL** clears only bit 4 of byte 0 under both (0x18 became 0x08 under 2.10 and 4.01), as under 1.x.
+- **System file slots.** 2.10 keeps its system files where 2.00 does. 4.01 on also have OPT/BOL and UTILA/BOL (4.01
+  to 5.10) at DECs 0x43 and 0x44 or 0x64 and 0x65, and the hard disk resident XSYSRES/SYS or XESORES/SYS (5.11 on) at
+  0x40, or 0x38 on the double-sided disks, so those slots are kept free of new files too (`multidos4ReservedDecs()`).
+- **Everything else** is 2.00's: the GAT's LDOS-form 0xCC and 0xCD, mixed-case disk names, no AUTO command changes,
+  no extended entries, and Model III Basic: SUPERBASIC on the Model 4 releases (11.08 on 6.20, 3.08 on Esoteric)
+  runs programs tokenized for the Model III. Since any release's COPY can put its form of entry on any MultiDOS
+  disk, attrib still sets no passwords or dates, and a replaced file keeps its bytes.
+- **Checked under the DOS** on copies written with no `--dos` and no `--force` (kill, `add --binary` of 20 test
+  files, an ASCII Basic program tokenized on the way in, a dated file, rename, attrib invisible), both on a system
+  disk and on a data disk that the DOS's own FORMAT made: DIR lists the files with the right sizes, dates and
+  attributes and the free granules that `free` gives; COPY reads every file back byte for byte; RUN and LIST of the
+  tokenized program work; KILL and SAVE under the DOS leave a disk that `check` passes.
+- **Still read-only:** the Model I double-density disks of 2.10, 5.00 and 5.10 (7 of the 54), whose SYSRES/SYS reads
+  as missing 8 sectors, as on the 1.7D disks above.
 
 ### MultiDOS system disks without a banner
 

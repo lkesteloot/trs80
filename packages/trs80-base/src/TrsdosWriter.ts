@@ -26,7 +26,7 @@ import {
     GAT_MEDIA_BLOCK_OFFSET, gatHasMediaBlock, isTrsdosSystemInformationSector, readTrsdosDiskInfo, SYSINFO_AUTO_LENGTH, SYSINFO_AUTO_OFFSET,
     type TrsdosDiskInfo, trsdosGatDateYearRange, trsdosKeepsAutoInSystemInformation, trsdosSystemInformationPosition,
 } from "./TrsdosDiskInfo.js";
-import {isTrsdosProtectedRawFilename, MULTIDOS_MARKER_RAW_FILENAME} from "./TrsdosMultidos.js";
+import {isMultidosRuleSet, isTrsdosProtectedRawFilename, MULTIDOS_MARKER_RAW_FILENAME} from "./TrsdosMultidos.js";
 import {
     NEWDOS80_MAX_EXTENT_LUMP, newdos80DosLumpCount, newdos80GranuleNeverAllocated, newdos80IsVersion1,
 } from "./TrsdosNewdos80.js";
@@ -133,6 +133,35 @@ const LAST_YEAR_13 = 1999;
 const LAST_YEAR_WITH_TIME_STAMP = 2011;
 
 /**
+ * The last year that MultiDOS 4.01 and later store in a file's date. The date word looks like MS-DOS's, with
+ * seven bits for the year since 1980, but the DOS uses only six: the top bit is a flag that its memory disk
+ * drivers set on the files they write and that its CLOSE keeps. A new file leaves it clear, so its year is at
+ * most 63 past 1980. See "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md.
+ */
+const LAST_YEAR_MULTIDOS_4 = 2043;
+
+/**
+ * The date and time that MultiDOS 4.01 and later (and Esoteric) keep in bytes 16 to 19 of a directory entry, as
+ * the values to give its password fields so that the entry's bytes come out right: a date word in bytes 16 and 17
+ * and a time word in bytes 18 and 19, each high byte first, in MS-DOS's form (year since 1980 << 9 | month << 5 |
+ * day, and hour << 11 | minute << 5 | seconds / 2). That's what the DOS's own SAVE writes: a program saved on
+ * 12/04/25 at 15:36:02 under 4.01 gets `5B 84 7C 81`. With no date, all four bytes are zero. See "Writing MultiDOS
+ * 2.10 and later" in FLOPPY_FORMATS.md.
+ *
+ * @param date the file's date, in local time, whose year the caller has checked, or undefined for none.
+ */
+export function multidos4DateWords(date: Date | undefined): {bytes16And17: number, bytes18And19: number} {
+    if (date === undefined) {
+        return {bytes16And17: 0, bytes18And19: 0};
+    }
+    const dateWord = ((date.getFullYear() - FIRST_YEAR) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+    const timeWord = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
+    // The password fields are little endian, and these words are stored high byte first.
+    const swap = (word: number) => ((word & 0xFF) << 8) | (word >> 8);
+    return {bytes16And17: swap(dateWord), bytes18And19: swap(timeWord)};
+}
+
+/**
  * The years that a DOS's directory entries can hold as a file's date.
  *
  * @param ruleSet the DOS's rules.
@@ -150,6 +179,13 @@ export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boole
 
         case TrsdosRuleSet.MULTIDOS:
             return {first: FIRST_YEAR, last: LAST_YEAR_WITHOUT_TIME_STAMP};
+
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            // The time stamp's five bits of year, as on LDOS 5.3.
+            return {first: FIRST_YEAR, last: LAST_YEAR_WITH_TIME_STAMP};
+
+        case TrsdosRuleSet.MULTIDOS_4:
+            return {first: FIRST_YEAR, last: LAST_YEAR_MULTIDOS_4};
 
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:
@@ -180,7 +216,7 @@ export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boole
 export function trsdosCanStoreDate(ruleSet: TrsdosRuleSet, hasTimeStamps: boolean, date: Date,
                                    replacing: boolean): boolean {
     const years = trsdosFileDateYears(ruleSet, hasTimeStamps);
-    if (years === undefined || (replacing && ruleSet === TrsdosRuleSet.MULTIDOS)) {
+    if (years === undefined || (replacing && isMultidosRuleSet(ruleSet))) {
         return false;
     }
     const year = date.getFullYear();
@@ -1176,14 +1212,17 @@ export class TrsdosWriter {
      */
     private attributesForAdd(options: TrsdosAddOptions): NewEntryAttributes {
         const datePart = this.makeDateFields(options.date);
+        // MultiDOS 4.01 and later keep the password in bytes 1 and 2 (makeDateFields() puts the blank one there) and
+        // the date and time in bytes 16 to 19.
+        const dateWords = this.ruleSet === TrsdosRuleSet.MULTIDOS_4 ? multidos4DateWords(options.date) : undefined;
         return {
             flags: FLAG_IN_USE | (options.system === true ? FLAG_SYSTEM : 0) |
                 (options.invisible === true ? FLAG_INVISIBLE : 0),
             byte1: datePart.byte1,
             byte2: datePart.byte2,
             lrl: 0,
-            updatePassword: this.blankPasswordHash(),
-            accessPassword: this.blankPasswordHash(),
+            updatePassword: dateWords?.bytes16And17 ?? this.blankPasswordHash(),
+            accessPassword: dateWords?.bytes18And19 ?? this.blankPasswordHash(),
             timeStamp: datePart.timeStamp,
             warning: datePart.warning,
             expected: undefined,
@@ -1254,9 +1293,12 @@ export class TrsdosWriter {
                 break;
 
             case TrsdosRuleSet.MULTIDOS:
+            case TrsdosRuleSet.MULTIDOS_2_10:
+            case TrsdosRuleSet.MULTIDOS_4:
                 // Bytes 1 and 2 and 16 to 19 stay as they were. A file that a later MultiDOS wrote keeps its
                 // access password in bytes 1 and 2 and its date in 16 to 19, which can't be told from a 1.x
-                // entry, so a date isn't stored over them.
+                // entry, so a date isn't stored over them. (Each release's COPY keeps a file's entry bytes, so
+                // any of the three forms can be on any MultiDOS disk.)
                 if (options.date !== undefined) {
                     warning = "The date of a file that replaces another isn't changed on MultiDOS disks, " +
                         "so the date was ignored";
@@ -1581,6 +1623,29 @@ export class TrsdosWriter {
                 return {byte1: date.getMonth() + 1, byte2, timeStamp: undefined, warning: undefined};
             }
 
+            case TrsdosRuleSet.MULTIDOS_2_10: {
+                // As 2.00 in bytes 1 and 2, and LDOS 5.3's time stamp in bytes 18 and 19 (hour, minute, year since
+                // 1980), which is what 2.10's own SAVE writes, with no bits set in byte 1 beside the month.
+                // With no date, all four bytes are zero, so the DOS doesn't read the blank password hash as a time.
+                if (date === undefined) {
+                    return {byte1: 0, byte2: 0, timeStamp: {hour: 0, minute: 0, year: FIRST_YEAR}, warning: undefined};
+                }
+                const year = this.checkDateYear(date);
+                const byte2 = (date.getDate() << 3) | ((year - FIRST_YEAR) & 0x07);
+                const timeStamp = {hour: date.getHours(), minute: date.getMinutes(), year};
+                return {byte1: date.getMonth() + 1, byte2, timeStamp, warning: undefined};
+            }
+
+            case TrsdosRuleSet.MULTIDOS_4: {
+                // Bytes 1 and 2 hold the password, blank on a new file; attributesForAdd() puts the date in bytes
+                // 16 to 19 (see multidos4DateWords()).
+                if (date !== undefined) {
+                    this.checkDateYear(date);
+                }
+                const blank = this.blankPasswordHash();
+                return {byte1: blank & 0xFF, byte2: blank >> 8, timeStamp: undefined, warning: undefined};
+            }
+
             case TrsdosRuleSet.LDOS_5:
             case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6: {
@@ -1652,6 +1717,8 @@ export class TrsdosWriter {
             case TrsdosRuleSet.DOSPLUS:
             case TrsdosRuleSet.NEWDOS_80:
             case TrsdosRuleSet.MULTIDOS:
+            case TrsdosRuleSet.MULTIDOS_2_10:
+            case TrsdosRuleSet.MULTIDOS_4:
                 return false;
 
             default:
@@ -2017,7 +2084,9 @@ export class TrsdosWriter {
             case TrsdosRuleSet.NEWDOS_80:
                 break;
 
-            case TrsdosRuleSet.MULTIDOS: {
+            case TrsdosRuleSet.MULTIDOS:
+            case TrsdosRuleSet.MULTIDOS_2_10:
+            case TrsdosRuleSet.MULTIDOS_4: {
                 if (dirEntry.rawFilename === MULTIDOS_MARKER_RAW_FILENAME) {
                     throw new TrsdosWriteError(`${name} is the marker that MultiDOS's FORMAT writes, not a file, ` +
                         `so its attributes can't be changed`);
@@ -2116,6 +2185,8 @@ export class TrsdosWriter {
                     break;
 
                 case TrsdosRuleSet.MULTIDOS:
+                case TrsdosRuleSet.MULTIDOS_2_10:
+                case TrsdosRuleSet.MULTIDOS_4:
                     // Refused above.
                     throw new TrsdosWriteError(`Can't set the date of ${name} on a MultiDOS disk`);
 
@@ -2225,6 +2296,8 @@ export class TrsdosWriter {
                 break;
 
             case TrsdosRuleSet.MULTIDOS:
+            case TrsdosRuleSet.MULTIDOS_2_10:
+            case TrsdosRuleSet.MULTIDOS_4:
                 // MultiDOS's AUTO commands start with a flag character ("#DIR", "!.CC/CMD") that we haven't
                 // worked out, and FORMAT leaves its copyright in the field.
                 if (changes.autoCommand !== undefined) {
@@ -2353,6 +2426,8 @@ export class TrsdosWriter {
             case TrsdosRuleSet.DOSPLUS:
             case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.MULTIDOS:
+            case TrsdosRuleSet.MULTIDOS_2_10:
+            case TrsdosRuleSet.MULTIDOS_4:
                 // These keep mixed-case names ("Multidos", DOSPLUS IV's "DOS:IVa").
                 return trimmed;
 
@@ -2772,7 +2847,7 @@ export class TrsdosWriter {
         for (const granule of this.granuleMap.getUsedButUnclaimedGranules()) {
             const neverFreed = granule.lump === 0 || granule.lockedOut ||
                 (existenceTable !== undefined && (existenceTable[granule.lump] ?? 0) !== 0) ||
-                this.ruleSet === TrsdosRuleSet.MULTIDOS ||
+                isMultidosRuleSet(this.ruleSet) ||
                 (this.ruleSet === TrsdosRuleSet.NEWDOS_80 &&
                     this.isNeverAllocated(granule.lump*this.trsdos.granulesPerLump + granule.granule));
             if (neverFreed) {

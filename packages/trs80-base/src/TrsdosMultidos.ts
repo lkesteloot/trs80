@@ -1,7 +1,8 @@
+import {assertNever} from "z80-base";
 import {Density, type FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import {DosFamily, type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
 import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
-import {ruleSetForDosName, TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {ruleSetForDosName, trsdosRuleSetCliName, trsdosRuleSetToString, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
 /**
  * The raw name of the entry that MultiDOS 1.x's FORMAT writes where other DOSes put BOOT/SYS, in mixed
@@ -25,7 +26,34 @@ const PROTECTED_RAW_FILENAMES = ["BOOT    SYS", "DIR     SYS"];
  */
 export function isTrsdosProtectedRawFilename(ruleSet: TrsdosRuleSet, rawFilename: string): boolean {
     return PROTECTED_RAW_FILENAMES.includes(rawFilename) ||
-        (ruleSet === TrsdosRuleSet.MULTIDOS && rawFilename === MULTIDOS_MARKER_RAW_FILENAME);
+        (isMultidosRuleSet(ruleSet) && rawFilename === MULTIDOS_MARKER_RAW_FILENAME);
+}
+
+/**
+ * Whether a rule set is one of MultiDOS's: 1.x and 2.00, 2.10, or 4.01 and later (with Esoteric). They differ
+ * only in what a directory entry's bytes 1, 2 and 16 to 19 hold, and share the rest: the system file slots, the
+ * GAT, the layouts and KILL.
+ */
+export function isMultidosRuleSet(ruleSet: TrsdosRuleSet): boolean {
+    switch (ruleSet) {
+        case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
+            return true;
+
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.TRSDOS_2_7:
+        case TrsdosRuleSet.NEWDOS_80:
+        case TrsdosRuleSet.DOSPLUS_IV:
+            return false;
+
+        default:
+            assertNever(ruleSet);
+    }
 }
 
 /**
@@ -206,8 +234,8 @@ function secondSideSaysSideZero(floppy: FloppyDisk): boolean {
  * Why we won't write a disk under MultiDOS's rules, or undefined if we will. None of these can be forced.
  * The checks are in order and the first failure is reported. See "Writing MultiDOS" in FLOPPY_FORMATS.md.
  *
- * - The disk must name a MultiDOS release whose rules we have (1.x or 2.00), not MultiDOS II, a later
- *   MultiDOS, or a MultiDOS with no version.
+ * - The disk must name a MultiDOS release that follows the rule set given (1.x and 2.00, 2.10, or 4.01 and later
+ *   with Esoteric), not MultiDOS II or a MultiDOS with no version (unless it's "MultiDOS or Esoteric").
  * - A two-sided image must allocate both sides as one volume, and the second side's IDs must say side 1.
  *   MultiDOS also makes disks with a volume on each side, which we'd write as one-sided, and those can't be
  *   told from one-volume disks whose second side we didn't see used.
@@ -217,17 +245,22 @@ function secondSideSaysSideZero(floppy: FloppyDisk): boolean {
  *
  * @param trsdos the file system.
  * @param floppy the disk it's on (not an overlay).
+ * @param ruleSet the MultiDOS rule set the disk is to be written under.
  * @return one or two sentences for the user, ending in a period, or undefined.
  */
-export function multidosLayoutProblem(trsdos: Trsdos, floppy: FloppyDisk): string | undefined {
+export function multidosLayoutProblem(trsdos: Trsdos, floppy: FloppyDisk,
+                                      ruleSet: TrsdosRuleSet): string | undefined {
     if (trsdos.version !== TrsdosVersion.V2_3) {
         return "This disk isn't on the layout that MultiDOS uses, so writing it isn't supported.";
     }
 
-    if (ruleSetForDosName(trsdos.dosName, trsdos.version) !== TrsdosRuleSet.MULTIDOS) {
+    // The three rule sets fill in an entry's dates and passwords differently, so a disk is written only under
+    // its own release's.
+    if (ruleSetForDosName(trsdos.dosName, trsdos.version) !== ruleSet) {
         const says = isUnknownDosName(trsdos.dosName) ? "doesn't say which DOS wrote it" :
             `says it's ${dosNameToString(trsdos.dosName)}`;
-        return `This disk ${says}, and only MultiDOS 1.x and 2.00 disks are written under MultiDOS's rules.`;
+        const rules = ruleSet === TrsdosRuleSet.MULTIDOS ? "MultiDOS's rules" : `--dos ${trsdosRuleSetCliName(ruleSet)}`;
+        return `This disk ${says}, and only ${trsdosRuleSetToString(ruleSet)} disks are written under ${rules}.`;
     }
 
     if (floppy.getGeometry().sideCount > 1) {
@@ -292,6 +325,30 @@ export function multidosReservedDecs(trsdos: Trsdos): number[] {
     if (entrySectorCount > 0 && entrySectorCount <= MAX_DEC_SECTORS) {
         for (const entryIndex of LAST_SECTOR_SYSTEM_ENTRIES) {
             decs.push(trsdos.dirEntryToHitNumber(entrySectorCount - 1, entryIndex));
+        }
+    }
+    return decs;
+}
+
+/**
+ * Where MultiDOS 4.01 and later keep system files beside the slots that {@link multidosReservedDecs} gives, as
+ * [directory sector, entry]: OPT/BOL and UTILA/BOL (4.01 to 5.10, at DECs 0x43 and 0x44 or 0x64 and 0x65), and the
+ * hard disk residents XSYSRES/SYS and XESORES/SYS (5.11 to 6.20, at DEC 0x40, or 0x38 on the double-sided disks).
+ * See "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md.
+ */
+const MULTIDOS_4_MORE_SYSTEM_SLOTS: readonly [number, number][] = [[3, 2], [4, 2], [4, 3], [5, 3], [0, 2], [24, 1]];
+
+/**
+ * The directory slots (DECs) that MultiDOS 4.01's and later releases' system files can take: those of
+ * {@link multidosReservedDecs}, and the ones where those releases keep their Basic overlays and hard disk residents,
+ * on a directory with those sectors.
+ */
+export function multidos4ReservedDecs(trsdos: Trsdos): number[] {
+    const entrySectorCount = trsdos.granulesPerDir*trsdos.sectorsPerGranule - 2;
+    const decs = multidosReservedDecs(trsdos);
+    for (const [sectorIndex, entryIndex] of MULTIDOS_4_MORE_SYSTEM_SLOTS) {
+        if (sectorIndex < entrySectorCount && entryIndex < trsdos.dirEntriesPerSector) {
+            decs.push(trsdos.dirEntryToHitNumber(sectorIndex, entryIndex));
         }
     }
     return decs;

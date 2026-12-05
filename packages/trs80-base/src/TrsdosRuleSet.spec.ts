@@ -89,9 +89,19 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.MULTIDOS, "1.6aP"), TrsdosRuleSet.MULTIDOS],
     [makeDosName(DosFamily.MULTIDOS, "1.7", "1.7.1", "1.71"), TrsdosRuleSet.MULTIDOS],
     [makeDosName(DosFamily.MULTIDOS, "2.00"), TrsdosRuleSet.MULTIDOS],
-    [makeDosName(DosFamily.MULTIDOS, "2.10"), undefined],
-    [makeDosName(DosFamily.MULTIDOS, "4.01"), undefined],
+    [makeDosName(DosFamily.MULTIDOS, "2.10"), TrsdosRuleSet.MULTIDOS_2_10],
+    [makeDosName(DosFamily.MULTIDOS, "2.1.0"), TrsdosRuleSet.MULTIDOS_2_10],
+    [makeDosName(DosFamily.MULTIDOS, "4.01"), TrsdosRuleSet.MULTIDOS_4],
+    [makeDosName(DosFamily.MULTIDOS, "5.10"), TrsdosRuleSet.MULTIDOS_4],
+    [makeDosName(DosFamily.MULTIDOS, "6.20"), TrsdosRuleSet.MULTIDOS_4],
+    [makeDosName(DosFamily.ESOTERIC, "3.20"), TrsdosRuleSet.MULTIDOS_4],
+    [{...makeDosName(DosFamily.MULTIDOS, "6.20"), or: makeDosName(DosFamily.ESOTERIC, "3.20")}, TrsdosRuleSet.MULTIDOS_4],
+    // What the FORMATs of MultiDOS 4.01 to 6.20 and of Esoteric all write.
+    [{...makeDosName(DosFamily.MULTIDOS), or: makeDosName(DosFamily.ESOTERIC)}, TrsdosRuleSet.MULTIDOS_4],
+    [makeDosName(DosFamily.ESOTERIC), TrsdosRuleSet.MULTIDOS_4],
+    // A MultiDOS of no known release could be any of the three.
     [makeDosName(DosFamily.MULTIDOS), undefined],
+    [{...makeDosName(DosFamily.MULTIDOS, "2.00"), or: makeDosName(DosFamily.MULTIDOS, "2.10")}, undefined],
     [makeDosName(DosFamily.MULTIDOS_II), undefined],
     [makeDosName(DosFamily.VTOS, "4.0"), undefined],
     [makeDosName(DosFamily.SUPER_UTILITY_PLUS, "3.1"), undefined],
@@ -170,16 +180,19 @@ describe("ruleSetForDosName", () => {
         const ldosOrTrsdos = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: trsdos("2.3")};
         expect(ruleSetForDosName(ldosOrTrsdos, TrsdosVersion.V2_3)).to.be.undefined;
         // One with rules and one without.
-        const ldosOrMultiDos = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: makeDosName(DosFamily.MULTIDOS, "5.11")};
-        expect(ruleSetForDosName(ldosOrMultiDos, TrsdosVersion.V2_3)).to.be.undefined;
-        const multiDosOrLdos = {...makeDosName(DosFamily.MULTIDOS, "5.11"), or: makeDosName(DosFamily.LDOS, "5.3.1")};
-        expect(ruleSetForDosName(multiDosOrLdos, TrsdosVersion.V2_3)).to.be.undefined;
+        const ldosOrVtos = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: makeDosName(DosFamily.VTOS, "4.0")};
+        expect(ruleSetForDosName(ldosOrVtos, TrsdosVersion.V2_3)).to.be.undefined;
+        const vtosOrLdos = {...makeDosName(DosFamily.VTOS, "4.0"), or: makeDosName(DosFamily.LDOS, "5.3.1")};
+        expect(ruleSetForDosName(vtosOrLdos, TrsdosVersion.V2_3)).to.be.undefined;
+        // Two with different rules.
+        const multiDosOrLdos5 = {...makeDosName(DosFamily.MULTIDOS, "5.11"), or: makeDosName(DosFamily.LDOS, "5.3.1")};
+        expect(ruleSetForDosName(multiDosOrLdos5, TrsdosVersion.V2_3)).to.be.undefined;
         // Two names for the same rules.
         const trsdosOrLsdos = {...trsdos("6.2"), or: makeDosName(DosFamily.LS_DOS, "6.3.1")};
         expect(ruleSetForDosName(trsdosOrLsdos, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.TRSDOS_6);
-        // As the decoder names these, where neither family has rules.
+        // As the decoder names these: the same rules (MultiDOS 4.01 and later's).
         const multiDosOrEsoteric = {...makeDosName(DosFamily.MULTIDOS, "5.11"), or: makeDosName(DosFamily.ESOTERIC, "2.12")};
-        expect(ruleSetForDosName(multiDosOrEsoteric, TrsdosVersion.V2_3)).to.be.undefined;
+        expect(ruleSetForDosName(multiDosOrEsoteric, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.MULTIDOS_4);
     });
 });
 
@@ -245,6 +258,14 @@ describe("rule set names", () => {
         expect(parseTrsdosRuleSet("DOSPLUS-4")).to.equal(TrsdosRuleSet.DOSPLUS_IV);
         expect(parseTrsdosRuleSet("dosplus4")).to.equal(TrsdosRuleSet.DOSPLUS_IV);
         expect(parseTrsdosRuleSet("dosplus")).to.equal(TrsdosRuleSet.DOSPLUS);
+    });
+
+    it("accepts the MultiDOS names", () => {
+        expect(parseTrsdosRuleSet("multidos")).to.equal(TrsdosRuleSet.MULTIDOS);
+        expect(parseTrsdosRuleSet("multidos-2.10")).to.equal(TrsdosRuleSet.MULTIDOS_2_10);
+        expect(parseTrsdosRuleSet("MultiDOS-2.1")).to.equal(TrsdosRuleSet.MULTIDOS_2_10);
+        expect(parseTrsdosRuleSet("multidos-4")).to.equal(TrsdosRuleSet.MULTIDOS_4);
+        expect(parseTrsdosRuleSet("esoteric")).to.equal(TrsdosRuleSet.MULTIDOS_4);
     });
 
     it("rejects other names", () => {
