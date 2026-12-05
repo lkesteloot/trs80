@@ -3,10 +3,12 @@ import {HARD_DISK_SECTORS_PER_TRACK, type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
 import {decodeTrsdosHardDiskPartition, type Trsdos} from "./Trsdos.js";
 import {findNewdos80Partitions} from "./Newdos80HardDisk.js";
+import {findMultidosPartitions} from "./MultidosHardDisk.js";
 
 /**
  * A partition of a hard disk and the file system found in it: LDOS, LS-DOS or DOSPLUS 3 (see
- * {@link findLdosPartitions}), or NEWDOS/80 (see {@link findNewdos80Partitions}).
+ * {@link findLdosPartitions}), NEWDOS/80 (see {@link findNewdos80Partitions}), or MultiDOS (see
+ * {@link findMultidosPartitions}).
  */
 export interface DecodedPartition {
     /**
@@ -205,8 +207,9 @@ export function findLdosPartitions(disk: HardDisk): DecodedPartition[] {
 
 /**
  * Find the partitions of a hard disk with any file system we can read, in disk order (by cylinder, then
- * head): those of the LDOS family (see {@link findLdosPartitions}) and those of NEWDOS/80 (see
- * {@link findNewdos80Partitions}). A partition that overlaps an earlier one is dropped.
+ * head): those of the LDOS family (see {@link findLdosPartitions}), those of NEWDOS/80 (see
+ * {@link findNewdos80Partitions}), and those of MultiDOS (see {@link findMultidosPartitions}). A partition
+ * that overlaps an earlier one is dropped.
  */
 export function findHardDiskPartitions(disk: HardDisk): DecodedPartition[] {
     const found = findLdosPartitionFileSystems(disk);
@@ -218,6 +221,15 @@ export function findHardDiskPartitions(disk: HardDisk): DecodedPartition[] {
             continue;
         }
         found.push(newdos80);
+    }
+    for (const multidos of findMultidosPartitions(disk)) {
+        const overlapped = found.some(other => other.partition.overlaps(multidos.partition));
+        if (overlapped) {
+            TRS80_BASE_LOGGER.warn(`Skipping the MultiDOS partition at cylinder ${multidos.partition.cylinderOffset} ` +
+                `head ${multidos.partition.headOffset} because it overlaps another DOS's partition`);
+            continue;
+        }
+        found.push(multidos);
     }
     found.sort((a, b) => a.partition.cylinderOffset - b.partition.cylinderOffset ||
         a.partition.headOffset - b.partition.headOffset);

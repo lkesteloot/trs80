@@ -16,8 +16,8 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {CmdLoadBlockChunk, decodeCmdProgram} from "./CmdProgram.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, type DosBanner, findDosBanner} from "./DiskUtils.js";
-import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line, makeDosName,
-    UNKNOWN_DOS_NAME} from "./DosName.js";
+import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line,
+    isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 import {ruleSetForDosName, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
 import {type PdriveHardDiskSlot, type PdriveSettings, PdriveSource, readPdriveTable} from "./Pdrive.js";
@@ -2019,8 +2019,12 @@ export function trsdosDateFormHasTimes(dateForm: TrsdosDateForm): boolean {
  *
  * @param ruleSet the rule set of the disk's DOS (see {@link ruleSetForDosName}), or undefined if it has none.
  * @param hasTimeStamps whether the disk is an LDOS 5.3 or LS-DOS 6.3 disk (see {@link Trsdos.hasTimeStamps}).
+ * @param multidosPartition whether the volume is a partition of a MultiDOS hard disk (see
+ * {@link Trsdos.multidosPartition}). The releases that have hard disks (5.10 on) and Esoteric all keep 4.01's
+ * form, so a data partition, which names no release, gets it too.
  */
-function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean): TrsdosDateForm {
+function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean,
+                     multidosPartition: boolean): TrsdosDateForm {
     switch (ruleSet) {
         case TrsdosRuleSet.MULTIDOS_2_10:
             return TrsdosDateForm.MULTIDOS_2_10;
@@ -2036,7 +2040,8 @@ function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean)
         case TrsdosRuleSet.MULTIDOS:
         case TrsdosRuleSet.DOSPLUS_IV:
         case undefined:
-            return hasTimeStamps ? TrsdosDateForm.LDOS_TIME_STAMP : TrsdosDateForm.BYTES_1_AND_2;
+            return multidosPartition ? TrsdosDateForm.MULTIDOS_4 :
+                hasTimeStamps ? TrsdosDateForm.LDOS_TIME_STAMP : TrsdosDateForm.BYTES_1_AND_2;
         default:
             assertNever(ruleSet);
     }
@@ -2666,6 +2671,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * undefined for every other volume. See {@link Newdos80PartitionLayout}.
      */
     public readonly newdos80Partition: Newdos80PartitionLayout | undefined;
+    /**
+     * Whether this is a partition of a MultiDOS hard disk (see findMultidosPartitions()). Its data
+     * partitions carry nothing that names a DOS, so one that names none is taken to be MultiDOS's.
+     */
+    public readonly multidosPartition: boolean;
     // Derived fields:
     /**
      * The number of sectors in the directory, GAT and HIT included: its granules' sectors, except on a
@@ -2743,7 +2753,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         granulesPerDir: number,
         firstDataCylinder: number,
         hitIgnored = false,
-        newdos80Partition: Newdos80PartitionLayout | undefined = undefined) {
+        newdos80Partition: Newdos80PartitionLayout | undefined = undefined,
+        multidosPartition = false) {
 
         this.disk = disk;
         this.geometry = geometry;
@@ -2756,6 +2767,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.firstDataCylinder = firstDataCylinder;
         this.hitIgnored = hitIgnored;
         this.newdos80Partition = newdos80Partition;
+        this.multidosPartition = multidosPartition;
 
         this.dirSectorCount = newdos80Partition?.dirSectorCount ?? granulesPerDir*sectorsPerGranule;
         this.dirEntryLength = getDirEntryLength(version);
@@ -2782,16 +2794,19 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const gatSaysTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
             (gatInfo.osVersion === 0x53 || gatInfo.osVersion === 0x63);
         this.hasTimeStamps = gatSaysTimeStamps;
-        this.dateForm = dateFormFor(undefined, gatSaysTimeStamps);
+        this.dateForm = dateFormFor(undefined, gatSaysTimeStamps, false);
         this.evaluation = this.evaluate(gatInfo);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
-        this.dosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
+        const decodedDosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
+        this.dosName = multidosPartition && this.evaluation.score >= 0 && isUnknownDosName(decodedDosName) ?
+            makeDosName(DosFamily.MULTIDOS) : decodedDosName;
         this.protectionNames = trsdosProtectionNamesFor(this.version, this.dosName);
         // Some disks that carry NEWDOS 3.0 have 0x53 there too, though NEWDOS keeps an access
         // password in bytes 18-19, not a time stamp. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in
-        // FLOPPY_FORMATS.md.
-        this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName);
-        this.dateForm = dateFormFor(ruleSetForDosName(this.dosName, this.version), this.hasTimeStamps);
+        // FLOPPY_FORMATS.md. On a MultiDOS hard disk's partition, the byte can be an allocation byte.
+        this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName) && !multidosPartition;
+        this.dateForm = dateFormFor(ruleSetForDosName(this.dosName, this.version), this.hasTimeStamps,
+            multidosPartition);
     }
 
     /**
@@ -5086,7 +5101,7 @@ export function explainTrsdosWithLayoutFailure(disk: DiskVolume, like: Trsdos): 
 function makeCandidateWithLayout(disk: DiskVolume, like: Trsdos): Trsdos {
     return new Trsdos(disk, disk.getGeometry(), like.version, like.allocationSides,
         like.granulesPerLump, like.sectorsPerGranule, like.dirLumpNumber, like.granulesPerDir,
-        like.firstDataCylinder, like.hitIgnored, like.newdos80Partition);
+        like.firstDataCylinder, like.hitIgnored, like.newdos80Partition, like.multidosPartition);
 }
 
 /**
@@ -5102,10 +5117,12 @@ function makeCandidateWithLayout(disk: DiskVolume, like: Trsdos): Trsdos {
  * @param volume the partition.
  * @param dirCylinder the directory's cylinder, relative to the partition.
  * @param granulesPerCylinder the number of granules in each cylinder.
+ * @param multidosPartition whether the partition is a MultiDOS hard disk's (see {@link Trsdos.multidosPartition}).
  * @return the decoded file system, or undefined if this doesn't look like one.
  */
 export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: number,
-                                              granulesPerCylinder: number): Trsdos | undefined {
+                                              granulesPerCylinder: number,
+                                              multidosPartition = false): Trsdos | undefined {
 
     const geometry = volume.getGeometry();
     const sectorsPerCylinder = geometry.modalDataSectorSpan;
@@ -5118,8 +5135,14 @@ export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: n
     }
 
     const sectorsPerGranule = sectorsPerCylinder / granulesPerCylinder;
+    // LDOS keeps the whole directory cylinder for the directory. MultiDOS's directory is the granules that
+    // its GAT, HIT and 32 entry sectors need (DIR/SYS's extent, two granules on every disk we have), and
+    // it puts files in the rest of the cylinder: four of its system files on its 6-granule system partitions.
+    const granulesPerDir = multidosPartition ? Math.ceil(MAX_DIR_SECTOR_COUNT / sectorsPerGranule) :
+        granulesPerCylinder;
     const makeCandidate = (hitIgnored: boolean) => new Trsdos(volume, geometry, TrsdosVersion.V2_3, 1,
-        granulesPerCylinder, sectorsPerGranule, dirCylinder, granulesPerCylinder, 0, hitIgnored);
+        granulesPerCylinder, sectorsPerGranule, dirCylinder, granulesPerDir, 0, hitIgnored, undefined,
+        multidosPartition);
 
     const best = findBestCandidate([makeCandidate(false)]);
     if (best !== undefined) {

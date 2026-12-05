@@ -47,7 +47,7 @@ export class PartitionPicker {
         const partitions = session.getPartitions();
         if (partitions.length === 0) {
             this.container.replaceChildren(el("div", "card comingsoon", el("h4", "", "Hard disk image"),
-                "No LDOS, LS-DOS, DOSPLUS or NEWDOS/80 partitions were found."));
+                "No LDOS, LS-DOS, DOSPLUS, NEWDOS/80, or MultiDOS partitions were found."));
             return;
         }
 

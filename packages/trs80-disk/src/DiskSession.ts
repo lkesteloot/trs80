@@ -1005,7 +1005,7 @@ export class DiskSession {
      */
     private makeNoPartitionError(): DiskError {
         if (this.partitions.length === 0) {
-            return new DiskError("Can't find an LDOS, LS-DOS, DOSPLUS or NEWDOS/80 partition on \"" + this.name +
+            return new DiskError("Can't find an LDOS, LS-DOS, DOSPLUS, NEWDOS/80, or MultiDOS partition on \"" + this.name +
                 "\" (CP/M hard disks aren't supported yet)");
         }
         return new DiskError("This hard disk has " + this.partitions.length + " partitions, and the command works " +
@@ -1170,17 +1170,23 @@ export class DiskSession {
     }
 
     /**
-     * Refuse to add, delete or format partitions on a NEWDOS/80 hard disk. Its PDRIVE table describes
-     * its partitions, which we don't update, and its partitions are a different layout than the LDOS
-     * ones that we format. --force doesn't override this. Commands that change partitions call this
-     * before anything else, so that this is the reason given; {@link changeHardDisk} calls it too.
+     * Refuse to add, delete or format partitions on a NEWDOS/80 or MultiDOS hard disk. NEWDOS/80's PDRIVE
+     * table describes its partitions, which we don't update, and both DOSes' partitions are a different
+     * layout than the LDOS ones that we format. --force doesn't override this. Commands that change
+     * partitions call this before anything else, so that this is the reason given; {@link changeHardDisk}
+     * calls it too.
      *
-     * @throws DiskError if any partition is NEWDOS/80's.
+     * @throws DiskError if any partition is NEWDOS/80's or MultiDOS's.
      */
     public checkPartitionsCanChange(): void {
         const newdos80 = this.partitions.some(partition => partition.trsdos.newdos80Partition !== undefined);
         if (newdos80) {
             throw new DiskError("This is a NEWDOS/80 hard disk, and adding, deleting or formatting its partitions " +
+                "isn't supported yet.", DiskErrorKind.READ_ONLY);
+        }
+        const multidos = this.partitions.some(partition => partition.trsdos.multidosPartition);
+        if (multidos) {
+            throw new DiskError("This is a MultiDOS hard disk, and adding, deleting or formatting its partitions " +
                 "isn't supported yet.", DiskErrorKind.READ_ONLY);
         }
     }
@@ -2180,7 +2186,7 @@ export class DiskSession {
     private describePartitionSummary(): string {
         const index = this.selectedPartitionIndex;
         if (this.partitions.length === 0) {
-            return ", no LDOS, LS-DOS, DOSPLUS or NEWDOS/80 partitions found";
+            return ", no LDOS, LS-DOS, DOSPLUS, NEWDOS/80, or MultiDOS partitions found";
         }
         if (index === undefined) {
             return ", " + pluralizeWithCount(this.partitions.length, "partition") +

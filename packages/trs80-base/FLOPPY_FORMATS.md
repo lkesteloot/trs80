@@ -5023,6 +5023,60 @@ manual doesn't cover hard disks, but NEWDOS/80 2.5 itself, booted from
   (`unsupportedLayoutMessage()`), and the disk session refuses to add, delete or
   format partitions on such a disk (`DiskSession.checkPartitionsCanChange()`).
 
+### MultiDOS on hard disks
+
+`findMultidosPartitions()` (in `MultidosHardDisk.ts`) reads these, through
+`decodeTrsdosHardDiskPartition()`. Measured on thirteen 840 × 6 HDVs from Ira
+Goldklang's archive: the FreHD images that come with MultiDOS 5.10 (Model I and
+Model III) and 6.20 (Model 4), and V. B. Hester's 2023 source disk for MultiDOS
+5.10 and Esoteric 3.20. Between them they have 65 MultiDOS and Esoteric
+partitions (and three LS-DOS ones), all read, and the 2,319 files that
+`extract --system` gives are identical (name and contents) to what an independent
+reader written from the bytes below extracts.
+
+- **The layout is LDOS's:** partitions are by cylinder over every head, a lump
+  is a cylinder, the GAT is sector 0 of the directory cylinder and the HIT
+  sector 1, and a HIT byte's five low bits pick one of 32 entry sectors.
+  0xCC is the cylinders less 35 and bits 2-0 of 0xCD the granules per
+  cylinder less one. The samples have 140 cylinders of 6 granules (32
+  sectors), directory on 70; 168 cylinders of 8 granules (24 sectors),
+  directory on 167; and 204 cylinders of 8 granules, directory on 203.
+- **What the LDOS finder misses:**
+  - The boot sector starts `00 00` on most partitions: 6.20's and Esoteric's
+    system partitions and the data partitions, which are otherwise all zero
+    but byte 2, the directory cylinder. It starts `00 FE` on 5.10's system
+    partitions and on data partitions that carry FORMAT's "Not a SYSTEM
+    diskette" stub (which the decoder names "MultiDOS or Esoteric").
+  - Byte 2 uses all eight bits: 167 and 203 on the larger partitions, which
+    the LDOS finder's 0x7F mask would turn into 39 and 75.
+  - GAT byte 0xCB is no version. It's 0xFF on a partition of up to 203
+    cylinders, and on a 204-cylinder partition it's cylinder 203's allocation
+    byte (0x03 there: DIR/SYS's two granules of the directory cylinder).
+- **The directory isn't the whole cylinder:** DIR/SYS has one extent of two
+  granules on every partition (`4601`, `A701`, `CB01`), which holds the GAT,
+  the HIT and the 32 entry sectors, and the GAT marks only those two used. On
+  the 6-granule system partitions, Command/DOL, Allocate/DOL, Open/DOL (or
+  Debug/DOL) and Close/DOL sit in the directory cylinder's other four
+  granules. So `granulesPerDir` is the granules that 34 sectors need, and the
+  rest of the cylinder is free or a file's.
+- **The DOS's name:** system partitions name their release from their system
+  files, as floppies do (MultiDOS 5.10, MultiDOS 6.20, Esoteric 3.20). Data
+  partitions have nothing that names a DOS, so a partition this finder finds is
+  named plain "MultiDOS" when the decoder can't tell (`Trsdos.multidosPartition`),
+  and a candidate that names another DOS isn't taken.
+- **Mixed disks:** one sample (`MULTI05A.HDV`) has three LS-DOS 6.3 partitions,
+  found by the LDOS finder as before, then a MultiDOS 6.20 system partition and
+  two data partitions. Before this, the 420 cylinders that MultiDOS uses there
+  were listed as free space.
+- **Dates:** entries are in the MultiDOS 4.01-and-later form (see "Reading
+  MultiDOS dates"). System partitions get it from the release they name, and
+  data partitions, which name none, from `multidosPartition`: the releases
+  with hard disks (5.10 on) and Esoteric all use it. GAT byte 0xCB is ignored
+  for `hasTimeStamps`, since it can be an allocation byte here.
+- Writing isn't supported: the write gate refuses these partitions
+  (`unsupportedLayoutMessage()`), and the disk session refuses to add, delete or
+  format partitions on a disk that has any (`DiskSession.checkPartitionsCanChange()`).
+
 ### Montezuma CP/M on hard disks (not read yet)
 
 Measured on `m4-mmcpm22.hdv` and three more images from the FreHD CD

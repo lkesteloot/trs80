@@ -318,6 +318,12 @@ const NEWDOS80_PARTITION_MESSAGE = "This is a partition of a NEWDOS/80 hard disk
     "supported yet. Files can be listed and extracted.";
 
 /**
+ * Why MultiDOS hard disk partitions can't be written.
+ */
+const MULTIDOS_PARTITION_MESSAGE = "This is a partition of a MultiDOS hard disk, and writing those isn't " +
+    "supported yet. Files can be listed and extracted.";
+
+/**
  * Why we have no writer for this file system's layout, or undefined if we do. (Exported for tests.)
  *
  * @param trsdos the decoded file system.
@@ -335,6 +341,11 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
         // a PDRIVE table that describes them), which the writer doesn't know.
         if (trsdos.newdos80Partition !== undefined) {
             return NEWDOS80_PARTITION_MESSAGE;
+        }
+        // MultiDOS's partitions have the LDOS layout, but their GAT can run into 0xCB, and writing them
+        // hasn't been tested under MultiDOS.
+        if (trsdos.multidosPartition) {
+            return MULTIDOS_PARTITION_MESSAGE;
         }
         // Otherwise the layout is the LDOS one, which the writer handles. Only the DOSPLUS 3 partitions differ.
         if (identifyTrsdosRuleSet(trsdos).ruleSet === TrsdosRuleSet.DOSPLUS) {

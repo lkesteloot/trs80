@@ -3,8 +3,9 @@ import os from "os";
 import path from "path";
 import {
     decodeHdvHardDisk, findLdosPartitions, ldosTestSector, type LdosTestHardDiskOptions, type LdosTestPartition,
-    makeBlankTestHdv, makeDefaultNewdos80TestHeads, makeLdosTestHardDiskBinary, makeNewdos80TestContents,
-    makeNewdos80TestHardDiskBinary, makeTrsdos23TestDisk,
+    makeBlankTestHdv, makeDefaultMultidosTestPartitions, makeDefaultNewdos80TestHeads, makeLdosTestHardDiskBinary,
+    makeMultidosTestContents, makeMultidosTestHardDiskBinary, makeNewdos80TestContents, makeNewdos80TestHardDiskBinary,
+    makeTrsdos23TestDisk,
 } from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ToolError} from "../utils.js";
@@ -358,11 +359,39 @@ describe("disk on hard disk images", () => {
         expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(binary);
     });
 
+    it("reads a MultiDOS hard disk's partitions, but refuses to write them or change its partitions", async () => {
+        const binary = makeMultidosTestHardDiskBinary(makeDefaultMultidosTestPartitions());
+        fs.writeFileSync(imagePathname, binary);
+
+        const partitions = await runDisk("partition");
+        expect(partitions.slice(0, 2)).to.eql([
+            "  1    cylinders 0-99, heads 0-1  MULTIDOS  MultiDOS  1 file  read-only",
+            "  2    cylinders 100-303, heads 0-1  * DATA *  MultiDOS  1 file  read-only",
+        ]);
+        expect(fileBytes(imagePathname, "__DATA__", "BIG.DAT")).to.eql(makeMultidosTestContents(30*256 + 17));
+
+        const info = (await runDisk("--partition", "2", "info")).join("\n");
+        expect(info).to.contain("Directory cylinder: 203");
+        expect(info).to.contain("Granules per cylinder: 8");
+
+        const refusal = "a partition of a MultiDOS hard disk, and writing those isn't supported yet";
+        await expect(runDisk("--partition", "2", "add", makeHostFile("X.DAT", 700), "--binary"))
+            .rejects.toThrow(refusal);
+        await expect(runDisk("--partition", "2", "--force", "kill", "BIG/DAT")).rejects.toThrow(refusal);
+        const partitionRefusal = "This is a MultiDOS hard disk, and adding, deleting or formatting its " +
+            "partitions isn't supported yet.";
+        await expect(runDisk("partition", "--add", "lsdos-6.3", "--cylinders", "35", "--force"))
+            .rejects.toThrow(partitionRefusal);
+        await expect(runDisk("partition", "--delete", "2", "--force")).rejects.toThrow(partitionRefusal);
+        await expect(runDisk("--partition", "2", "format", "--force")).rejects.toThrow(partitionRefusal);
+        expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(binary);
+    });
+
     it("opens a hard disk that has no partitions we recognize, and says so", async () => {
         fs.writeFileSync(imagePathname, makeBlankTestHdv(40, 2));
         const info = await runDisk("info");
-        expect(info[0]).to.contain("no LDOS, LS-DOS, DOSPLUS or NEWDOS/80 partitions found");
-        await expect(runDisk("dir")).rejects.toThrow("Can't find an LDOS, LS-DOS, DOSPLUS or NEWDOS/80 partition");
+        expect(info[0]).to.contain("no LDOS, LS-DOS, DOSPLUS, NEWDOS/80, or MultiDOS partitions found");
+        await expect(runDisk("dir")).rejects.toThrow("Can't find an LDOS, LS-DOS, DOSPLUS, NEWDOS/80, or MultiDOS partition");
         // The listing has only the free space, which is all of the disk.
         expect(await runDisk("partition")).to.eql(["     cylinders 0-39, heads 0-1  free (40 cylinders)"]);
     });

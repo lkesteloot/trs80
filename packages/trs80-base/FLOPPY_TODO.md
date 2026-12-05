@@ -721,6 +721,14 @@ are read (see "Hard disk images" in `FLOPPY_FORMATS.md`). What's left:
         cylinder 0 or spans heads would be read. No sample has one.
       - Formatted heads that no slot names (heads 6 and 7 of `m3-newdos80v25.hdv`)
         are skipped. They're empty on every sample.
+- [x] **MultiDOS on hard disks** are read (see "MultiDOS on hard disks" in
+      `FLOPPY_FORMATS.md`; #75). The thirteen sample images aren't in the suite:
+      the synthetic disk of `MultidosTestHardDisk.ts` is all that tests them here.
+      Still to do:
+      - Writing, and adding, deleting or formatting partitions, are refused.
+        Writing needs a GAT that can run into 0xCB, and tests under MultiDOS on
+        a hard disk.
+      - Add the sample images to the suite.
 - [ ] **Montezuma CP/M on hard disks** (`m4-mmcpm22.hdv`) decodes as a hard disk
       with no partitions. Its layout is in "Montezuma CP/M on hard disks" in
       `FLOPPY_FORMATS.md`: two drives of 3 heads, whose tracks run down one head
