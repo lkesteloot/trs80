@@ -13,7 +13,10 @@ import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./Trs
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile, type TestGranule, testUserSlotDec} from "./TrsdosTestDisk.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
-import {TrsdosWriteError, TrsdosWriter} from "./TrsdosWriter.js";
+import {
+    trsdosAccessPasswordHoldsTimeStamp, trsdosAttributeAbilities, trsdosHasCreatedAndModifiedBits, TrsdosWriteError,
+    TrsdosWriter,
+} from "./TrsdosWriter.js";
 
 /**
  * Everything one test needs: the disk under the overlay, the overlay, the file system on it, and
@@ -1269,6 +1272,38 @@ describe("TrsdosWriter.setAttributes", () => {
         writer.setAttributes(hello, {updatePassword: "BOSS"});
         const newTrsdos = writer.flush();
         expect(getFile(newTrsdos, "HELLO/BAS").updatePassword).to.eql(hashTrsdosPassword("BOSS"));
+    });
+
+    it("says what setAttributes changes, by the rules and the disk", () => {
+        // LDOS 5.1 entries have no time stamps, so the access password can be set.
+        const ldos51 = makeHelloFixture(TrsdosRuleSet.LDOS_5);
+        expect(trsdosAccessPasswordHoldsTimeStamp(ldos51.trsdos)).to.eql(false);
+        expect(trsdosAttributeAbilities(ldos51.trsdos, TrsdosRuleSet.LDOS_5)).to.eql(
+            {updatePassword: true, accessPassword: true, date: true, dateYears: {first: 1980, last: 1987}});
+
+        // LDOS 5.3's time stamps take the access password's place, and hold more years.
+        const ldos53 = makeHelloFixture(TrsdosRuleSet.LDOS_5, 0x53);
+        expect(trsdosAccessPasswordHoldsTimeStamp(ldos53.trsdos)).to.eql(true);
+        expect(trsdosAttributeAbilities(ldos53.trsdos, TrsdosRuleSet.LDOS_5)).to.eql(
+            {updatePassword: true, accessPassword: false, date: true, dateYears: {first: 1980, last: 2011}});
+
+        // TRSDOS 2.x stores no file dates.
+        const trsdos2 = makeHelloFixture(TrsdosRuleSet.TRSDOS_2);
+        expect(trsdosAttributeAbilities(trsdos2.trsdos, TrsdosRuleSet.TRSDOS_2)).to.eql(
+            {updatePassword: true, accessPassword: true, date: false, dateYears: undefined});
+
+        // And each refusal is what setAttributes does.
+        const hello = writerFile(ldos53.writer, "HELLO/BAS");
+        expect(() => ldos53.writer.setAttributes(hello, {accessPassword: "OPEN"})).to.throw(TrsdosWriteError);
+        const trsdos2Hello = writerFile(trsdos2.writer, "HELLO/BAS");
+        expect(() => trsdos2.writer.setAttributes(trsdos2Hello, {date: null})).to.throw(TrsdosWriteError);
+    });
+
+    it("knows which DOSes keep the CREATEd and MOD bits in byte 1", () => {
+        const withBits = [TrsdosRuleSet.LDOS_5, TrsdosRuleSet.TRSDOS_6, TrsdosRuleSet.DOSPLUS_IV];
+        for (const ruleSet of Object.values(TrsdosRuleSet).filter(value => typeof value === "number")) {
+            expect(trsdosHasCreatedAndModifiedBits(ruleSet)).to.eql(withBits.includes(ruleSet));
+        }
     });
 
     it("sets and clears a time stamp on an LDOS 5.3 disk", () => {

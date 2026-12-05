@@ -1,8 +1,9 @@
 import fs from "fs";
 import path from "path";
 import {
-    findImagingArtifacts, findProtectionSigns, FloppyDisk, type TrsdosDiskInfo, type TrsdosDiskInfoChanges, type TrsdosFindingSeverity,
-    trsdosFindingKindSeverity, trsdosRuleSetCliName, trsdosRuleSetToString,
+    findImagingArtifacts, findProtectionSigns, FloppyDisk, Trsdos, trsdosAttributeAbilities, type TrsdosDiskInfo,
+    type TrsdosDiskInfoChanges, type TrsdosFindingSeverity, trsdosFindingKindSeverity, trsdosRuleSetCliName,
+    trsdosRuleSetToString,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {dirListingLines} from "../dir.js";
@@ -35,7 +36,7 @@ import {PROTECT_COMMAND} from "./DiskProtect.js";
 import {saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 import {
     type AttribChangesJson, attribFileToJson, type CheckResultJson, dateToJson, diskInfoToJson, findingToJson,
-    freeSpaceToJson, type InfoResultJson, type LabelResultJson, partitionsToJson, protectionToJson,
+    attributeAbilitiesToJson, freeSpaceToJson, type InfoResultJson, type LabelResultJson, partitionsToJson, protectionToJson,
     trsdosNameToJson,
 } from "./DiskJson.js";
 import {type DiskOutput, type DiskRunOutput, TEXT_RUN_OUTPUT} from "./DiskOutput.js";
@@ -919,6 +920,9 @@ const INFO_COMMAND: DiskCommand = {
         const gate = fileSystem === undefined ? undefined : session.getWriteGate();
         if (gate !== undefined) {
             result.rules = gate.ruleSet === undefined ? null : trsdosRuleSetCliName(gate.ruleSet);
+            if (gate.ruleSet !== undefined && fileSystem instanceof Trsdos) {
+                result.attributes = attributeAbilitiesToJson(trsdosAttributeAbilities(fileSystem, gate.ruleSet));
+            }
         }
         if (readOnlyReason !== undefined) {
             result.readOnlyReason = readOnlyReason;

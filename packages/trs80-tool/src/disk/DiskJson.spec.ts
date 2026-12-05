@@ -167,6 +167,11 @@ describe("disk --json", () => {
         expect(info.geometry?.cylinderCount).to.equal(40);
         expect(info.hardDiskGeometry).to.equal(undefined);
         expect(info.rules).to.equal("ldos-5");
+        expect(info.attributes).to.eql(
+            {updatePassword: true, accessPassword: false, date: true, dateYears: {first: 1980, last: 2011}});
+        expect(info.os?.trsdos?.protectionNames).to.eql(
+            ["FULL", "KILL", "RENAME", "UNUSED", "WRITE", "READ", "EXEC", "NO_ACCESS"]);
+        expect(info.os?.trsdos?.createdAndModifiedBits).to.equal(true);
         expect(info.writable).to.equal(true);
         expect(info.readOnlyReason).to.equal(undefined);
         expect(info.writeProtected).to.equal(false);

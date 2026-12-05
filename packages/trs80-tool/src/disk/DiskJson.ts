@@ -2,7 +2,7 @@ import {
     CpmFile, knownTrsdosPassword, parseTrsdosGatDate, type DecodedPartition, type TrsdosFinding, TrsdosFindingKind,
     trsdosFindingKindSeverity, TrsdosFindingSeverity,
     type TrsdosDirEntry, type TrsdosDiskInfo, TrsdosProtectionLevel, type TrsdosProtectionNames,
-    trsdosProtectionLevelToString, type TrsdosRuleSet, type TrsdosVersion,
+    trsdosProtectionLevelToString, type TrsdosAttributeAbilities, type TrsdosRuleSet, type TrsdosVersion,
 } from "trs80-base";
 import {
     AllocationUnit, allocationUnitToString, type DiskMapModel, type DiskSession, type FreeSpace, formatYmd, MapCellKind, mapGridToString, trsdosPasswordIsSet,
@@ -547,6 +547,15 @@ export interface InfoResultJson {
      * if they couldn't be told. Missing if the file system isn't one that can be written.
      */
     rules?: string | null;
+    /**
+     * Which of a file's attributes "attrib" changes under those rules, so that a program can offer only those.
+     * Every rule set changes the visibility (--invisible), the system flag (--system), and the protection level
+     * (--protection), as long as writable is true. A file can still be refused what the disk allows: on LDOS 5.3
+     * and LS-DOS 6.3, the date of a system file, or of a file whose entry keeps an access password where the time
+     * stamp would go; and the system flag of a file that the DOS needs as it is. Missing where rules is, or is
+     * null.
+     */
+    attributes?: AttributeAbilitiesJson;
     /** Whether the disk can be written to. */
     writable: boolean;
     /** Why it can't be. Only when it's not writable. */
@@ -557,6 +566,20 @@ export interface InfoResultJson {
     free?: FreeResultJson;
     /** The partitions, for a hard disk. */
     partitions?: PartitionJson[];
+}
+
+/**
+ * Which of a file's attributes "attrib" changes on a disk (see {@link InfoResultJson.attributes}).
+ */
+export interface AttributeAbilitiesJson {
+    /** Whether --password (the update password) is taken. */
+    updatePassword: boolean;
+    /** Whether --access-password is taken. */
+    accessPassword: boolean;
+    /** Whether --date and --no-date are taken. */
+    date: boolean;
+    /** The years that --date takes, first and last. Missing if date is false. */
+    dateYears?: {first: number, last: number};
 }
 
 /**
@@ -1208,6 +1231,21 @@ export function diskInfoToJson(info: TrsdosDiskInfo, ruleSet: TrsdosRuleSet | un
         masterPasswordHash: info.passwordHash,
         autoCommand: info.autoCommand ?? null,
     };
+}
+
+/**
+ * Which of a file's attributes "attrib" changes on a disk, as JSON.
+ */
+export function attributeAbilitiesToJson(abilities: TrsdosAttributeAbilities): AttributeAbilitiesJson {
+    const json: AttributeAbilitiesJson = {
+        updatePassword: abilities.updatePassword,
+        accessPassword: abilities.accessPassword,
+        date: abilities.date,
+    };
+    if (abilities.dateYears !== undefined) {
+        json.dateYears = {first: abilities.dateYears.first, last: abilities.dateYears.last};
+    }
+    return json;
 }
 
 /**

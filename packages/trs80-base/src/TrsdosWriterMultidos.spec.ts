@@ -21,7 +21,9 @@ import {multidos4ReservedDecs, multidosGatSize, multidosLayoutProblem, multidosR
 import {identifyTrsdosRuleSet, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {makeTrsdos23TestDisk, type TestFile} from "./TrsdosTestDisk.js";
 import {evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind} from "./TrsdosWriteGate.js";
-import {multidos4DateWords, TrsdosWriteError, TrsdosWriter} from "./TrsdosWriter.js";
+import {
+    multidos4DateWords, trsdosAccessPasswordHoldsTimeStamp, trsdosAttributeAbilities, TrsdosWriteError, TrsdosWriter,
+} from "./TrsdosWriter.js";
 
 /**
  * The boot sector code after the 3-byte prefix of MultiDOS 1.5 and 1.6's data disks, which with GAT byte 0xCB
@@ -1452,5 +1454,30 @@ describe("Dates on MultiDOS 4.01 and later", () => {
         const entry = second.flush().getDirectory().files.find(file => file.getFilename("/") === "DATED/TXT");
         expect(entry?.isHidden()).to.be.true;
         expect(when(entry!)).to.eql([2025, 12, 4, 15, 36]);
+    });
+});
+
+describe("What attrib changes on MultiDOS", () => {
+    it("says that 2.10 keeps a time stamp where the access password would go", () => {
+        const later = makeDdFixture(DS_LAYOUT, {patch: gat => gat[0xCB] = 0xFF}).trsdos;
+        expect(later.nameAndVersion).to.equal("MultiDOS 2.10");
+        expect(trsdosAccessPasswordHoldsTimeStamp(later)).to.be.true;
+        const older = makeDdFixture(DS_LAYOUT).trsdos;
+        expect(older.nameAndVersion).to.not.equal("MultiDOS 2.10");
+        expect(trsdosAccessPasswordHoldsTimeStamp(older)).to.be.false;
+    });
+
+    it("offers only what setAttributes takes", () => {
+        for (const [gatByte, ruleSet] of [[0x00, TrsdosRuleSet.MULTIDOS], [0xFF, TrsdosRuleSet.MULTIDOS_2_10]] as const) {
+            const {trsdos} = makeDdFixture(DS_LAYOUT, {patch: gat => gat[0xCB] = gatByte});
+            expect(trsdosAttributeAbilities(trsdos, ruleSet)).to.eql(
+                {updatePassword: false, accessPassword: false, date: false, dateYears: undefined});
+            const writer = new TrsdosWriter(trsdos, ruleSet);
+            const hello = getFile(writer, "HELLO/BAS");
+            expect(() => writer.setAttributes(hello, {updatePassword: "SECRET"})).to.throw(TrsdosWriteError);
+            expect(() => writer.setAttributes(hello, {accessPassword: "SECRET"})).to.throw(TrsdosWriteError);
+            expect(() => writer.setAttributes(hello, {date: new Date(1985, 9, 25)})).to.throw(TrsdosWriteError);
+            writer.setAttributes(hello, {invisible: true, protectionLevel: 5});
+        }
     });
 });

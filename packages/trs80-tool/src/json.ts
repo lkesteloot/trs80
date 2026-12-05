@@ -306,7 +306,7 @@ export interface TrsdosFileJson {
     accessPassword?: string;
     /**
      * Whether the disk's directory entries keep a time stamp in bytes 0x12-0x13, where the access password
-     * would go (LDOS 5.3 and LS-DOS 6.3). If so, the access password can't be set ("disk attrib
+     * would go (LDOS 5.3, LS-DOS 6.3, and MultiDOS 2.10). If so, the access password can't be set ("disk attrib
      * --access-password" refuses), and accessPasswordHash is missing from the entries that hold one. The
      * same for every file on the disk.
      */
@@ -320,8 +320,9 @@ export interface TrsdosFileJson {
      * Directory entry byte 1 as stored, whose meaning depends on the DOS: on LDOS and TRSDOS 6, bit 7 is
      * "CREATEd", bit 6 "modified since the last backup" (MOD), bit 5 "open", bit 4 "no date", and the low
      * nibble the month; NEWDOS/80 and TRSDOS 2.3 use the bits differently, and TRSDOS 1.3 keeps the month in
-     * the low nibble. See "Directory entries (2.3 family)" in trs80-base's FLOPPY_FORMATS.md. Missing for
-     * TRSDOS 1.3's system files.
+     * the low nibble. "info --json --verbose" says which disks have the CREATEd and MOD bits
+     * (trsdos.createdAndModifiedBits). See "Directory entries (2.3 family)" in trs80-base's FLOPPY_FORMATS.md.
+     * Missing for TRSDOS 1.3's system files.
      */
     entryByte1?: number;
 }

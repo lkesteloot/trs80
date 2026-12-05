@@ -7,7 +7,8 @@ import {decodeNamedCpmFormat} from "./InputFile.js";
 import {AudioFile, Decoder, readWavFile, Tape, WAV_INFO_TAGS} from "trs80-cassette";
 import {
     Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
-    isHardDisk, knownTrsdosPassword, MicroDos,
+    identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
+    TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
     UcsdPascal, uncompressFile, XenixTar} from "trs80-base";
 import {assertNever} from "z80-base";
@@ -231,6 +232,18 @@ export interface TrsdosInfoJson {
     sectorsPerGranule: number;
     /** Granules per lump. */
     granulesPerLump: number;
+    /**
+     * The names that the disk's DOS gives the eight protection levels, 0 to 7, as "dir --json" names a file's
+     * level: "FULL", "EXEC", "READ", "WRITE" or "UPDATE", "RENAME", "KILL" or "REMOVE", "UNUSED" for the level
+     * the DOS doesn't use, and "NO_ACCESS".
+     */
+    protectionNames: string[];
+    /**
+     * Whether bits 7 and 6 of a directory entry's byte 1 (entryByte1 in "dir --json") are the DOS's "CREATEd"
+     * and "modified since the last backup" (MOD) flags: on the LDOS line (LDOS 5, TRSDOS 6, LS-DOS 6, and
+     * DOSPLUS IV), by the DOS that the disk names.
+     */
+    createdAndModifiedBits: boolean;
     /**
      * The NEWDOS/80 PDRIVE settings for the disk, if it's NEWDOS/80's or its lumps aren't cylinders:
      * from its drive table if it has one, else worked out from its layout.
@@ -460,12 +473,16 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
 
     if (fileSystem instanceof Trsdos) {
         const gatInfo = fileSystem.getGatInfo();
+        const ruleSet = identifyTrsdosRuleSet(fileSystem).ruleSet;
         const trsdos: TrsdosInfoJson = {
             allocationSides: fileSystem.allocationSides,
             dirLump: fileSystem.dirLumpNumber,
             lumpTerm: fileSystem.lumpTerm,
             sectorsPerGranule: fileSystem.sectorsPerGranule,
             granulesPerLump: fileSystem.granulesPerLump,
+            protectionNames: Array.from({length: 8}, (_, level) =>
+                trsdosProtectionLevelToString(level as TrsdosProtectionLevel, fileSystem.protectionNames)),
+            createdAndModifiedBits: ruleSet !== undefined && trsdosHasCreatedAndModifiedBits(ruleSet),
         };
         if (typeof gatInfo === "string") {
             trsdos.gatError = gatInfo;

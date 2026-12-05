@@ -5,7 +5,7 @@ import {SectorOverlay} from "./SectorOverlay.js";
 import {
     decodeDirEntry, decodeTrsdos, decodeTrsdosHardDiskPartition, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
     explainTrsdosWithLayoutFailure, hashForFilename, TRSDOS_13_EXTENTS_PER_ENTRY,
-    TRSDOS_BLANK_PASSWORD_HASH, type Trsdos, type Trsdos23TimeStamp, trsdos23TimeStampToWord,
+    TRSDOS_BLANK_PASSWORD_HASH, type Trsdos, type Trsdos23TimeStamp, trsdos23TimeStampToWord, TrsdosDateForm,
     type TrsdosDirEntry, type TrsdosDirectory, type TrsdosDirSlot, TrsdosProtectionLevel, TrsdosVersion,
 } from "./Trsdos.js";
 import {
@@ -272,12 +272,143 @@ function layoutName(layout: TrsdosVersion): string {
 }
 
 /**
- * Whether the disk's directory entries keep a time stamp where the access password would go (LDOS 5.3 and
- * LS-DOS 6.3), in which case {@link TrsdosWriter.setAttributes} refuses to set an access password. See "Time
- * stamps (LDOS 5.3 and LS-DOS 6.3)" in FLOPPY_FORMATS.md.
+ * Whether the disk's directory entries keep a time stamp where the access password would go (LDOS 5.3,
+ * LS-DOS 6.3, and MultiDOS 2.10), in which case {@link TrsdosWriter.setAttributes} refuses to set an access
+ * password. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" and "MultiDOS 2.10: time stamps in bytes 18 and 19" in
+ * FLOPPY_FORMATS.md.
  */
 export function trsdosAccessPasswordHoldsTimeStamp(trsdos: Trsdos): boolean {
-    return trsdos.hasTimeStamps;
+    return trsdos.hasTimeStamps || trsdos.dateForm === TrsdosDateForm.MULTIDOS_2_10;
+}
+
+/**
+ * Why {@link TrsdosWriter.setAttributes} refuses to change each of a file's attributes on a disk, whatever
+ * the file. Each is the end of a sentence that starts "Can't set the date of HELLO/BAS: ", or undefined if the
+ * attribute can change. Every rule set changes the visibility, the system flag, and the protection level.
+ */
+interface TrsdosAttributeRefusals {
+    /** Why the update password can't be set. */
+    updatePassword: string | undefined;
+    /** Why the access password can't be set. */
+    accessPassword: string | undefined;
+    /** Why the date can't be set or cleared. */
+    date: string | undefined;
+}
+
+/**
+ * Work out which of a file's attributes {@link TrsdosWriter.setAttributes} refuses to change on this disk under
+ * these rules, and why. This is the one place that decides it, for both the writer and
+ * {@link trsdosAttributeAbilities}.
+ */
+function trsdosAttributeRefusals(trsdos: Trsdos, ruleSet: TrsdosRuleSet): TrsdosAttributeRefusals {
+    const accessPassword = trsdosAccessPasswordHoldsTimeStamp(trsdos) ?
+        "entries on this disk keep a time stamp where the access password would go" : undefined;
+
+    switch (ruleSet) {
+        case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4: {
+            // MultiDOS 2.10 keeps a time stamp in the access password bytes, and 4.01 on keep the access
+            // password in bytes 1 and 2 and the date in bytes 16 to 19. A file that one of them wrote can be
+            // on a 1.x disk, and its entry can't be told from a 1.x one, so neither is written over.
+            const reason = "later MultiDOS releases keep dates and passwords in each other's bytes, and an entry " +
+                "that one of them wrote can't be told from one that MultiDOS 1.x wrote";
+            return {updatePassword: reason, accessPassword: reason, date: reason};
+        }
+
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.NEWDOS_80:
+            return {
+                updatePassword: undefined,
+                accessPassword,
+                date: `${trsdosRuleSetToString(ruleSet)} disks don't store file dates`,
+            };
+
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
+        case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.TRSDOS_2_7:
+            return {updatePassword: undefined, accessPassword, date: undefined};
+
+        default:
+            assertNever(ruleSet);
+    }
+}
+
+/**
+ * Refuse to change an attribute that the disk can't have changed.
+ *
+ * @param name the file's name, for the message.
+ * @param what the attribute, such as "update password".
+ * @param change the new value, or undefined if the caller isn't changing it.
+ * @param reason why the disk can't have it changed, or undefined if it can.
+ * @throws TrsdosWriteError if the attribute is being changed and can't be.
+ */
+function refuseAttribute(name: string, what: string, change: unknown, reason: string | undefined): void {
+    if (change !== undefined && reason !== undefined) {
+        throw new TrsdosWriteError(`Can't set the ${what} of ${name}: ${reason}`);
+    }
+}
+
+/**
+ * Which of a file's attributes {@link TrsdosWriter.setAttributes} changes on a disk, so that a program can offer
+ * only those. Every rule set changes the visibility, the system flag, and the protection level. A file can still
+ * be refused what its disk allows: on LDOS 5.3 and LS-DOS 6.3, the date of a system file, or of a file whose entry
+ * keeps an access password where the time stamp would go; and the system flag of a file that the DOS needs as it
+ * is. Nothing can be changed on a disk that the write gate refuses.
+ */
+export interface TrsdosAttributeAbilities {
+    /** Whether the update password can be set. */
+    updatePassword: boolean;
+    /** Whether the access password can be set. */
+    accessPassword: boolean;
+    /** Whether the date can be set or cleared. */
+    date: boolean;
+    /** The years that a date can have, if the date can be set. */
+    dateYears: {first: number, last: number} | undefined;
+}
+
+/**
+ * Which of a file's attributes {@link TrsdosWriter.setAttributes} changes on this disk under these rules.
+ */
+export function trsdosAttributeAbilities(trsdos: Trsdos, ruleSet: TrsdosRuleSet): TrsdosAttributeAbilities {
+    const refusals = trsdosAttributeRefusals(trsdos, ruleSet);
+    const date = refusals.date === undefined;
+    return {
+        updatePassword: refusals.updatePassword === undefined,
+        accessPassword: refusals.accessPassword === undefined,
+        date,
+        dateYears: date ? trsdosFileDateYears(ruleSet, trsdos.hasTimeStamps) : undefined,
+    };
+}
+
+/**
+ * Whether bits 7 and 6 of a directory entry's byte 1 are the DOS's "CREATEd" and "modified since the last
+ * backup" (MOD) flags, as on the LDOS line (LDOS 5, TRSDOS 6, LS-DOS 6, and DOSPLUS IV, which follows LDOS 5's
+ * entries). The other DOSes use byte 1 for the date or other flags.
+ */
+export function trsdosHasCreatedAndModifiedBits(ruleSet: TrsdosRuleSet): boolean {
+    switch (ruleSet) {
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
+        case TrsdosRuleSet.TRSDOS_6:
+            return true;
+
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.NEWDOS_80:
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.TRSDOS_2_7:
+        case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
+            return false;
+
+        default:
+            assertNever(ruleSet);
+    }
 }
 
 /**
@@ -2091,21 +2222,18 @@ export class TrsdosWriter {
                     throw new TrsdosWriteError(`${name} is the marker that MultiDOS's FORMAT writes, not a file, ` +
                         `so its attributes can't be changed`);
                 }
-                // MultiDOS 2.10 keeps a time stamp in the access password bytes, and 4.01 on keep the access
-                // password in bytes 1 and 2 and the date in bytes 16 to 19. A file that one of them wrote can be
-                // on a 1.x disk, and its entry can't be told from a 1.x one, so neither is written over.
-                const changesPassword = changes.updatePassword !== undefined || changes.accessPassword !== undefined;
-                if (changesPassword || changes.date !== undefined) {
-                    throw new TrsdosWriteError(`Can't set the ${changesPassword ? "passwords" : "date"} of ${name}: ` +
-                        "later MultiDOS releases keep dates and passwords in each other's bytes, and an entry that " +
-                        "one of them wrote can't be told from one that MultiDOS 1.x wrote");
-                }
                 break;
             }
 
             default:
                 assertNever(this.ruleSet);
         }
+
+        // What no file on this disk can have changed.
+        const refusals = trsdosAttributeRefusals(trsdos, this.ruleSet);
+        refuseAttribute(name, "update password", changes.updatePassword, refusals.updatePassword);
+        refuseAttribute(name, "access password", changes.accessPassword, refusals.accessPassword);
+        refuseAttribute(name, "date", changes.date, refusals.date);
 
         // Work on a copy of the entry, so that a refusal leaves the writer as it was.
         const {sectorPosition, offset} = trsdos.getDirEntryLocation(slot.hitIndex);
@@ -2158,11 +2286,6 @@ export class TrsdosWriter {
         // MultiDOS 4.01 and later have no update password: bytes 16 and 17 are the date.
         expected.updatePassword = current.updatePassword === undefined ? undefined : word(bytes[17], bytes[16]);
         if (changes.accessPassword !== undefined) {
-            const holdsTimeStamp = trsdosAccessPasswordHoldsTimeStamp(trsdos);
-            if (holdsTimeStamp) {
-                throw new TrsdosWriteError(`Can't set the access password of ${name}: entries on this disk keep ` +
-                    `a time stamp where the access password would go`);
-            }
             const hash = this.hashPassword(changes.accessPassword);
             bytes[18] = hash & 0xFF;
             bytes[19] = hash >> 8;
@@ -2171,30 +2294,7 @@ export class TrsdosWriter {
 
         // The date, bytes 1-2, and the time stamp in bytes 18-19 if the disk has them.
         if (changes.date !== undefined) {
-            switch (this.ruleSet) {
-                case TrsdosRuleSet.TRSDOS_2:
-                case TrsdosRuleSet.DOSPLUS:
-                case TrsdosRuleSet.NEWDOS_80:
-                    throw new TrsdosWriteError(`Can't set the date of ${name}: ` +
-                        `${trsdosRuleSetToString(this.ruleSet)} disks don't store file dates`);
-
-                case TrsdosRuleSet.LDOS_5:
-                case TrsdosRuleSet.DOSPLUS_IV:
-                case TrsdosRuleSet.TRSDOS_6:
-                case TrsdosRuleSet.TRSDOS_1_3:
-                case TrsdosRuleSet.TRSDOS_2_7:
-                    break;
-
-                case TrsdosRuleSet.MULTIDOS:
-                case TrsdosRuleSet.MULTIDOS_2_10:
-                case TrsdosRuleSet.MULTIDOS_4:
-                    // Refused above.
-                    throw new TrsdosWriteError(`Can't set the date of ${name} on a MultiDOS disk`);
-
-                default:
-                    assertNever(this.ruleSet);
-            }
-
+            // Only DOSes that store file dates get here (see trsdosAttributeRefusals()).
             const date = changes.date;
             const datePart = this.makeDateFields(date === null ? undefined : date);
             if (trsdos.hasTimeStamps) {
