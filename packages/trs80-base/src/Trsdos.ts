@@ -18,6 +18,7 @@ import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, type DosBanner, findDosBanner} from "./DiskUtils.js";
 import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line, makeDosName,
     UNKNOWN_DOS_NAME} from "./DosName.js";
+import {ruleSetForDosName, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
 import {type PdriveHardDiskSlot, type PdriveSettings, PdriveSource, readPdriveTable} from "./Pdrive.js";
 
@@ -1717,16 +1718,18 @@ export class TrsdosDirEntry implements FloppyDirEntry {
     // Undefined if the file has no date, as with system files on TRSDOS 1.3 (which have no
     // directory entries) and on LDOS 5.3 and LS-DOS 6.3. See decodeDirEntry().
     public readonly year: number | undefined;
-    // The time of day, only on LDOS 5.3 and LS-DOS 6.3 disks. See decodeDirEntry().
+    // The time of day, only on LDOS 5.3, LS-DOS 6.3, MultiDOS 2.10, and MultiDOS 4.01 and later disks. See
+    // decodeDirEntry().
     public readonly hour: number | undefined;
     public readonly minute: number | undefined;
     public readonly lastSectorSize: number;
     // Logical record length. I think this is unused.
     public readonly lrl: number;
     public readonly rawFilename: string;
-    // Undefined for TRSDOS 1.3's system files, which have no directory entries.
+    // Undefined for TRSDOS 1.3's system files, which have no directory entries, and on MultiDOS 4.01 and
+    // later, which have only one password.
     public readonly updatePassword: number | undefined;
-    // Undefined when the entry's bytes hold an LDOS 5.3 or LS-DOS 6.3 time stamp instead.
+    // Undefined when the entry's bytes hold a time stamp instead (LDOS 5.3, LS-DOS 6.3, and MultiDOS 2.10).
     public readonly accessPassword: number | undefined;
     // This is the number of *full* sectors. It doesn't include a possible
     // additional partial sector of "lastSectorSize" bytes.
@@ -1964,16 +1967,91 @@ export class TrsdosDirEntry implements FloppyDirEntry {
 }
 
 /**
+ * Where a disk's directory entries keep a file's date and time, and so which of bytes 1, 2, and 16 to 19
+ * hold passwords. See {@link decodeDirEntry}.
+ */
+export enum TrsdosDateForm {
+    /**
+     * The date in bytes 1 and 2, the update password in bytes 16 and 17, and the access password in bytes
+     * 18 and 19, with no time. Most DOSes, MultiDOS 1.x and 2.00 among them.
+     */
+    BYTES_1_AND_2,
+
+    /**
+     * As {@link BYTES_1_AND_2}, except that bytes 18 and 19 can hold a time stamp in place of the access
+     * password (LDOS 5.3 and LS-DOS 6.3; see {@link Trsdos.hasTimeStamps}).
+     */
+    LDOS_TIME_STAMP,
+
+    /**
+     * MultiDOS 2.10: as {@link BYTES_1_AND_2}, but bytes 18 and 19 always hold a time stamp, and there's no
+     * access password.
+     */
+    MULTIDOS_2_10,
+
+    /**
+     * MultiDOS 4.01 and later, and Esoteric: the one password in bytes 1 and 2, and the date and time in bytes
+     * 16 to 19.
+     */
+    MULTIDOS_4,
+}
+
+/**
+ * Whether directory entries in this form can hold a time of day.
+ */
+export function trsdosDateFormHasTimes(dateForm: TrsdosDateForm): boolean {
+    switch (dateForm) {
+        case TrsdosDateForm.BYTES_1_AND_2:
+            return false;
+        case TrsdosDateForm.LDOS_TIME_STAMP:
+        case TrsdosDateForm.MULTIDOS_2_10:
+        case TrsdosDateForm.MULTIDOS_4:
+            return true;
+        default:
+            assertNever(dateForm);
+    }
+}
+
+/**
+ * Where a disk's directory entries keep their dates, from the rules of the DOS it names and whether its GAT
+ * says LDOS 5.3 or LS-DOS 6.3. The MultiDOS releases are told apart by the same rule sets that the writer
+ * uses, so that the two read an entry the same way.
+ *
+ * @param ruleSet the rule set of the disk's DOS (see {@link ruleSetForDosName}), or undefined if it has none.
+ * @param hasTimeStamps whether the disk is an LDOS 5.3 or LS-DOS 6.3 disk (see {@link Trsdos.hasTimeStamps}).
+ */
+function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean): TrsdosDateForm {
+    switch (ruleSet) {
+        case TrsdosRuleSet.MULTIDOS_2_10:
+            return TrsdosDateForm.MULTIDOS_2_10;
+        case TrsdosRuleSet.MULTIDOS_4:
+            return TrsdosDateForm.MULTIDOS_4;
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.TRSDOS_2_7:
+        case TrsdosRuleSet.NEWDOS_80:
+        case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.DOSPLUS_IV:
+        case undefined:
+            return hasTimeStamps ? TrsdosDateForm.LDOS_TIME_STAMP : TrsdosDateForm.BYTES_1_AND_2;
+        default:
+            assertNever(ruleSet);
+    }
+}
+
+/**
  * Decodes a directory entry from a 32- or 48-byte chunk, undefined if the directory entry is not active,
  * or a decoding error.
  *
  * @param hitHash the entry's HIT byte, or undefined if unknown. Used to tell a primary entry with
  * its extended-entry bit set from a real extended entry.
- * @param hasTimeStamps whether the disk is an LDOS 5.3 or LS-DOS 6.3 disk, whose entries can
- * hold a time stamp in place of the access password.
+ * @param dateForm where the disk's entries keep the date and time (see {@link Trsdos.dateForm}).
  */
 export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, version: TrsdosVersion,
-                        hitHash: number | undefined, hasTimeStamps: boolean): TrsdosDirEntry | undefined | string {
+                        hitHash: number | undefined, dateForm: TrsdosDateForm): TrsdosDirEntry | undefined | string {
 
     let flags = binary[0];
     if ((flags & 0x10) === 0) { // TODO merge with isActive().
@@ -2000,7 +2078,7 @@ export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, ver
     const prevDec = (flags & 0x80) !== 0 ? binary[1] : undefined;
 
     // Date.
-    const month = binary[1] & 0x0F;
+    let month = binary[1] & 0x0F;
     // binary[1] has a few extra bits on Model 1/4 that we don't care about.
 
     // Date info.
@@ -2031,34 +2109,91 @@ export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, ver
     const lrl = ((binary[4] - 1) & 0xFF) + 1; // 0 -> 256.
 
     // Password hashes, little endian.
-    const updatePassword = word(binary[17], binary[16]);
+    let updatePassword: number | undefined = word(binary[17], binary[16]);
     let accessPassword: number | undefined = word(binary[19], binary[18]);
 
-    // LDOS 5.3 and LS-DOS 6.3 replace the access password with a time stamp, big endian: bits
-    // 15-11 the hour, bits 10-5 the minute, and bits 4-0 the year minus 1980, whose low three bits
-    // repeat byte 2's. An entry that still has the blank password hash is in the old style, with
-    // only a date; COPY and BACKUP convert those. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in
-    // FLOPPY_FORMATS.md.
     let hour: number | undefined = undefined;
     let minute: number | undefined = undefined;
-    if (hasTimeStamps && (flags & 0x40) !== 0) {
-        // Some system files keep something other than a time stamp here, which can look like one.
-        // Nobody needs their dates, so leave them undated rather than risk a wrong date.
-        year = undefined;
-    } else if (hasTimeStamps && accessPassword !== TRSDOS_BLANK_PASSWORD_HASH) {
-        const timeStamp = word(binary[18], binary[19]);
-        const stampHour = timeStamp >> 11;
-        const stampMinute = (timeStamp >> 5) & 0x3F;
-        const stampYear = timeStamp & 0x1F;
-        // A few files keep a password hash here, or a time whose year doesn't match byte 2's.
-        const isTimeStamp = month >= 1 && month <= 12 && stampHour < 24 && stampMinute < 60 &&
-            (stampYear & 0x07) === (binary[2] & 0x07);
-        if (isTimeStamp) {
-            hour = stampHour;
-            minute = stampMinute;
-            year = 1980 + stampYear;
-            accessPassword = undefined;
-        }
+    switch (dateForm) {
+        case TrsdosDateForm.BYTES_1_AND_2:
+            break;
+
+        case TrsdosDateForm.LDOS_TIME_STAMP:
+            // LDOS 5.3 and LS-DOS 6.3 replace the access password with a time stamp, big endian: bits
+            // 15-11 the hour, bits 10-5 the minute, and bits 4-0 the year minus 1980, whose low three bits
+            // repeat byte 2's. An entry that still has the blank password hash is in the old style, with
+            // only a date; COPY and BACKUP convert those. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in
+            // FLOPPY_FORMATS.md.
+            if ((flags & 0x40) !== 0) {
+                // Some system files keep something other than a time stamp here, which can look like one.
+                // Nobody needs their dates, so leave them undated rather than risk a wrong date.
+                year = undefined;
+            } else if (accessPassword !== TRSDOS_BLANK_PASSWORD_HASH) {
+                const timeStamp = word(binary[18], binary[19]);
+                const stampHour = timeStamp >> 11;
+                const stampMinute = (timeStamp >> 5) & 0x3F;
+                const stampYear = timeStamp & 0x1F;
+                // A few files keep a password hash here, or a time whose year doesn't match byte 2's.
+                const isTimeStamp = month >= 1 && month <= 12 && stampHour < 24 && stampMinute < 60 &&
+                    (stampYear & 0x07) === (binary[2] & 0x07);
+                if (isTimeStamp) {
+                    hour = stampHour;
+                    minute = stampMinute;
+                    year = 1980 + stampYear;
+                    accessPassword = undefined;
+                }
+            }
+            break;
+
+        case TrsdosDateForm.MULTIDOS_2_10:
+            // MultiDOS 2.10 keeps a time stamp in bytes 18 and 19 of every entry, system files included, in
+            // LDOS 5.3's form (big endian: the hour, the minute, and the year minus 1980), and has no access
+            // password. Its DIR shows the stamp's hour and minute, and takes the year's two high bits from the
+            // stamp and the three low ones from byte 2, whatever the stamp holds, even a password hash. A stamp
+            // whose hour or minute is out of range (DIR shows 31:63 for FF FF) gives no time, and the date stays
+            // as bytes 1 and 2 have it. See "MultiDOS 2.10: time stamps in bytes 18 and 19" in FLOPPY_FORMATS.md.
+            if (prevDec === undefined) {
+                accessPassword = undefined;
+                const timeStamp = word(binary[18], binary[19]);
+                const stampHour = timeStamp >> 11;
+                const stampMinute = (timeStamp >> 5) & 0x3F;
+                if (stampHour < 24 && stampMinute < 60) {
+                    hour = stampHour;
+                    minute = stampMinute;
+                    year = 1980 + ((timeStamp & 0x18) | (binary[2] & 0x07));
+                }
+            }
+            break;
+
+        case TrsdosDateForm.MULTIDOS_4:
+            // MultiDOS 4.01 and later, and Esoteric, keep their one password in bytes 1 and 2 (which a 1.x
+            // entry's date would read as 06/08/1982 when blank) and the date and time in bytes 16 to 19, each a
+            // big-endian word in MS-DOS's form: (year - 1980) << 9 | month << 5 | day, and hour << 11 | minute
+            // << 5 | seconds / 2. Bit 15 of the date (bit 7 of byte 16) isn't part of it: MultiDOS's CLOSE sets
+            // it to mark a MEGADISK/XMEMDISK file, so it's masked. An entry with zeros there (or anything that
+            // isn't a date) has no date. See "MultiDOS 4.01 and later: dates in bytes 16 to 19" in
+            // FLOPPY_FORMATS.md.
+            if (prevDec === undefined) {
+                accessPassword = word(binary[2], binary[1]);
+                updatePassword = undefined;
+                const dateWord = word(binary[16], binary[17]) & 0x7FFF;
+                const timeWord = word(binary[18], binary[19]);
+                const dateMonth = (dateWord >> 5) & 0x0F;
+                const dateDay = dateWord & 0x1F;
+                const timeHour = timeWord >> 11;
+                const timeMinute = (timeWord >> 5) & 0x3F;
+                const isDate = dateMonth >= 1 && dateMonth <= 12 && dateDay >= 1 && timeHour < 24 &&
+                    timeMinute < 60 && (timeWord & 0x1F) < 30;
+                month = isDate ? dateMonth : 0;
+                day = isDate ? dateDay : 0;
+                year = isDate ? 1980 + (dateWord >> 9) : undefined;
+                hour = isDate ? timeHour : undefined;
+                minute = isDate ? timeMinute : undefined;
+            }
+            break;
+
+        default:
+            assertNever(dateForm);
     }
 
     // Number of sectors in the file. Little endian.
@@ -2581,6 +2716,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     public readonly hasTimeStamps: boolean;
     /**
+     * Where the disk's directory entries keep a file's date and time, which on MultiDOS depends on the
+     * release (see {@link TrsdosDateForm}).
+     */
+    public readonly dateForm: TrsdosDateForm;
+    /**
      * The DOS that wrote the disk, such as LDOS 5.1.4 or NEWDOS/80 v2.0, or {@link UNKNOWN_DOS_NAME}
      * when the disk doesn't say. Only decoded for candidates that aren't disqualified, because it
      * reads the system files.
@@ -2638,10 +2778,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.gatPassesStrictCheck = typeof gatInfo !== "string" &&
             gatInfo.hasValidHighBits(this.granulesPerLump, this.lumpCount, this.version);
         // Provisional: evaluate() and decodeDosName() decode the directory but look at neither the
-        // dates nor the access passwords, which are all that this changes.
+        // dates nor the passwords, which are all that these change.
         const gatSaysTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
             (gatInfo.osVersion === 0x53 || gatInfo.osVersion === 0x63);
         this.hasTimeStamps = gatSaysTimeStamps;
+        this.dateForm = dateFormFor(undefined, gatSaysTimeStamps);
         this.evaluation = this.evaluate(gatInfo);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
         this.dosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
@@ -2650,6 +2791,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         // password in bytes 18-19, not a time stamp. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in
         // FLOPPY_FORMATS.md.
         this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName);
+        this.dateForm = dateFormFor(ruleSetForDosName(this.dosName, this.version), this.hasTimeStamps);
     }
 
     /**
@@ -2807,7 +2949,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                     const dirEntryBinary = dirSector.data.subarray(i * this.dirEntryLength, (i + 1) * this.dirEntryLength);
                     const index = this.dirEntryToHitNumber(sectorIndex, i);
                     const hitHash = this.hitIgnored ? undefined : hitInfo.hit[index];
-                    let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.hasTimeStamps);
+                    let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.dateForm);
                     // console.log({side, sectorIndex, i, filename: dirEntry?.getFilename("/"), system: dirEntry?.isSystemFile()});
                     if (typeof dirEntry === "string") {
                         // A slot marked in use whose name or extents are garbage isn't a file. Count
@@ -3358,7 +3500,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                     const dirEntryBinary = dirSector.data.subarray(i * this.dirEntryLength, (i + 1) * this.dirEntryLength);
                     const hitIndex = this.dirEntryToHitNumber(sectorIndex, i);
                     const hitHash = typeof hitInfo === "string" ? undefined : hitInfo.hit[hitIndex];
-                    let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.hasTimeStamps);
+                    let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.dateForm);
                     // console.log({side, sectorIndex, i, filename: dirEntry?.getFilename("/"), system: dirEntry?.isSystemFile()});
                     if (typeof dirEntry === "string") {
                         // TODO what to do with this error? Abort this method?
@@ -3555,7 +3697,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             default:
                 assertNever(this.version);
         }
-        const dirEntry = decodeDirEntry(copy, this.geometry, this.version, undefined, this.hasTimeStamps);
+        const dirEntry = decodeDirEntry(copy, this.geometry, this.version, undefined, this.dateForm);
         if (dirEntry === undefined || typeof dirEntry === "string") {
             return undefined;
         }

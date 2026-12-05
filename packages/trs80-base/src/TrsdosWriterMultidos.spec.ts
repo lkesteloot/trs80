@@ -8,6 +8,7 @@ import {
     hashForFilename,
     TRSDOS_BLANK_PASSWORD_HASH,
     type Trsdos,
+    TrsdosDateForm,
     type TrsdosDirEntry,
 } from "./Trsdos.js";
 import {checkTrsdos, TrsdosFindingSeverity, trsdosFindingKindSeverity} from "./TrsdosCheck.js";
@@ -1313,5 +1314,143 @@ describe("MultiDOS's resident on a Model I double-density disk", () => {
         const {trsdos} = makeModel1DdFixture("OTHER   SYS");
         const damage = trsdos.readFileWithDamage(getFile(trsdos, "OTHER/SYS")).damage;
         expect(damage.missingSectors).to.have.length(8);
+    });
+});
+
+/**
+ * The disk of {@link makeLaterFixture}, with HELLO/BAS's bytes 1 and 2 and 16 to 19 set as given, decoded again.
+ *
+ * @param release which FORMAT made the disk.
+ * @param bytes1And2 HELLO/BAS's bytes 1 and 2.
+ * @param bytes16To19 HELLO/BAS's bytes 16 to 19.
+ */
+function makeDatedFixture(release: "2.10" | "4.01", bytes1And2: number[], bytes16To19: number[]): Trsdos {
+    const {disk, trsdos} = makeLaterFixture(release);
+    const hello = entryOf(trsdos, "HELLO/BAS");
+    const sector = readBytes(disk, hello.position).slice();
+    sector.set(bytes1And2, hello.offset + 1);
+    sector.set(bytes16To19, hello.offset + 16);
+    const setup = new SectorOverlay(disk);
+    setup.writeSector(hello.position, sector);
+    setup.commit();
+    const decoded = decodeTrsdos(disk);
+    if (decoded === undefined) {
+        throw new Error("The test disk didn't decode");
+    }
+    return decoded;
+}
+
+/**
+ * An entry's date and time, as [year, month, day, hour, minute].
+ */
+function when(entry: TrsdosDirEntry): (number | undefined)[] {
+    return [entry.year, entry.month, entry.day, entry.hour, entry.minute];
+}
+
+describe("Time stamps on MultiDOS 2.10", () => {
+    it("reads the time from bytes 18 and 19, and no access password", () => {
+        // HELP/CMD on 2.10's system disks, which DIR shows as 09/07/87 16:02.
+        const trsdos = makeDatedFixture("2.10", [0x09, 0x3F], [0x96, 0x42, 0x80, 0x47]);
+        expect(trsdos.dateForm).to.equal(TrsdosDateForm.MULTIDOS_2_10);
+        expect(trsdos.hasTimeStamps).to.be.false;
+        const hello = getFile(trsdos, "HELLO/BAS");
+        expect(when(hello)).to.eql([1987, 9, 7, 16, 2]);
+        expect(hello.updatePassword).to.equal(TRSDOS_BLANK_PASSWORD_HASH);
+        expect(hello.accessPassword).to.be.undefined;
+    });
+
+    it("takes the year's high bits from the stamp, as the DOS does", () => {
+        // CAT/CMD on the Model 4 double-sided disk: byte 2 says 1982, and DIR shows 10/31/90 23:54.
+        expect(when(getFile(makeDatedFixture("2.10", [0x0A, 0xFA], [0x96, 0x42, 0xBE, 0xCA]), "HELLO/BAS")))
+            .to.eql([1990, 10, 31, 23, 54]);
+        // A password hash where the stamp goes: DIR shows 10/25/87 18:50 and 10/25/03 05:20.
+        expect(when(getFile(makeDatedFixture("2.10", [0x0A, 0xCF], [0x96, 0x42, 0x96, 0x42]), "HELLO/BAS")))
+            .to.eql([1987, 10, 25, 18, 50]);
+        expect(when(getFile(makeDatedFixture("2.10", [0x0A, 0xCF], [0x96, 0x42, 0x2A, 0x91]), "HELLO/BAS")))
+            .to.eql([2003, 10, 25, 5, 20]);
+    });
+
+    it("dates system files too", () => {
+        const trsdos = makeDatedFixture("2.10", [0x09, 0x3F], [0x96, 0x42, 0x80, 0x47]);
+        const system = trsdos.getDirectory().slots.map(slot => slot.dirEntry).find(entry => entry.isSystemFile());
+        expect(system).to.not.be.undefined;
+        // The test disk's system files have 09/01/81 and blank hashes, which as a stamp is 18:50.
+        expect(when(system!)).to.eql([1981, 9, 1, 18, 50]);
+    });
+
+    it("gives no time for a stamp that isn't one, and keeps the date", () => {
+        // DIR shows 09/07/11 31:63.
+        expect(when(getFile(makeDatedFixture("2.10", [0x09, 0x3F], [0x96, 0x42, 0xFF, 0xFF]), "HELLO/BAS")))
+            .to.eql([1987, 9, 7, undefined, undefined]);
+    });
+
+    it("leaves MultiDOS 2.00's entries as they were", () => {
+        // 2.00's data disks have the 1.7 stub and a zero GAT byte.
+        const {disk, trsdos} = makeDdFixture(DS_LAYOUT, {patch: gat => gat[0xCB] = 0x00});
+        expect(trsdos.nameAndVersion).to.not.equal("MultiDOS 2.10");
+        expect(trsdos.dateForm).to.equal(TrsdosDateForm.BYTES_1_AND_2);
+        const hello = entryOf(trsdos, "HELLO/BAS");
+        const sector = readBytes(disk, hello.position).slice();
+        sector.set([0x09, 0x3F], hello.offset + 1);
+        sector.set([0x96, 0x42, 0x80, 0x47], hello.offset + 16);
+        const setup = new SectorOverlay(disk);
+        setup.writeSector(hello.position, sector);
+        setup.commit();
+        const entry = getFile(decodeTrsdos(disk)!, "HELLO/BAS");
+        expect(when(entry)).to.eql([1987, 9, 7, undefined, undefined]);
+        expect(entry.accessPassword).to.equal(0x4780);
+    });
+
+    it("reads back the date and time that the writer gives a file", () => {
+        const {makeWriter} = makeLaterFixture("2.10");
+        const writer = makeWriter();
+        writer.addFile(name("DATED/TXT"), makeContents(10), {date: new Date(2003, 9, 25, 14, 7)});
+        writer.addFile(name("UNDATED/TXT"), makeContents(10));
+        const newTrsdos = writer.flush();
+        expect(when(getFile(newTrsdos, "DATED/TXT"))).to.eql([2003, 10, 25, 14, 7]);
+        expect(getFile(newTrsdos, "UNDATED/TXT").hasDate()).to.be.false;
+    });
+});
+
+describe("Dates on MultiDOS 4.01 and later", () => {
+    it("reads the date and time from bytes 16 to 19 and the password from bytes 1 and 2", () => {
+        // What MultiDOS 4.01's SAVE wrote at 15:36:02 on 12/04/25.
+        const trsdos = makeDatedFixture("4.01", [0x96, 0x42], [0x5B, 0x84, 0x7C, 0x81]);
+        expect(trsdos.dateForm).to.equal(TrsdosDateForm.MULTIDOS_4);
+        const hello = getFile(trsdos, "HELLO/BAS");
+        expect(when(hello)).to.eql([2025, 12, 4, 15, 36]);
+        expect(hello.accessPassword).to.equal(TRSDOS_BLANK_PASSWORD_HASH);
+        expect(hello.updatePassword).to.be.undefined;
+    });
+
+    it("ignores bit 15 of the date, and reads zeros as no date", () => {
+        // BOOT/SYS's date from 4.01's FORMAT on 12/04/25.
+        const flagged = getFile(makeDatedFixture("4.01", [0xFF, 0xFF], [0xDB, 0x84, 0x00, 0x00]), "HELLO/BAS");
+        expect(when(flagged)).to.eql([2025, 12, 4, 0, 0]);
+        const undated = getFile(makeDatedFixture("4.01", [0x96, 0x42], [0, 0, 0, 0]), "HELLO/BAS");
+        expect(undated.year).to.be.undefined;
+        expect(undated.hasDate()).to.be.false;
+    });
+
+    it("reads back the date and time that the writer gives a file", () => {
+        const {makeWriter} = makeLaterFixture("4.01");
+        const writer = makeWriter();
+        writer.addFile(name("DATED/TXT"), makeContents(10), {date: new Date(2025, 11, 4, 15, 36, 2)});
+        writer.addFile(name("UNDATED/TXT"), makeContents(10));
+        const newTrsdos = writer.flush();
+        expect(when(getFile(newTrsdos, "DATED/TXT"))).to.eql([2025, 12, 4, 15, 36]);
+        expect(getFile(newTrsdos, "UNDATED/TXT").hasDate()).to.be.false;
+    });
+
+    it("changes a file's flags without taking its date for an update password", () => {
+        const {makeWriter} = makeLaterFixture("4.01");
+        const writer = makeWriter();
+        writer.addFile(name("DATED/TXT"), makeContents(10), {date: new Date(2025, 11, 4, 15, 36, 2)});
+        const second = new TrsdosWriter(writer.flush(), TrsdosRuleSet.MULTIDOS_4);
+        second.setAttributes(getFile(second, "DATED/TXT"), {invisible: true});
+        // findFile() leaves out invisible files.
+        const entry = second.flush().getDirectory().files.find(file => file.getFilename("/") === "DATED/TXT");
+        expect(entry?.isHidden()).to.be.true;
+        expect(when(entry!)).to.eql([2025, 12, 4, 15, 36]);
     });
 });

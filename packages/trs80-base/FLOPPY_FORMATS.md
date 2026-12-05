@@ -1970,6 +1970,54 @@ of the banner as text beside it. All three keep it in the resident system file:
   banners: `Multidos, Super Disk Operating System, Version 1.0` (also on the disk
   labeled 1.1), `Multidos, Double-Density Disk Operating System, Version 1.2D`.
 
+### Reading MultiDOS dates
+
+Where an entry keeps its date depends on the release (see the table in "Writing MultiDOS 2.10 and later").
+`Trsdos.dateForm` (a `TrsdosDateForm`) says which form a disk's entries use, and `decodeDirEntry()` reads them by
+it. It comes from the same rule sets as the writer's (`ruleSetForDosName()`), so the reader and the writer agree:
+`MULTIDOS_2_10` for a disk named MultiDOS 2.10, and `MULTIDOS_4` for one named MultiDOS 4.01 or later, Esoteric,
+or "MultiDOS or Esoteric" (the data disks of their FORMATs). A MultiDOS with no version, 1.x and 2.00 keep the date
+in bytes 1 and 2. Measured on Ira's disks (December 2026, #74 and #76) and checked by booting each DOS in
+trs80-tool's emulator, running `DIR (A,I,S)`, and comparing every line's date, hour and minute with `dir --system
+--json`: all 229 files of five 2.10 disks (Model I, III and 4) and all 351 files of seven disks of 4.01 (Model I
+and III), 5.00, 5.10, 5.11, 6.20 and Esoteric 3.20 match.
+
+#### MultiDOS 2.10: time stamps in bytes 18 and 19
+
+2.10 keeps 2.00's date in bytes 1 and 2 and the update password in bytes 16 and 17, and puts a time stamp where
+the access password was, in bytes 18 and 19, in LDOS 5.3's form (big endian: hour << 11 | minute << 5 | year -
+1980). It has no access password. The decoder takes the hour and minute from the stamp and the year as 1980 plus
+the stamp's bits 4 and 3 and byte 2's bits 2 to 0. This isn't `hasTimeStamps`, whose rules are LDOS's: there,
+system files are left undated and a blank password hash means an old entry with no stamp, and neither is true here.
+
+- All 229 entries on the five disks, the 102 system files included, have a stamp with a valid hour and minute,
+  and its low three year bits always equal byte 2's. 135 of them are 00:00, which the DOS shows as `00:00` too.
+- Seven files on the Model 4 double-sided disk have byte 2's year 1982 and the stamp's 1990, and 2.10's DIR shows
+  them as 10/31/90, so the year's two high bits come from the stamp.
+- 2.10's DIR uses the stamp whatever it holds: with bytes 18 and 19 patched to `96 42` on a file dated 10/25/87
+  it shows `10/25/87 18:50`, with `2A 91` `10/25/03 05:20`, and with `FF FF` on HELP/CMD `09/07/11 31:63`. The
+  decoder follows it, except that a stamp whose hour or minute is out of range gives no time and leaves the date as
+  bytes 1 and 2 have it.
+
+#### MultiDOS 4.01 and later: dates in bytes 16 to 19
+
+From 4.01 (there was no 3.x), MultiDOS and Hester's Esoteric keep a file's one password hash in bytes 1 and 2 of its
+entry and its date and time in bytes 16 to 19, each a big-endian word in MS-DOS's form: (year - 1980) << 9 | month << 5
+| day, then hour << 11 | minute << 5 | seconds / 2. The decoder reads the access password from bytes 1 and 2, no
+update password, and the date and time from bytes 16 to 19. Read as a 1.x entry, the blank hash `96 42` in bytes 1
+and 2 was 06/08/1982 on every file, and `FF FF` (on most system files) 03/31/1988.
+
+- On the 49 disks of 4.01 to 6.20 and Esoteric, all 1,670 user files and all 758 system files have a valid date and
+  time there, the user files from 1980 to 2023.
+- Bit 15 of the date word is set on 106 of the system files and 12 user files. It isn't part of the date: CLOSE/ASM
+  in Hester's source for 5.10 and Esoteric 3.20 sets bit 7 of byte 16 to mark a MEGADISK/XMEMDISK file, and the
+  dates only make sense without it (BOOT/SYS of a data disk that 4.01's FORMAT made on 12/04/25 has `DB 84`, which
+  is 12/04/2025 with bit 15 cleared), so it's masked. The DOS's DIR drops it too.
+- Zeros, or anything that isn't a date and time, is no date; the DOS shows `00/00/00 00:00:00` for them.
+- HELP/CMD (`28 E4 80 00`) is `07/04/00 16:00:00`, T3/CMD (`00 21 00 00`) is `01/01/80 00:00:00`, and INSTALL/CMD
+  on 4.01 to 6.00 is `02/02/91 18:50:04`: its bytes 16 to 19 are `96 42 96 42`, blank password hashes left by a
+  conversion, which the DOS reads as a date with bit 15 dropped, as the decoder does.
+
 ### Writing MultiDOS
 
 What the writer (`TrsdosRuleSet.MULTIDOS`, `--dos multidos`) does, and why. The manuals aren't in our library, so
@@ -1981,9 +2029,11 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
   and have rule sets of their own (see "Writing MultiDOS 2.10 and later"):
   - **2.10**'s access password bytes (18-19) hold a big-endian time stamp in LDOS 5.3's form (hour, minute, year
     since 1980): `00 05`, `00 06`, `00 07` on most of its files (Ira: FIXDATE in 2.1x).
-  - **4.01 on** keep the access password in bytes 1 and 2 (`96 42`, the blank hash, on nearly every user file, which
-    the decoder misreads as 08/06/1982) and the date and time in bytes 16 to 19 (Ira: FIXDATE in 3.xx, which
-    moves the access password to the old date bytes).
+  - **4.01 on** keep the access password in bytes 1 and 2 (`96 42`, the blank hash, on nearly every user file) and
+    the date and time in bytes 16 to 19 (Ira: FIXDATE in 3.xx, which moves the access password to the old date
+    bytes).
+
+  The decoder reads both forms (see "Reading MultiDOS dates").
   - A **MultiDOS with no version**, **MultiDOS II** (Cosmopolitan's other DOS) and the **"MultiDOS or Esoteric"**
     disks aren't written either.
 
@@ -2090,8 +2140,8 @@ emulator, and confirmed by Hester's source for MultiDOS 5.10 and Esoteric 3.20 (
   file `5B 84`) and on 12 user files. The writer leaves it clear on a new file, so its years are 1980 to 2043, and
   `--overwrite` keeps bytes 16 to 19 as they were. KILL (CLOSE's `CKILL`) frees the granules, clears bit 4 of byte
   0 and zeroes the HIT byte, as the writer does. A file with no date gets zeros
-  in 16 to 19 (DIR: `00/00/00 00:00:00`). The decoder still reads bytes 1 and 2 as a date (`96 42` is 06/08/1982)
-  and 16 to 19 as passwords, on these disks' own files as on the ones written.
+  in 16 to 19 (DIR: `00/00/00 00:00:00`). The decoder reads the dates and times back (see "Reading MultiDOS
+  dates").
 - **Data disks.** 2.10's FORMAT writes the 1.7 stub with 0xFF at GAT 0xCB, which names the disk "MultiDOS 2.10".
   The FORMATs of 4.01, 5.10, 6.20 and Esoteric 3.20 write the same data disk (the 6.20 and Esoteric ones byte for
   byte; 4.01's differs at byte 0xFA of the boot sector, 0x00 where the others have 0x22), named "MultiDOS or

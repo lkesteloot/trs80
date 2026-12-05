@@ -8,7 +8,7 @@ import {
     Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
-    trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
+    trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
     TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
@@ -589,7 +589,7 @@ export class TrsdosInputFile extends InputFile {
     public override getDirExtras(): string[] {
         // Pad the dates to line up: "DD/MM/YYYY", plus " HH:MM" on disks with time stamps, where
         // some files have only a date. TRSDOS 1.3's system files have no date.
-        const date = this.dirEntry.getFullDateString().padEnd(this.trsdos.hasTimeStamps ? 16 : 10, " ");
+        const date = this.dirEntry.getFullDateString().padEnd(trsdosDateFormHasTimes(this.trsdos.dateForm) ? 16 : 10, " ");
         return [
             colorDate(date),
             trsdosProtectionLevelToString(this.dirEntry.getProtectionLevel(), this.trsdos.protectionNames),

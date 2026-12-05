@@ -1250,7 +1250,7 @@ export class TrsdosWriter {
 
         const trsdos = this.trsdos;
         const current = decodeDirEntry(oldBytes, trsdos.geometry, trsdos.version, this.hit.bytes[slot.hitIndex],
-            trsdos.hasTimeStamps);
+            trsdos.dateForm);
         if (current === undefined || typeof current === "string") {
             throw new TrsdosWriteError(`${name} has a directory entry that can't be read`);
         }
@@ -2113,7 +2113,7 @@ export class TrsdosWriter {
         const entryLength = trsdos.dirEntryLength;
         const bytes = dirCopy.bytes.slice(offset, offset + entryLength);
         const current = decodeDirEntry(bytes, trsdos.geometry, trsdos.version, this.hit.bytes[slot.hitIndex],
-            trsdos.hasTimeStamps);
+            trsdos.dateForm);
         if (current === undefined || typeof current === "string") {
             throw new TrsdosWriteError(`${name} has a directory entry that can't be read`);
         }
@@ -2155,7 +2155,8 @@ export class TrsdosWriter {
             bytes[16] = hash & 0xFF;
             bytes[17] = hash >> 8;
         }
-        expected.updatePassword = word(bytes[17], bytes[16]);
+        // MultiDOS 4.01 and later have no update password: bytes 16 and 17 are the date.
+        expected.updatePassword = current.updatePassword === undefined ? undefined : word(bytes[17], bytes[16]);
         if (changes.accessPassword !== undefined) {
             const holdsTimeStamp = trsdosAccessPasswordHoldsTimeStamp(trsdos);
             if (holdsTimeStamp) {

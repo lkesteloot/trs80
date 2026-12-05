@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {
     decodeDirEntry, decodeTrsdos, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
     hashTrsdosPassword, parseTrsdosProtectionLevel, TRSDOS_13_BLANK_PASSWORD_HASH, TRSDOS_BLANK_PASSWORD_HASH, TRSDOS_DEFAULT_PASSWORD_HASH, TrsdosDirEntry,
-    Trsdos, TrsdosProtectionLevel, TrsdosProtectionNames, trsdosProtectionLevels, trsdosProtectionLevelToString,
+    Trsdos, TrsdosDateForm, TrsdosProtectionLevel, TrsdosProtectionNames, trsdosProtectionLevels, trsdosProtectionLevelToString,
     trsdosProtectionNamesFor, TrsdosVersion, type Trsdos13DirEntryFields, type Trsdos23DirEntryFields,
 } from "./Trsdos.js";
 import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./TrsdosFormat.js";
@@ -86,7 +86,8 @@ describe("encodeTrsdos23DirEntry", () => {
      * Decode the bytes as a 2.3-family entry, failing the test if they don't decode.
      */
     function decode(binary: Uint8Array, hasTimeStamps = false): TrsdosDirEntry {
-        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V2_3, undefined, hasTimeStamps);
+        const dateForm = hasTimeStamps ? TrsdosDateForm.LDOS_TIME_STAMP : TrsdosDateForm.BYTES_1_AND_2;
+        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V2_3, undefined, dateForm);
         if (dirEntry === undefined || typeof dirEntry === "string") {
             throw new Error("Entry didn't decode: " + dirEntry);
         }
@@ -183,7 +184,7 @@ describe("encodeTrsdos23ExtendedDirEntry", () => {
      * Decode the bytes as a 2.3-family entry, failing the test if they don't decode.
      */
     function decode(binary: Uint8Array): TrsdosDirEntry {
-        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V2_3, undefined, false);
+        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V2_3, undefined, TrsdosDateForm.BYTES_1_AND_2);
         if (dirEntry === undefined || typeof dirEntry === "string") {
             throw new Error("Entry didn't decode: " + dirEntry);
         }
@@ -369,7 +370,7 @@ describe("encodeTrsdos13DirEntry", () => {
      * Decode the bytes as a TRSDOS 1.3 entry, failing the test if they don't decode.
      */
     function decode(binary: Uint8Array): TrsdosDirEntry {
-        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V1_3, undefined, false);
+        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V1_3, undefined, TrsdosDateForm.BYTES_1_AND_2);
         if (dirEntry === undefined || typeof dirEntry === "string") {
             throw new Error("Entry didn't decode: " + dirEntry);
         }

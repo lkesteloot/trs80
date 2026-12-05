@@ -299,13 +299,9 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         too few; and create and format.
 - [ ] **Writing MultiDOS: what's left.** The writer covers 1.x and 2.00, 2.10, and 4.01 on with Esoteric (see
       "Writing MultiDOS" and "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md; #72). Left:
-      - Decode the later releases' entries. 2.10's access password bytes (18-19) hold a big-endian time stamp in
-        LDOS 5.3's form, which isn't shown, since `hasTimeStamps` is only set from GAT 0xCB = 0x53 or 0x63. 4.01
-        on keep the password in bytes 1-2 and the date and time in 16-19, which the decoder reads as a date and
-        passwords: every file, the writer's included, shows the blank hash as 08/06/1982, and system files show
-        month 15. The date's top bit is a flag, not part of the year.
-      - Tell which release wrote each entry, since a later release's file can be copied to an earlier disk.
-        That would also let `attrib` set passwords and dates. **Decided** (November 2026): until then it refuses
+      - Tell which release wrote each entry, since a later release's file can be copied to an earlier disk. The
+        decoder reads every entry in the disk's own release's form (see "Reading MultiDOS dates" in
+        FLOPPY_FORMATS.md; #74, #76). This would also let `attrib` set passwords and dates. **Decided** (November 2026): until then it refuses
         them, since an entry a later release wrote keeps its date and password in each other's bytes, and
         overwriting them would corrupt it.
       - Disks with a volume on each side (`SI=2`): none is in the collection, so the second volume isn't read
