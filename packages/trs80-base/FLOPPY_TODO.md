@@ -316,6 +316,28 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         and MultiDOS II. ("MultiDOS or Esoteric", what the FORMATs of 4.01 on write, is written as 4.01's.)
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
+- [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for TRSDOS 2.3B, VTOS 3.0 and 4.0,
+      UltraDOS, DoubleDOS, DOSPLUS II, SuperDOS, DOS500, or RAPIDOS, and nothing writes CP/M, RS-DOS, Model II
+      TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal files. **Decided** (December 2026, #30, #58): not until
+      someone asks for a particular one. What Ira's notes add, for whoever picks one up (unverified unless the
+      DOS's own section of FLOPPY_FORMATS.md says so):
+      - Every 2.x-family DOS finds its system files by directory slot, not by name, and needs all of a system
+        file's space in its first extent, with SYS0 at cylinder 0 sector 5.
+      - TRSDOS 2.3B: see "TRSDOS 2.3B" in FLOPPY_FORMATS.md. With no BOOT/SYS or DIR/SYS, the write gate's
+        directory size check and the hash-hit floor have to take the directory from boot byte 2, or a blank 2.3B
+        data disk is never writable. `hitNumberToDirEntry()` assumes 2.3's fixed slots, but 2.3B puts SYS0 at
+        index 0. Which slots 2.3B's own KILL and allocation keep for system files hasn't been checked, so a
+        writer should avoid every slot that 2.3 or 2.3B uses for one. Ira offered to FORMAT a bare 2.3B data
+        disk in trs80gp.
+      - VTOS 3.0 (GAT 0xCB 0x30, DIR/SYS HIT byte C4h, access hash 9642h) won't run unless cylinder 0 sector 4
+        is unformatted (Pennington): that's its mini-sector protection, so a writer or `repair()` must take the
+        sector's absence as intended. VTOS 4.0 is LDOS 5's predecessor; whether LDOS 5's rules fit is open.
+      - NEWDOS 2.1 allocates one granule at a time where TRSDOS 2.1 and 2.2 take at least two, uses 255 bytes
+        of a sector as 2.1 does, and keeps SYS13 in a fixed place. (It's written under TRSDOS 2.x's rules today;
+        see the item above.)
+      - UltraDOS's system files are `SYS00/SYS` to `SYSFE/SYS`. It patches its track count and step rate into
+        cylinder 0 sector 6, bytes 97h-98h (step 18h-1Bh for 5, 10, 20, and 40 ms; tracks 23h, 28h, 4Dh, or
+        50h).
 - [ ] **Protection level names on TRSDOS 1.3 and 2.7** are TRSDOS 6's (1
       remove, 3 write, 4 update), which comes from 1.3 being Model II
       TRSDOS's descendant, not from a manual: the TRSDOS 1.3 Reference Guide

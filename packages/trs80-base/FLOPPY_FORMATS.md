@@ -1043,8 +1043,16 @@ says other DOSes needed a special mode for its disks.
   reads SYS0's load records straight from cylinder 0 sector 5: `16 00 1E 05`.
   Only the first seven bytes of the two boot sectors agree, which makes that a
   clean fingerprint.
-- **GAT byte 0xCB is 0**, so we report "TRSDOS 0.0". The GAT still marks the
-  directory cylinder fully allocated, which is what actually protects it.
+- **GAT byte 0xCB is 0**, so the name comes from the boot sector
+  (`hasTrsdos23BBootSector()`). The GAT still marks the directory cylinder
+  fully allocated, which is what actually protects it.
+- **GAT byte 0xC0 is 24h**, Tandy's own 2.3B marker: TRSDOS 2.7 and 2.8's COPY
+  and DIR (`SYS15.SRC`, `SYS21.SRC`, and `DISK.EQU` in Tandy's source) take 24h
+  there on a single-density disk that isn't 2.7SD to mean 2.3B, and anything
+  else to mean 2.3; 2.7 and 2.8's own FORMAT writes 27h. Ira's 2.3B image (RS
+  26-0310) has `24`, then zeros through 0xCD, then `E0 42` at 0xCE-0xCF; five
+  2.3 originals have 0xFF in 0xC0-0xCA. Not used by our decoder yet; a writer
+  must leave it alone. (Ira, #58.)
 
 So the DOS never needs BOOT/SYS or DIR/SYS entries: the directory is reached by
 absolute position from the boot sector's byte 2, and those entries are
