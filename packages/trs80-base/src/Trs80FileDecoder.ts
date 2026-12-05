@@ -308,12 +308,14 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
         return trs80File;
     }
 
-    trs80File = decodeLevel1Program(binary);
+    // EDTASM before Level 1, whose test (the addresses in the first four bytes against the file's length) a
+    // file with no EDTASM header can pass: line number 00100's digits make a 256-byte program.
+    trs80File = decodeEdtasmFile(binary);
     if (trs80File !== undefined) {
         return trs80File;
     }
 
-    trs80File = decodeEdtasmFile(binary);
+    trs80File = decodeLevel1Program(binary);
     if (trs80File !== undefined) {
         return trs80File;
     }
@@ -345,12 +347,14 @@ export function decodeTrs80CassetteFile(binary: Uint8Array, disassemble: boolean
         return trs80File;
     }
 
-    trs80File = decodeLevel1Program(binary);
+    // EDTASM before Level 1, whose test (the addresses in the first four bytes against the file's length) a
+    // file with no EDTASM header can pass: line number 00100's digits make a 256-byte program.
+    trs80File = decodeEdtasmFile(binary);
     if (trs80File !== undefined) {
         return trs80File;
     }
 
-    trs80File = decodeEdtasmFile(binary);
+    trs80File = decodeLevel1Program(binary);
     if (trs80File !== undefined) {
         return trs80File;
     }
