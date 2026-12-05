@@ -216,17 +216,31 @@ function makeDdFixture(options: DdOptions = {}) {
 }
 
 /**
+ * The code that NEWDOS/80 1.0's FORMAT puts in a data disk's boot sector from byte 3 (after 00 FE and the directory
+ * lump): it prints "NO SYSTEM" and stops.
+ */
+const NEWDOS80_V1_BOOT_CODE = [0x21, 0x11, 0x42, 0x7E, 0x23, 0xCD, 0x33, 0x00, 0xFE, 0x0D, 0x20, 0xF7, 0x18, 0xFE];
+
+/**
  * Make the single-density, cylinder-lump test disk: the TRSDOS 2.3 builder's disk with NEWDOS/80 version 2's GAT
  * byte. It has a user file at DEC 0x40, and any files given.
  *
  * @param files more files (the builder's system files are BOOT/SYS and DIR/SYS).
  * @param options a GAT version byte, and more.
  */
-function makeSdFixture(files: TestFile[] = [], options: {dosVersion?: number, gatUsed?: {lump: number, granule: number}[], lockedOut?: number[]} = {}) {
+function makeSdFixture(files: TestFile[] = [], options: {dosVersion?: number, gatUsed?: {lump: number, granule: number}[], lockedOut?: number[], version1Boot?: boolean} = {}) {
     const disk = makeTrsdos23TestDisk([
         {name: "HELLO/BAS", extents: [{lump: 5, granuleOffset: 0, granuleCount: 2}], size: 2000},
         ...files,
-    ], {dosVersion: options.dosVersion ?? 0x82, gatUsed: options.gatUsed, lockedOut: options.lockedOut});
+    ], {
+        dosVersion: options.dosVersion ?? 0x82,
+        gatUsed: options.gatUsed,
+        lockedOut: options.lockedOut,
+        bootCode: options.version1Boot === true ? new Uint8Array(NEWDOS80_V1_BOOT_CODE) : undefined,
+    });
+    if (options.version1Boot === true) {
+        disk.binary[1] = 0xFE;
+    }
     const overlay = new SectorOverlay(disk);
     const trsdos = decodeTrsdos(overlay);
     if (trsdos === undefined) {
@@ -902,6 +916,27 @@ describe("NEWDOS/80 version 1.0", () => {
     it("goes by the DOS the disk names, so a version 2 disk keeps 0x20", () => {
         const {trsdos} = makeSdFixture([], {dosVersion: 0x82});
         expect(newdos80IsVersion1(trsdos)).to.be.false;
+    });
+
+    it("writes a single-density disk that version 1.0 formatted with DoubleZap 1.10 installed (GAT 0x21)", () => {
+        // FORMAT then writes TRSDOS 2.x's 0x21 at GAT byte 0xCB, but its own boot sector (#57).
+        const {trsdos, makeWriter} = makeSdFixture([], {dosVersion: 0x21, version1Boot: true});
+        expect(trsdos.nameAndVersion).to.equal("NEWDOS/80 v1.0");
+        expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.equal(TrsdosRuleSet.NEWDOS_80);
+        expect(newdos80IsVersion1(trsdos)).to.be.true;
+        expect(layoutBlockers(trsdos)).to.eql([]);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+
+        const writer = makeWriter();
+        writer.addFile(name("FILE1"), makeContents(888));
+        const newTrsdos = writer.flush();
+        expect(entryOf(newTrsdos, "FILE1").bytes[1]).to.equal(0);
+        expect(newTrsdos.nameAndVersion).to.equal("NEWDOS/80 v1.0");
+    });
+
+    it("still names a GAT of 0x21 with another boot sector TRSDOS 2.x", () => {
+        const {trsdos} = makeSdFixture([], {dosVersion: 0x21});
+        expect(trsdos.nameAndVersion).to.equal("TRSDOS 2.x");
     });
 
     it("refuses a double-density version 1.0 disk", () => {

@@ -1199,7 +1199,7 @@ granules per track and (where extents or the GAT prove it) allocation sides:
 | TRSDOS 2.1-2.3 | 0x21, even on 2.3; 2.3B writes 0 | both 0 |
 | VTOS 3.0 | 0x30 | both 0 |
 | DOSPLUS 3.x, 4.0 | version | 0xCC right; 0xCD usually 0, sometimes 0x01 or 0x20 |
-| NEWDOS/80 | 0x80, 0x82 | usually 0; 0x3F and 0x23 on the eleven Infocom disks |
+| NEWDOS/80 | 0x80, 0x82; 0x21 from 1.0 with DoubleZap 1.10 in single density | usually 0; 0x3F and 0x23 on the eleven Infocom disks |
 | MultiDOS 1.x | 0x10, 0x17, 0 | both 0x28 |
 | MultiDOS 2.0 | 0x17, 0xFF | LDOS-style, but `Bright-412` puts granules per *cylinder* (6) in bits 0-2 |
 
@@ -1883,7 +1883,17 @@ Releases whose data disks are byte-identical, so that no rule can tell them apar
 | MultiDOS, Esoteric | 5.10, 6.20, Esoteric 2.12, Esoteric 3.20 | DIR/SYS's passwords |
 | VTOS | 3.0, 3.0.0, 3.0.1; 4.0, 4.0.1, 4.0.2 | the system files (3.0.0 against 3.0.1; 4.0.x unmeasured) |
 
-NEWDOS/80 1.0's FORMAT writes 0x80 (there was no 1.1; see "Identifying the DOS"). NEWDOS/80 3.0's FORMAT writes
+NEWDOS/80 1.0's FORMAT writes 0x80 (there was no 1.1; see "Identifying the DOS"), except on a system with
+Circle J's DoubleZap 1.10 installed, where its single-density data disks get TRSDOS 2.x's 0x21. Ira made one in
+trs80gp (#57) with `SINGLE,FORMAT,$1,...`; `SINGLE/CMD` only switches the drive to single density and runs the
+system's own FORMAT, so every single-density disk formatted on such a system looks like it. Where SYS6 gets the
+0x21 hasn't been traced. Everything else on it is version 1.0's: the 1.0 boot sector (`00 FE xx 21 11 42 7E 23 CD 33
+00`, "NO SYSTEM"), HIT bytes `A2 C4` (TRSDOS 2.x and NEWDOS 2.1 write `A2 2C`), FF at GAT 0xF0-0xFF (TRSDOS 2.x
+writes spaces), and EC fill. Every ID's side byte is 1 on that one-sided disk. So with 0x21 the 1.0 boot sector
+names the disk NEWDOS/80 1.0, as DoubleDOS's does DoubleDOS. DoubleZap's double-density data disks (`DOUBLE FORMAT`)
+write 0x80; their boot sector is DoubleDOS's FORMAT stub with `00 FE xx` in front and text at 4213h (`00 FE xx 21 13
+42 7E CD 33 00 23 FE 0D 20 F7 CD 40 00 76`), cylinder 0 is FM and the rest MFM, lumps count from cylinder 1, and
+BOOT/SYS and DIR/SYS have `56 78 12 34`, so that pair is FORMAT output there too. NEWDOS/80 3.0's FORMAT writes
 Apparat's passwords `56 78 12 34` on BOOT/SYS and DIR/SYS, and 2.x's TRSDOS's `60 7F 1F B2`
 and `A7 1D F9 E5`, so `56 78 12 34` on a 2.x disk came with the system. TRSDOS 3.0's FORMAT
 writes 0xFC at 0xCB or `FF FF FF FF` as BOOT/SYS's passwords; TRSDOS 2.0's writes 0x20.
@@ -3167,7 +3177,8 @@ isn't written. Cites are to the NEWDOS/80 Version 2.0 manual, PDF pages 96-101, 
 - **Version 1.0.** It's the same rule set as version 2, since the two differ only in byte 1 of a new entry, which the
   writer takes from the disk: 0 when the DOS the disk names is 1.0 (or, for a disk that names none, when GAT byte
   0xCB is 0x80), 0x20 otherwise; 400 of the user files on version 1.0 disks have 0 there, and the rest carry other
-  DOSes' dates. A disk that version 1.0 formatted (0xCB = 0x80) is written only in the layout Ira's disks show:
+  DOSes' dates. A disk that version 1.0 formatted (0xCB = 0x80, or 0x21 with version 1.0's boot sector, from a
+  system with DoubleZap 1.10; see "What each FORMAT writes") is written only in the layout Ira's disks show:
   single density, one side, 10 sectors and two granules to a cylinder, and no PDRIVE table. That refuses the
   DoubleZap and other double-density version 1.0 disks (third-party patches, and double-sided double density
   stores its sectors in an order that version 2 can't read, manual PDF page 189), single density on two sides

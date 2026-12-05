@@ -4083,6 +4083,12 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             case 0x20:
                 return makeDosName(DosFamily.TRSDOS, "2.0");
             case 0x21:
+                // NEWDOS/80 1.0's FORMAT writes 0x21 too in single density on a system with
+                // DoubleZap 1.10 installed, but keeps its own boot sector. See "What each
+                // FORMAT writes, from Ira's bare disks" in FLOPPY_FORMATS.md.
+                if (this.hasNewdos80Version1BootSector()) {
+                    return makeDosName(DosFamily.NEWDOS_80, "1.0");
+                }
                 // TRSDOS 2.1 through 2.3 all write 0x21, as do their derivatives NEWDOS 2.1,
                 // NEWDOS 3.0 and DoubleDOS, whose system disks are named by their banners. Only
                 // the 2.2 and 2.3 FORMATs write 0xB6 at 0x7D of the boot sector. The others write
@@ -4591,6 +4597,24 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     private isBadExtent(extent: TrsdosExtent): boolean {
         return extent.granuleOffset >= this.granulesPerLump || extent.cylinderNumber >= this.lumpCount;
+    }
+
+    /**
+     * Whether the boot sector is the one that NEWDOS/80 1.0's FORMAT writes (`00 FE xx 21 11 42 7E 23 CD 33 00`,
+     * which prints "NO SYSTEM"), rather than version 2's. False if the disk has no boot track.
+     */
+    public hasNewdos80Version1BootSector(): boolean {
+        const bootTrack = this.geometry.bootTrack;
+        if (bootTrack === undefined) {
+            return false;
+        }
+        const bootSector = this.disk.readSector(bootTrack.firstSectorPosition());
+        if (bootSector === undefined) {
+            return false;
+        }
+        const data = bootSector.data;
+        const expected = [0x21, 0x11, 0x42, 0x7E, 0x23, 0xCD, 0x33, 0x00];
+        return data[0] === 0x00 && data[1] === 0xFE && expected.every((b, i) => data[3 + i] === b);
     }
 
     /**
