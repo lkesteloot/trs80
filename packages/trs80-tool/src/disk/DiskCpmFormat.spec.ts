@@ -315,12 +315,12 @@ describe("--cpm-format", () => {
             expect(infoLines.join("\n")).to.contain("Standard DS data (mm-ds-data) with 3 files");
 
             const outDir = path.join(dir, "out");
-            extract(imagePathname, outDir, [], false, false, false, false, false, preset("mm-ds-data"));
+            extract(imagePathname, outDir, [], false, false, false, undefined, false, false, preset("mm-ds-data"));
             expect(fs.readdirSync(outDir).sort()).to.eql(["A.TXT", "B.BIN", "D.DAT"]);
 
             const emptyOut = path.join(dir, "out2");
             makeImage(preset("mm-data"), []);
-            extract(imagePathname, emptyOut, [], false, false, false, false, false, preset("mm-data"));
+            extract(imagePathname, emptyOut, [], false, false, false, undefined, false, false, preset("mm-data"));
             expect(fs.readdirSync(emptyOut)).to.eql([]);
         });
     });

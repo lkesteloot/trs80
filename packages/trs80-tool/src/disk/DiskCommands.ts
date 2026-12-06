@@ -8,6 +8,7 @@ import {
 import {assertNever} from "z80-base";
 import {dirListingLines} from "../dir.js";
 import {type ExtractedFile, extractInputFiles, extractOneInputFile} from "../extract.js";
+import {parseTextOptions} from "../hostText.js";
 import {floppyDetailLines, floppyGeometryToJson, osToJson} from "../info.js";
 import {selectInputFiles} from "../InputFile.js";
 import {fileToJson} from "../json.js";
@@ -209,6 +210,22 @@ const EXTRACT_COMMAND: DiskCommand = {
                 description: "write the files with lowercase names",
             },
             {
+                name: "--text",
+                valueName: undefined,
+                description: "write text files with this computer's line endings (CRLF on Windows, LF elsewhere), and " +
+                    "drop their trailing Ctrl-Z and NUL padding; other files are written as they are",
+            },
+            {
+                name: "--crlf",
+                valueName: undefined,
+                description: "with --text, end lines with CRLF",
+            },
+            {
+                name: "--lf",
+                valueName: undefined,
+                description: "with --text, end lines with LF",
+            },
+            {
                 name: "--mark-damaged",
                 valueName: undefined,
                 description: "add \"[DAMAGED]\" to the name of files with unreadable sectors or other damage",
@@ -232,17 +249,22 @@ const EXTRACT_COMMAND: DiskCommand = {
             throw new ToolError("Use either --as or --out-dir, not both");
         }
 
+        const textLineEnding = parseTextOptions(command.options.has("--text"), command.options.has("--crlf"),
+            command.options.has("--lf"));
+
         const allFiles = sessionInputFiles(session, true);
         let written: ExtractedFile[];
         if (asPathname !== undefined) {
-            written = [extractOneInputFile(allFiles, session.name, asPathname, command.args, false, false,
-                text => out.line(text))];
+            written = [extractOneInputFile(allFiles, session.name, asPathname, command.args, false, textLineEnding,
+                false, text => out.line(text))];
         } else {
-            written = extractInputFiles(allFiles, session.name, outDir ?? ".", command.args, false,
+            written = extractInputFiles(allFiles, session.name, outDir ?? ".", command.args, false, textLineEnding,
                 command.options.has("--mark-damaged"), command.options.has("--lowercase"), false,
                 text => out.line(text));
         }
-        out.result({files: written.map(file => ({name: file.name, path: file.pathname}))});
+        out.result({
+            files: written.map(file => ({name: file.name, path: file.pathname, textConverted: file.textConverted})),
+        });
     },
 };
 

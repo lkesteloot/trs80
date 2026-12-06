@@ -182,7 +182,8 @@ describe("gzipped files", () => {
 
         const spy = vi.spyOn(console, "log").mockImplementation(() => {});
         try {
-            extractOneInputFile(expandContainer(image, false, false), image, pathOf("out.txt.gz"), ["NOTES/TXT"], false);
+            extractOneInputFile(expandContainer(image, false, false), image, pathOf("out.txt.gz"), ["NOTES/TXT"], false,
+                undefined);
         } finally {
             spy.mockRestore();
         }

@@ -556,6 +556,23 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                         converting them to plain text.</td>
                 </tr>
                 <tr>
+                    <td><code>--text</code></td>
+                    <td>Write text files with this computer’s line endings (CRLF on Windows, LF elsewhere), in
+                        place of the carriage returns that the TRS-80 uses, and drop their trailing Ctrl-Z and NUL
+                        padding. A file counts as text if it has no NUL bytes and almost all of its bytes are
+                        printable characters, as <code>disk list</code> decides. Other files are written as they
+                        are, and so are files split across Xenix disks. Without <code>--text</code>, the tool
+                        mentions the files that look like text.</td>
+                </tr>
+                <tr>
+                    <td><code>--crlf</code></td>
+                    <td>With <code>--text</code>, end lines with CRLF whatever the computer.</td>
+                </tr>
+                <tr>
+                    <td><code>--lf</code></td>
+                    <td>With <code>--text</code>, end lines with LF whatever the computer.</td>
+                </tr>
+                <tr>
                     <td><code>--lowercase</code></td>
                     <td>Write the files with lowercase names.</td>
                 </tr>
@@ -589,7 +606,9 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                     <td><code>--json</code></td>
                     <td>Print a JSON object to standard output instead of writing files.
                         Only the files that match the names, if any, are included.
-                        The JSON includes the contents of each file in base64.
+                        The JSON includes the contents of each file in base64. With <code>--text</code>, each
+                        text file also has a <code>text</code> object with its converted contents (and their
+                        size, SHA-256, and line ending), next to the original <code>contents</code>.
                         This can’t be used with <code>--out-dir</code>.</td>
                 </tr>
             </table>

@@ -154,6 +154,8 @@ export interface ExtractedFileJson {
     name: string;
     /** The host path that the file was written to. */
     path: string;
+    /** Whether the file was written as text with converted line endings, which only --text does. */
+    textConverted: boolean;
 }
 
 /**

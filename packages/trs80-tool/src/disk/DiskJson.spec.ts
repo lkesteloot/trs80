@@ -517,7 +517,7 @@ describe("disk --json", () => {
 
         expect(commandAt<RenameResultJson>(run, 2, "rename").result).to.eql({from: "HELLO.BAS", to: "HI.BAS"});
         expect(commandAt<ExtractResultJson>(run, 3, "extract").result.files).to.eql([
-            {name: "HI.BAS", path: path.join(outDir, "HI.BAS")},
+            {name: "HI.BAS", path: path.join(outDir, "HI.BAS"), textConverted: false},
         ]);
         expect(fs.readFileSync(path.join(outDir, "HI.BAS"), "latin1")).to.equal(HELLO_TEXT);
 

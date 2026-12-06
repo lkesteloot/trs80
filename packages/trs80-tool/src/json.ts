@@ -4,9 +4,10 @@ import {
 } from "trs80-base";
 import {LogLevel, MAIN_SINK} from "z80-logger";
 import {assertNever} from "z80-base";
+import {type LineEnding, lineEndingToString, textForHost} from "./hostText.js";
 import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, type InputFile, liveFileNames, loadInputFile,
-    notContainerError, selectDeletedInputFiles, selectInputFiles,
+    notContainerError, selectDeletedInputFiles, selectInputFiles, XenixTarInputFile,
 } from "./InputFile.js";
 import {
     combineExitCodes, outputPathComponents, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode,
@@ -500,6 +501,21 @@ export interface HostTextJson {
 }
 
 /**
+ * The text version of a file that "extract --json --text" would write as text: the file's contents with their
+ * line endings converted and their trailing Ctrl-Z and NUL padding dropped.
+ */
+export interface TextJson {
+    /** The line ending that was used, from "--text", "--crlf", and "--lf". */
+    lineEnding: "LF" | "CRLF";
+    /** Length in bytes of the converted text. */
+    size: number;
+    /** SHA-256 of the converted text, in lowercase hexadecimal. */
+    sha256: string;
+    /** The converted text, in base64. */
+    contents: string;
+}
+
+/**
  * What "dir --json" and "extract --json" say about a deleted file, which they list only with "--deleted".
  */
 export interface DeletedFileJson {
@@ -598,6 +614,11 @@ export interface FileJson extends ContainerJson {
     damage?: DamageJson;
     /** UCSD Pascal text files only. */
     hostText?: HostTextJson;
+    /**
+     * Only with "extract --json --text", and only on files that look like text (and that aren't a part of a file
+     * split across Xenix disks): the contents converted to the chosen line ending. The raw "contents" are still there.
+     */
+    text?: TextJson;
     /** Only with --deleted, and only on deleted files. */
     deleted?: DeletedFileJson;
     /**
@@ -617,6 +638,8 @@ export interface FileJson extends ContainerJson {
  * What "extract --json" adds to each file.
  */
 export interface ExtractJsonOptions {
+    /** The line ending of "--text", or undefined without it. */
+    textLineEnding?: LineEnding | undefined;
     /** Whether "--lowercase" was given. */
     lowercase: boolean;
     /** Whether "--mark-damaged" was given. */
@@ -707,6 +730,18 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
 
     if (forExtract !== undefined && extracted) {
         json.contents = toBase64(inFile.binary);
+        const isSplitPart = inFile instanceof XenixTarInputFile && inFile.file.extent !== undefined;
+        if (forExtract.textLineEnding !== undefined && !isSplitPart) {
+            const text = textForHost(inFile.getExtractedBinary(true), forExtract.textLineEnding);
+            if (text !== undefined) {
+                json.text = {
+                    lineEnding: lineEndingToString(forExtract.textLineEnding),
+                    size: text.length,
+                    sha256: sha256(text),
+                    contents: toBase64(text),
+                };
+            }
+        }
         json.outputName = outputPathComponents(inFile.filename, inFile.hasDirectories(),
             inFile.damage !== undefined, forExtract.lowercase, forExtract.markDamaged,
             deletedFileNeedsSuffix(inFile, forExtract.markDeleted, liveNames)).join("/");

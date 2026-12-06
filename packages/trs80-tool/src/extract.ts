@@ -5,6 +5,7 @@ import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, deletedFileSkipReason, type InputFile, liveFileNames, loadInputFile,
     notContainerError, selectDeletedInputFiles, selectInputFiles, XenixTarInputFile,
 } from "./InputFile.js";
+import {hostLineEnding, type LineEnding, lineEndingToString, textForHost, textHint} from "./hostText.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
 import {
     DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
@@ -37,6 +38,8 @@ export interface ExtractedFile {
     name: string;
     /** The host path that it was written to. */
     pathname: string;
+    /** Whether the file was written as text with converted line endings, which only --text does. */
+    textConverted: boolean;
 }
 
 /**
@@ -191,6 +194,54 @@ function appendExtent(infile: InputFile, extent: XenixTarExtent, filename: strin
 }
 
 /**
+ * What to write for a file, given what --text asks for.
+ *
+ * @param extractedBinary the file's bytes as extraction would write them without --text.
+ * @param textLineEnding the line ending for --text, or undefined without it.
+ * @param isSplitPart whether the file is the first part of one that's split across Xenix disks, which is never
+ * converted.
+ * @returns "binary", the bytes to write; "textConverted", whether they're converted text; and "hintable",
+ * whether the file wasn't converted but looks like text whose line endings --text would change here (so that
+ * the tool mentions --text).
+ */
+function chooseOutputBytes(extractedBinary: Uint8Array, textLineEnding: LineEnding | undefined,
+                           isSplitPart: boolean): { binary: Uint8Array, textConverted: boolean, hintable: boolean } {
+
+    if (isSplitPart) {
+        return { binary: extractedBinary, textConverted: false, hintable: false };
+    }
+    if (textLineEnding !== undefined) {
+        const text = textForHost(extractedBinary, textLineEnding);
+        if (text !== undefined) {
+            return { binary: text, textConverted: true, hintable: false };
+        }
+        return { binary: extractedBinary, textConverted: false, hintable: false };
+    }
+
+    const hostText = textForHost(extractedBinary, hostLineEnding());
+    const hintable = hostText !== undefined && !sameBytes(hostText, extractedBinary);
+    return { binary: extractedBinary, textConverted: false, hintable };
+}
+
+/**
+ * Whether two byte arrays hold the same bytes.
+ */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/**
+ * The part of a "Wrote" line after the byte count that says the file was converted as text, or an empty
+ * string if it wasn't. The result goes inside the parentheses.
+ */
+function textNote(textConverted: boolean, textLineEnding: LineEnding | undefined): string {
+    if (!textConverted || textLineEnding === undefined) {
+        return "";
+    }
+    return ", text with " + lineEndingToString(textLineEnding) + " line endings";
+}
+
+/**
  * Make sure that the output directory can be written to.
  *
  * @param outDirname the directory that files will be written to, which may not exist yet.
@@ -217,6 +268,11 @@ function checkOutputDirectory(outDirname: string): void {
  * ending text files at their Ctrl-Z.
  * @param ucsdPascalRawText whether UCSD Pascal text files are written as they are on the disk,
  * instead of converted to host text.
+ * @param textLineEnding the line ending to write text files with (--text), or undefined to write every file as it
+ * is. With it, a file that looks like text (see looksLikeText()) is written with this line ending in place of
+ * its own, without its trailing Ctrl-Z and NUL padding. A part of a file that's split across Xenix disks is never
+ * converted, since converting the parts separately could split a CRLF. Without it, the tool says which files look
+ * like text.
  * @param markDamaged whether to add " [DAMAGED]" to the name of each file that had unreadable
  * sectors, CRC errors, or directory problems. Damaged files are mentioned in the output either way.
  * @param lowercase whether to write the files with lowercase names, as in "foo.cmd" for "FOO.CMD".
@@ -227,7 +283,8 @@ function checkOutputDirectory(outDirname: string): void {
  * container, or if a pattern matches no file. Nothing is written in the last two cases.
  */
 export function extract(inFilename: string, outDirname: string, patterns: string[], includeSystemFiles: boolean,
-                        cpmWholeRecords: boolean, ucsdPascalRawText: boolean, markDamaged: boolean,
+                        cpmWholeRecords: boolean, ucsdPascalRawText: boolean,
+                        textLineEnding: LineEnding | undefined, markDamaged: boolean,
                         lowercase: boolean, cpmFormat?: CpmVerifiedLayout,
                         deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}): void {
 
@@ -239,8 +296,8 @@ export function extract(inFilename: string, outDirname: string, patterns: string
     if (!isContainer) {
         throw notContainerError(inFilename);
     }
-    extractInputFiles(inFiles, inFilename, outDirname, patterns, ucsdPascalRawText, markDamaged, lowercase,
-        true, printReportLine, deletedOptions);
+    extractInputFiles(inFiles, inFilename, outDirname, patterns, ucsdPascalRawText, textLineEnding, markDamaged,
+        lowercase, true, printReportLine, deletedOptions);
     const deletedNote = deletedSummary?.note;
     if (deletedOptions.deleted && deletedNote !== undefined && !inFiles.some(inFile => inFile.deleted !== undefined)) {
         console.log(deletedNote);
@@ -265,6 +322,11 @@ export function extract(inFilename: string, outDirname: string, patterns: string
  * an empty array to extract every file.
  * @param ucsdPascalRawText whether UCSD Pascal text files are written as they are on the disk,
  * instead of converted to host text.
+ * @param textLineEnding the line ending to write text files with (--text), or undefined to write every file as it
+ * is. With it, a file that looks like text (see looksLikeText()) is written with this line ending in place of
+ * its own, without its trailing Ctrl-Z and NUL padding. A part of a file that's split across Xenix disks is never
+ * converted, since converting the parts separately could split a CRLF. Without it, the tool says which files look
+ * like text.
  * @param markDamaged whether to add " [DAMAGED]" to the name of each file that had unreadable
  * sectors, CRC errors, or directory problems. Damaged files are mentioned in the output either way.
  * @param lowercase whether to write the files with lowercase names, as in "foo.cmd" for "FOO.CMD".
@@ -279,7 +341,8 @@ export function extract(inFilename: string, outDirname: string, patterns: string
  * Nothing is written in either case.
  */
 export function extractInputFiles(allFiles: InputFile[], containerName: string, outDirname: string,
-                                  patterns: string[], ucsdPascalRawText: boolean, markDamaged: boolean,
+                                  patterns: string[], ucsdPascalRawText: boolean,
+                                  textLineEnding: LineEnding | undefined, markDamaged: boolean,
                                   lowercase: boolean, wildcardsMatchSystemFiles = true,
                                   line: (text: string) => void = printReportLine,
                                   deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}):
@@ -306,6 +369,7 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
     const written: ExtractedFile[] = [];
     let writtenCount = 0;
     let appendedCount = 0;
+    const textHintNames: string[] = [];
     const usedPaths = new Set<string>();
     for (const infile of inFiles) {
         if (infile.deleted !== undefined && !deletedFileIsExtractable(infile, deletedOptions.includePartial ?? false)) {
@@ -328,7 +392,9 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
             lowercase, markDamaged, deletedFileNeedsSuffix(infile, deletedOptions.markDeleted, liveNames));
         makeUniquePath(components, usedPaths);
         const outpath = path.join(outDirname, ... components);
-        const binary = infile.getExtractedBinary(!ucsdPascalRawText);
+        const extractedBinary = infile.getExtractedBinary(!ucsdPascalRawText);
+        const { binary, textConverted, hintable } = chooseOutputBytes(extractedBinary, textLineEnding,
+            extent !== undefined);
         try {
             fs.mkdirSync(path.dirname(outpath), { recursive: true });
             fs.writeFileSync(outpath, binary);
@@ -341,13 +407,17 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
             continue;
         }
         writtenCount++;
-        written.push({name: infile.filename, pathname: outpath});
+        written.push({name: infile.filename, pathname: outpath, textConverted});
+        if (hintable) {
+            textHintNames.push(infile.filename);
+        }
         const date = infile.getDate();
         if (date !== undefined) {
             fs.utimesSync(outpath, date, date);
         }
         line("Wrote " + outpath + " (" +
-            pluralizeWithCount(binary.length, "byte") + damageNotes(infile) + ")");
+            pluralizeWithCount(binary.length, "byte") + textNote(textConverted, textLineEnding) +
+            damageNotes(infile) + ")");
         if (extent !== undefined) {
             line("  Only part " + extent.number + " of " + extent.count + " of a " +
                 extent.fileSize.toLocaleString() + "-byte file. Extract the disks with the other parts " +
@@ -357,6 +427,10 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
 
     line("Extracted " + pluralizeWithCount(writtenCount, "file") +
         (appendedCount > 0 ? ", appended " + pluralizeWithCount(appendedCount, "part") : ""));
+    const hint = textHint(textHintNames);
+    if (hint !== undefined) {
+        line(hint);
+    }
 
     return written;
 }
@@ -374,6 +448,11 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
  * @param patterns patterns for the names of the files to choose (see fileNameMatchesPattern()).
  * @param ucsdPascalRawText whether a UCSD Pascal text file is written as it is on the disk,
  * instead of converted to host text.
+ * @param textLineEnding the line ending to write text files with (--text), or undefined to write every file as it
+ * is. With it, a file that looks like text (see looksLikeText()) is written with this line ending in place of
+ * its own, without its trailing Ctrl-Z and NUL padding. A part of a file that's split across Xenix disks is never
+ * converted, since converting the parts separately could split a CRLF. Without it, the tool says which files look
+ * like text.
  * @param wildcardsMatchSystemFiles whether system files in allFiles can match wildcards (see selectInputFiles()).
  * @param line shows a line of the report (default: print it on the console).
  * @returns the file written.
@@ -382,6 +461,7 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
  */
 export function extractOneInputFile(allFiles: InputFile[], containerName: string, outPathname: string,
                                     patterns: string[], ucsdPascalRawText: boolean,
+                                    textLineEnding: LineEnding | undefined,
                                     wildcardsMatchSystemFiles = true,
                                     line: (text: string) => void = printReportLine): ExtractedFile {
 
@@ -397,7 +477,9 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
     }
 
     const infile = inFiles[0];
-    const binary = infile.getExtractedBinary(!ucsdPascalRawText);
+    const extractedBinary = infile.getExtractedBinary(!ucsdPascalRawText);
+    const { binary, textConverted, hintable } = chooseOutputBytes(extractedBinary, textLineEnding,
+        infile instanceof XenixTarInputFile && infile.file.extent !== undefined);
     const outStat = fs.statSync(outPathname, { throwIfNoEntry: false });
     if (outStat !== undefined && outStat.isDirectory()) {
         throw new ToolError("\"" + outPathname + "\" is a directory");
@@ -409,8 +491,13 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
     if (date !== undefined) {
         fs.utimesSync(outPathname, date, date);
     }
-    line("Wrote " + outPathname + " (" + pluralizeWithCount(binary.length, "byte") + damageNotes(infile) + ")");
-    return {name: infile.filename, pathname: outPathname};
+    line("Wrote " + outPathname + " (" + pluralizeWithCount(binary.length, "byte") +
+        textNote(textConverted, textLineEnding) + damageNotes(infile) + ")");
+    const hint = textHint(hintable ? [infile.filename] : []);
+    if (hint !== undefined) {
+        line(hint);
+    }
+    return {name: infile.filename, pathname: outPathname, textConverted};
 }
 
 /**
@@ -426,6 +513,8 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
  * @param includeSystemFiles whether to include system files from floppies.
  * @param cpmWholeRecords whether CP/M files keep their whole 128-byte records instead of
  * ending text files at their Ctrl-Z.
+ * @param textLineEnding the line ending for --text, or undefined without it. With it, each file that would be
+ * written as text (see extractInputFiles()) also has a "text" field with the converted contents.
  * @param markDamaged whether the output name of each damaged file has " [DAMAGED]" added.
  * @param lowercase whether the output names are lowercase.
  * @param cpmFormat the CP/M layout to read floppies with (--cpm-format), or undefined to detect it.
@@ -434,12 +523,13 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
  * whether to mark their output names.
  */
 export function extractJson(inFilename: string, patterns: string[], includeSystemFiles: boolean,
-                            cpmWholeRecords: boolean, markDamaged: boolean, lowercase: boolean,
+                            cpmWholeRecords: boolean, textLineEnding: LineEnding | undefined,
+                            markDamaged: boolean, lowercase: boolean,
                             cpmFormat?: CpmVerifiedLayout,
                             deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}): void {
 
     printInfilesJson([filesInfileJson(inFilename, includeSystemFiles, cpmWholeRecords,
-        { lowercase, markDamaged, patterns, deleted: deletedOptions.deleted, markDeleted: deletedOptions.markDeleted,
-            includePartial: deletedOptions.includePartial ?? false },
+        { lowercase, markDamaged, patterns, textLineEnding, deleted: deletedOptions.deleted,
+            markDeleted: deletedOptions.markDeleted, includePartial: deletedOptions.includePartial ?? false },
         cpmFormat, deletedOptions.deleted)]);
 }

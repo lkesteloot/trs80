@@ -152,7 +152,7 @@ describe("deleted files", () => {
 
         const outDir = pathOf("out");
         const lines = captureLines(() => {
-            extractInputFiles(allFiles, image, outDir, [], false, false, false, true, undefined,
+            extractInputFiles(allFiles, image, outDir, [], false, undefined, false, false, true, undefined,
                 {deleted: true, markDeleted: false});
         });
         expect(lines.some(line => line.startsWith("Skipped B.DAT: deleted, overwritten by A.DAT"))).to.eql(true);
@@ -166,13 +166,13 @@ describe("deleted files", () => {
         const plainOutDir = pathOf("out2");
         captureLines(() => {
             extractInputFiles(allFiles.filter(f => f.filename !== "A.DAT" || f.deleted !== undefined), image, plainOutDir,
-                ["a.dat"], false, false, false, true, undefined, {deleted: true, markDeleted: false});
+                ["a.dat"], false, undefined, false, false, true, undefined, {deleted: true, markDeleted: false});
         });
         expect(fs.readdirSync(plainOutDir)).to.eql(["A.DAT"]);
         const markedOutDir = pathOf("out3");
         captureLines(() => {
             extractInputFiles(allFiles.filter(f => f.filename !== "A.DAT" || f.deleted !== undefined), image, markedOutDir,
-                ["a.dat"], false, false, false, true, undefined, {deleted: true, markDeleted: true});
+                ["a.dat"], false, undefined, false, false, true, undefined, {deleted: true, markDeleted: true});
         });
         expect(fs.readdirSync(markedOutDir)).to.eql(["A.DAT [DELETED]"]);
     });
@@ -218,8 +218,8 @@ describe("deleted files", () => {
         for (const [index, size] of [[0, 500], [1, 600]]) {
             const outDir = pathOf("out" + index);
             const printed = captureLines(() => {
-                extractInputFiles(loaded.inFiles, image, outDir, ["a.dat@" + slots[index]], false, false, false, true,
-                    undefined, {deleted: true, markDeleted: false});
+                extractInputFiles(loaded.inFiles, image, outDir, ["a.dat@" + slots[index]], false, undefined, false,
+                    false, true, undefined, {deleted: true, markDeleted: false});
             });
             expect(printed[printed.length - 1]).to.eql("Extracted 1 file");
             const names = fs.readdirSync(outDir);
@@ -228,8 +228,8 @@ describe("deleted files", () => {
         }
 
         // An unmatched slot is reported as the user spelled it.
-        expect(() => extractInputFiles(loaded.inFiles, image, pathOf("out9"), ["A.DAT@99"], false, false, false,
-            true, undefined, {deleted: true, markDeleted: false})).to.throw("matches \"A.DAT@99\"");
+        expect(() => extractInputFiles(loaded.inFiles, image, pathOf("out9"), ["A.DAT@99"], false, undefined, false,
+            false, true, undefined, {deleted: true, markDeleted: false})).to.throw("matches \"A.DAT@99\"");
 
         // The same selection for JSON.
         const json = filesInfileJson(image, false, false,
@@ -317,7 +317,7 @@ describe("deleted files", () => {
         // Without the flag, it's skipped.
         const plainDir = pathOf("plain");
         const plainLines = captureLines(() => {
-            extractInputFiles(allFiles, image, plainDir, ["P.DAT"], false, false, false, true, undefined,
+            extractInputFiles(allFiles, image, plainDir, ["P.DAT"], false, undefined, false, false, true, undefined,
                 {deleted: true, markDeleted: false});
         });
         expect(plainLines.some(line => line.startsWith("Skipped P.DAT: deleted, partly overwritten by N.DAT"))).to.eql(true);
@@ -326,7 +326,7 @@ describe("deleted files", () => {
         // With it, it's written with zeros, and marked as damaged.
         const partialDir = pathOf("partial");
         const lines = captureLines(() => {
-            extractInputFiles(allFiles, image, partialDir, ["P.DAT"], false, true, false, true, undefined,
+            extractInputFiles(allFiles, image, partialDir, ["P.DAT"], false, undefined, true, false, true, undefined,
                 {deleted: true, markDeleted: false, includePartial: true});
         });
         expect(lines.some(line => line.includes("damaged: 6 overwritten sectors"))).to.eql(true);
@@ -348,7 +348,7 @@ describe("deleted files", () => {
         expect(allFiles.find(f => f.filename === "P.DAT")?.deleted?.status).to.eql("overwritten");
         const outDir = pathOf("none");
         const lines = captureLines(() => {
-            extractInputFiles(allFiles, image, outDir, ["P.DAT"], false, false, false, true, undefined,
+            extractInputFiles(allFiles, image, outDir, ["P.DAT"], false, undefined, false, false, true, undefined,
                 {deleted: true, markDeleted: false, includePartial: true});
         });
         expect(lines.some(line => line.startsWith("Skipped P.DAT: deleted, overwritten by N.DAT"))).to.eql(true);

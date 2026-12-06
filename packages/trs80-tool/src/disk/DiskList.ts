@@ -3,6 +3,7 @@ import {BasicDialect, BasicProgram, decodeTrs80File} from "trs80-base";
 import {assertNever} from "z80-base";
 import {colors} from "../colors.js";
 import {hexdumpLines} from "../hexdump.js";
+import {CTRL_Z, looksLikeText} from "../hostText.js";
 import type {InputFile} from "../InputFile.js";
 import {selectInputFiles} from "../InputFile.js";
 import {pageTextSync} from "../pager.js";
@@ -22,17 +23,6 @@ const BASIC_DISK_HEADER_BYTE = 0xFF;
 const BASIC_TAPE_HEADER_BYTE = 0xD3;
 
 /**
- * The byte that ends a CP/M text file, and that pads out the last sector of one.
- */
-const CTRL_Z = 0x1A;
-
-/**
- * The largest share of the bytes of a file, as one in this many, that can be unprintable for the file to
- * still count as text. A little slack lets through a text file with a few stray graphics characters.
- */
-const TEXT_BAD_BYTE_DIVISOR = 20;
-
-/**
  * How "list" shows a file.
  */
 enum ListKind {
@@ -42,39 +32,6 @@ enum ListKind {
     TEXT,
     /** Anything else, as an annotated hex dump. */
     HEX,
-}
-
-/**
- * Whether the bytes of a file are text, by this test: after removing trailing Ctrl-Z and NUL bytes (the padding
- * that CP/M and the DOS sector sizes leave), the file must have no NUL bytes at all, and at most one byte in
- * twenty can be something other than a printable ASCII character (0x20 to 0x7E), tab, CR, or LF. Tokenized Basic,
- * CMD programs and data files all have NULs, and they have far more than one odd byte in twenty. An empty
- * file counts as text (it lists as nothing), but a file of nothing but padding does not.
- *
- * @param binary the bytes of the file.
- */
-export function looksLikeText(binary: Uint8Array): boolean {
-    let end = binary.length;
-    while (end > 0 && (binary[end - 1] === CTRL_Z || binary[end - 1] === 0)) {
-        end--;
-    }
-    if (end === 0) {
-        return binary.length === 0;
-    }
-
-    let badCount = 0;
-    for (let i = 0; i < end; i++) {
-        const c = binary[i];
-        if (c === 0) {
-            return false;
-        }
-        const isOk = c === 0x09 || c === 0x0A || c === 0x0D || (c >= 0x20 && c < 0x7F);
-        if (!isOk) {
-            badCount++;
-        }
-    }
-
-    return badCount * TEXT_BAD_BYTE_DIVISOR <= end;
 }
 
 /**

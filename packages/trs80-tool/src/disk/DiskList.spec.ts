@@ -5,7 +5,8 @@ import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile} from "trs80-b
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ToolError} from "../utils.js";
 import {disk} from "./disk.js";
-import {looksLikeText, textLines} from "./DiskList.js";
+import {looksLikeText} from "../hostText.js";
+import {textLines} from "./DiskList.js";
 
 const SYSTEM: TestFile = {
     name: "KERNEL/SYS", extents: [{lump: 8, granuleOffset: 0, granuleCount: 1}], size: 40, system: true, data: 0xE5,

@@ -8,6 +8,7 @@ import {BasicLevel, basicLevelFromString, Config, getDefaultRamSize, ModelType, 
 import {dir} from "./dir.js";
 import {info} from "./info.js";
 import {convert} from "./convert.js";
+import {parseTextOptions} from "./hostText.js";
 import {extract, extractJson, makeExtractDeletedOptions} from "./extract.js";
 import {sectors, sectorsJson} from "./sectors.js";
 import {hexdump} from "./hexdump.js";
@@ -239,6 +240,10 @@ async function main(): Promise<void> {
         .option("--system", "include system files from the floppy or hard disk")
         .option("--cpm-records", "keep CP/M files' whole 128-byte records instead of ending text files at Ctrl-Z")
         .option("--ucsd-pascal-raw", "keep UCSD Pascal text files as they are on the disk instead of converting them to host text")
+        .option("--text", "write text files with this computer's line endings (CRLF on Windows, LF elsewhere), and " +
+            "drop their trailing Ctrl-Z and NUL padding; other files are written as they are")
+        .option("--crlf", "with --text, end lines with CRLF")
+        .option("--lf", "with --text, end lines with LF")
         .option("--mark-damaged", "add \"[DAMAGED]\" to the name of files with unreadable sectors or other damage")
         .option("--deleted", "extract deleted files whose data is still there, instead of the live files")
         .option("--mark-deleted", "add \"[DELETED]\" to the names of deleted files")
@@ -253,6 +258,7 @@ async function main(): Promise<void> {
             const cpmFormat = parseCpmFormatOption(options.cpmFormat);
             const deletedOptions = makeExtractDeletedOptions(options.deleted ?? false, options.markDeleted ?? false,
                 options.includePartial ?? false);
+            const textLineEnding = parseTextOptions(options.text ?? false, options.crlf ?? false, options.lf ?? false);
             if (options.json) {
                 if (options.outDir !== undefined) {
                     throw new ToolError("Leave out --out-dir with --json, which prints to standard output");
@@ -261,10 +267,11 @@ async function main(): Promise<void> {
                     throw new ToolError("--json can't be used with --ucsd-pascal-raw: the JSON has both versions of text files");
                 }
                 extractJson(expandedInfile, names, options.system ?? false, options.cpmRecords ?? false,
-                    options.markDamaged ?? false, options.lowercase ?? false, cpmFormat, deletedOptions);
+                    textLineEnding, options.markDamaged ?? false, options.lowercase ?? false, cpmFormat, deletedOptions);
             } else {
                 extract(expandedInfile, options.outDir ?? ".", names, options.system ?? false,
-                    options.cpmRecords ?? false, options.ucsdPascalRaw ?? false, options.markDamaged ?? false,
+                    options.cpmRecords ?? false, options.ucsdPascalRaw ?? false, textLineEnding,
+                    options.markDamaged ?? false,
                     options.lowercase ?? false, cpmFormat, deletedOptions);
             }
         });
