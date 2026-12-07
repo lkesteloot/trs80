@@ -81,6 +81,15 @@ const PSEUDO_IF = new Set(["if", "cond"]);
 const PSEUDO_ELSE = new Set(["else"]);
 const PSEUDO_ENDIF = new Set(["endif", "endc"]);
 
+// "ifdef" is true if its symbol is defined above the line, and "ifndef" if it isn't (zmac).
+const PSEUDO_IFDEF = new Set(["ifdef", "ifndef"]);
+
+// Comparisons that open a conditional: "ifeq a,b" is "if a == b", and so on (zmac).
+const PSEUDO_IFCMP = new Set(["ifeq", "ifne", "iflt", "ifgt"]);
+
+// An error if its expression is 0, in the later passes (zmac).
+const PSEUDO_ASSERT = new Set(["assert"]);
+
 // End file instruction. Followed by optional entry address or label.
 const PSEUDO_END = new Set(["end"]);
 
@@ -102,7 +111,7 @@ const PSEUDO_INCBIN = new Set(["incbin"]);
 const PSEUDO_WORDS = new Set([
     PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_DEF_THREES, PSEUDO_EQU,
     PSEUDO_MINMAX, PSEUDO_PFIX, PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
-    PSEUDO_ENDIF, PSEUDO_END, PSEUDO_INCLUDE, PSEUDO_IMPORT, PSEUDO_INCBIN,
+    PSEUDO_ENDIF, PSEUDO_IFDEF, PSEUDO_IFCMP, PSEUDO_ASSERT, PSEUDO_END, PSEUDO_INCLUDE, PSEUDO_IMPORT, PSEUDO_INCBIN,
 ].flatMap((set) => [...set]).filter((word) => word !== "="));
 
 /**
@@ -248,6 +257,18 @@ export function getAsmDirectiveDocs(): AsmDirectiveDoc[] {
         {
             directives: PSEUDO_ENDIF,
             description: "End of if conditional.",
+        },
+        {
+            directives: PSEUDO_IFDEF,
+            description: "If a symbol is defined above (ifdef) or not (ifndef).",
+        },
+        {
+            directives: PSEUDO_IFCMP,
+            description: "If two values are equal (ifeq), unequal (ifne), less (iflt), or greater (ifgt).",
+        },
+        {
+            directives: PSEUDO_ASSERT,
+            description: "Make it an error if an expression is 0.",
         },
         {
             directives: PSEUDO_END,
@@ -1602,11 +1623,11 @@ class LineParser {
         if (mnemonic !== undefined) {
             // We must parse the if/else/endif ones specially since they're only partially
             // affected by whether this line is enabled.
-            if (PSEUDO_IF.has(mnemonic)) {
+            if (PSEUDO_IF.has(mnemonic) || PSEUDO_IFDEF.has(mnemonic) || PSEUDO_IFCMP.has(mnemonic)) {
                 if (enabledLine) {
-                    // Parse the if expression normally. If it has an error, open the if anyway (as
+                    // Parse the condition normally. If it has an error, open the if anyway (as
                     // false), so that its else and endif don't give more errors.
-                    let condition = this.readExpressionUpdateError() !== 0;
+                    let condition = this.readIfCondition(mnemonic);
                     if (this.pass.passNumber === 1) {
                         this.assembledLine.firstPassCondition = condition;
                     } else if (this.assembledLine.firstPassCondition !== undefined &&
@@ -1622,7 +1643,7 @@ class LineParser {
                     }
                     this.pass.conditionals.push(new Conditional(this.assembledLine, condition));
                 } else {
-                    // We're disabled, don't parse the expression, it might refer
+                    // We're disabled, don't parse the condition, it might refer
                     // to a symbol we skipped over. But keep track of this if in
                     // the stack so we can properly deal with it at its else/endif.
                     this.tokenizer.skipToEndOfLine();
@@ -1670,6 +1691,13 @@ class LineParser {
             if (PSEUDO_TITLE.has(mnemonic)) {
                 // We don't do anything with this.
                 this.readString();
+            } else if (PSEUDO_ASSERT.has(mnemonic)) {
+                const operandText = this.getOperandText(this.tokenizer.tokenIndex);
+                const value = this.readExpressionUpdateError();
+                // The first pass reads a forward reference as 0, so only the later passes check.
+                if (this.pass.passNumber > 1 && value === 0 && this.assembledLine.error === undefined) {
+                    this.assembledLine.error = "assertion failed: " + operandText;
+                }
             } else if (PSEUDO_ERROR.has(mnemonic)) {
                 // Rest of the line is not a string, just read it as-is.
                 this.readRawText = true;
@@ -2164,6 +2192,69 @@ class LineParser {
         } while (this.tokenizer.found(","));
 
         return tag;
+    }
+
+    /**
+     * Reads the operands of an "if" or one of its variants and returns whether the condition is
+     * true. If the operands have an error, sets the line's error and returns false.
+     *
+     * @param mnemonic the directive, in lower case, in PSEUDO_IF, PSEUDO_IFDEF, or PSEUDO_IFCMP.
+     */
+    private readIfCondition(mnemonic: string): boolean {
+        if (PSEUDO_IFDEF.has(mnemonic)) {
+            const identifierInfo = this.tokenizer.readIdentifier(false);
+            if (identifierInfo === undefined) {
+                if (this.assembledLine.error === undefined) {
+                    this.assembledLine.error = mnemonic + " needs a symbol name";
+                }
+                return false;
+            }
+            return this.isDefinedAbove(identifierInfo.name) === (mnemonic === "ifdef");
+        } else if (PSEUDO_IFCMP.has(mnemonic)) {
+            const first = this.readExpressionUpdateError();
+            if (!this.tokenizer.found(",")) {
+                if (this.assembledLine.error === undefined) {
+                    this.assembledLine.error = mnemonic + " needs two values, separated by a comma";
+                }
+                return false;
+            }
+            const second = this.readExpressionUpdateError();
+            switch (mnemonic) {
+                case "ifeq":
+                    return first === second;
+                case "ifne":
+                    return first !== second;
+                case "iflt":
+                    return first < second;
+                case "ifgt":
+                    return first > second;
+                default:
+                    throw new Error("internal error reading condition of " + mnemonic);
+            }
+        } else {
+            return this.readExpressionUpdateError() !== 0;
+        }
+    }
+
+    /**
+     * Whether a symbol or macro of this name is defined on a line above this one, in the current
+     * scope or an enclosing one, or is predefined. A definition below doesn't count, in any pass,
+     * so the answer is the same in every pass. Records no reference to the name.
+     *
+     * @param name the name, in lower case.
+     */
+    private isDefinedAbove(name: string): boolean {
+        const lineNumber = this.assembledLine.listingLineNumber;
+        for (let scope: Scope | undefined = this.pass.locals(); scope !== undefined; scope = scope.parent) {
+            const definitions = scope.get(name)?.definitions ?? [];
+            const isDefined = definitions.some(definition =>
+                definition.assembledLine === undefined || definition.assembledLine.listingLineNumber < lineNumber);
+            if (isDefined) {
+                return true;
+            }
+        }
+        const macro = this.pass.asm.macros.get(name);
+        return macro !== undefined && macro.macroListingLineNumber < lineNumber;
     }
 
     /**

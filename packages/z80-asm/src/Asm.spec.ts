@@ -1661,6 +1661,310 @@ describe("conditionals", () => {
     });
 });
 
+describe("ifdef and ifndef", () => {
+    /**
+     * Assembles the lines and returns the bytes and errors.
+     */
+    function run(lines: string[]): {bytes: number[], errors: string[]} {
+        const {bytes, errors} = assembleBytesAndErrors(lines);
+        return {bytes, errors};
+    }
+
+    it("sees a symbol defined above", () => {
+        expect(run([
+            "foo equ 0",
+            "    ifdef foo",
+            "    db 1",
+            "    endif",
+            "    ifndef foo",
+            "    db 2",
+            "    endif",
+        ])).to.deep.equal({bytes: [1], errors: []});
+    });
+    it("sees a label and a variable defined above", () => {
+        expect(run([
+            "lab: nop",
+            "var defl 0",
+            "    ifdef lab",
+            "    db 1",
+            "    endif",
+            "    ifdef VAR",
+            "    db 2",
+            "    endif",
+        ])).to.deep.equal({bytes: [0, 1, 2], errors: []});
+    });
+    it("doesn't see a symbol defined below, in any pass", () => {
+        expect(run([
+            "    ifdef foo",
+            "    db 1",
+            "    else",
+            "    db 2",
+            "    endif",
+            "    ifndef foo",
+            "    db 3",
+            "    endif",
+            "foo equ 5",
+        ])).to.deep.equal({bytes: [2, 3], errors: []});
+    });
+    it("doesn't see a symbol that's never defined", () => {
+        expect(run([
+            "    ifdef nothing",
+            "    db 1",
+            "    endif",
+            "    ifndef nothing",
+            "    db 2",
+            "    endif",
+        ])).to.deep.equal({bytes: [2], errors: []});
+    });
+    it("works with the leading-dot spelling", () => {
+        expect(run([
+            "foo equ 1",
+            "    .ifdef foo",
+            "    db 1",
+            "    .endif",
+        ])).to.deep.equal({bytes: [1], errors: []});
+    });
+    it("sees a predefined symbol", () => {
+        const asm = assembleWithConstants([
+            "    ifdef known",
+            "    db 1",
+            "    endif",
+            "    ifndef unknown",
+            "    db 2",
+            "    endif",
+        ], [{name: "KNOWN", value: 0}]);
+        expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([1, 2]);
+    });
+    it("sees a symbol in an enclosing scope but not in a sibling scope", () => {
+        expect(run([
+            "outer equ 1",
+            "#local",
+            "inner equ 1",
+            "    ifdef outer",
+            "    db 1",
+            "    endif",
+            "    ifdef inner",
+            "    db 2",
+            "    endif",
+            "#endlocal",
+            "#local",
+            "    ifdef inner",
+            "    db 3",
+            "    endif",
+            "    ifdef outer",
+            "    db 4",
+            "    endif",
+            "#endlocal",
+            "    ifdef inner",
+            "    db 5",
+            "    endif",
+        ])).to.deep.equal({bytes: [1, 2, 4], errors: []});
+    });
+    it("doesn't count a definition in a skipped section", () => {
+        expect(run([
+            "    if 0",
+            "foo equ 1",
+            "    endif",
+            "    ifdef foo",
+            "    db 1",
+            "    else",
+            "    db 2",
+            "    endif",
+        ])).to.deep.equal({bytes: [2], errors: []});
+    });
+    it("sees a macro defined above but not below", () => {
+        expect(run([
+            "    ifdef above",
+            "    db 1",
+            "    endif",
+            "    macro above",
+            "    endm",
+            "    ifdef above",
+            "    db 2",
+            "    endif",
+            "    ifdef below",
+            "    db 3",
+            "    endif",
+            "    macro below",
+            "    endm",
+        ])).to.deep.equal({bytes: [2], errors: []});
+    });
+    it("doesn't make the symbol look used", () => {
+        const {asm, errors} = assembleBytesAndErrors([
+            "    ifdef foo",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.scopes[0].get("foo")).to.equal(undefined);
+    });
+    it("doesn't bring in a library file", () => {
+        const files = new Map<string, string[]>([
+            ["/main.asm", ["    ifdef util", "    db 1", "    endif", "    #include library \"lib\""]],
+            ["/lib/util.asm", ["util: nop"]],
+        ]);
+        const asm = new Asm({
+            readBinaryFile(pathname: string): Uint8Array | undefined {
+                return undefined;
+            }, readDirectory(pathname: string): string[] | undefined {
+                const prefix = pathname.replace(/\/*$/, "/");
+                const names = [...files.keys()].filter(path => path.startsWith(prefix))
+                    .map(path => path.substring(prefix.length));
+                return names.length === 0 ? undefined : names;
+            }, readTextFile(pathname: string): string[] | undefined {
+                return files.get(pathname);
+            }
+        });
+        asm.assembleFile("/main.asm");
+        expect(asm.assembledLines.flatMap(line => line.error ?? [])).to.deep.equal([]);
+        expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([]);
+    });
+    it("pairs else and endif inside a skipped section", () => {
+        expect(run([
+            "    if 0",
+            "    ifdef foo",
+            "    db 1",
+            "    else",
+            "    db 2",
+            "    endif",
+            "    ifndef foo",
+            "    db 3",
+            "    endif",
+            "    else",
+            "    db 4",
+            "    endif",
+            "    db 5",
+        ])).to.deep.equal({bytes: [4, 5], errors: []});
+    });
+    it("rejects bad operands", () => {
+        expect(run(["    ifdef", "    endif"]).errors).to.deep.equal(["ifdef needs a symbol name"]);
+        expect(run(["    ifdef 5", "    endif"]).errors).to.deep.equal(["ifdef needs a symbol name"]);
+        expect(run(["    ifndef foo bar", "    endif"]).errors).to.deep.equal(["syntax error (\"bar\")"]);
+        expect(run(["    ifdef foo,bar", "    endif"]).errors).to.deep.equal(["syntax error (\",\")"]);
+    });
+});
+
+describe("ifeq, ifne, iflt, and ifgt", () => {
+    /**
+     * Returns the bytes of an if of the given form on a and b, which is [1] if it's true.
+     */
+    function check(form: string, a: string, b: string): number[] {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    " + form + " " + a + "," + b,
+            "    db 1",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        return bytes;
+    }
+
+    it("compare signed values", () => {
+        expect(check("ifeq", "-1", "-1")).to.deep.equal([1]);
+        expect(check("ifeq", "-1", "1")).to.deep.equal([]);
+        expect(check("ifne", "-1", "1")).to.deep.equal([1]);
+        expect(check("ifne", "2", "2")).to.deep.equal([]);
+        expect(check("iflt", "-2", "-1")).to.deep.equal([1]);
+        expect(check("iflt", "-1", "-1")).to.deep.equal([]);
+        expect(check("iflt", "1", "-1")).to.deep.equal([]);
+        expect(check("ifgt", "-1", "-2")).to.deep.equal([1]);
+        expect(check("ifgt", "-1", "-1")).to.deep.equal([]);
+        expect(check("ifgt", "-2", "-1")).to.deep.equal([]);
+    });
+    it("take expressions and the leading-dot spelling", () => {
+        expect(check(".ifeq", "1+1", "2")).to.deep.equal([1]);
+        expect(check("IFLT", "1<<2", "5")).to.deep.equal([1]);
+    });
+    it("work with else and nesting", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    ifeq 1,2",
+            "    db 1",
+            "    else",
+            "    ifgt 3,2",
+            "    db 2",
+            "    endif",
+            "    endif",
+            "    if 0",
+            "    iflt 1,2",
+            "    db 3",
+            "    else",
+            "    db 4",
+            "    endif",
+            "    else",
+            "    db 5",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([2, 5]);
+    });
+    it("evaluate a forward reference as an if does", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    ifeq later,5",
+            "    db 1",
+            "    endif",
+            "later equ 5",
+        ]);
+        expect(errors).to.deep.equal(["if condition changed after the first pass; define its symbols above the if"]);
+    });
+    it("define a label as an if does", () => {
+        const {asm, errors} = assembleBytesAndErrors([
+            "    nop",
+            "lab: ifeq 1,2",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.scopes[0].get("lab")?.value).to.equal(1);
+    });
+    it("reject a missing comma or value", () => {
+        expect(assembleBytesAndErrors(["    ifeq 1", "    endif"]).errors)
+            .to.deep.equal(["ifeq needs two values, separated by a comma"]);
+        expect(assembleBytesAndErrors(["    iflt", "    endif"]).errors)
+            .to.deep.equal(["syntax error at end of line"]);
+        expect(assembleBytesAndErrors(["    ifne 1,", "    endif"]).errors.length).to.equal(1);
+        expect(assembleBytesAndErrors(["    ifgt 1,2,3", "    endif"]).errors.length).to.equal(1);
+    });
+});
+
+describe("assert", () => {
+    it("passes when true", () => {
+        const {bytes, errors} = assembleBytesAndErrors(["    assert 1", "    assert -1", "    nop"]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0]);
+    });
+    it("fails when 0, naming the expression as written", () => {
+        const {bytes, errors} = assembleBytesAndErrors(["    assert 2-2    ; comment", "    nop"]);
+        expect(errors).to.deep.equal(["assertion failed: 2-2"]);
+        expect(bytes).to.deep.equal([0]);
+    });
+    it("accepts a forward reference that ends up true", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    assert later == 5",
+            "later equ 5",
+        ]);
+        expect(errors).to.deep.equal([]);
+    });
+    it("fails for a forward reference that ends up false", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    assert later == 5",
+            "later equ 6",
+        ]);
+        expect(errors).to.deep.equal(["assertion failed: later == 5"]);
+    });
+    it("defines a label", () => {
+        const {asm, errors} = assembleBytesAndErrors(["    nop", "lab: assert 1"]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.scopes[0].get("lab")?.value).to.equal(1);
+    });
+    it("is skipped in a false if", () => {
+        const {errors} = assembleBytesAndErrors(["    if 0", "    assert 0", "    endif"]);
+        expect(errors).to.deep.equal([]);
+    });
+    it("needs an expression", () => {
+        expect(assembleBytesAndErrors(["    assert"]).errors.length).to.equal(1);
+    });
+    it("works with the leading-dot spelling", () => {
+        expect(assembleBytesAndErrors(["    .assert 0"]).errors).to.deep.equal(["assertion failed: 0"]);
+    });
+});
+
 describe("labels on conditional lines", () => {
     it("are defined at the line's address", () => {
         const {asm, errors} = assembleBytesAndErrors([

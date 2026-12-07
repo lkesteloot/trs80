@@ -94,12 +94,7 @@ Anything after the expression is an error:
     endif
 ```
 
-There are no `ifdef` or `ifndef` directives and no `elif`. Test a symbol by
-giving it a value, with `equ`, and testing the value:
-
-```asm
-    ifdef foo           ; => error: unknown mnemonic
-```
+There is no `elif`. Nest an `if` in an `else` instead.
 
 #### Else branches
 
@@ -149,6 +144,141 @@ its expression says, and its `else` can't turn the lines back on:
     else
     db 4                ; => nothing
     endif
+    endif
+```
+
+#### Testing whether a symbol is defined
+
+`ifdef name` assembles the lines after it only if `name` is already defined
+above it. `ifndef name` is the opposite. The name is a symbol, a label, a
+macro, or a predefined symbol. The
+operand is exactly one name, and the value of the symbol doesn't matter, so a
+symbol defined as 0 counts as defined. `else` and `endif` work as for `if`.
+
+```asm
+debug equ 0
+    ifdef debug
+    db 1                ; => 01
+    endif
+    ifndef release
+    db 2                ; => 02
+    endif
+```
+
+Only a definition above the line counts, in the current scope or an enclosing
+`#local`, never one in a sibling scope. A symbol that's defined below the
+`ifdef` reads as not defined, quietly and in every pass, with no error, even
+though the symbol exists by the end of the assembly:
+
+```asm
+    ifdef later
+    db 1                ; => nothing
+    else
+    db 2                ; => 02
+    endif
+later equ 5
+    ifdef later
+    db 3                ; => 03
+    endif
+```
+
+A definition in a section that a false `if` skips doesn't count, since the line
+isn't assembled. Asking about a name doesn't count as using it, so `ifdef`
+doesn't make [`#include library`](#hash-include) bring in a file for it.
+
+```asm
+    if 0
+skipped equ 1
+    endif
+    ifdef skipped
+    db 1                ; => nothing
+    endif
+    ifndef skipped
+    db 2                ; => 02
+    endif
+```
+
+Since the answer is the same in every pass, an `ifdef` never gives the "if
+condition changed after the first pass" error. The operand must be a name:
+
+```asm
+    ifdef               ; => error: ifdef needs a symbol name
+    endif
+    ifdef 5             ; => error: ifdef needs a symbol name
+    endif
+    ifndef two names    ; => error: syntax error
+    endif
+```
+
+The directives are zmac's, and zmac also tests macros: a macro that's defined
+above counts as defined.
+
+```asm
+    macro twice
+    endm
+    ifdef twice
+    db 1                ; => 01
+    endif
+    ifdef later_macro
+    db 2                ; => nothing
+    endif
+    macro later_macro
+    endm
+```
+
+#### Comparing two values
+
+`ifeq a,b`, `ifne a,b`, `iflt a,b`, and `ifgt a,b` assemble the lines after
+them if `a` equals, doesn't equal, is less than, or is greater than `b`. They
+are the same as `if a == b`, `if a != b`, `if a < b`, and `if a > b`, and compare
+signed values. They open a conditional that needs an `endif`, can have an
+`else`, and follow the same rules for forward references as `if`.
+
+```asm
+    ifeq 2+2,4
+    db 1                ; => 01
+    endif
+    ifne 2,2
+    db 2                ; => nothing
+    endif
+    iflt -1,1
+    db 3                ; => 03
+    else
+    db 4                ; => nothing
+    endif
+    ifgt -1,1
+    db 5                ; => nothing
+    endif
+```
+
+Both values are needed, with a comma between them:
+
+```asm
+    ifeq 1              ; => error: ifeq needs two values
+    endif
+    iflt                ; => error: syntax error
+    endif
+```
+
+#### Assertions
+
+`assert expression` is an error if the expression is 0. It assembles to no
+bytes, and the message is `assertion failed: ` followed by the expression as
+written. A forward reference is fine: the check is made once the symbols have
+their final values.
+
+```asm
+    assert 1            ; => nothing
+    assert size == 300  ; => nothing
+size equ 300
+    assert 2-2          ; => error: assertion failed: 2-2
+```
+
+An `assert` in a skipped section isn't checked:
+
+```asm
+    if 0
+    assert 0            ; => nothing
     endif
 ```
 

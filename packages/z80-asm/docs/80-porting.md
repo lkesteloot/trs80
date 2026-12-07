@@ -176,10 +176,7 @@ alias   equ hl          ; => error
 | --- | --- |
 | `phase` and `dephase` | Not supported. There is no way to assemble code for an address other than the one where it's stored. |
 | `aseg`, `cseg`, `dseg`, `common` | Not supported. Delete them. |
-| `ifdef`, `ifndef` | Not supported. Define the symbol to 0 or 1, and test it with `if` (an undefined symbol is an error, so you can't ask whether one is defined). |
-| `ifeq a,b`, and likewise `ifne`, `iflt`, and `ifgt` | Not supported. Write the comparison in an `if`, as in `if a == b`. |
 | `comment X` (ignore text up to the next X) | Not supported. Use `;` on each line, or a skipped `if 0` block. |
-| `assert expr` | Not supported. Use `if`, `error`, and `endif`. See [ERROR](#error). |
 | `sett`, `tstate`, `setocf` | Not supported. |
 | `8080`, `z80`, `z180` | Not supported. The assembler takes only Z80 mnemonics, so 8080 source needs translating. |
 | `jperror`, `jrpromote` | Not supported. A `jr` that is out of range is an error: change it to `jp`. See [Relative jump range](#relative-jump-range). |
@@ -187,21 +184,11 @@ alias   equ hl          ; => error
 | `title` | Change to `.title`, or delete it. |
 | `eject`, `nolist`, `elist`, `flist`, `glist`, `mlist`, `list`, `space` | Not supported. Delete them. |
 
-The `if` and `error` combination does the job of `assert`. It stops the
-assembly when the condition fails, and shows the message on the `error` line.
-
 ```asm
         phase 8000h     ; => error
         dephase         ; => error
         common /x/      ; => error
-        ifdef foo       ; => error
-        ifndef foo      ; => error
-        ifeq 1,1        ; => error
-        ifne 1,2        ; => error
-        iflt 1,2        ; => error
-        ifgt 2,1        ; => error
         comment !       ; => error
-        assert 1        ; => error
         sett 0          ; => error
         tstate 0        ; => error
         setocf 0        ; => error
@@ -217,10 +204,6 @@ assembly when the condition fails, and shows the message on the `error` line.
         nolist          ; => error
         list            ; => error
         space 1         ; => error
-size    equ 300
-        if size > 255
-        error size does not fit in a byte       ; => error: size does not fit
-        endif
 ```
 
 #### Cycle counting, macros, and expressions

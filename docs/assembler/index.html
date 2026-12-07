@@ -73,8 +73,11 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#macro">MACRO</a></li>
 <li><a href="#endm">ENDM</a></li>
 <li><a href="#if">IF</a></li>
+<li><a href="#ifdef">IFDEF</a></li>
+<li><a href="#ifeq">IFEQ</a></li>
 <li><a href="#else">ELSE</a></li>
 <li><a href="#endif">ENDIF</a></li>
+<li><a href="#assert">ASSERT</a></li>
 <li><a href="#end">END</a></li>
 <li><a href="#hash-target">#TARGET</a></li>
 <li><a href="#hash-code">#CODE</a></li>
@@ -926,6 +929,9 @@ with the forms it accepts.</p>
 <tr><td><a href="#if"><code>cond</code> <code>if</code></a></td><td>If conditional.</td></tr>
 <tr><td><a href="#else"><code>else</code></a></td><td>Else conditional.</td></tr>
 <tr><td><a href="#endif"><code>endc</code> <code>endif</code></a></td><td>End of if conditional.</td></tr>
+<tr><td><a href="#ifdef"><code>ifdef</code> <code>ifndef</code></a></td><td>If a symbol is defined above (ifdef) or not (ifndef).</td></tr>
+<tr><td><a href="#ifeq"><code>ifeq</code> <code>ifgt</code> <code>iflt</code> <code>ifne</code></a></td><td>If two values are equal (ifeq), unequal (ifne), less (iflt), or greater (ifgt).</td></tr>
+<tr><td><a href="#assert"><code>assert</code></a></td><td>Make it an error if an expression is 0.</td></tr>
 <tr><td><a href="#end"><code>end</code></a></td><td>End of file, optionally followed by entry address or label.</td></tr>
 <tr><td><a href="#hash-target"><code>#target</code></a></td><td>Specify whether targeting bin or rom.</td></tr>
 <tr><td><a href="#hash-code"><code>#code</code></a></td><td>Start a new code segment.</td></tr>
@@ -965,7 +971,8 @@ the output.</p>
 <p>Forces an assembly error on this line. The message is the rest of the line,
 taken literally: it isn&#39;t parsed as a string or an expression, and a trailing
 comment is part of the message. Use it with a conditional, to stop an assembly
-that is configured wrongly.</p>
+that is configured wrongly. When the only goal is to check that a condition is
+true, <a href="#assert"><code>assert</code></a> is simpler.</p>
 <pre><code>    error Out of room       ; =&gt; error: Out of room</code></pre>
 <p>The directive does nothing if the line is in a skipped conditional block:</p>
 <pre><code>debug equ 0
@@ -1430,6 +1437,21 @@ cond expression</code></pre>
 isn&#39;t zero. The spelling <code>cond</code> is the same directive. See
 <a href="#conditionals">Conditionals</a> for nesting, forward references, and what happens
 to lines in the skipped part.</p>
+<h3 id="ifdef">IFDEF</h3>
+<pre><code>ifdef name
+ifndef name</code></pre>
+<p>Assembles the lines up to the next <code>else</code> or <code>endif</code> only if <code>name</code> is defined
+above this line (<code>ifdef</code>), or isn&#39;t (<code>ifndef</code>). A symbol defined below counts as
+not defined. See <a href="#testing-whether-a-symbol-is-defined">Testing whether a symbol is
+defined</a>.</p>
+<h3 id="ifeq">IFEQ</h3>
+<pre><code>ifeq a,b
+ifne a,b
+iflt a,b
+ifgt a,b</code></pre>
+<p>Assembles the lines up to the next <code>else</code> or <code>endif</code> only if <code>a</code> equals, doesn&#39;t
+equal, is less than, or is greater than <code>b</code>. See <a href="#comparing-two-values">Comparing two
+values</a>.</p>
 <h3 id="else">ELSE</h3>
 <pre><code>else</code></pre>
 <p>Switches between the two halves of an <code>if</code>. See <a href="#else-branches">Else branches</a>.</p>
@@ -1437,6 +1459,9 @@ to lines in the skipped part.</p>
 <pre><code>endif
 endc</code></pre>
 <p>Ends an <code>if</code>. <code>endc</code> is the same directive. See <a href="#conditionals">Conditionals</a>.</p>
+<h3 id="assert">ASSERT</h3>
+<pre><code>assert expression</code></pre>
+<p>Makes it an error if the expression is 0. See <a href="#assertions">Assertions</a>.</p>
 <h3 id="end">END</h3>
 <pre><code>end [entry]</code></pre>
 <p>Stops the assembly. All the lines after it, even ones that wouldn&#39;t assemble,
@@ -1631,9 +1656,7 @@ one:
 <p>Anything after the expression is an error:</p>
 <pre><code>    if 1 junk           ; =&gt; error: syntax error
     endif</code></pre>
-<p>There are no <code>ifdef</code> or <code>ifndef</code> directives and no <code>elif</code>. Test a symbol by
-giving it a value, with <code>equ</code>, and testing the value:</p>
-<pre><code>    ifdef foo           ; =&gt; error: unknown mnemonic</code></pre>
+<p>There is no <code>elif</code>. Nest an <code>if</code> in an <code>else</code> instead.</p>
 <h4 id="else-branches">Else branches</h4>
 <p><code>else</code> switches the sense of the innermost open <code>if</code>, so that the lines after it
 are assembled only if the <code>if</code> was false. An <code>else</code> or <code>endif</code> with no open <code>if</code>
@@ -1670,6 +1693,102 @@ its expression says, and its <code>else</code> can&#39;t turn the lines back on:
     else
     db 4                ; =&gt; nothing
     endif
+    endif</code></pre>
+<h4 id="testing-whether-a-symbol-is-defined">Testing whether a symbol is defined</h4>
+<p><code>ifdef name</code> assembles the lines after it only if <code>name</code> is already defined
+above it. <code>ifndef name</code> is the opposite. The name is a symbol, a label, a
+macro, or a predefined symbol. The
+operand is exactly one name, and the value of the symbol doesn&#39;t matter, so a
+symbol defined as 0 counts as defined. <code>else</code> and <code>endif</code> work as for <code>if</code>.</p>
+<pre><code>debug equ 0
+    ifdef debug
+    db 1                ; =&gt; 01
+    endif
+    ifndef release
+    db 2                ; =&gt; 02
+    endif</code></pre>
+<p>Only a definition above the line counts, in the current scope or an enclosing
+<code>#local</code>, never one in a sibling scope. A symbol that&#39;s defined below the
+<code>ifdef</code> reads as not defined, quietly and in every pass, with no error, even
+though the symbol exists by the end of the assembly:</p>
+<pre><code>    ifdef later
+    db 1                ; =&gt; nothing
+    else
+    db 2                ; =&gt; 02
+    endif
+later equ 5
+    ifdef later
+    db 3                ; =&gt; 03
+    endif</code></pre>
+<p>A definition in a section that a false <code>if</code> skips doesn&#39;t count, since the line
+isn&#39;t assembled. Asking about a name doesn&#39;t count as using it, so <code>ifdef</code>
+doesn&#39;t make <a href="#hash-include"><code>#include library</code></a> bring in a file for it.</p>
+<pre><code>    if 0
+skipped equ 1
+    endif
+    ifdef skipped
+    db 1                ; =&gt; nothing
+    endif
+    ifndef skipped
+    db 2                ; =&gt; 02
+    endif</code></pre>
+<p>Since the answer is the same in every pass, an <code>ifdef</code> never gives the &quot;if
+condition changed after the first pass&quot; error. The operand must be a name:</p>
+<pre><code>    ifdef               ; =&gt; error: ifdef needs a symbol name
+    endif
+    ifdef 5             ; =&gt; error: ifdef needs a symbol name
+    endif
+    ifndef two names    ; =&gt; error: syntax error
+    endif</code></pre>
+<p>The directives are zmac&#39;s, and zmac also tests macros: a macro that&#39;s defined
+above counts as defined.</p>
+<pre><code>    macro twice
+    endm
+    ifdef twice
+    db 1                ; =&gt; 01
+    endif
+    ifdef later_macro
+    db 2                ; =&gt; nothing
+    endif
+    macro later_macro
+    endm</code></pre>
+<h4 id="comparing-two-values">Comparing two values</h4>
+<p><code>ifeq a,b</code>, <code>ifne a,b</code>, <code>iflt a,b</code>, and <code>ifgt a,b</code> assemble the lines after
+them if <code>a</code> equals, doesn&#39;t equal, is less than, or is greater than <code>b</code>. They
+are the same as <code>if a == b</code>, <code>if a != b</code>, <code>if a &lt; b</code>, and <code>if a &gt; b</code>, and compare
+signed values. They open a conditional that needs an <code>endif</code>, can have an
+<code>else</code>, and follow the same rules for forward references as <code>if</code>.</p>
+<pre><code>    ifeq 2+2,4
+    db 1                ; =&gt; 01
+    endif
+    ifne 2,2
+    db 2                ; =&gt; nothing
+    endif
+    iflt -1,1
+    db 3                ; =&gt; 03
+    else
+    db 4                ; =&gt; nothing
+    endif
+    ifgt -1,1
+    db 5                ; =&gt; nothing
+    endif</code></pre>
+<p>Both values are needed, with a comma between them:</p>
+<pre><code>    ifeq 1              ; =&gt; error: ifeq needs two values
+    endif
+    iflt                ; =&gt; error: syntax error
+    endif</code></pre>
+<h4 id="assertions">Assertions</h4>
+<p><code>assert expression</code> is an error if the expression is 0. It assembles to no
+bytes, and the message is <code>assertion failed: </code> followed by the expression as
+written. A forward reference is fine: the check is made once the symbols have
+their final values.</p>
+<pre><code>    assert 1            ; =&gt; nothing
+    assert size == 300  ; =&gt; nothing
+size equ 300
+    assert 2-2          ; =&gt; error: assertion failed: 2-2</code></pre>
+<p>An <code>assert</code> in a skipped section isn&#39;t checked:</p>
+<pre><code>    if 0
+    assert 0            ; =&gt; nothing
     endif</code></pre>
 <h4 id="skipped-lines">Skipped lines</h4>
 <p>Lines in a skipped section aren&#39;t assembled, so they can contain errors, such as
@@ -5474,20 +5593,8 @@ a.b:    nop             ; =&gt; 00
 <td>Not supported. Delete them.</td>
 </tr>
 <tr>
-<td><code>ifdef</code>, <code>ifndef</code></td>
-<td>Not supported. Define the symbol to 0 or 1, and test it with <code>if</code> (an undefined symbol is an error, so you can&#39;t ask whether one is defined).</td>
-</tr>
-<tr>
-<td><code>ifeq a,b</code>, and likewise <code>ifne</code>, <code>iflt</code>, and <code>ifgt</code></td>
-<td>Not supported. Write the comparison in an <code>if</code>, as in <code>if a == b</code>.</td>
-</tr>
-<tr>
 <td><code>comment X</code> (ignore text up to the next X)</td>
 <td>Not supported. Use <code>;</code> on each line, or a skipped <code>if 0</code> block.</td>
-</tr>
-<tr>
-<td><code>assert expr</code></td>
-<td>Not supported. Use <code>if</code>, <code>error</code>, and <code>endif</code>. See <a href="#error">ERROR</a>.</td>
 </tr>
 <tr>
 <td><code>sett</code>, <code>tstate</code>, <code>setocf</code></td>
@@ -5514,19 +5621,10 @@ a.b:    nop             ; =&gt; 00
 <td>Not supported. Delete them.</td>
 </tr>
 </tbody></table>
-<p>The <code>if</code> and <code>error</code> combination does the job of <code>assert</code>. It stops the
-assembly when the condition fails, and shows the message on the <code>error</code> line.</p>
 <pre><code>        phase 8000h     ; =&gt; error
         dephase         ; =&gt; error
         common /x/      ; =&gt; error
-        ifdef foo       ; =&gt; error
-        ifndef foo      ; =&gt; error
-        ifeq 1,1        ; =&gt; error
-        ifne 1,2        ; =&gt; error
-        iflt 1,2        ; =&gt; error
-        ifgt 2,1        ; =&gt; error
         comment !       ; =&gt; error
-        assert 1        ; =&gt; error
         sett 0          ; =&gt; error
         tstate 0        ; =&gt; error
         setocf 0        ; =&gt; error
@@ -5541,11 +5639,7 @@ assembly when the condition fails, and shows the message on the <code>error</cod
         eject           ; =&gt; error
         nolist          ; =&gt; error
         list            ; =&gt; error
-        space 1         ; =&gt; error
-size    equ 300
-        if size &gt; 255
-        error size does not fit in a byte       ; =&gt; error: size does not fit
-        endif</code></pre>
+        space 1         ; =&gt; error</code></pre>
 <h4 id="cycle-counting-macros-and-expressions">Cycle counting, macros, and expressions</h4>
 <table>
 <thead>

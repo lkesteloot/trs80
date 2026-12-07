@@ -56,7 +56,8 @@ error text
 Forces an assembly error on this line. The message is the rest of the line,
 taken literally: it isn't parsed as a string or an expression, and a trailing
 comment is part of the message. Use it with a conditional, to stop an assembly
-that is configured wrongly.
+that is configured wrongly. When the only goal is to check that a condition is
+true, [`assert`](#assert) is simpler.
 
 ```asm
     error Out of room       ; => error: Out of room
@@ -763,6 +764,31 @@ isn't zero. The spelling `cond` is the same directive. See
 [Conditionals](#conditionals) for nesting, forward references, and what happens
 to lines in the skipped part.
 
+### IFDEF
+
+```asm-untested
+ifdef name
+ifndef name
+```
+
+Assembles the lines up to the next `else` or `endif` only if `name` is defined
+above this line (`ifdef`), or isn't (`ifndef`). A symbol defined below counts as
+not defined. See [Testing whether a symbol is
+defined](#testing-whether-a-symbol-is-defined).
+
+### IFEQ
+
+```asm-untested
+ifeq a,b
+ifne a,b
+iflt a,b
+ifgt a,b
+```
+
+Assembles the lines up to the next `else` or `endif` only if `a` equals, doesn't
+equal, is less than, or is greater than `b`. See [Comparing two
+values](#comparing-two-values).
+
 ### ELSE
 
 ```asm-untested
@@ -779,6 +805,14 @@ endc
 ```
 
 Ends an `if`. `endc` is the same directive. See [Conditionals](#conditionals).
+
+### ASSERT
+
+```asm-untested
+assert expression
+```
+
+Makes it an error if the expression is 0. See [Assertions](#assertions).
 
 ### END
 
