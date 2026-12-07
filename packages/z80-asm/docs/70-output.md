@@ -409,7 +409,8 @@ expressions, directives, macros and conditionals, and files and scopes.
 : The string of `dc` is empty. See [`dc` with a string](#dc-with-a-string).
 
 `error`
-: The [ERROR](#error) directive reports the rest of the line as the message.
+: The [ERROR](#error) directive reports the rest of the line as the message,
+  or `error directive` if there's nothing after it.
 
 `must specify target`, `unknown target X`, `segment name expected`
 : A [#TARGET](#hash-target) with no operand or with a target other than `bin` or

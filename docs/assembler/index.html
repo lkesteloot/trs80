@@ -893,9 +893,9 @@ that is configured wrongly.</p>
     if debug = 0
     error Debug is off      ; =&gt; error: Debug is off
     endif</code></pre>
-<p>An <code>error</code> with no text after it still marks the line as an error, but the
-message is empty, so some tools show nothing:</p>
-<pre><code>    error               ; =&gt; error</code></pre>
+<p>An <code>error</code> with nothing after it, not even a comment, has the message <code>error directive</code>:</p>
+<!-- Untested: the example can't have a comment, which is where the expected result goes. -->
+<pre><code>    error</code></pre>
 <h3 id="defb">DEFB</h3>
 <pre><code>defb value[, value ...]
 defb &quot;text&quot;[, value ...]</code></pre>
@@ -4898,7 +4898,8 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 <p><code>dc needs at least one character</code>
 : The string of <code>dc</code> is empty. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</p>
 <p><code>error</code>
-: The <a href="#error">ERROR</a> directive reports the rest of the line as the message.</p>
+: The <a href="#error">ERROR</a> directive reports the rest of the line as the message,
+  or <code>error directive</code> if there&#39;s nothing after it.</p>
 <p><code>must specify target</code>, <code>unknown target X</code>, <code>segment name expected</code>
 : A <a href="#hash-target">#TARGET</a> with no operand or with a target other than <code>bin</code> or
   <code>rom</code>, and a <a href="#hash-code">#CODE</a> with no segment name.</p>

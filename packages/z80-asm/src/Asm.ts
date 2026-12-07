@@ -1443,7 +1443,9 @@ class LineParser {
             } else if (PSEUDO_ERROR.has(mnemonic)) {
                 // Rest of the line is not a string, just read it as-is.
                 this.readRawText = true;
-                this.assembledLine.error = this.tokenizer.readToEndOfLine();
+                const text = this.tokenizer.readToEndOfLine();
+                // An empty message would look like no error to code that tests it for truth.
+                this.assembledLine.error = text === "" ? "error directive" : text;
                 return;
             } else if (PSEUDO_DEF_BYTES.has(mnemonic)) {
                 while (true) {

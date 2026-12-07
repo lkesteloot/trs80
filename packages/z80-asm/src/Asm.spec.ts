@@ -1456,3 +1456,10 @@ describe("directives in a skipped section", () => {
         expect(bytes).to.deep.equal([1]);
     });
 });
+
+describe("error directive", () => {
+    it("has a message even with no text", () => {
+        expect(assembleOne("error").errors).to.deep.equal(["error directive"]);
+        expect(assembleOne("error Out of room").errors).to.deep.equal(["Out of room"]);
+    });
+});

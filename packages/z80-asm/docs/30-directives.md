@@ -65,11 +65,12 @@ debug equ 0
     endif
 ```
 
-An `error` with no text after it still marks the line as an error, but the
-message is empty, so some tools show nothing:
+An `error` with nothing after it, not even a comment, has the message `error
+directive`:
 
-```asm
-    error               ; => error
+<!-- Untested: the example can't have a comment, which is where the expected result goes. -->
+```asm-untested
+    error
 ```
 
 ### DEFB
