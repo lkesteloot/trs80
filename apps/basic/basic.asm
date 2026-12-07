@@ -3896,7 +3896,10 @@ grp_c0
         defb    gc04-$
         defb    gc05-$
         defb    gc06-$
-        defb    gc07-$
+        defb    gc07r-$
+
+; gc07 is too far for the table's byte offsets, so relay to it.
+gc07r   jp      gc07
 
 gc05
         call    rrca3
