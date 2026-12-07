@@ -5053,12 +5053,15 @@ macros</a>.</p>
 it isn&#39;t a clone of any of them. Code written for another assembler often
 assembles here after a few changes, and sometimes it assembles without an
 error and produces different bytes. This chapter lists, for four common
-source assemblers, what works as is, what to change, and what isn&#39;t supported
-at all, and then gives a checklist for the changes that apply to every port.</p>
+source assemblers, what to change and what isn&#39;t supported at all, and then
+gives a checklist for the changes that apply to every port. A feature that a
+table doesn&#39;t list works the same here, as far as that assembler&#39;s
+documentation says.</p>
 <p>The chapter&#39;s tables use three answers:</p>
 <ul>
-<li><strong>Works as is</strong>: the same text gives the same bytes here.</li>
 <li><strong>Change to ...</strong>: there is an equivalent, spelled differently.</li>
+<li><strong>Assembles differently</strong>: the same text assembles without an error, but
+doesn&#39;t give the same bytes. These are the ones to look for first.</li>
 <li><strong>Not supported</strong>: there&#39;s no equivalent, and the entry says how to work
 around it if there&#39;s a way.</li>
 </ul>
@@ -5072,8 +5075,9 @@ how.</p>
 program that keeps the whole source in memory. The facts below are from
 Barden&#39;s book on it (&quot;More TRS-80 Assembly-Language Programming&quot;) and the
 Level II ROM manual, which describe the Editor/Assembler itself but are not a
-complete reference. EDTASM has only a handful of directives, and most of them
-work here unchanged.</p>
+complete reference. EDTASM has only a handful of directives (<code>ORG</code>, <code>END</code>,
+<code>EQU</code>, <code>DEFL</code>, <code>DEFB</code>, <code>DEFW</code>, <code>DEFM</code>, and <code>DEFS</code>), and they all work here
+unchanged.</p>
 <table>
 <thead>
 <tr>
@@ -5086,99 +5090,19 @@ work here unchanged.</p>
 <td>Change: delete them. See <a href="#line-numbers">Line numbers</a>.</td>
 </tr>
 <tr>
-<td>Labels start in column 1, no colon; mnemonics don&#39;t start in column 1</td>
-<td>Works as is. The colon is optional here. See <a href="#line-structure">Line structure</a>.</td>
-</tr>
-<tr>
-<td>Labels of one to six characters, not register or flag names</td>
-<td>Works as is. Longer labels are allowed here, and register and flag names are still reserved. See <a href="#symbols">Symbols</a>.</td>
-</tr>
-<tr>
-<td><code>;</code> starts a comment</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td>Hex with an <code>H</code> suffix, and a leading <code>0</code> before a digit <code>A</code> to <code>F</code></td>
-<td>Works as is. Without the <code>0</code>, the word is a symbol. See <a href="#numbers">Numbers</a>.</td>
-</tr>
-<tr>
-<td>Decimal with no suffix or <code>D</code>, octal with <code>O</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>&#39;A&#39;</code> for a character code</td>
-<td>Works as is. See <a href="#characters-and-strings">Characters and strings</a>.</td>
-</tr>
-<tr>
-<td><code>ORG</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>END</code> with an optional entry address</td>
-<td>Works as is, if the label is defined above the <code>end</code>. See <a href="#end">END</a>.</td>
-</tr>
-<tr>
-<td><code>DEFB</code>, <code>DEFW</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>DEFM &#39;text&#39;</code></td>
-<td>Works as is. It produces the characters and nothing else.</td>
-</tr>
-<tr>
-<td><code>DEFS n</code></td>
-<td>Works as is. No bytes are written for it. See <a href="#defs">DEFS</a>.</td>
-</tr>
-<tr>
-<td><code>EQU</code> (a label can be defined once)</td>
-<td>Works as is. See <a href="#redefining-a-symbol">Redefining a symbol</a>.</td>
-</tr>
-<tr>
-<td><code>DEFL</code> (a label can be redefined)</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>$</code>, the current address</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>+</code>, <code>-</code>, and <code>&amp;</code> in expressions</td>
-<td>Works as is.</td>
-</tr>
-<tr>
 <td><code>&lt;</code> in expressions, which Barden says shifts</td>
-<td>Change to <code>shl</code> or <code>shr</code>. Here <code>&lt;</code> is &quot;less than&quot;.</td>
+<td>Assembles differently: here <code>&lt;</code> is &quot;less than&quot;. Change to <code>shl</code> or <code>shr</code>.</td>
 </tr>
 <tr>
 <td>Assembling with the <code>A</code> command and its <code>/NO</code>, <code>/WE</code>, and <code>/LP</code> switches, with the object file written to cassette</td>
 <td>Not needed: the IDE assembles as you type. Use File &gt; Export &gt; Cassette Program (.cas) or Diskette Program (.cmd). See <a href="#exporting">Exporting</a>.</td>
 </tr>
-<tr>
-<td>Source kept in one file in memory</td>
-<td>Works as is: the IDE also assembles one file.</td>
-</tr>
 </tbody></table>
-<p>The entries that work as is, in one program, followed by the ones that don&#39;t.
-A hexadecimal number needs its leading <code>0</code> here too, since there&#39;s no symbol
-named <code>ffh</code>. The <code>&lt;</code> operator is a comparison: if your source has <code>1&lt;3</code> and it
-meant &quot;shift 1 left 3 times&quot;, the line assembles without an error but loads 1,
-not 8. The EDTASM book doesn&#39;t say how EDTASM orders its operators, so
+<p>If your source has <code>1&lt;3</code> and it meant &quot;shift 1 left 3 times&quot;, the line
+assembles without an error but loads 1, not 8. The EDTASM book doesn&#39;t say how EDTASM orders its operators, so
 parenthesize any expression that mixes several and compare the bytes (see
 <a href="#operators">Operators</a>).</p>
-<pre><code>        org 5200h
-start   ld a,'A'        ; =&gt; 3E 41
-        ld hl,0a000h    ; =&gt; 21 00 A0
-        ld a,17o        ; =&gt; 3E 0F
-        ld a,100d       ; =&gt; 3E 64
-        db 'A'+80h      ; =&gt; C1
-        defm 'Hi'       ; =&gt; 48 69
-        defw 1234h      ; =&gt; 34 12
-        defb 1,2        ; =&gt; 01 02
-        defs 3          ; =&gt; nothing
-        ld a,0ffh&amp;0fh   ; =&gt; 3E 0F
-        ld hl,$+3       ; =&gt; 21 18 52
-        ld a,ffh        ; Needs the leading 0 =&gt; error
-        ld a,1&lt;3        ; The comparison =&gt; 3E 01
+<pre><code>        ld a,1&lt;3        ; The comparison =&gt; 3E 01
         ld a,1 shl 3    ; The shift =&gt; 3E 08</code></pre>
 <p>Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.</p>
@@ -5198,36 +5122,8 @@ the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
 </tr>
 </thead>
 <tbody><tr>
-<td>Label followed by a colon (the book says most labels have one, but not an <code>EQU</code>)</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>DEFB</code>, <code>DEFW</code>, <code>DEFS</code>, <code>DEFM</code>, and their <code>DB</code>, <code>DW</code>, and <code>DS</code> short forms</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>DC</code></td>
-<td>Works as is, for one string: the high bit of its last character is set, as in M80 and zmac. The book gives <code>DC</code> as a spelling of <code>DEFM</code>; if the original&#39;s strings don&#39;t have that bit set, change to <code>db</code>. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
-</tr>
-<tr>
-<td><code>EQU</code> and <code>DEFL</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>SET</code></td>
-<td>Works as is. A <code>set</code> with a label and one expression is <code>defl</code>, and one with a comma is the instruction. See <a href="#equ">EQU</a>.</td>
-</tr>
-<tr>
-<td><code>ORG</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>END</code> with an entry address</td>
-<td>Works as is, if the label is above it. See <a href="#end">END</a>.</td>
-</tr>
-<tr>
-<td><code>IF</code>, <code>ELSE</code>, <code>ENDIF</code></td>
-<td>Works as is. See <a href="#conditionals">Conditionals</a>.</td>
+<td><code>DC</code> with a string</td>
+<td>Assembles differently if the original&#39;s <code>DC</code> is a spelling of <code>DEFM</code>, as the book gives it. Here, as in M80 and zmac, it sets the high bit of the string&#39;s last character. If the original&#39;s strings don&#39;t have that bit set, change to <code>db</code>. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
 </tr>
 <tr>
 <td><code>MACRO</code> and <code>ENDM</code>, with dummy parameters</td>
@@ -5266,27 +5162,10 @@ the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
 <td>Not supported. The output is at the addresses you give with <code>org</code>, and the entry address is the operand of <code>end</code>.</td>
 </tr>
 </tbody></table>
-<p>The directives that work as is, then the ones that change or aren&#39;t
-supported. To combine several modules, <code>#include</code> them into one program in the
+<p>To combine several modules, <code>#include</code> them into one program in the
 order of the load commands, with <code>trs80-tool</code> (the IDE can&#39;t include files).</p>
-<pre><code>disk    equ 1
-        org 5200h
-start:  db 1,2          ; =&gt; 01 02
-        dw 1234h        ; =&gt; 34 12
-        ds 2,0          ; =&gt; 00 00
-        defm &quot;Hi&quot;       ; =&gt; 48 69
-        if disk
-        ld a,1          ; =&gt; 3E 01
-        else
-        ld a,2          ; =&gt; nothing
-        endif
-        dc 2,0          ; Reserves, doesn't define text =&gt; 00 00
-        dc &quot;abc&quot;        ; High bit on the last character =&gt; 61 62 E3
+<pre><code>        dc &quot;abc&quot;        ; High bit on the last character =&gt; 61 62 E3
         db &quot;abc&quot;        ; =&gt; 61 62 63
-k       set 5           ; =&gt; nothing
-k       defl 5          ; =&gt; nothing
-k       = 6             ; =&gt; nothing
-        ld a,k          ; =&gt; 3E 06
 plain   macro char
         ld a,char
         endm
@@ -5321,8 +5200,8 @@ tagged  macro char
 <h3 id="zmac">zmac</h3>
 <p>zmac is George Phillips&#39; assembler, and the source of most modern Z80 code for
 the TRS-80. Its manual is at <a href="https://48k.ca/zmac.html">https://48k.ca/zmac.html</a>. The table follows
-the manual&#39;s own sections. It lists zmac&#39;s directives and syntax, and the
-options that change zmac&#39;s behavior (<code>--mras</code>, <code>--dri</code>, <code>--zmac</code>) are mentioned
+the manual&#39;s own sections. It lists the zmac directives and syntax that
+differ here, and the options that change zmac&#39;s behavior (<code>--mras</code>, <code>--dri</code>, <code>--zmac</code>) are mentioned
 where they matter.</p>
 <h4 id="syntax-and-numbers">Syntax and numbers</h4>
 <table>
@@ -5337,32 +5216,12 @@ where they matter.</p>
 <td>Not supported for most. Only the dotted forms in the <a href="#directives">directive table</a> exist. <code>.if</code>, <code>.else</code>, <code>.endif</code>, <code>.end</code>, <code>.defb</code>, <code>.defw</code>, and <code>.defs</code> are errors: drop the dot.</td>
 </tr>
 <tr>
-<td>Upper or lower case</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>;</code> comments</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td>Hex with <code>h</code>, <code>$</code>, or <code>0x</code>; binary with <code>b</code>; octal with <code>o</code>; decimal with <code>d</code></td>
-<td>Works as is. See <a href="#numbers">Numbers</a>.</td>
-</tr>
-<tr>
 <td>Octal with a <code>q</code> suffix</td>
 <td>Change to <code>o</code>.</td>
 </tr>
 <tr>
-<td>Two-character strings, <code>&#39;LH&#39;</code> (the value is H times 256 plus L)</td>
-<td>Works as is. See <a href="#characters-and-strings">Characters and strings</a>.</td>
-</tr>
-<tr>
-<td>Mnemonics as values, as in <code>mvi a,xra</code> or <code>dw ldir</code></td>
-<td>Works as is for Z80 mnemonics, with zmac&#39;s values. 8080 mnemonics, such as <code>xra</code>, aren&#39;t values: write the Z80 one (<code>xor</code>). See <a href="#mnemonics-as-values">Mnemonics as values</a>.</td>
-</tr>
-<tr>
-<td>A colon after labels is optional</td>
-<td>Works as is.</td>
+<td>8080 mnemonics as values, as in <code>mvi a,xra</code></td>
+<td>Change to the Z80 mnemonic, <code>xor</code>. Z80 mnemonics have zmac&#39;s values. See <a href="#mnemonics-as-values">Mnemonics as values</a>.</td>
 </tr>
 <tr>
 <td>Labels can be indented</td>
@@ -5371,10 +5230,6 @@ where they matter.</p>
 <tr>
 <td>Label characters: letters, digits, <code>$</code>, <code>.</code>, <code>?</code>, <code>@</code>, and <code>_</code>, up to 40 of them</td>
 <td>Change: only letters, digits, <code>_</code>, and <code>.</code> are allowed. There is no length limit. See <a href="#symbols">Symbols</a>.</td>
-</tr>
-<tr>
-<td><code>label::</code> makes a label public</td>
-<td>Works as is. It only has a meaning inside a <code>#local</code> block here. See <a href="#global-symbols-inside-a-scope">Global symbols inside a scope</a>.</td>
 </tr>
 <tr>
 <td>A name such as <code>$FCB</code> is a hex constant unless defined as a label</td>
@@ -5406,8 +5261,6 @@ a$b:    nop             ; =&gt; error
 a.b:    nop             ; =&gt; 00
         ld a,17q        ; =&gt; error
         ld a,17o        ; =&gt; 3E 0F
-        ld hl,'LH'      ; =&gt; 21 4C 48
-        dw ldir         ; =&gt; ED B0
         db xra          ; =&gt; error
         ld a,(hl')      ; =&gt; error
 * a comment             ; =&gt; error
@@ -5427,16 +5280,8 @@ a.b:    nop             ; =&gt; 00
 </tr>
 </thead>
 <tbody><tr>
-<td><code>defb</code>, <code>db</code>, <code>defm</code>, <code>dm</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
 <td><code>text</code>, <code>ascii</code>, <code>byte</code> for <code>defb</code></td>
 <td>Change to <code>.text</code>, <code>.ascii</code>, or <code>.byte</code>, or to <code>db</code>.</td>
-</tr>
-<tr>
-<td><code>defw</code>, <code>dw</code></td>
-<td>Works as is.</td>
 </tr>
 <tr>
 <td><code>word</code></td>
@@ -5451,20 +5296,8 @@ a.b:    nop             ; =&gt; 00
 <td>Change to <code>.long</code>.</td>
 </tr>
 <tr>
-<td><code>defs</code>, <code>ds</code></td>
-<td>Works as is: without a fill value, zmac and this assembler both skip the addresses and write no bytes, and with one they both write it. (zmac&#39;s <code>.cim</code> output has zeros in the gap, as <code>.bin</code> does here.) See <a href="#defs">DEFS</a>.</td>
-</tr>
-<tr>
 <td><code>block</code>, <code>rmem</code></td>
 <td>Change to <code>.block</code> or <code>ds</code>.</td>
-</tr>
-<tr>
-<td><code>dc &#39;str&#39;</code> (high bit set on the last character)</td>
-<td>Works as is. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
-</tr>
-<tr>
-<td><code>dc count,value</code></td>
-<td>Works as is.</td>
 </tr>
 <tr>
 <td><code>bytes</code></td>
@@ -5473,18 +5306,6 @@ a.b:    nop             ; =&gt; 00
 <tr>
 <td><code>incbin &quot;file&quot;</code></td>
 <td>Change to <code>#insert &quot;file&quot;</code>. See <a href="#inserting-binary-files">Inserting binary files</a>.</td>
-</tr>
-<tr>
-<td><code>equ</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>defl</code> and <code>=</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>set</code> and <code>aset</code> for <code>defl</code></td>
-<td>Works as is. See <a href="#equ">EQU</a>.</td>
 </tr>
 <tr>
 <td><code>x += 1</code> and the other <code>op=</code> forms</td>
@@ -5527,23 +5348,14 @@ a.b:    nop             ; =&gt; 00
         defd 1          ; =&gt; error
         dword 1         ; =&gt; error
         .long 1         ; =&gt; 01 00 00 00
-        ds 2            ; No bytes written =&gt; nothing
-        ds 2,0          ; Bytes written =&gt; 00 00
         .block 1,5      ; =&gt; 05
         block 1         ; =&gt; error
         rmem 1          ; =&gt; error
-        dc 2,5          ; Same as zmac's dc count,value =&gt; 05 05
+        dc 1,5          ; =&gt; 05
         bytes 1,5       ; =&gt; error
-        dc &quot;ab&quot;         ; =&gt; 61 E2
-        db &quot;ab&quot;,&quot;c&quot;+80h ; =&gt; 61 62 E3
         incbin &quot;data.bin&quot;       ; =&gt; error
 #insert &quot;data.bin&quot;              ; =&gt; 41 42 43</code></pre>
-<pre><code>k       aset 5          ; =&gt; nothing
-k       set 5           ; =&gt; nothing
-k       defl 5          ; =&gt; nothing
-k       = k+1           ; =&gt; nothing
-        ld a,k          ; =&gt; 3E 06
-n       defl 1
+<pre><code>n       defl 1
 n       += 1            ; =&gt; error
 n       ++              ; =&gt; error
         min foo,1,2     ; =&gt; error
@@ -5563,24 +5375,12 @@ alias   equ hl          ; =&gt; error
 </tr>
 </thead>
 <tbody><tr>
-<td><code>org</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
 <td><code>phase</code> and <code>dephase</code></td>
 <td>Not supported. There is no way to assemble code for an address other than the one where it&#39;s stored.</td>
 </tr>
 <tr>
 <td><code>aseg</code>, <code>cseg</code>, <code>dseg</code>, <code>common</code></td>
 <td>Not supported. Delete them.</td>
-</tr>
-<tr>
-<td><code>end</code> with an entry address</td>
-<td>Works as is, if the label is above the <code>end</code>. See <a href="#end">END</a>.</td>
-</tr>
-<tr>
-<td><code>if</code>, <code>else</code>, <code>endif</code>, <code>cond</code>, <code>endc</code></td>
-<td>Works as is. See <a href="#conditionals">Conditionals</a>.</td>
 </tr>
 <tr>
 <td><code>ifdef</code>, <code>ifndef</code></td>
@@ -5692,59 +5492,19 @@ size    equ 300
 </tr>
 <tr>
 <td>Local labels in a macro, written with <code>?</code></td>
-<td>Works, with a difference: declare them as <code>?name</code> parameters after an ordinary parameter. See <a href="#labels-in-macros">Labels in macros</a>.</td>
+<td>Change: declare them as <code>?name</code> parameters after an ordinary parameter. See <a href="#labels-in-macros">Labels in macros</a>.</td>
 </tr>
 <tr>
 <td><code>local</code> (the M80 form)</td>
 <td>Change to <code>?name</code> parameters.</td>
 </tr>
 <tr>
-<td><code>#</code> before a macro parameter (MRAS)</td>
-<td>Works as is: <code>#</code> is one of the allowed tags.</td>
-</tr>
-<tr>
-<td><code>&lt;...&gt;</code> to group an argument that has commas</td>
-<td>Works as is. See <a href="#calling-a-macro">Calling a macro</a>.</td>
-</tr>
-<tr>
 <td><code>exitm</code>, <code>nul</code>, <code>rept</code>, <code>irp</code>, <code>irpc</code></td>
 <td>Not supported.</td>
 </tr>
 <tr>
-<td>C-style precedence, so <code>2+2*3</code> is 8 and <code>3&amp;1==1</code> is 1</td>
-<td>Works as is: the precedence is the same. See <a href="#operators">Operators</a>.</td>
-</tr>
-<tr>
-<td><code>!</code>, <code>~</code>, <code>not</code>, and unary <code>-</code> and <code>+</code></td>
-<td>Works for all but <code>not</code>: write <code>~</code>. See <a href="#unary-operators">Unary operators</a>.</td>
-</tr>
-<tr>
-<td><code>*</code>, <code>/</code>, <code>%</code>, <code>mod</code>, <code>+</code>, <code>-</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>&lt;&lt;</code>, <code>&gt;&gt;</code>, <code>shl</code>, <code>shr</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>&lt;</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&gt;=</code>, <code>lt</code>, <code>gt</code>, <code>le</code>, <code>ge</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>==</code>, <code>=</code>, <code>!=</code>, <code>&lt;&gt;</code>, <code>eq</code>, <code>ne</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>&amp;</code>, <code>^</code>, <code>|</code>, <code>and</code>, <code>xor</code>, <code>or</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>&amp;&amp;</code>, <code>||</code>, <code>?:</code></td>
-<td>Works as is. See <a href="#truth-values">Truth values</a>.</td>
-</tr>
-<tr>
-<td><code>low</code>, <code>high</code></td>
-<td>Works as is, and <code>lo</code> and <code>hi</code> are accepted too.</td>
+<td><code>not</code></td>
+<td>Change to <code>~</code>. See <a href="#unary-operators">Unary operators</a>.</td>
 </tr>
 <tr>
 <td><code>[</code> and <code>]</code> for grouping</td>
@@ -5763,42 +5523,25 @@ size    equ 300
         ld a,\value
         endm
         put 5           ; =&gt; 3E 05
-        macro put2 #value
-        ld a,#value
-        endm
-        put2 6          ; =&gt; 3E 06
         macro put3 value
         ld a,value
         endm
         put3 7          ; =&gt; error
-        macro bytes list
-        db \list
-        endm
-        bytes &lt;1,2&gt;     ; =&gt; 01 02
-        macro join a, b
-        db \a\b
-        endm
-        join 1,2        ; =&gt; 0C
         irpc c,abc      ; =&gt; error
         ld a,t(0)       ; =&gt; error
         ld a,tilo(0)    ; =&gt; error
         ld a,ocf(0)     ; =&gt; error
-        ld a,2+2*3      ; =&gt; 3E 08
         ld a,~0         ; =&gt; 3E FF
         ld a,not 0      ; =&gt; error
-        ld a,10 mod 3   ; =&gt; 3E 01
-        ld a,1 shl 3    ; =&gt; 3E 08
-        ld a,3 le 4     ; =&gt; 3E 01
-        ld a,5 &lt;&gt; 4     ; =&gt; 3E 01
-        ld a,6 and 3    ; =&gt; 3E 02
-        ld a,6 xor 3    ; =&gt; 3E 05
-        ld a,6 or 3     ; =&gt; 3E 07
-        ld a,hi 1234h   ; =&gt; 3E 12
         ld a,[1+2]      ; =&gt; error
+        db (1+2)        ; =&gt; 03
         ld a,1 .and. 3  ; =&gt; error
-        ld a,1==1       ; =&gt; 3E 01
-        ld a,1&amp;&amp;2       ; =&gt; 3E 01</code></pre>
+        ld a,1 and 3    ; =&gt; 3E 01</code></pre>
 <h4 id="undocumented-instructions-and-syntax-variants">Undocumented instructions and syntax variants</h4>
+<p>zmac&#39;s spellings of the undocumented instructions, such as <code>sl1</code> and <code>hx</code>, and
+its short forms, such as <code>add b</code> and <code>jp hl</code>, work here. The <a href="#the-zmac-syntax-variants">zmac syntax
+variants</a> table in the chapter on instructions
+lists them. The one exception:</p>
 <table>
 <thead>
 <tr>
@@ -5807,83 +5550,12 @@ size    equ 300
 </tr>
 </thead>
 <tbody><tr>
-<td><code>sl1 r</code></td>
-<td>Works as is. See <a href="#shift-left-logical-sll">Shift left logical (SLL)</a>.</td>
-</tr>
-<tr>
-<td><code>in (c)</code> and <code>out (c),0</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>in f,(c)</code></td>
-<td>Works as is. See <a href="#in-f-c-and-out-c-0">IN F,(C) and OUT (C),0</a>.</td>
-</tr>
-<tr>
-<td><code>bit</code>, <code>set</code>, <code>res</code>, and shifts on <code>(ix+d)</code> with a register copy</td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>ixh</code>, <code>ixl</code>, <code>iyh</code>, <code>iyl</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>xh</code>, <code>xl</code>, <code>yh</code>, <code>yl</code>, <code>hx</code>, <code>lx</code>, <code>hy</code>, <code>ly</code></td>
-<td>Works as is. A symbol with one of these names must be renamed. See <a href="#the-index-register-halves">The index register halves</a>.</td>
-</tr>
-<tr>
 <td><code>pfix</code> and <code>pfiy</code></td>
 <td>Change to <code>db 0ddh</code> and <code>db 0fdh</code>.</td>
 </tr>
-<tr>
-<td><code>add b</code> for <code>add a,b</code>, and likewise <code>adc</code>, <code>sub</code>, <code>sbc</code>, <code>and</code>, <code>xor</code>, <code>or</code>, and <code>cp</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>jp hl</code>, <code>jp ix</code>, <code>jp iy</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>ex hl,de</code> and <code>ex hl,(sp)</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>in a,n</code> and <code>out n,a</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>in r,(bc)</code> and <code>out (bc),r</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>rst 1</code> through <code>rst 7</code></td>
-<td>Works as is. See <a href="#rst-operands">RST operands</a>.</td>
-</tr>
-<tr>
-<td><code>rst 38h</code> and the other hex operands</td>
-<td>Works as is.</td>
-</tr>
 </tbody></table>
-<pre><code>        sl1 b           ; =&gt; CB 30
-        sll b           ; =&gt; CB 30
-        in (c)          ; =&gt; ED 70
-        in f,(c)        ; =&gt; ED 70
-        out (c),0       ; =&gt; ED 71
-        res 0,(ix+1),b  ; =&gt; DD CB 01 80
-        ld a,ixh        ; =&gt; DD 7C
-        ld a,hx         ; =&gt; DD 7C
-        ld a,xh         ; =&gt; DD 7C
-        pfix            ; =&gt; error
-        db 0ddh         ; =&gt; DD
-        add b           ; =&gt; 80
-        jp hl           ; =&gt; E9
-        ex hl,de        ; =&gt; EB
-        in b,(bc)       ; =&gt; ED 40
-        in c,(bc)       ; =&gt; ED 48
-        out (bc),c      ; =&gt; ED 49
-        in c,(c)        ; =&gt; ED 48
-        out (c),c       ; =&gt; ED 49</code></pre>
-<p>The <a href="#the-zmac-syntax-variants">zmac syntax variants</a> table in the chapter on
-instructions has the rest.</p>
+<pre><code>        pfix            ; =&gt; error
+        db 0ddh         ; =&gt; DD</code></pre>
 <h3 id="zasm">zasm</h3>
 <p>zasm is Günter Woigk&#39;s assembler, which is where this assembler&#39;s <code>#target</code>,
 <code>#code</code>, <code>#local</code>, <code>#include</code>, and <code>#insert</code> come from. Its documentation is at
@@ -5899,7 +5571,7 @@ and <code>#code</code> works like <code>org</code>.</p>
 </thead>
 <tbody><tr>
 <td><code>#target bin</code> and <code>#target rom</code></td>
-<td>Works for the default fill of <code>align</code>, which is FFh for <code>rom</code>. The output format is chosen at export time. See <a href="#hash-target">#TARGET</a>.</td>
+<td>Accepted, but they only choose the default fill of <code>align</code>, which is FFh for <code>rom</code>. The output format is chosen at export time. See <a href="#hash-target">#TARGET</a>.</td>
 </tr>
 <tr>
 <td><code>#target ram</code>, <code>sna</code>, <code>z80</code>, <code>tap</code>, and other targets</td>
@@ -5907,7 +5579,7 @@ and <code>#code</code> works like <code>org</code>.</p>
 </tr>
 <tr>
 <td><code>#code name,start,size</code></td>
-<td>Works only partly. The start address acts as <code>org</code>, and the size and name are ignored. zasm puts every segment directly after the previous one, whatever its start address, so check the layout with several segments. See <a href="#hash-code">#CODE</a>.</td>
+<td>Assembles differently with more than one segment: zasm puts every segment directly after the previous one, whatever its start address, and here the start address acts as <code>org</code>. The size and name are ignored. See <a href="#hash-code">#CODE</a>.</td>
 </tr>
 <tr>
 <td><code>#code</code> flags and <code>SPACE=</code></td>
@@ -5930,60 +5602,28 @@ and <code>#code</code> works like <code>org</code>.</p>
 <td>Not supported.</td>
 </tr>
 <tr>
-<td><code>#include &quot;file&quot;</code></td>
-<td>Works as is. In the IDE, there are no other files to include. See <a href="#hash-include">#INCLUDE</a> and <a href="#paths">Paths</a>.</td>
-</tr>
-<tr>
-<td><code>#include library</code></td>
-<td>Works as is, with trs80-tool only. See <a href="#libraries">Libraries</a>.</td>
-</tr>
-<tr>
 <td><code>include &quot;file&quot;</code> and <code>*include &quot;file&quot;</code> (without the <code>#</code>)</td>
 <td>Change to <code>#include &quot;file&quot;</code>.</td>
-</tr>
-<tr>
-<td><code>#insert &quot;file&quot;</code></td>
-<td>Works as is.</td>
 </tr>
 <tr>
 <td><code>incbin &quot;file&quot;</code></td>
 <td>Change to <code>#insert &quot;file&quot;</code>.</td>
 </tr>
 <tr>
-<td><code>#local</code>, <code>#endlocal</code></td>
-<td>Works as is. See <a href="#local-scopes">Local scopes</a>.</td>
-</tr>
-<tr>
 <td><code>.local</code>, <code>.endlocal</code></td>
 <td>Change to <code>#local</code> and <code>#endlocal</code>.</td>
 </tr>
 <tr>
-<td><code>org</code>, <code>.org</code>, <code>.loc</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>defb</code>, <code>db</code>, <code>.db</code>, <code>.byte</code>, <code>defw</code>, <code>dw</code>, <code>.dw</code>, <code>.word</code>, <code>.long</code>, <code>defm</code>, <code>dm</code>, <code>.dm</code>, <code>.text</code>, <code>.ascii</code>, <code>.asciz</code>, <code>data</code>, <code>equ</code>, <code>defl</code>, <code>=</code></td>
-<td>Works as is.</td>
-</tr>
-<tr>
-<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code> with a fill value, and <code>align</code>, <code>.align</code></td>
-<td>Works as is. See <a href="#align">ALIGN</a>.</td>
-</tr>
-<tr>
 <td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code> without a fill value</td>
-<td>zasm writes zeros ($FF for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped, as in zmac: add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a>.</td>
+<td>Assembles differently: zasm writes zeros (FFh for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped, as in zmac. Add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a>.</td>
 </tr>
 <tr>
-<td><code>set</code></td>
-<td>Works as is, with a label and one expression. See <a href="#equ">EQU</a>.</td>
+<td>A macro parameter used without a tag</td>
+<td>Change: here each use of a parameter needs a tag. See <a href="#parameters-and-tags">Parameters and tags</a>.</td>
 </tr>
 <tr>
-<td><code>macro</code>, <code>.macro</code>, <code>endm</code>, <code>.endm</code></td>
-<td>The spellings work. See <a href="#macros">Macros</a> for how parameters are written here.</td>
-</tr>
-<tr>
-<td><code>if</code>, <code>endif</code>, <code>end</code>, <code>.end</code></td>
-<td><code>if</code>, <code>endif</code>, and <code>end</code> work as is. Change <code>.end</code> to <code>end</code>.</td>
+<td><code>.end</code></td>
+<td>Change to <code>end</code>.</td>
 </tr>
 <tr>
 <td><code>rept</code>, <code>.rept</code>, <code>dup</code>, <code>.dup</code>, <code>edup</code>, <code>.edup</code></td>
@@ -6019,19 +5659,11 @@ and <code>#code</code> works like <code>org</code>.</p>
 </tr>
 <tr>
 <td>Shift and bitwise operators that bind more tightly than <code>*</code> and <code>+</code>, so <code>2*3&amp;1</code> is 2</td>
-<td>Change: add parentheses. Here <code>*</code> binds first, so that line is 0. See <a href="#operators">Operators</a>.</td>
-</tr>
-<tr>
-<td><code>hi()</code>, <code>lo()</code></td>
-<td>Works as is (<code>high</code> and <code>low</code> too).</td>
+<td>Assembles differently: add parentheses. Here <code>*</code> binds first, so that line is 0. See <a href="#operators">Operators</a>.</td>
 </tr>
 <tr>
 <td><code>min()</code>, <code>max()</code>, <code>sin()</code>, <code>cos()</code>, <code>opcode()</code>, <code>defined()</code>, <code>required()</code>, <code>target()</code>, <code>segment()</code></td>
 <td>Not supported. Use <code>?:</code> for <code>min</code> and <code>max</code>.</td>
-</tr>
-<tr>
-<td><code>$</code> for the current address</td>
-<td>Works as is.</td>
 </tr>
 <tr>
 <td><code>.</code> for the current address (old sources), and <code>$$</code></td>
@@ -6040,10 +5672,6 @@ and <code>#code</code> works like <code>org</code>.</p>
 <tr>
 <td>Predefined labels <code>_z80_</code>, <code>_z180_</code>, and <code>_8080_</code></td>
 <td>Not supported.</td>
-</tr>
-<tr>
-<td><code>__date__</code>, <code>__time__</code>, <code>__file__</code>, <code>__line__</code></td>
-<td>Works as is, in <code>db</code> and its spellings. <code>__line__</code> is a number, counting from 1, and works in any expression. See <a href="#predefined-strings">Predefined strings</a>.</td>
 </tr>
 </tbody></table>
 <p>Segments in zasm are placed one after the other. Here <code>#code</code> sets the
@@ -6077,10 +5705,6 @@ contiguous.</p>
         endif
         .local          ; =&gt; error
         .endlocal       ; =&gt; error
-#local
-t       equ 4           ; =&gt; nothing
-        ld a,t          ; =&gt; 3E 04
-#endlocal
         *include &quot;defs.asm&quot;     ; =&gt; error
         .rept 2         ; =&gt; error
         dup 2           ; =&gt; error
@@ -6103,8 +5727,6 @@ t       equ 4           ; =&gt; nothing
         db max(1,2)     ; =&gt; error
         db defined(x)   ; =&gt; error
         db sin(1)       ; =&gt; error
-        db hi(1234h)    ; =&gt; 12
-        db lo(1234h)    ; =&gt; 34
         jr .            ; =&gt; error
         dw $$           ; =&gt; error
         db _z80_        ; =&gt; error
@@ -6176,7 +5798,8 @@ a macro named like an instruction or a directive is an error: give it a
 different name, and call it where the instruction was. See <a href="#calling-a-macro">Calling a
 macro</a>.</li>
 <li>Names of registers and flags can&#39;t be macro names or labels, so a one-letter
-macro named <code>a</code>, <code>b</code>, or <code>m</code> is an error. See <a href="#reserved-names">Reserved
+macro named <code>a</code>, <code>b</code>, or <code>m</code> is an error. Neither can zmac&#39;s names for the
+halves of the index registers, such as <code>hx</code> and <code>xl</code>. See <a href="#reserved-names">Reserved
 names</a>.</li>
 </ul>
 <pre><code>        macro a x       ; =&gt; error: &quot;a&quot; is a register, so it can't be a macro name

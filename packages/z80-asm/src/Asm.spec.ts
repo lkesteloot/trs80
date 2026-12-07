@@ -1964,3 +1964,132 @@ describe("$ followed by a word", () => {
         expect(bytes).to.deep.equal([1, 2]);
     });
 });
+
+/**
+ * Assemble the lines, expect no errors, and return the bytes.
+ */
+function assembleClean(lines: string[]): number[] {
+    const {bytes, errors} = assembleBytesAndErrors(lines);
+    expect(errors).to.deep.equal([]);
+    return bytes;
+}
+
+// The manual's porting chapter lists only what differs from other assemblers. These are
+// the features it no longer lists because they work unchanged.
+describe("other assemblers' syntax that works unchanged", () => {
+    it("EDTASM", () => {
+        expect(assembleClean([
+            "    org 5200h",
+            "start ld a,'A'",
+            "    ld hl,0a000h",
+            "    ld a,17o",
+            "    ld a,100d",
+            "    db 'A'+80h",
+            "    defm 'Hi'",
+            "    defw 1234h",
+            "    defb 1,2",
+            "    defs 3",
+            "    ld a,0ffh&0fh",
+            "    ld hl,$+3",
+            "    end start",
+        ])).to.deep.equal([
+            0x3E, 0x41, 0x21, 0x00, 0xA0, 0x3E, 0x0F, 0x3E, 0x64, 0xC1, 0x48, 0x69,
+            0x34, 0x12, 0x01, 0x02, 0x3E, 0x0F, 0x21, 0x18, 0x52,
+        ]);
+        expect(assembleOne("ld a,ffh").errors).to.have.length(1);
+    });
+    it("M80", () => {
+        expect(assembleClean([
+            "disk equ 1",
+            "start: db 1,2",
+            "    dw 1234h",
+            "    ds 2,0",
+            "    defm \"Hi\"",
+            "    if disk",
+            "    ld a,1",
+            "    else",
+            "    ld a,2",
+            "    endif",
+            "    dc 2,0",
+            "k   set 5",
+            "k   defl 5",
+            "k   = 6",
+            "    ld a,k",
+        ])).to.deep.equal([0x01, 0x02, 0x34, 0x12, 0x00, 0x00, 0x48, 0x69, 0x3E, 0x01, 0x00, 0x00, 0x3E, 0x06]);
+    });
+    it("zmac data and symbols", () => {
+        expect(assembleClean([
+            "    ld hl,'LH'",
+            "    dw ldir",
+            "    ds 2",
+            "    ds 2,0",
+            "    dc 2,5",
+            "    dc \"ab\"",
+            "k   aset 5",
+            "k   set 5",
+            "k   defl 5",
+            "k   = k+1",
+            "    ld a,k",
+        ])).to.deep.equal([0x21, 0x4C, 0x48, 0xED, 0xB0, 0x00, 0x00, 0x05, 0x05, 0x61, 0xE2, 0x3E, 0x06]);
+    });
+    it("zmac macros", () => {
+        expect(assembleClean([
+            "    macro put2 #value",
+            "    ld a,#value",
+            "    endm",
+            "    put2 6",
+            "    macro bytes list",
+            "    db \\list",
+            "    endm",
+            "    bytes <1,2>",
+            "    macro join a, b",
+            "    db \\a\\b",
+            "    endm",
+            "    join 1,2",
+        ])).to.deep.equal([0x3E, 0x06, 0x01, 0x02, 0x0C]);
+    });
+    it("zmac operators", () => {
+        const cases: [string, number][] = [
+            ["2+2*3", 8], ["10 mod 3", 1], ["1 shl 3", 8], ["3 le 4", 1], ["5 <> 4", 1],
+            ["6 and 3", 2], ["6 xor 3", 5], ["6 or 3", 7], ["hi 1234h", 0x12], ["1==1", 1], ["1&&2", 1],
+        ];
+        for (const [expression, value] of cases) {
+            expect(assembleOne("ld a," + expression), expression).to.deep.equal({bytes: [0x3E, value], errors: []});
+        }
+    });
+    it("zmac undocumented instructions and syntax variants", () => {
+        const cases: [string, number[]][] = [
+            ["sl1 b", [0xCB, 0x30]],
+            ["sll b", [0xCB, 0x30]],
+            ["in (c)", [0xED, 0x70]],
+            ["in f,(c)", [0xED, 0x70]],
+            ["out (c),0", [0xED, 0x71]],
+            ["res 0,(ix+1),b", [0xDD, 0xCB, 0x01, 0x80]],
+            ["ld a,ixh", [0xDD, 0x7C]],
+            ["ld a,hx", [0xDD, 0x7C]],
+            ["ld a,xh", [0xDD, 0x7C]],
+            ["add b", [0x80]],
+            ["jp hl", [0xE9]],
+            ["ex hl,de", [0xEB]],
+            ["in b,(bc)", [0xED, 0x40]],
+            ["in c,(bc)", [0xED, 0x48]],
+            ["out (bc),c", [0xED, 0x49]],
+            ["in c,(c)", [0xED, 0x48]],
+            ["out (c),c", [0xED, 0x49]],
+        ];
+        for (const [line, bytes] of cases) {
+            expect(assembleOne(line), line).to.deep.equal({bytes, errors: []});
+        }
+    });
+    it("zasm", () => {
+        expect(assembleClean([
+            "#local",
+            "t   equ 4",
+            "    ld a,t",
+            "#endlocal",
+            "    db hi(1234h)",
+            "    db lo(1234h)",
+            "    db \"ab\",\"c\"+80h",
+        ])).to.deep.equal([0x3E, 0x04, 0x12, 0x34, 0x61, 0x62, 0xE3]);
+    });
+});

@@ -4,13 +4,16 @@ This assembler aims to accept the union of what past Z80 assemblers took, but
 it isn't a clone of any of them. Code written for another assembler often
 assembles here after a few changes, and sometimes it assembles without an
 error and produces different bytes. This chapter lists, for four common
-source assemblers, what works as is, what to change, and what isn't supported
-at all, and then gives a checklist for the changes that apply to every port.
+source assemblers, what to change and what isn't supported at all, and then
+gives a checklist for the changes that apply to every port. A feature that a
+table doesn't list works the same here, as far as that assembler's
+documentation says.
 
 The chapter's tables use three answers:
 
-* **Works as is**: the same text gives the same bytes here.
 * **Change to ...**: there is an equivalent, spelled differently.
+* **Assembles differently**: the same text assembles without an error, but
+  doesn't give the same bytes. These are the ones to look for first.
 * **Not supported**: there's no equivalent, and the entry says how to work
   around it if there's a way.
 
@@ -26,53 +29,22 @@ EDTASM is Radio Shack's Editor/Assembler for the Model I and III, a cassette
 program that keeps the whole source in memory. The facts below are from
 Barden's book on it ("More TRS-80 Assembly-Language Programming") and the
 Level II ROM manual, which describe the Editor/Assembler itself but are not a
-complete reference. EDTASM has only a handful of directives, and most of them
-work here unchanged.
+complete reference. EDTASM has only a handful of directives (`ORG`, `END`,
+`EQU`, `DEFL`, `DEFB`, `DEFW`, `DEFM`, and `DEFS`), and they all work here
+unchanged.
 
 | EDTASM feature | What to do here |
 | --- | --- |
 | Line numbers at the start of each source line (listings show five digits) | Change: delete them. See [Line numbers](#line-numbers). |
-| Labels start in column 1, no colon; mnemonics don't start in column 1 | Works as is. The colon is optional here. See [Line structure](#line-structure). |
-| Labels of one to six characters, not register or flag names | Works as is. Longer labels are allowed here, and register and flag names are still reserved. See [Symbols](#symbols). |
-| `;` starts a comment | Works as is. |
-| Hex with an `H` suffix, and a leading `0` before a digit `A` to `F` | Works as is. Without the `0`, the word is a symbol. See [Numbers](#numbers). |
-| Decimal with no suffix or `D`, octal with `O` | Works as is. |
-| `'A'` for a character code | Works as is. See [Characters and strings](#characters-and-strings). |
-| `ORG` | Works as is. |
-| `END` with an optional entry address | Works as is, if the label is defined above the `end`. See [END](#end). |
-| `DEFB`, `DEFW` | Works as is. |
-| `DEFM 'text'` | Works as is. It produces the characters and nothing else. |
-| `DEFS n` | Works as is. No bytes are written for it. See [DEFS](#defs). |
-| `EQU` (a label can be defined once) | Works as is. See [Redefining a symbol](#redefining-a-symbol). |
-| `DEFL` (a label can be redefined) | Works as is. |
-| `$`, the current address | Works as is. |
-| `+`, `-`, and `&` in expressions | Works as is. |
-| `<` in expressions, which Barden says shifts | Change to `shl` or `shr`. Here `<` is "less than". |
+| `<` in expressions, which Barden says shifts | Assembles differently: here `<` is "less than". Change to `shl` or `shr`. |
 | Assembling with the `A` command and its `/NO`, `/WE`, and `/LP` switches, with the object file written to cassette | Not needed: the IDE assembles as you type. Use File > Export > Cassette Program (.cas) or Diskette Program (.cmd). See [Exporting](#exporting). |
-| Source kept in one file in memory | Works as is: the IDE also assembles one file. |
 
-The entries that work as is, in one program, followed by the ones that don't.
-A hexadecimal number needs its leading `0` here too, since there's no symbol
-named `ffh`. The `<` operator is a comparison: if your source has `1<3` and it
-meant "shift 1 left 3 times", the line assembles without an error but loads 1,
-not 8. The EDTASM book doesn't say how EDTASM orders its operators, so
+If your source has `1<3` and it meant "shift 1 left 3 times", the line
+assembles without an error but loads 1, not 8. The EDTASM book doesn't say how EDTASM orders its operators, so
 parenthesize any expression that mixes several and compare the bytes (see
 [Operators](#operators)).
 
 ```asm
-        org 5200h
-start   ld a,'A'        ; => 3E 41
-        ld hl,0a000h    ; => 21 00 A0
-        ld a,17o        ; => 3E 0F
-        ld a,100d       ; => 3E 64
-        db 'A'+80h      ; => C1
-        defm 'Hi'       ; => 48 69
-        defw 1234h      ; => 34 12
-        defb 1,2        ; => 01 02
-        defs 3          ; => nothing
-        ld a,0ffh&0fh   ; => 3E 0F
-        ld hl,$+3       ; => 21 18 52
-        ld a,ffh        ; Needs the leading 0 => error
         ld a,1<3        ; The comparison => 3E 01
         ld a,1 shl 3    ; The shift => 3E 08
 ```
@@ -92,14 +64,7 @@ the book doesn't mention is not listed here, even if M80 has it.
 
 | M80 feature | What to do here |
 | --- | --- |
-| Label followed by a colon (the book says most labels have one, but not an `EQU`) | Works as is. |
-| `DEFB`, `DEFW`, `DEFS`, `DEFM`, and their `DB`, `DW`, and `DS` short forms | Works as is. |
-| `DC` | Works as is, for one string: the high bit of its last character is set, as in M80 and zmac. The book gives `DC` as a spelling of `DEFM`; if the original's strings don't have that bit set, change to `db`. See [`dc` with a string](#dc-with-a-string). |
-| `EQU` and `DEFL` | Works as is. |
-| `SET` | Works as is. A `set` with a label and one expression is `defl`, and one with a comma is the instruction. See [EQU](#equ). |
-| `ORG` | Works as is. |
-| `END` with an entry address | Works as is, if the label is above it. See [END](#end). |
-| `IF`, `ELSE`, `ENDIF` | Works as is. See [Conditionals](#conditionals). |
+| `DC` with a string | Assembles differently if the original's `DC` is a spelling of `DEFM`, as the book gives it. Here, as in M80 and zmac, it sets the high bit of the string's last character. If the original's strings don't have that bit set, change to `db`. See [`dc` with a string](#dc-with-a-string). |
 | `MACRO` and `ENDM`, with dummy parameters | Change: put a tag before each use of a parameter in the body, `\name`, or `&name` when the macro's name is the label. A bare name isn't replaced. See [Parameters and tags](#parameters-and-tags). |
 | `LOCAL` | Change: declare the labels as `?name` parameters, after the first ordinary one. See [Labels in macros](#labels-in-macros). |
 | `EXITM`, `NUL` | Not supported. Structure the macro with `if`, `else`, and `endif`. |
@@ -110,29 +75,12 @@ the book doesn't mention is not listed here, even if M80 has it.
 | `ASEG`, `CSEG`, `DSEG` | Not supported. Delete them and use `org`. |
 | Relocatable object modules, and the loader's `-P`, `-N`, and `-E` commands | Not supported. The output is at the addresses you give with `org`, and the entry address is the operand of `end`. |
 
-The directives that work as is, then the ones that change or aren't
-supported. To combine several modules, `#include` them into one program in the
+To combine several modules, `#include` them into one program in the
 order of the load commands, with `trs80-tool` (the IDE can't include files).
 
 ```asm
-disk    equ 1
-        org 5200h
-start:  db 1,2          ; => 01 02
-        dw 1234h        ; => 34 12
-        ds 2,0          ; => 00 00
-        defm "Hi"       ; => 48 69
-        if disk
-        ld a,1          ; => 3E 01
-        else
-        ld a,2          ; => nothing
-        endif
-        dc 2,0          ; Reserves, doesn't define text => 00 00
         dc "abc"        ; High bit on the last character => 61 62 E3
         db "abc"        ; => 61 62 63
-k       set 5           ; => nothing
-k       defl 5          ; => nothing
-k       = 6             ; => nothing
-        ld a,k          ; => 3E 06
 plain   macro char
         ld a,char
         endm
@@ -170,8 +118,8 @@ tagged  macro char
 
 zmac is George Phillips' assembler, and the source of most modern Z80 code for
 the TRS-80. Its manual is at https://48k.ca/zmac.html. The table follows
-the manual's own sections. It lists zmac's directives and syntax, and the
-options that change zmac's behavior (`--mras`, `--dri`, `--zmac`) are mentioned
+the manual's own sections. It lists the zmac directives and syntax that
+differ here, and the options that change zmac's behavior (`--mras`, `--dri`, `--zmac`) are mentioned
 where they matter.
 
 #### Syntax and numbers
@@ -179,16 +127,10 @@ where they matter.
 | zmac feature | What to do here |
 | --- | --- |
 | A leading `.` is optional on every pseudo-op | Not supported for most. Only the dotted forms in the [directive table](#directives) exist. `.if`, `.else`, `.endif`, `.end`, `.defb`, `.defw`, and `.defs` are errors: drop the dot. |
-| Upper or lower case | Works as is. |
-| `;` comments | Works as is. |
-| Hex with `h`, `$`, or `0x`; binary with `b`; octal with `o`; decimal with `d` | Works as is. See [Numbers](#numbers). |
 | Octal with a `q` suffix | Change to `o`. |
-| Two-character strings, `'LH'` (the value is H times 256 plus L) | Works as is. See [Characters and strings](#characters-and-strings). |
-| Mnemonics as values, as in `mvi a,xra` or `dw ldir` | Works as is for Z80 mnemonics, with zmac's values. 8080 mnemonics, such as `xra`, aren't values: write the Z80 one (`xor`). See [Mnemonics as values](#mnemonics-as-values). |
-| A colon after labels is optional | Works as is. |
+| 8080 mnemonics as values, as in `mvi a,xra` | Change to the Z80 mnemonic, `xor`. Z80 mnemonics have zmac's values. See [Mnemonics as values](#mnemonics-as-values). |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
 | Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: only letters, digits, `_`, and `.` are allowed. There is no length limit. See [Symbols](#symbols). |
-| `label::` makes a label public | Works as is. It only has a meaning inside a `#local` block here. See [Global symbols inside a scope](#global-symbols-inside-a-scope). |
 | A name such as `$FCB` is a hex constant unless defined as a label | Not supported: it's always a number. |
 | A trailing `'` on an identifier is ignored (as in `(hl')`) | Not supported. Remove the apostrophe. See [Alternate registers](#alternate-registers). |
 | `*` in the first column starts a comment (`--dri`) | Change to `;`. |
@@ -205,8 +147,6 @@ a$b:    nop             ; => error
 a.b:    nop             ; => 00
         ld a,17q        ; => error
         ld a,17o        ; => 3E 0F
-        ld hl,'LH'      ; => 21 4C 48
-        dw ldir         ; => ED B0
         db xra          ; => error
         ld a,(hl')      ; => error
 * a comment             ; => error
@@ -223,21 +163,13 @@ a.b:    nop             ; => 00
 
 | zmac feature | What to do here |
 | --- | --- |
-| `defb`, `db`, `defm`, `dm` | Works as is. |
 | `text`, `ascii`, `byte` for `defb` | Change to `.text`, `.ascii`, or `.byte`, or to `db`. |
-| `defw`, `dw` | Works as is. |
 | `word` | Change to `.word` or `dw`. |
 | `def3` and `d3` (three bytes) | Not supported. Write `dw` for the low 16 bits, then `db` for the top byte. |
 | `defd` and `dword` (32 bits) | Change to `.long`. |
-| `defs`, `ds` | Works as is: without a fill value, zmac and this assembler both skip the addresses and write no bytes, and with one they both write it. (zmac's `.cim` output has zeros in the gap, as `.bin` does here.) See [DEFS](#defs). |
 | `block`, `rmem` | Change to `.block` or `ds`. |
-| `dc 'str'` (high bit set on the last character) | Works as is. See [`dc` with a string](#dc-with-a-string). |
-| `dc count,value` | Works as is. |
 | `bytes` | Change to `dc` or `ds`. |
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
-| `equ` | Works as is. |
-| `defl` and `=` | Works as is. |
-| `set` and `aset` for `defl` | Works as is. See [EQU](#equ). |
 | `x += 1` and the other `op=` forms | Change to `x = x + 1`. |
 | `x++` and `x--` | Change to `x = x + 1` and `x = x - 1`. |
 | `min` and `max` directives | Change to the conditional operator: `x equ a<b?a:b`. |
@@ -265,25 +197,16 @@ ABC
         defd 1          ; => error
         dword 1         ; => error
         .long 1         ; => 01 00 00 00
-        ds 2            ; No bytes written => nothing
-        ds 2,0          ; Bytes written => 00 00
         .block 1,5      ; => 05
         block 1         ; => error
         rmem 1          ; => error
-        dc 2,5          ; Same as zmac's dc count,value => 05 05
+        dc 1,5          ; => 05
         bytes 1,5       ; => error
-        dc "ab"         ; => 61 E2
-        db "ab","c"+80h ; => 61 62 E3
         incbin "data.bin"       ; => error
 #insert "data.bin"              ; => 41 42 43
 ```
 
 ```asm
-k       aset 5          ; => nothing
-k       set 5           ; => nothing
-k       defl 5          ; => nothing
-k       = k+1           ; => nothing
-        ld a,k          ; => 3E 06
 n       defl 1
 n       += 1            ; => error
 n       ++              ; => error
@@ -301,11 +224,8 @@ alias   equ hl          ; => error
 
 | zmac feature | What to do here |
 | --- | --- |
-| `org` | Works as is. |
 | `phase` and `dephase` | Not supported. There is no way to assemble code for an address other than the one where it's stored. |
 | `aseg`, `cseg`, `dseg`, `common` | Not supported. Delete them. |
-| `end` with an entry address | Works as is, if the label is above the `end`. See [END](#end). |
-| `if`, `else`, `endif`, `cond`, `endc` | Works as is. See [Conditionals](#conditionals). |
 | `ifdef`, `ifndef` | Not supported. Define the symbol to 0 or 1, and test it with `if` (an undefined symbol is an error, so you can't ask whether one is defined). |
 | `ifeq`, `ifne`, `iflt`, `ifgt` | Not supported. Write the comparison in an `if`, as in `if a == b`. |
 | `include "file"` (also `read`, `*include`, `*get`; the quotes are optional) | Change to `#include "file"`, with the quotes. In the IDE there are no other files to include. See [#INCLUDE](#hash-include) and [Paths](#paths). |
@@ -372,20 +292,10 @@ size    equ 300
 | --- | --- |
 | `t()`, `tilo()`, `tihi()`, `ocf()` timing functions | Not supported. The IDE's Show Timing view shows the timing of each instruction. See [Timing](#timing). |
 | `macro` and `endm`, with parameters named in the body | Change: put a tag before each use of a parameter (`\name`, or `&name` when the macro's name is the label). See [Parameters and tags](#parameters-and-tags). |
-| Local labels in a macro, written with `?` | Works, with a difference: declare them as `?name` parameters after an ordinary parameter. See [Labels in macros](#labels-in-macros). |
+| Local labels in a macro, written with `?` | Change: declare them as `?name` parameters after an ordinary parameter. See [Labels in macros](#labels-in-macros). |
 | `local` (the M80 form) | Change to `?name` parameters. |
-| `#` before a macro parameter (MRAS) | Works as is: `#` is one of the allowed tags. |
-| `<...>` to group an argument that has commas | Works as is. See [Calling a macro](#calling-a-macro). |
 | `exitm`, `nul`, `rept`, `irp`, `irpc` | Not supported. |
-| C-style precedence, so `2+2*3` is 8 and `3&1==1` is 1 | Works as is: the precedence is the same. See [Operators](#operators). |
-| `!`, `~`, `not`, and unary `-` and `+` | Works for all but `not`: write `~`. See [Unary operators](#unary-operators). |
-| `*`, `/`, `%`, `mod`, `+`, `-` | Works as is. |
-| `<<`, `>>`, `shl`, `shr` | Works as is. |
-| `<`, `>`, `<=`, `>=`, `lt`, `gt`, `le`, `ge` | Works as is. |
-| `==`, `=`, `!=`, `<>`, `eq`, `ne` | Works as is. |
-| `&`, `^`, `\|`, `and`, `xor`, `or` | Works as is. |
-| `&&`, `\|\|`, `?:` | Works as is. See [Truth values](#truth-values). |
-| `low`, `high` | Works as is, and `lo` and `hi` are accepted too. |
+| `not` | Change to `~`. See [Unary operators](#unary-operators). |
 | `[` and `]` for grouping | Change to `(` and `)`. |
 | MRAS dot operators, such as `.and.` | Change to `and`. |
 | MRAS evaluation (strictly left to right, `!` for or, `<` for shift, truth as -1) | Not supported. Expressions here follow the table in [Operators](#operators). |
@@ -395,86 +305,37 @@ size    equ 300
         ld a,\value
         endm
         put 5           ; => 3E 05
-        macro put2 #value
-        ld a,#value
-        endm
-        put2 6          ; => 3E 06
         macro put3 value
         ld a,value
         endm
         put3 7          ; => error
-        macro bytes list
-        db \list
-        endm
-        bytes <1,2>     ; => 01 02
-        macro join a, b
-        db \a\b
-        endm
-        join 1,2        ; => 0C
         irpc c,abc      ; => error
         ld a,t(0)       ; => error
         ld a,tilo(0)    ; => error
         ld a,ocf(0)     ; => error
-        ld a,2+2*3      ; => 3E 08
         ld a,~0         ; => 3E FF
         ld a,not 0      ; => error
-        ld a,10 mod 3   ; => 3E 01
-        ld a,1 shl 3    ; => 3E 08
-        ld a,3 le 4     ; => 3E 01
-        ld a,5 <> 4     ; => 3E 01
-        ld a,6 and 3    ; => 3E 02
-        ld a,6 xor 3    ; => 3E 05
-        ld a,6 or 3     ; => 3E 07
-        ld a,hi 1234h   ; => 3E 12
         ld a,[1+2]      ; => error
+        db (1+2)        ; => 03
         ld a,1 .and. 3  ; => error
-        ld a,1==1       ; => 3E 01
-        ld a,1&&2       ; => 3E 01
+        ld a,1 and 3    ; => 3E 01
 ```
 
 #### Undocumented instructions and syntax variants
 
+zmac's spellings of the undocumented instructions, such as `sl1` and `hx`, and
+its short forms, such as `add b` and `jp hl`, work here. The [zmac syntax
+variants](#the-zmac-syntax-variants) table in the chapter on instructions
+lists them. The one exception:
+
 | zmac feature | What to do here |
 | --- | --- |
-| `sl1 r` | Works as is. See [Shift left logical (SLL)](#shift-left-logical-sll). |
-| `in (c)` and `out (c),0` | Works as is. |
-| `in f,(c)` | Works as is. See [IN F,(C) and OUT (C),0](#in-f-c-and-out-c-0). |
-| `bit`, `set`, `res`, and shifts on `(ix+d)` with a register copy | Works as is. |
-| `ixh`, `ixl`, `iyh`, `iyl` | Works as is. |
-| `xh`, `xl`, `yh`, `yl`, `hx`, `lx`, `hy`, `ly` | Works as is. A symbol with one of these names must be renamed. See [The index register halves](#the-index-register-halves). |
 | `pfix` and `pfiy` | Change to `db 0ddh` and `db 0fdh`. |
-| `add b` for `add a,b`, and likewise `adc`, `sub`, `sbc`, `and`, `xor`, `or`, and `cp` | Works as is. |
-| `jp hl`, `jp ix`, `jp iy` | Works as is. |
-| `ex hl,de` and `ex hl,(sp)` | Works as is. |
-| `in a,n` and `out n,a` | Works as is. |
-| `in r,(bc)` and `out (bc),r` | Works as is. |
-| `rst 1` through `rst 7` | Works as is. See [RST operands](#rst-operands). |
-| `rst 38h` and the other hex operands | Works as is. |
 
 ```asm
-        sl1 b           ; => CB 30
-        sll b           ; => CB 30
-        in (c)          ; => ED 70
-        in f,(c)        ; => ED 70
-        out (c),0       ; => ED 71
-        res 0,(ix+1),b  ; => DD CB 01 80
-        ld a,ixh        ; => DD 7C
-        ld a,hx         ; => DD 7C
-        ld a,xh         ; => DD 7C
         pfix            ; => error
         db 0ddh         ; => DD
-        add b           ; => 80
-        jp hl           ; => E9
-        ex hl,de        ; => EB
-        in b,(bc)       ; => ED 40
-        in c,(bc)       ; => ED 48
-        out (bc),c      ; => ED 49
-        in c,(c)        ; => ED 48
-        out (c),c       ; => ED 49
 ```
-
-The [zmac syntax variants](#the-zmac-syntax-variants) table in the chapter on
-instructions has the rest.
 
 ### zasm
 
@@ -486,28 +347,20 @@ and `#code` works like `org`.
 
 | zasm feature | What to do here |
 | --- | --- |
-| `#target bin` and `#target rom` | Works for the default fill of `align`, which is FFh for `rom`. The output format is chosen at export time. See [#TARGET](#hash-target). |
+| `#target bin` and `#target rom` | Accepted, but they only choose the default fill of `align`, which is FFh for `rom`. The output format is chosen at export time. See [#TARGET](#hash-target). |
 | `#target ram`, `sna`, `z80`, `tap`, and other targets | Not supported. Use `bin` or delete the line. The output format is chosen at export time. |
-| `#code name,start,size` | Works only partly. The start address acts as `org`, and the size and name are ignored. zasm puts every segment directly after the previous one, whatever its start address, so check the layout with several segments. See [#CODE](#hash-code). |
+| `#code name,start,size` | Assembles differently with more than one segment: zasm puts every segment directly after the previous one, whatever its start address, and here the start address acts as `org`. The size and name are ignored. See [#CODE](#hash-code). |
 | `#code` flags and `SPACE=` | Not supported: an error. |
 | The labels zasm defines for each segment (`name_end`, `name_size`) | Not supported. Define them yourself with `equ`. |
 | `#data`, `#end`, `#test` | Not supported. |
 | `#if`, `#elif`, `#else`, `#endif` | Change to `if`, `else`, and `endif`. There is no `elif`: nest an `if` inside the `else`. |
 | `#define`, `#assert`, `#charset`, `#compress`, `#cpath`, `#cflags` | Not supported. |
-| `#include "file"` | Works as is. In the IDE, there are no other files to include. See [#INCLUDE](#hash-include) and [Paths](#paths). |
-| `#include library` | Works as is, with trs80-tool only. See [Libraries](#libraries). |
 | `include "file"` and `*include "file"` (without the `#`) | Change to `#include "file"`. |
-| `#insert "file"` | Works as is. |
 | `incbin "file"` | Change to `#insert "file"`. |
-| `#local`, `#endlocal` | Works as is. See [Local scopes](#local-scopes). |
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
-| `org`, `.org`, `.loc` | Works as is. |
-| `defb`, `db`, `.db`, `.byte`, `defw`, `dw`, `.dw`, `.word`, `.long`, `defm`, `dm`, `.dm`, `.text`, `.ascii`, `.asciz`, `data`, `equ`, `defl`, `=` | Works as is. |
-| `defs`, `ds`, `.ds`, `.block`, `.blkb` with a fill value, and `align`, `.align` | Works as is. See [ALIGN](#align). |
-| `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | zasm writes zeros ($FF for `#target rom`). Here no bytes are written, and the addresses are skipped, as in zmac: add the fill value, as in `ds n,0`. See [DEFS](#defs). |
-| `set` | Works as is, with a label and one expression. See [EQU](#equ). |
-| `macro`, `.macro`, `endm`, `.endm` | The spellings work. See [Macros](#macros) for how parameters are written here. |
-| `if`, `endif`, `end`, `.end` | `if`, `endif`, and `end` work as is. Change `.end` to `end`. |
+| `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | Assembles differently: zasm writes zeros (FFh for `#target rom`). Here no bytes are written, and the addresses are skipped, as in zmac. Add the fill value, as in `ds n,0`. See [DEFS](#defs). |
+| A macro parameter used without a tag | Change: here each use of a parameter needs a tag. See [Parameters and tags](#parameters-and-tags). |
+| `.end` | Change to `end`. |
 | `rept`, `.rept`, `dup`, `.dup`, `edup`, `.edup` | Not supported. |
 | `.phase` and `.dephase` | Not supported. |
 | `.area`, `.globl` | Not supported. |
@@ -516,13 +369,10 @@ and `#code` works like `org`.
 | `%1010` for binary | Change to `0b1010` or `1010b`. See [Numbers](#numbers). |
 | `&1234` for hex | Change to `$1234`, `0x1234`, or `1234h`. |
 | `"abc"+80h`, an operator on the last character of a string | Not supported. Write `"ab","c"+80h`. |
-| Shift and bitwise operators that bind more tightly than `*` and `+`, so `2*3&1` is 2 | Change: add parentheses. Here `*` binds first, so that line is 0. See [Operators](#operators). |
-| `hi()`, `lo()` | Works as is (`high` and `low` too). |
+| Shift and bitwise operators that bind more tightly than `*` and `+`, so `2*3&1` is 2 | Assembles differently: add parentheses. Here `*` binds first, so that line is 0. See [Operators](#operators). |
 | `min()`, `max()`, `sin()`, `cos()`, `opcode()`, `defined()`, `required()`, `target()`, `segment()` | Not supported. Use `?:` for `min` and `max`. |
-| `$` for the current address | Works as is. |
 | `.` for the current address (old sources), and `$$` | Not supported. Write `$`. |
 | Predefined labels `_z80_`, `_z180_`, and `_8080_` | Not supported. |
-| `__date__`, `__time__`, `__file__`, `__line__` | Works as is, in `db` and its spellings. `__line__` is a number, counting from 1, and works in any expression. See [Predefined strings](#predefined-strings). |
 
 Segments in zasm are placed one after the other. Here `#code` sets the
 address, so the segments overlap or leave a gap if the starts aren't
@@ -560,10 +410,6 @@ contiguous.
         endif
         .local          ; => error
         .endlocal       ; => error
-#local
-t       equ 4           ; => nothing
-        ld a,t          ; => 3E 04
-#endlocal
         *include "defs.asm"     ; => error
         .rept 2         ; => error
         dup 2           ; => error
@@ -586,8 +432,6 @@ t       equ 4           ; => nothing
         db max(1,2)     ; => error
         db defined(x)   ; => error
         db sin(1)       ; => error
-        db hi(1234h)    ; => 12
-        db lo(1234h)    ; => 34
         jr .            ; => error
         dw $$           ; => error
         db _z80_        ; => error
@@ -683,7 +527,8 @@ without an error:
   different name, and call it where the instruction was. See [Calling a
   macro](#calling-a-macro).
 * Names of registers and flags can't be macro names or labels, so a one-letter
-  macro named `a`, `b`, or `m` is an error. See [Reserved
+  macro named `a`, `b`, or `m` is an error. Neither can zmac's names for the
+  halves of the index registers, such as `hx` and `xl`. See [Reserved
   names](#reserved-names).
 
 ```asm
