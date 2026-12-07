@@ -574,14 +574,24 @@ function makeTrieNodeFromVariants(variants: OpcodeVariant[], tokenIndex: number)
             }
             expression = { expr: token, trieNode: subtrieNode };
         } else if (parseDigit(token[0], 10) !== undefined) {
-            const constValue = parseInt(token, 10);
             if (expression === undefined) {
                 expression = new Map<number, AsmTrieNode>();
             } else if (!(expression instanceof Map)) {
                 // Internal error.
                 throw new Error("can only have one expression trie node");
             }
-            expression.set(constValue, subtrieNode);
+            // The opcode table writes its numeric constants in hex without a suffix, as in
+            // "rst 38" for the restart at 38h. (The others, like "im 1" or "bit 7,a", are
+            // single digits that read the same either way.)
+            expression.set(parseInt(token, 16), subtrieNode);
+            // This assembler used to read them as decimal, so keep that reading as an alias
+            // for old source that writes "rst 38". The two readings never collide: the
+            // decimal values of "10" to "38" aren't multiples of 8, so no other rst means them.
+            // The hex value goes in first, so that it's the one an editor lists.
+            const decimalValue = parseInt(token, 10);
+            if (!expression.has(decimalValue)) {
+                expression.set(decimalValue, subtrieNode);
+            }
         } else {
             tokens.set(token, subtrieNode);
         }

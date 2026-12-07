@@ -507,8 +507,16 @@ class Completer {
         if (trieNode.expression instanceof Map) {
             // Don't show symbols here for "explicit", it's much more likely that they're going to
             // type a numeric literal than want an expression for this kind of instruction.
-            for (const [token, child] of trieNode.expression.entries()) {
-                this.addVariantToOptions(prefix + token, child, false, false);
+            // A constant can have more than one key for the same child (the assembler accepts
+            // the old decimal reading of "rst 38"), so list each child once, by its first key.
+            const seen = new Set<AsmTrieNode>();
+            for (const [value, child] of trieNode.expression.entries()) {
+                if (!seen.has(child)) {
+                    seen.add(child);
+                    // Show "rst 0x38" rather than "rst 56".
+                    const token = value < 10 ? value.toString() : "0x" + value.toString(16).toUpperCase();
+                    this.addVariantToOptions(prefix + token, child, false, false);
+                }
             }
         } else if (trieNode.expression !== undefined) {
             if (explicit) {

@@ -447,8 +447,8 @@ size    equ 300
 | `ex hl,de` and `ex hl,(sp)` | Works as is. |
 | `in a,n` and `out n,a` | Works as is. |
 | `in r,(bc)` and `out (bc),r` | Works, except when `r` is `c`: write `in c,(c)` and `out (c),c`. |
-| `rst 1` through `rst 7` | Not supported. Write `rst 8` through `rst 56` in decimal. See [The RST operand](#the-rst-operand). |
-| `rst 38h` and the other hex operands | Not supported. See [The RST operand](#the-rst-operand). |
+| `rst 1` through `rst 7` | Not supported. Write the address, `rst 8` through `rst 38h`. See [RST operands](#rst-operands). |
+| `rst 38h` and the other hex operands | Works as is. |
 
 ```asm
         sl1 b           ; => error
@@ -617,13 +617,6 @@ not. This is the reverse of assemblers where indentation doesn't matter, and a
 bare `nop` or `halt` in the first column is silently lost, as a label. Search
 the ported source for mnemonics and directives in the first column, and indent
 them. See [Line structure](#line-structure).
-
-#### The RST operand
-
-`rst` takes its operand as a decimal number, 0, 8, 10, 18, 20, 28, 30, or 38,
-read as if the digits were hexadecimal. That's the opposite of how most code
-writes it, so rewrite each `rst 28h` as `rst 28`, and `rst 10h` as `rst 10`.
-See [RST operands](#rst-operands).
 
 #### DEFM, DC, and strings
 

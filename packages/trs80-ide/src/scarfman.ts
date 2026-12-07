@@ -100,7 +100,7 @@ label4:
         exx
         inc de
         ld hl,0x3D72
-        rst 18
+        rst 0x18
         jr nz,label4
         call label126
         ld a,0x04
@@ -424,7 +424,7 @@ label33:
         inc hl
         inc hl
         ld de,0x3D80
-        rst 18
+        rst 0x18
         jr nz,label34
         ld de,0x0040
         add hl,de
@@ -481,7 +481,7 @@ label35:
         jr c,label35
         jr z,label39
         ld de,0x3D80
-        rst 18
+        rst 0x18
         jr z,label35
         ld (hl),0x20
         dec hl
@@ -489,7 +489,7 @@ label35:
         dec hl
         dec hl
         ld de,0x3DFC
-        rst 18
+        rst 0x18
         jr nz,label40
         ld de,0x0040
         or a,a
@@ -503,10 +503,10 @@ label36:
         ld (0x69FF),a
 label37:
         ld de,0x3E28
-        rst 18
+        rst 0x18
         jr z,label38
         ld de,0x3E2C
-        rst 18
+        rst 0x18
         jp z,label3
         ld a,(ix+0x00)
         inc a
@@ -532,7 +532,7 @@ label38:
         jp label35
 label39:
         ld de,0x3E2C
-        rst 18
+        rst 0x18
         jr z,label40
         ld (hl),0x20
         inc hl
@@ -540,7 +540,7 @@ label39:
         inc hl
         inc hl
         ld de,0x3DC0
-        rst 18
+        rst 0x18
         jr nz,label40
         ld de,0x0040
         add hl,de

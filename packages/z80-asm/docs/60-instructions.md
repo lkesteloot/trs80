@@ -315,30 +315,30 @@ fwd nop
 
 #### RST operands
 
-The `rst` instruction's operand is matched against the numbers 0, 8, 10, 18,
-20, 28, 30, and 38 written in decimal. The instruction table shows them that
-way, for example `rst 38`, which is the instruction that calls address 38h.
-Because the match is on the decimal value, `rst 10` assembles to the
-instruction that calls address 10h, and the values 16, 24, 32, 40, 48, and 56,
-or `10h` and the other hexadecimal spellings, are errors. `rst 0` and `rst 8`
-mean the same under either reading.
+The `rst` instruction's operand is the address it calls: 0, 8, 10h, 18h, 20h,
+28h, 30h, or 38h. Any expression with one of those values works, in any base.
+
+For older source, the assembler also takes the hexadecimal digits without a
+suffix, as the instruction table writes them: `rst 38` is the same as
+`rst 38h`. No valid `rst` has the decimal values 10, 18, 20, 28, 30, or 38, so
+the two readings never conflict. `rst 0` and `rst 8` mean the same either way.
 
 ```asm
     rst 0           ; => C7
     rst 8           ; => CF
-    rst 10          ; => D7
-    rst 18          ; => DF
-    rst 20          ; => E7
-    rst 28          ; => EF
-    rst 30          ; => F7
-    rst 38          ; => FF
+    rst 10h         ; => D7
+    rst 18h         ; => DF
+    rst 20h         ; => E7
+    rst 28h         ; => EF
+    rst 30h         ; => F7
+    rst 38h         ; => FF
+    rst 0x38        ; => FF
+    rst 56          ; => FF
     rst 5+3         ; => CF
-    rst 16          ; => error
-    rst 10h         ; => error
-    rst 38h         ; => error: 56 is not a valid value for rst
-    rst 0x38        ; => error
-    rst 56          ; => error
+    rst 38          ; => FF
+    rst 10          ; => D7
     rst 7           ; => error: 7 is not a valid value for rst
+    rst 39h         ; => error: 57 is not a valid value for rst
 ```
 
 #### Operands that allow only some values

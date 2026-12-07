@@ -2463,28 +2463,27 @@ back nop
     jr fwd      ; =&gt; 18 00
 fwd nop</code></pre>
 <h4 id="rst-operands">RST operands</h4>
-<p>The <code>rst</code> instruction&#39;s operand is matched against the numbers 0, 8, 10, 18,
-20, 28, 30, and 38 written in decimal. The instruction table shows them that
-way, for example <code>rst 38</code>, which is the instruction that calls address 38h.
-Because the match is on the decimal value, <code>rst 10</code> assembles to the
-instruction that calls address 10h, and the values 16, 24, 32, 40, 48, and 56,
-or <code>10h</code> and the other hexadecimal spellings, are errors. <code>rst 0</code> and <code>rst 8</code>
-mean the same under either reading.</p>
+<p>The <code>rst</code> instruction&#39;s operand is the address it calls: 0, 8, 10h, 18h, 20h,
+28h, 30h, or 38h. Any expression with one of those values works, in any base.</p>
+<p>For older source, the assembler also takes the hexadecimal digits without a
+suffix, as the instruction table writes them: <code>rst 38</code> is the same as
+<code>rst 38h</code>. No valid <code>rst</code> has the decimal values 10, 18, 20, 28, 30, or 38, so
+the two readings never conflict. <code>rst 0</code> and <code>rst 8</code> mean the same either way.</p>
 <pre><code>    rst 0           ; =&gt; C7
     rst 8           ; =&gt; CF
-    rst 10          ; =&gt; D7
-    rst 18          ; =&gt; DF
-    rst 20          ; =&gt; E7
-    rst 28          ; =&gt; EF
-    rst 30          ; =&gt; F7
-    rst 38          ; =&gt; FF
+    rst 10h         ; =&gt; D7
+    rst 18h         ; =&gt; DF
+    rst 20h         ; =&gt; E7
+    rst 28h         ; =&gt; EF
+    rst 30h         ; =&gt; F7
+    rst 38h         ; =&gt; FF
+    rst 0x38        ; =&gt; FF
+    rst 56          ; =&gt; FF
     rst 5+3         ; =&gt; CF
-    rst 16          ; =&gt; error
-    rst 10h         ; =&gt; error
-    rst 38h         ; =&gt; error: 56 is not a valid value for rst
-    rst 0x38        ; =&gt; error
-    rst 56          ; =&gt; error
-    rst 7           ; =&gt; error: 7 is not a valid value for rst</code></pre>
+    rst 38          ; =&gt; FF
+    rst 10          ; =&gt; D7
+    rst 7           ; =&gt; error: 7 is not a valid value for rst
+    rst 39h         ; =&gt; error: 57 is not a valid value for rst</code></pre>
 <h4 id="operands-that-allow-only-some-values">Operands that allow only some values</h4>
 <p>The operand of <code>im</code>, <code>bit</code>, <code>res</code>, and <code>set</code> has to be one of the values that
 the instruction allows: 0, 1, or 2 for <code>im</code>, and 0 to 7 for a bit number. The
@@ -5711,11 +5710,11 @@ size    equ 300
 </tr>
 <tr>
 <td><code>rst 1</code> through <code>rst 7</code></td>
-<td>Not supported. Write <code>rst 8</code> through <code>rst 56</code> in decimal. See <a href="#the-rst-operand">The RST operand</a>.</td>
+<td>Not supported. Write the address, <code>rst 8</code> through <code>rst 38h</code>. See <a href="#rst-operands">RST operands</a>.</td>
 </tr>
 <tr>
 <td><code>rst 38h</code> and the other hex operands</td>
-<td>Not supported. See <a href="#the-rst-operand">The RST operand</a>.</td>
+<td>Works as is.</td>
 </tr>
 </tbody></table>
 <pre><code>        sl1 b           ; =&gt; error
@@ -5974,11 +5973,6 @@ not. This is the reverse of assemblers where indentation doesn&#39;t matter, and
 bare <code>nop</code> or <code>halt</code> in the first column is silently lost, as a label. Search
 the ported source for mnemonics and directives in the first column, and indent
 them. See <a href="#line-structure">Line structure</a>.</p>
-<h4 id="the-rst-operand">The RST operand</h4>
-<p><code>rst</code> takes its operand as a decimal number, 0, 8, 10, 18, 20, 28, 30, or 38,
-read as if the digits were hexadecimal. That&#39;s the opposite of how most code
-writes it, so rewrite each <code>rst 28h</code> as <code>rst 28</code>, and <code>rst 10h</code> as <code>rst 10</code>.
-See <a href="#rst-operands">RST operands</a>.</p>
 <h4 id="defm-dc-and-strings">DEFM, DC, and strings</h4>
 <p><code>defm</code>, <code>dm</code>, <code>.text</code>, and <code>.ascii</code> are <code>db</code> here. They don&#39;t set the high bit
 of the last character, and they don&#39;t add a terminator, so if the original
