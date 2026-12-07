@@ -112,10 +112,9 @@ tagged  macro char
 ### zmac
 
 zmac is George Phillips' assembler, and the source of most modern Z80 code for
-the TRS-80. Its manual is at https://48k.ca/zmac.html. The table follows
-the manual's own sections. It lists the zmac directives and syntax that
-differ here, and the options that change zmac's behavior (`--mras`, `--dri`, `--zmac`) are mentioned
-where they matter.
+the TRS-80. Its manual is at https://48k.ca/zmac.html. The tables follow
+the manual's own sections, and list the zmac directives and syntax that
+differ here, as zmac accepts them when run without options.
 
 zmac's spellings of the undocumented instructions, such as `sl1` and `hx`, and
 its short forms, such as `add b` and `jp hl`, are listed in the [zmac syntax
@@ -125,28 +124,20 @@ variants](#the-zmac-syntax-variants) table in the chapter on instructions.
 
 | zmac feature | What to do here |
 | --- | --- |
-| Octal with a `q` suffix | Change to `o`. |
 | 8080 mnemonics as values, as in `mvi a,xra` | Change to the Z80 mnemonic, `xor`. Z80 mnemonics have zmac's values. See [Mnemonics as values](#mnemonics-as-values). |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
 | Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: only letters, digits, `_`, and `.` are allowed. There is no length limit. See [Symbols](#symbols). |
 | A name such as `$FCB` is a hex constant unless defined as a label | Not supported: it's always a number. |
 | A trailing `'` on an identifier is ignored (as in `(hl')`) | Not supported. Remove the apostrophe. See [Alternate registers](#alternate-registers). |
-| `*` in the first column starts a comment (`--dri`) | Change to `;`. |
-| `$` ignored inside names (`--zmac` and `--dri`) | Not supported. Remove the `$`. |
-| Labels starting with `.` are temporary (`--zmac`), and with `_` are file-local | Not supported. They are ordinary labels, visible everywhere in the file. |
 
 ```asm
-.loop:  nop             ; => 00
-        jr .loop        ; => 18 FD
     indented: nop       ; => error
 a?b:    nop             ; => error
 a@b:    nop             ; => error
 a$b:    nop             ; => error
 a.b:    nop             ; => 00
-        ld a,17o        ; => 3E 0F
         db xra          ; => error
         ld a,(hl')      ; => error
-* a comment             ; => error
 ```
 
 #### Data and symbols
@@ -154,7 +145,6 @@ a.b:    nop             ; => 00
 | zmac feature | What to do here |
 | --- | --- |
 | A register alias, `name equ hl` | Not supported. Register names can't be used as symbols. See [Reserved names](#reserved-names). |
-| `*mod` (module names) | Not supported. |
 | `extern`, `ext`, `extrn`, `public`, `global`, `entry` (only meaningful for `.rel` output) | Not supported. Delete them. |
 
 ```asm
@@ -203,7 +193,6 @@ alias   equ hl          ; => error
 | `local` (the M80 form) | Change to `?name` parameters. |
 | `exitm`, `nul`, `rept`, `irp`, `irpc` | Not supported. |
 | MRAS dot operators, such as `.and.` | Change to `and`. |
-| MRAS evaluation (strictly left to right, `!` for or, `<` for shift, truth as -1) | Not supported. Expressions here follow the table in [Operators](#operators). |
 
 ```asm
         macro put value

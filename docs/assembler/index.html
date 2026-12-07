@@ -5577,10 +5577,9 @@ tagged  macro char
         dseg            ; =&gt; error</code></pre>
 <h3 id="zmac">zmac</h3>
 <p>zmac is George Phillips&#39; assembler, and the source of most modern Z80 code for
-the TRS-80. Its manual is at <a href="https://48k.ca/zmac.html">https://48k.ca/zmac.html</a>. The table follows
-the manual&#39;s own sections. It lists the zmac directives and syntax that
-differ here, and the options that change zmac&#39;s behavior (<code>--mras</code>, <code>--dri</code>, <code>--zmac</code>) are mentioned
-where they matter.</p>
+the TRS-80. Its manual is at <a href="https://48k.ca/zmac.html">https://48k.ca/zmac.html</a>. The tables follow
+the manual&#39;s own sections, and list the zmac directives and syntax that
+differ here, as zmac accepts them when run without options.</p>
 <p>zmac&#39;s spellings of the undocumented instructions, such as <code>sl1</code> and <code>hx</code>, and
 its short forms, such as <code>add b</code> and <code>jp hl</code>, are listed in the <a href="#the-zmac-syntax-variants">zmac syntax
 variants</a> table in the chapter on instructions.</p>
@@ -5593,10 +5592,6 @@ variants</a> table in the chapter on instructions.</p>
 </tr>
 </thead>
 <tbody><tr>
-<td>Octal with a <code>q</code> suffix</td>
-<td>Change to <code>o</code>.</td>
-</tr>
-<tr>
 <td>8080 mnemonics as values, as in <code>mvi a,xra</code></td>
 <td>Change to the Z80 mnemonic, <code>xor</code>. Z80 mnemonics have zmac&#39;s values. See <a href="#mnemonics-as-values">Mnemonics as values</a>.</td>
 </tr>
@@ -5616,30 +5611,14 @@ variants</a> table in the chapter on instructions.</p>
 <td>A trailing <code>&#39;</code> on an identifier is ignored (as in <code>(hl&#39;)</code>)</td>
 <td>Not supported. Remove the apostrophe. See <a href="#alternate-registers">Alternate registers</a>.</td>
 </tr>
-<tr>
-<td><code>*</code> in the first column starts a comment (<code>--dri</code>)</td>
-<td>Change to <code>;</code>.</td>
-</tr>
-<tr>
-<td><code>$</code> ignored inside names (<code>--zmac</code> and <code>--dri</code>)</td>
-<td>Not supported. Remove the <code>$</code>.</td>
-</tr>
-<tr>
-<td>Labels starting with <code>.</code> are temporary (<code>--zmac</code>), and with <code>_</code> are file-local</td>
-<td>Not supported. They are ordinary labels, visible everywhere in the file.</td>
-</tr>
 </tbody></table>
-<pre><code>.loop:  nop             ; =&gt; 00
-        jr .loop        ; =&gt; 18 FD
-    indented: nop       ; =&gt; error
+<pre><code>    indented: nop       ; =&gt; error
 a?b:    nop             ; =&gt; error
 a@b:    nop             ; =&gt; error
 a$b:    nop             ; =&gt; error
 a.b:    nop             ; =&gt; 00
-        ld a,17o        ; =&gt; 3E 0F
         db xra          ; =&gt; error
-        ld a,(hl')      ; =&gt; error
-* a comment             ; =&gt; error</code></pre>
+        ld a,(hl')      ; =&gt; error</code></pre>
 <h4 id="data-and-symbols">Data and symbols</h4>
 <table>
 <thead>
@@ -5651,10 +5630,6 @@ a.b:    nop             ; =&gt; 00
 <tbody><tr>
 <td>A register alias, <code>name equ hl</code></td>
 <td>Not supported. Register names can&#39;t be used as symbols. See <a href="#reserved-names">Reserved names</a>.</td>
-</tr>
-<tr>
-<td><code>*mod</code> (module names)</td>
-<td>Not supported.</td>
 </tr>
 <tr>
 <td><code>extern</code>, <code>ext</code>, <code>extrn</code>, <code>public</code>, <code>global</code>, <code>entry</code> (only meaningful for <code>.rel</code> output)</td>
@@ -5747,10 +5722,6 @@ a.b:    nop             ; =&gt; 00
 <tr>
 <td>MRAS dot operators, such as <code>.and.</code></td>
 <td>Change to <code>and</code>.</td>
-</tr>
-<tr>
-<td>MRAS evaluation (strictly left to right, <code>!</code> for or, <code>&lt;</code> for shift, truth as -1)</td>
-<td>Not supported. Expressions here follow the table in <a href="#operators">Operators</a>.</td>
 </tr>
 </tbody></table>
 <pre><code>        macro put value
