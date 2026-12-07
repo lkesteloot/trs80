@@ -1204,6 +1204,10 @@ class LineParser {
     private readonly pass: Pass;
     private readonly assembledLine: AssembledLine;
     private readonly tokenizer: AsmTokenizer;
+    // Whether this line's text was read raw (the "error" directive's message, or macro call arguments)
+    // or has its own messages for bad tokens (a macro definition), so that a bad token on the line
+    // isn't the cause of its error.
+    private readRawText = false;
 
     constructor(pass: Pass, assembledLine: AssembledLine) {
         this.pass = pass;
@@ -1217,6 +1221,17 @@ class LineParser {
         } catch (e: any) {
             if (this.assembledLine.error === undefined) {
                 this.assembledLine.error = e.message;
+            }
+        }
+
+        // A bad token (invalid number, unterminated string, stray character) makes every
+        // parser see nothing there, so the line's own error is a generic one. If the line
+        // failed, the tokenizer's message is the real cause. Lines that assembled fine, such
+        // as disabled ones, keep having no error.
+        if (this.assembledLine.error !== undefined && !this.readRawText) {
+            const tokenError = this.tokenizer.getFirstError();
+            if (tokenError !== undefined) {
+                this.assembledLine.error = tokenError;
             }
         }
     }
@@ -1371,6 +1386,7 @@ class LineParser {
                 this.readString();
             } else if (PSEUDO_ERROR.has(mnemonic)) {
                 // Rest of the line is not a string, just read it as-is.
+                this.readRawText = true;
                 this.assembledLine.error = this.tokenizer.readToEndOfLine();
                 return;
             } else if (PSEUDO_DEF_BYTES.has(mnemonic)) {
@@ -1509,7 +1525,9 @@ class LineParser {
                     }
                 }
             } else if (PSEUDO_MACRO.has(mnemonic)) {
-                // Macro definition.
+                // Macro definition. Its parameters can have tags that aren't valid tokens
+                // (such as "@x"), and its own messages say more about them.
+                this.readRawText = true;
                 let name: string | undefined;
                 let tag: string;
                 if (label !== undefined) {
@@ -1938,6 +1956,8 @@ class LineParser {
         // See if we should expand a macro.
         const macro = this.pass.asm.macros.get(mnemonic);
         if (macro !== undefined) {
+            // The arguments are read as raw text, not tokens.
+            this.readRawText = true;
             if (this.pass.passNumber > 1) {
                 // We expand on pass 1, so just check for error here.
                 if (this.assembledLine.listingLineNumber > macro.endmListingLineNumber) {
@@ -2013,7 +2033,11 @@ class LineParser {
             }
             return;
         }
-        let trie = trieOrUndefined;
+        const rootTrie = trieOrUndefined;
+        let trie = rootTrie;
+
+        // Index of the first operand token, for error messages.
+        const firstOperandIndex = this.tokenizer.tokenIndex;
 
         // Map from template operand like "nnnn" to the value of the expression we parsed at that location.
         const args = new Map<OpcodeTemplateOperand, number>();
@@ -2065,7 +2089,7 @@ class LineParser {
                 } else {
                     // Syntax error, end of line without finding variant.
                     // TODO provide list of available tokens for IDE auto-complete.
-                    this.assembledLine.error = "no variant found for " + mnemonic;
+                    this.setNoVariantError(mnemonic, firstOperandIndex, rootTrie, trie, true);
                     return;
                 }
             } else {
@@ -2076,7 +2100,7 @@ class LineParser {
                     this.tokenizer.tokenIndex += 1;
                 } else if (trie.expression === undefined) {
                     // Can't accept expression here.
-                    this.assembledLine.error = "no variant found for " + mnemonic;
+                    this.setNoVariantError(mnemonic, firstOperandIndex, rootTrie, trie, false);
                     return;
                 } else {
                     // No explicit token. Try an expression.
@@ -2134,6 +2158,57 @@ class LineParser {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The operands of this line as written, from the token at the given index to the
+     * comment or the end of the line, without trailing whitespace. Empty if there are none.
+     */
+    private getOperandText(firstOperandIndex: number): string {
+        const tokens = this.tokenizer.tokens;
+        if (firstOperandIndex >= tokens.length || tokens[firstOperandIndex].tag === "comment") {
+            return "";
+        }
+        let lastIndex = firstOperandIndex;
+        while (lastIndex + 1 < tokens.length && tokens[lastIndex + 1].tag !== "comment") {
+            lastIndex += 1;
+        }
+        return this.tokenizer.line.substring(tokens[firstOperandIndex].begin, tokens[lastIndex].end).trimEnd();
+    }
+
+    /**
+     * Sets the error for an instruction whose operands didn't match any variant. Keeps a more specific
+     * error that was already set while reading an operand. Otherwise names the problem: operands
+     * on an instruction that takes none, missing operands, a missing close parenthesis, or the
+     * invalid operands themselves.
+     *
+     * @param mnemonic the instruction's mnemonic, in lower case.
+     * @param firstOperandIndex index of the token after the mnemonic.
+     * @param rootTrie the trie node for the mnemonic, before any operands.
+     * @param trie the trie node where matching stopped.
+     * @param atEndOfLine whether the line ended while the trie wanted more.
+     */
+    private setNoVariantError(mnemonic: string, firstOperandIndex: number, rootTrie: AsmTrieNode,
+                              trie: AsmTrieNode, atEndOfLine: boolean): void {
+
+        // Keep an error from reading an operand, such as "invalid character constant", but not the
+        // generic one from an expression that couldn't be parsed at all, which doesn't say anything
+        // about what's wrong with the instruction.
+        const existingError = this.assembledLine.error;
+        if (existingError !== undefined && !existingError.startsWith("syntax error")) {
+            return;
+        }
+
+        const operands = this.getOperandText(firstOperandIndex);
+        if (rootTrie.variant !== undefined && rootTrie.tokens.size === 0 && rootTrie.expression === undefined) {
+            this.assembledLine.error = mnemonic + " takes no operands";
+        } else if (operands === "") {
+            this.assembledLine.error = "missing operands for " + mnemonic;
+        } else if (atEndOfLine && trie.tokens.has(")")) {
+            this.assembledLine.error = "missing close parenthesis";
+        } else {
+            this.assembledLine.error = "invalid operands for " + mnemonic + ": " + operands;
         }
     }
 

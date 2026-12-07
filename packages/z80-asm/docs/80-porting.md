@@ -705,15 +705,15 @@ without an error:
 
 #### Misleading messages
 
-The messages are not always about the real problem. A bad number in an `ld`
-gives "no variant found for ld", and a bad number in a `dw` gives "syntax
-error". When a ported line fails and you can't see why, look at the numbers
-and quotes on the line first. One bad `if` or `macro` line also causes more
-errors on the lines after it. See [Error messages](#error-messages).
+One bad `if` or `macro` line causes more errors on the lines after it, so fix
+the first error first. A number in another assembler's syntax may read as
+something else here, such as `%1010`, which isn't binary, so the message is
+about the operands and not the number. See [Error messages](#error-messages)
+and [Numbers](#numbers).
 
 ```asm
-        ld a,18o        ; => error: no variant found for ld
-        dw 18o          ; => error: syntax error
+        ld a,%1010      ; => error: invalid operands for ld: a,%1010
+        ld a,18o        ; => error: found O at end of non-octal number: 18o
 ```
 
 #### The IDE has only one file

@@ -1139,3 +1139,77 @@ describe("range checks", () => {
         expect(result.errors).to.deep.equal(["division by zero"]);
     });
 });
+
+describe("error messages", () => {
+    /** Assembles one line, indented, and returns its error messages. */
+    function errorsFor(line: string): string[] {
+        return assembleOne("    " + line).errors;
+    }
+
+    it("names the operand problem", () => {
+        expect(errorsFor("ld ixh,h")).to.deep.equal(["invalid operands for ld: ixh,h"]);
+        expect(errorsFor("ex af,af")).to.deep.equal(["invalid operands for ex: af,af"]);
+        expect(errorsFor("ld a,1 2")).to.deep.equal(["invalid operands for ld: a,1 2"]);
+        expect(errorsFor("ld b,c,d")).to.deep.equal(["invalid operands for ld: b,c,d"]);
+        expect(errorsFor("ld a,b+")).to.deep.equal(["invalid operands for ld: a,b+"]);
+        expect(errorsFor("ld a ; comment")).to.deep.equal(["invalid operands for ld: a"]);
+    });
+    it("instruction that takes no operands", () => {
+        expect(errorsFor("nop 5")).to.deep.equal(["nop takes no operands"]);
+    });
+    it("missing operands", () => {
+        expect(errorsFor("push")).to.deep.equal(["missing operands for push"]);
+        expect(errorsFor("ld")).to.deep.equal(["missing operands for ld"]);
+        expect(errorsFor("ld ; comment")).to.deep.equal(["missing operands for ld"]);
+    });
+    it("missing close parenthesis", () => {
+        expect(errorsFor("ld a,(1")).to.deep.equal(["missing close parenthesis"]);
+        expect(errorsFor("ld (hl")).to.deep.equal(["missing close parenthesis"]);
+    });
+    it("keeps the operand's own error", () => {
+        expect(errorsFor("ld a,'AB'")).to.deep.equal(["invalid character constant"]);
+        expect(errorsFor("dw 'AB'")).to.deep.equal(["invalid character constant"]);
+    });
+    it("tokenizer errors win", () => {
+        expect(errorsFor("ld a,18o")).to.deep.equal(["found O at end of non-octal number: 18o"]);
+        expect(errorsFor("dw 18o")).to.deep.equal(["found O at end of non-octal number: 18o"]);
+        expect(errorsFor("db \"abc")).to.deep.equal(["string is missing end quote"]);
+        expect(errorsFor("ld a,\"abc")).to.deep.equal(["string is missing end quote"]);
+        expect(errorsFor("db 5 @")).to.deep.equal(["invalid character \"@\""]);
+        expect(errorsFor("ld a,5 @")).to.deep.equal(["invalid character \"@\""]);
+    });
+    it("operands that tokenize fine but don't parse", () => {
+        // "0" and "x" are separate valid tokens, and % isn't binary here.
+        expect(errorsFor("ld a,%1010")).to.deep.equal(["invalid operands for ld: a,%1010"]);
+        expect(errorsFor("ld a,0x")).to.deep.equal(["invalid operands for ld: a,0x"]);
+        expect(errorsFor("dw 0x")).to.deep.equal(["syntax error (\"x\")"]);
+        expect(errorsFor("jp 12h3")).to.deep.equal(["invalid operands for jp: 12h3"]);
+        expect(errorsFor("ld a")).to.deep.equal(["invalid operands for ld: a"]);
+        expect(errorsFor("db 1+")).to.deep.equal(["syntax error at end of line"]);
+    });
+    it("does not add errors to lines that are fine", () => {
+        expect(errorsFor("ld a,5")).to.deep.equal([]);
+        const result = assembleBytesAndErrors([
+            "    if 0",
+            "    ld a,5 @",
+            "    db \"abc",
+            "    endif",
+            "    macro mac #x",
+            "    ld a,#x",
+            "    endm",
+            "    mac 5",
+        ]);
+        expect(result.errors).to.deep.equal([]);
+        expect(result.bytes).to.deep.equal([0x3E, 5]);
+    });
+    it("macro and error text is not judged by its tokens", () => {
+        expect(errorsFor("error it's broken")).to.deep.equal(["it's broken"]);
+        const result = assembleBytesAndErrors([
+            "    macro mac #x",
+            "    ld a,#x",
+            "    endm",
+            "    mac 1,@",
+        ]);
+        expect(result.errors).to.deep.equal(["macro got too many arguments (2 instead of 1)"]);
+    });
+});

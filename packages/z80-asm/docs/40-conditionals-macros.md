@@ -472,10 +472,10 @@ at all:
     endm
     tag_dot 5           ; => error: unknown identifier
     macro tag_at @x     ; => error: expected macro parameter name
-    ld a,@x             ; => error: no variant
+    ld a,@x             ; => error: invalid character "@"
     endm                ; => error: endm outside of macro definition
     macro tag_bs \x     ; => error: expected macro parameter name
-    ld a,\x             ; => error: no variant
+    ld a,\x             ; => error: invalid character "\"
     endm                ; => error: endm outside of macro definition
 ```
 
@@ -510,7 +510,7 @@ left alone:
     macro longer p
     db \px
     endm
-    longer 1            ; => error: syntax error
+    longer 1            ; => error: invalid character "\"
 ```
 
 You can paste two arguments next to each other, because each tag starts a new
@@ -549,7 +549,7 @@ backslash:
     macro cased2 Value
     db \Value
     endm
-    cased2 1            ; => error: syntax error
+    cased2 1            ; => error: invalid character "\"
 ```
 
 The parameters in the definition are separated by commas, and anything else is
@@ -732,7 +732,7 @@ parameters is left as it is:
     macro odd #x
     ld a,?y
     endm
-    odd 1               ; => error: no variant
+    odd 1               ; => error: invalid operands for ld: a,?y
 ```
 
 #### Errors in macros
@@ -747,7 +747,7 @@ doesn't mention the macro:
     ld a,\v
     ld b,
     endm
-    badload 1           ; => error: no variant found for ld
+    badload 1           ; => error: invalid operands for ld: b,
 ```
 
 A wrong number of arguments, and a bad argument syntax, are reported on the call

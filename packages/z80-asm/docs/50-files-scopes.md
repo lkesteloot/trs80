@@ -323,12 +323,12 @@ start:
     db $-start          ; => 03
 ```
 
-A file that can't be read is an error. So is a filename with a missing end quote,
-though the message for that one is `must specify pathname of file to insert`:
+A file that can't be read is an error, and so is a filename with a missing end
+quote:
 
 ```asm
 #insert "missing.bin"   ; => error: not found
-#insert "data.bin       ; => error: must specify pathname
+#insert "data.bin       ; => error: string is missing end quote
 ```
 
 #### Inserting text

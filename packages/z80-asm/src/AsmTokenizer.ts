@@ -469,6 +469,18 @@ export class AsmTokenizer {
         return token === undefined || token.error !== undefined ? undefined : { ...token, error: undefined };
     }
 
+    /**
+     * The error message of the first token on the line that has one, or undefined if every token is valid.
+     */
+    public getFirstError(): string | undefined {
+        for (const token of this.tokens) {
+            if (token.error !== undefined) {
+                return token.error;
+            }
+        }
+        return undefined;
+    }
+
     // The column of the next token, or -1 if we're at the end of the line.
     public getCurrentColumn(): number {
         return this.getCurrentToken()?.begin ?? -1;

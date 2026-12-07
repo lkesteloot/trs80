@@ -1696,10 +1696,10 @@ at all:</p>
     endm
     tag_dot 5           ; =&gt; error: unknown identifier
     macro tag_at @x     ; =&gt; error: expected macro parameter name
-    ld a,@x             ; =&gt; error: no variant
+    ld a,@x             ; =&gt; error: invalid character &quot;@&quot;
     endm                ; =&gt; error: endm outside of macro definition
     macro tag_bs \x     ; =&gt; error: expected macro parameter name
-    ld a,\x             ; =&gt; error: no variant
+    ld a,\x             ; =&gt; error: invalid character &quot;\&quot;
     endm                ; =&gt; error: endm outside of macro definition</code></pre>
 <p>Only the first parameter can choose the tag. The other parameters use it, with or
 without the tag character repeated. A different tag on a later parameter is an
@@ -1726,7 +1726,7 @@ left alone:</p>
     macro longer p
     db \px
     endm
-    longer 1            ; =&gt; error: syntax error</code></pre>
+    longer 1            ; =&gt; error: invalid character &quot;\&quot;</code></pre>
 <p>You can paste two arguments next to each other, because each tag starts a new
 name:</p>
 <pre><code>    macro pair a, b
@@ -1753,7 +1753,7 @@ backslash:</p>
     macro cased2 Value
     db \Value
     endm
-    cased2 1            ; =&gt; error: syntax error</code></pre>
+    cased2 1            ; =&gt; error: invalid character &quot;\&quot;</code></pre>
 <p>The parameters in the definition are separated by commas, and anything else is
 an error:</p>
 <pre><code>    macro bad a b       ; =&gt; error: syntax error
@@ -1876,7 +1876,7 @@ parameters is left as it is:</p>
 <pre><code>    macro odd #x
     ld a,?y
     endm
-    odd 1               ; =&gt; error: no variant</code></pre>
+    odd 1               ; =&gt; error: invalid operands for ld: a,?y</code></pre>
 <h4 id="errors-in-macros">Errors in macros</h4>
 <p>A macro&#39;s body is assembled when it&#39;s called, so errors in it show up then. The
 error is on the line of the body that has it, and the call line shows the first
@@ -1886,7 +1886,7 @@ doesn&#39;t mention the macro:</p>
     ld a,\v
     ld b,
     endm
-    badload 1           ; =&gt; error: no variant found for ld</code></pre>
+    badload 1           ; =&gt; error: invalid operands for ld: b,</code></pre>
 <p>A wrong number of arguments, and a bad argument syntax, are reported on the call
 line itself, as in the examples above.</p>
 <p>A macro can call another macro, or itself, but calls can nest at most 100 deep,
@@ -2075,10 +2075,10 @@ directive are moved forward:</p>
 <pre><code>start:
 #insert &quot;data.bin&quot;
     db $-start          ; =&gt; 03</code></pre>
-<p>A file that can&#39;t be read is an error. So is a filename with a missing end quote,
-though the message for that one is <code>must specify pathname of file to insert</code>:</p>
+<p>A file that can&#39;t be read is an error, and so is a filename with a missing end
+quote:</p>
 <pre><code>#insert &quot;missing.bin&quot;   ; =&gt; error: not found
-#insert &quot;data.bin       ; =&gt; error: must specify pathname</code></pre>
+#insert &quot;data.bin       ; =&gt; error: string is missing end quote</code></pre>
 <h4 id="inserting-text">Inserting text</h4>
 <p>With no filename, <code>#insert</code> starts a section of text that ends at <code>#endinsert</code>.
 The lines between them aren&#39;t assembled. Each one becomes one byte per character,
@@ -4773,17 +4773,29 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   instruction, a directive, or a macro. If the word is followed by a colon, the
   message adds <code>(if it&#39;s a label, unindent it)</code>. See <a href="#line-structure">Line
   structure</a>.</p>
-<p><code>no variant found for X</code>
-: The operands of mnemonic <code>X</code> don&#39;t match any form of it. See the table for <code>X</code>
-  in the <a href="#instruction-table">instruction table</a>. The same message appears when
-  an operand can&#39;t be read at all, so <code>ld a,%1010</code>, which fails because <code>%</code>
-  isn&#39;t a binary prefix (see <a href="#numbers">Numbers</a>), reports &quot;no variant&quot; and not
-  the real problem. It also appears for an unreadable string operand, such as
-  <code>&quot;ab&quot;</code> in <code>ld a,&quot;ab&quot;</code>.</p>
-<pre><code>        ld a,%1010          ; =&gt; error: no variant found for ld
-        nop 5               ; =&gt; error: no variant found for nop
-        push                ; =&gt; error: no variant found for push
-        ld a,&quot;ab&quot;           ; =&gt; error: no variant found for ld</code></pre>
+<p><code>invalid operands for X: OPERANDS</code>, <code>X takes no operands</code>, <code>missing operands for X</code>
+: The operands of mnemonic <code>X</code> don&#39;t match any form of it. <code>OPERANDS</code> is the
+  operands as written. See the table for <code>X</code> in the <a href="#instruction-table">instruction
+  table</a>. <code>%1010</code> isn&#39;t a binary number here (see
+  <a href="#numbers">Numbers</a>), so <code>ld a,%1010</code> is an instruction with an operand it
+  doesn&#39;t take.</p>
+<pre><code>        ld ixh,h            ; =&gt; error: invalid operands for ld: ixh,h
+        ld a,%1010          ; =&gt; error: invalid operands for ld: a,%1010
+        nop 5               ; =&gt; error: nop takes no operands
+        push                ; =&gt; error: missing operands for push
+        ld a,(1             ; =&gt; error: missing close parenthesis
+        ld a,&quot;ab&quot;           ; =&gt; error: invalid character constant</code></pre>
+<p><code>invalid number</code>, <code>found H at end of non-hex number: TEXT</code>, <code>invalid character &quot;C&quot;</code>, <code>string is missing end quote</code>
+: Part of the line can&#39;t be read at all: a number with a prefix and no digits,
+  a suffix that doesn&#39;t match the digits (also <code>O</code>, <code>B</code>, and <code>D</code>), a character
+  that isn&#39;t part of the syntax, or a string with no closing quote. This
+  message replaces whatever the rest of the line would have reported. See
+  <a href="#numbers">Numbers</a> and <a href="#characters-and-strings">Characters and strings</a>.</p>
+<pre><code>        ld a,18o            ; =&gt; error: found O at end of non-octal number: 18o
+        dw 19b              ; =&gt; error: found B at end of non-binary number: 19b
+        dw 0xg              ; =&gt; error: invalid number
+        db 5 @              ; =&gt; error: invalid character &quot;@&quot;
+        db &quot;abc             ; =&gt; error: string is missing end quote</code></pre>
 <p><code>N is not a valid value for X</code>
 : An operand that allows only certain values has another one, such as the
   interrupt mode of <code>im</code>, the bit number of <code>bit</code>, <code>res</code>, and <code>set</code>, the <code>0</code> of
@@ -4792,14 +4804,11 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   values</a> and <a href="#rst-operands">RST
   operands</a>.</p>
 <p><code>syntax error (&quot;TEXT&quot;)</code>
-: The assembler found <code>TEXT</code> where it didn&#39;t expect it: extra text after a
-  complete operand, a number with a bad digit or suffix, or an unterminated
-  string (the text then includes the quote and everything after it). See
-  <a href="#numbers">Numbers</a> and <a href="#characters-and-strings">Characters and strings</a>.</p>
+: The assembler found <code>TEXT</code> where it didn&#39;t expect it, such as extra text after
+  a complete operand. See <a href="#numbers">Numbers</a>.</p>
 <pre><code>        dw 1 2              ; =&gt; error: syntax error (&quot;2&quot;)
         db ,1               ; =&gt; error: syntax error (&quot;,&quot;)
-        dw 12zz             ; =&gt; error: syntax error (&quot;zz&quot;)
-        db &quot;abc             ; =&gt; error: syntax error</code></pre>
+        dw 12zz             ; =&gt; error: syntax error (&quot;zz&quot;)</code></pre>
 <p><code>syntax error at end of line</code>
 : An expression or an operand is missing at the end of the line.</p>
 <pre><code>        dw 2+               ; =&gt; error: syntax error at end of line
@@ -6068,13 +6077,13 @@ tags</a>.</li>
         endm
         a 1             ; =&gt; error</code></pre>
 <h4 id="misleading-messages">Misleading messages</h4>
-<p>The messages are not always about the real problem. A bad number in an <code>ld</code>
-gives &quot;no variant found for ld&quot;, and a bad number in a <code>dw</code> gives &quot;syntax
-error&quot;. When a ported line fails and you can&#39;t see why, look at the numbers
-and quotes on the line first. One bad <code>if</code> or <code>macro</code> line also causes more
-errors on the lines after it. See <a href="#error-messages">Error messages</a>.</p>
-<pre><code>        ld a,18o        ; =&gt; error: no variant found for ld
-        dw 18o          ; =&gt; error: syntax error</code></pre>
+<p>One bad <code>if</code> or <code>macro</code> line causes more errors on the lines after it, so fix
+the first error first. A number in another assembler&#39;s syntax may read as
+something else here, such as <code>%1010</code>, which isn&#39;t binary, so the message is
+about the operands and not the number. See <a href="#error-messages">Error messages</a>
+and <a href="#numbers">Numbers</a>.</p>
+<pre><code>        ld a,%1010      ; =&gt; error: invalid operands for ld: a,%1010
+        ld a,18o        ; =&gt; error: found O at end of non-octal number: 18o</code></pre>
 <h4 id="the-ide-has-only-one-file">The IDE has only one file</h4>
 <p>The IDE assembles the program in its editor, and has no other files. A ported
 project that is made of several files has to be joined into one source, or

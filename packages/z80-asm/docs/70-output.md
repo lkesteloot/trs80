@@ -271,19 +271,35 @@ expressions, directives, macros and conditionals, and files and scopes.
   message adds `(if it's a label, unindent it)`. See [Line
   structure](#line-structure).
 
-`no variant found for X`
-: The operands of mnemonic `X` don't match any form of it. See the table for `X`
-  in the [instruction table](#instruction-table). The same message appears when
-  an operand can't be read at all, so `ld a,%1010`, which fails because `%`
-  isn't a binary prefix (see [Numbers](#numbers)), reports "no variant" and not
-  the real problem. It also appears for an unreadable string operand, such as
-  `"ab"` in `ld a,"ab"`.
+`invalid operands for X: OPERANDS`, `X takes no operands`, `missing operands for X`
+: The operands of mnemonic `X` don't match any form of it. `OPERANDS` is the
+  operands as written. See the table for `X` in the [instruction
+  table](#instruction-table). `%1010` isn't a binary number here (see
+  [Numbers](#numbers)), so `ld a,%1010` is an instruction with an operand it
+  doesn't take.
 
 ```asm
-        ld a,%1010          ; => error: no variant found for ld
-        nop 5               ; => error: no variant found for nop
-        push                ; => error: no variant found for push
-        ld a,"ab"           ; => error: no variant found for ld
+        ld ixh,h            ; => error: invalid operands for ld: ixh,h
+        ld a,%1010          ; => error: invalid operands for ld: a,%1010
+        nop 5               ; => error: nop takes no operands
+        push                ; => error: missing operands for push
+        ld a,(1             ; => error: missing close parenthesis
+        ld a,"ab"           ; => error: invalid character constant
+```
+
+`invalid number`, `found H at end of non-hex number: TEXT`, `invalid character "C"`, `string is missing end quote`
+: Part of the line can't be read at all: a number with a prefix and no digits,
+  a suffix that doesn't match the digits (also `O`, `B`, and `D`), a character
+  that isn't part of the syntax, or a string with no closing quote. This
+  message replaces whatever the rest of the line would have reported. See
+  [Numbers](#numbers) and [Characters and strings](#characters-and-strings).
+
+```asm
+        ld a,18o            ; => error: found O at end of non-octal number: 18o
+        dw 19b              ; => error: found B at end of non-binary number: 19b
+        dw 0xg              ; => error: invalid number
+        db 5 @              ; => error: invalid character "@"
+        db "abc             ; => error: string is missing end quote
 ```
 
 `N is not a valid value for X`
@@ -295,16 +311,13 @@ expressions, directives, macros and conditionals, and files and scopes.
   operands](#rst-operands).
 
 `syntax error ("TEXT")`
-: The assembler found `TEXT` where it didn't expect it: extra text after a
-  complete operand, a number with a bad digit or suffix, or an unterminated
-  string (the text then includes the quote and everything after it). See
-  [Numbers](#numbers) and [Characters and strings](#characters-and-strings).
+: The assembler found `TEXT` where it didn't expect it, such as extra text after
+  a complete operand. See [Numbers](#numbers).
 
 ```asm
         dw 1 2              ; => error: syntax error ("2")
         db ,1               ; => error: syntax error (",")
         dw 12zz             ; => error: syntax error ("zz")
-        db "abc             ; => error: syntax error
 ```
 
 `syntax error at end of line`
