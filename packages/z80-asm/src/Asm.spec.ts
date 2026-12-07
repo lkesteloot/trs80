@@ -1788,3 +1788,21 @@ describe("errors in included files", () => {
         expect(errors.get(1)).to.equal("second.asm line 1: invalid operands for ld: a,");
     });
 });
+
+describe("messages for forms that don't exist", () => {
+    it("list the allowed values", () => {
+        expect(assembleOne(" out (c),1").errors).to.deep.equal(["1 is not a valid value for out; it must be 0"]);
+        expect(assembleOne(" im 3").errors).to.deep.equal(["3 is not a valid value for im; it must be 0, 1, or 2"]);
+        expect(assembleOne(" set 8,(hl)").errors).to.deep.equal(["8 is not a valid value for set; it must be 0 to 7"]);
+    });
+    it("don't list too many values", () => {
+        expect(assembleOne(" rst 9").errors).to.deep.equal(["9 is not a valid value for rst"]);
+    });
+    it("say a target is quoted", () => {
+        expect(assembleOne("#target \"rom\"").errors).to.deep.equal(["target \"rom\" must not be in quotes"]);
+        expect(assembleOne("#target \"rom").errors).to.deep.equal(["string is missing end quote"]);
+    });
+    it("say an #insert filename is unterminated", () => {
+        expect(assembleOne("#insert \"data.bin").errors).to.deep.equal(["string is missing end quote"]);
+    });
+});

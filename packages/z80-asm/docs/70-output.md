@@ -311,7 +311,8 @@ expressions, directives, macros and conditionals, and files and scopes.
 `N is not a valid value for X`
 : An operand that allows only certain values has another one, such as the
   interrupt mode of `im`, the bit number of `bit`, `res`, and `set`, the `0` of
-  `out (c),0`, and the target of `rst`. The message shows the value in decimal.
+  `out (c),0`, and the target of `rst`. The message shows the value in decimal,
+  then the allowed values, except for `rst`.
   See [Operands that allow only some
   values](#operands-that-allow-only-some-values) and [RST
   operands](#rst-operands).
@@ -417,9 +418,10 @@ expressions, directives, macros and conditionals, and files and scopes.
 : The [ERROR](#error) directive reports the rest of the line as the message,
   or `error directive` if there's nothing after it.
 
-`must specify target`, `unknown target X`, `segment name expected`
-: A [#TARGET](#hash-target) with no operand or with a target other than `bin` or
-  `rom`, and a [#CODE](#hash-code) with no segment name.
+`must specify target`, `unknown target X`, `target "X" must not be in quotes`, `segment name expected`
+: A [#TARGET](#hash-target) with no operand, with a target other than `bin` or
+  `rom`, or with a target in quotes, and a [#CODE](#hash-code) with no segment
+  name.
 
 #### Macro and conditional errors
 

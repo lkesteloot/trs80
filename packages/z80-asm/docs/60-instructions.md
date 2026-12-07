@@ -342,18 +342,19 @@ conflict either, since every address is a multiple of 8.
 The operand of `im`, `bit`, `res`, and `set` has to be one of the values that
 the instruction allows: 0, 1, or 2 for `im`, and 0 to 7 for a bit number. The
 same is true of the target of `rst` (above) and the `0` of `out (c),0`. The
-assembler works out the expression first and then checks it, and the error
-message shows the value in decimal.
+assembler works out the expression first and then checks it. The error
+message shows the value in decimal, then the values that are allowed (except
+for `rst`, which has too many to list).
 
 ```asm
     im 1            ; => ED 56
     im 1+1          ; => ED 5E
-    im 3            ; => error: 3 is not a valid value for im
+    im 3            ; => error: 3 is not a valid value for im; it must be 0, 1, or 2
     bit 2+1,a       ; => CB 5F
     bit 7,a         ; => CB 7F
-    bit 8,a         ; => error: 8 is not a valid value for bit
+    bit 8,a         ; => error: 8 is not a valid value for bit; it must be 0 to 7
     out (c),0       ; => ED 71
-    out (c),1       ; => error: 1 is not a valid value for out
+    out (c),1       ; => error: 1 is not a valid value for out; it must be 0
 ```
 
 #### The zmac syntax variants

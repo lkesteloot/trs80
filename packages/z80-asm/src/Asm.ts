@@ -368,6 +368,44 @@ class Conditional {
 }
 
 /**
+ * The end of the message for an operand that isn't one of the allowed values, listing them,
+ * such as "; it must be 0, 1, or 2". A run of four or more consecutive values is shown as a
+ * range. Empty if there are too many values to list, as for "rst".
+ */
+function describeAllowedValues(values: number[]): string {
+    if (values.length === 0 || values.length > 8) {
+        return "";
+    }
+    const sorted = [...values].sort((a, b) => a - b);
+    const parts: string[] = [];
+    let i = 0;
+    while (i < sorted.length) {
+        // Find the end of this run of consecutive values.
+        let j = i + 1;
+        while (j < sorted.length && sorted[j] === sorted[j - 1] + 1) {
+            j++;
+        }
+        if (j - i >= 4) {
+            parts.push(sorted[i] + " to " + sorted[j - 1]);
+        } else {
+            for (let k = i; k < j; k++) {
+                parts.push(sorted[k].toString());
+            }
+        }
+        i = j;
+    }
+    let list: string;
+    if (parts.length === 1) {
+        list = parts[0];
+    } else if (parts.length === 2) {
+        list = parts[0] + " or " + parts[1];
+    } else {
+        list = parts.slice(0, -1).join(", ") + ", or " + parts[parts.length - 1];
+    }
+    return "; it must be " + list;
+}
+
+/**
  * The line that this line was expanded from, through any number of macro calls and library
  * includes, or the line itself if it wasn't expanded from another.
  */
@@ -2065,7 +2103,12 @@ class LineParser {
                     this.pass.target = target;
                 } else {
                     if (target === undefined) {
-                        this.assembledLine.error = "must specify target";
+                        const quotedTarget = this.readString();
+                        if (quotedTarget !== undefined) {
+                            this.assembledLine.error = "target \"" + quotedTarget + "\" must not be in quotes";
+                        } else if (this.assembledLine.error === undefined) {
+                            this.assembledLine.error = "must specify target";
+                        }
                     } else {
                         this.assembledLine.error = "unknown target " + target;
                     }
@@ -2382,7 +2425,8 @@ class LineParser {
                             // Eat expression and continue.
                             trie = subtrie;
                         } else {
-                            this.assembledLine.error = value + " is not a valid value for " + mnemonic;
+                            this.assembledLine.error = value + " is not a valid value for " + mnemonic +
+                                describeAllowedValues([...trie.expression.keys()]);
                             return;
                         }
                     } else {

@@ -745,7 +745,7 @@ The error cases:
 ```asm
     #target             ; => error: must specify target
     #target foo         ; => error: unknown target foo
-    #target "bin"       ; => error: must specify target
+    #target "bin"       ; => error: target "bin" must not be in quotes
 ```
 
 Other zasm targets, such as `z80`, `sna`, or `tap`, aren't accepted.

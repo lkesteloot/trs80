@@ -1327,7 +1327,7 @@ afterward. The name is <code>bin</code> or <code>rom</code>, in any case, writte
 <p>The error cases:</p>
 <pre><code>    #target             ; =&gt; error: must specify target
     #target foo         ; =&gt; error: unknown target foo
-    #target &quot;bin&quot;       ; =&gt; error: must specify target</code></pre>
+    #target &quot;bin&quot;       ; =&gt; error: target &quot;bin&quot; must not be in quotes</code></pre>
 <p>Other zasm targets, such as <code>z80</code>, <code>sna</code>, or <code>tap</code>, aren&#39;t accepted.</p>
 <pre><code>    #target z80         ; =&gt; error: unknown target z80</code></pre>
 <h3 id="hash-code">#CODE</h3>
@@ -2516,16 +2516,17 @@ conflict either, since every address is a multiple of 8.</p>
 <p>The operand of <code>im</code>, <code>bit</code>, <code>res</code>, and <code>set</code> has to be one of the values that
 the instruction allows: 0, 1, or 2 for <code>im</code>, and 0 to 7 for a bit number. The
 same is true of the target of <code>rst</code> (above) and the <code>0</code> of <code>out (c),0</code>. The
-assembler works out the expression first and then checks it, and the error
-message shows the value in decimal.</p>
+assembler works out the expression first and then checks it. The error
+message shows the value in decimal, then the values that are allowed (except
+for <code>rst</code>, which has too many to list).</p>
 <pre><code>    im 1            ; =&gt; ED 56
     im 1+1          ; =&gt; ED 5E
-    im 3            ; =&gt; error: 3 is not a valid value for im
+    im 3            ; =&gt; error: 3 is not a valid value for im; it must be 0, 1, or 2
     bit 2+1,a       ; =&gt; CB 5F
     bit 7,a         ; =&gt; CB 7F
-    bit 8,a         ; =&gt; error: 8 is not a valid value for bit
+    bit 8,a         ; =&gt; error: 8 is not a valid value for bit; it must be 0 to 7
     out (c),0       ; =&gt; ED 71
-    out (c),1       ; =&gt; error: 1 is not a valid value for out</code></pre>
+    out (c),1       ; =&gt; error: 1 is not a valid value for out; it must be 0</code></pre>
 <h4 id="the-zmac-syntax-variants">The zmac syntax variants</h4>
 <p>The zmac manual lists the variant syntaxes that zmac accepts in addition to the
 official Zilog syntax (<a href="https://48k.ca/zmac.html#zsyn">https://48k.ca/zmac.html#zsyn</a>). This is how each one
@@ -4821,7 +4822,8 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 <p><code>N is not a valid value for X</code>
 : An operand that allows only certain values has another one, such as the
   interrupt mode of <code>im</code>, the bit number of <code>bit</code>, <code>res</code>, and <code>set</code>, the <code>0</code> of
-  <code>out (c),0</code>, and the target of <code>rst</code>. The message shows the value in decimal.
+  <code>out (c),0</code>, and the target of <code>rst</code>. The message shows the value in decimal,
+  then the allowed values, except for <code>rst</code>.
   See <a href="#operands-that-allow-only-some-values">Operands that allow only some
   values</a> and <a href="#rst-operands">RST
   operands</a>.</p>
@@ -4896,9 +4898,10 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 <p><code>error</code>
 : The <a href="#error">ERROR</a> directive reports the rest of the line as the message,
   or <code>error directive</code> if there&#39;s nothing after it.</p>
-<p><code>must specify target</code>, <code>unknown target X</code>, <code>segment name expected</code>
-: A <a href="#hash-target">#TARGET</a> with no operand or with a target other than <code>bin</code> or
-  <code>rom</code>, and a <a href="#hash-code">#CODE</a> with no segment name.</p>
+<p><code>must specify target</code>, <code>unknown target X</code>, <code>target &quot;X&quot; must not be in quotes</code>, <code>segment name expected</code>
+: A <a href="#hash-target">#TARGET</a> with no operand, with a target other than <code>bin</code> or
+  <code>rom</code>, or with a target in quotes, and a <a href="#hash-code">#CODE</a> with no segment
+  name.</p>
 <h4 id="macro-and-conditional-errors">Macro and conditional errors</h4>
 <p><code>else without if</code>, <code>endif without if</code>, <code>missing endif for if</code>, <code>second else for the same if</code>
 : An <code>else</code> or <code>endif</code> with no open <code>if</code>, an <code>if</code> that&#39;s never closed (the
