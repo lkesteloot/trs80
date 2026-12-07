@@ -106,6 +106,15 @@ describe("assembler docs", () => {
         }
     });
 
+    it("has no broken links within the page", () => {
+        const html = buildAssemblerDocsHtml(chapters);
+        const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map(match => match[1]));
+        const broken = [...html.matchAll(/ href="#([^"]+)"/g)]
+            .map(match => match[1])
+            .filter(id => !ids.has(id));
+        expect(broken, "links to missing anchors").to.eql([]);
+    });
+
     it("has a fresh generated page", () => {
         const expected = buildAssemblerDocsHtml(chapters);
         const actual = fs.existsSync(DOCS_HTML_PATH) ? fs.readFileSync(DOCS_HTML_PATH, "utf-8") : "";
