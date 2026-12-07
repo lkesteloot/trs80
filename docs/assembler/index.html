@@ -4877,6 +4877,10 @@ flag    equ 1
 : An <code>#include</code> with no file, or with one that doesn&#39;t exist or can&#39;t be read.
   <code>PATH</code> is the name resolved against the including file&#39;s folder. See
   <a href="#including-files">Including files</a>.</p>
+<p><code>PATH includes itself</code>, <code>includes nested more than 64 deep</code>
+: An <code>#include</code> of a file that&#39;s already being included, directly or through
+  other files, and includes nested too deeply. See <a href="#including-files">Including
+  files</a>.</p>
 <p><code>unknown identifier X</code>
 : In <code>#include X</code>, the word after <code>#include</code> isn&#39;t <code>library</code> and isn&#39;t a
   string.</p>

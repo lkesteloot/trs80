@@ -429,6 +429,11 @@ flag    equ 1
   `PATH` is the name resolved against the including file's folder. See
   [Including files](#including-files).
 
+`PATH includes itself`, `includes nested more than 64 deep`
+: An `#include` of a file that's already being included, directly or through
+  other files, and includes nested too deeply. See [Including
+  files](#including-files).
+
 `unknown identifier X`
 : In `#include X`, the word after `#include` isn't `library` and isn't a
   string.
