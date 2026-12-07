@@ -1962,8 +1962,20 @@ class LineParser {
         // which may come anywhere, even first.
         let tagChosen = false;
         do {
-            let paramTag = this.readMacroTag();
-            let param = this.tokenizer.readIdentifier(true)?.name;
+            let paramTag: string | undefined;
+            let param: string | undefined;
+            const token = this.tokenizer.getCurrentToken();
+            const dollarParam = token === undefined ? null : /^\$([a-z_][a-z0-9_]*)$/i.exec(token.text);
+            if (dollarParam !== null && (token?.tag === "error" || token?.tag === "number")) {
+                // A "$" tag and its name, like "$x" or "$ab", are read as one word, since that's
+                // how a hex number starts.
+                this.tokenizer.tokenIndex += 1;
+                paramTag = "$";
+                param = dollarParam[1].toLowerCase();
+            } else {
+                paramTag = this.readMacroTag();
+                param = this.tokenizer.readIdentifier(true)?.name;
+            }
             if (param === undefined) {
                 this.assembledLine.error = "expected macro parameter name";
                 return undefined;

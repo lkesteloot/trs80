@@ -1935,3 +1935,30 @@ describe("register and flag names", () => {
         expect(assembleBytesAndErrors(["hlx: nop", "m2 equ 1"]).errors).to.deep.equal([]);
     });
 });
+
+describe("$ followed by a word", () => {
+    it("is a hex number if it's one", () => {
+        expect(assembleOne("ld hl,$abc").bytes).to.deep.equal([0x21, 0xBC, 0x0A]);
+        expect(assembleOne("ld hl,$12h").bytes).to.deep.equal([0x21, 0x12, 0x00]);
+    });
+    it("is an error otherwise", () => {
+        const message = (word: string) => "\"" + word + "\" isn't a hex number; for the address, put a space after the $";
+        expect(assembleOne("ld hl,$and 0ffh").errors).to.deep.equal([message("$and")]);
+        expect(assembleOne("ld hl,$or 1").errors).to.deep.equal([message("$or")]);
+        expect(assembleOne("ld hl,$abz").errors).to.deep.equal([message("$abz")]);
+    });
+    it("is the address when followed by a space or an operator", () => {
+        expect(assembleOne("ld hl,$ or 1").bytes).to.deep.equal([0x21, 0x01, 0x00]);
+        expect(assembleOne("ld hl,$+1").bytes).to.deep.equal([0x21, 0x01, 0x00]);
+    });
+    it("is a tag and name in a macro header", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro mac $val, $ab",
+            "    db $val, $ab",
+            "    endm",
+            "    mac 1,2",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+});

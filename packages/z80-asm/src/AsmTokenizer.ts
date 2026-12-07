@@ -361,8 +361,22 @@ function tokenAt(s: string, pos: number): AsmToken {
         throw new Error("cannot tokenize empty string");
     }
 
-    // Number literals. Do this before symbols because $ could be a reference to the current address.
+    // As in zmac, a $ followed directly by letters and digits is one word: a hex number if it's
+    // one, like $ff, and otherwise an error, like "$and" or "$or". (It would be a name in
+    // zmac, but names here can't have a $.) Without this, "$a" of "$and" would be a number.
+    const dollarWord = /^\$[a-z0-9_]+/i.exec(s)?.[0];
     const numberInfo = readNumericLiteral(s);
+    if (dollarWord !== undefined && (numberInfo === undefined || numberInfo.end < dollarWord.length)) {
+        return {
+            tag: "error",
+            begin: pos,
+            end: pos + dollarWord.length,
+            text: dollarWord,
+            error: "\"" + dollarWord + "\" isn't a hex number; for the address, put a space after the $",
+        };
+    }
+
+    // Number literals. Do this before symbols because $ could be a reference to the current address.
     if (numberInfo !== undefined) {
         return {
             tag: "number",

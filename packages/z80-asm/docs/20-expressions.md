@@ -238,14 +238,17 @@ have both in one expression: `$+$1` is the address plus 1.
         ld hl,$+$1      ; => 21 0D 01
 ```
 
-The digit has to be right after the `$`. This matters when the `$` is
-followed by an operator word that starts with a hex digit, such as `and`,
-since `$a` is read as a number. Put a space after the `$`:
+As in zmac, a `$` followed directly by letters, digits, or `_` is read as one
+word. It's a hex number if the rest is hex digits, and otherwise an error,
+since names can't contain a `$`. This matters when the `$` is followed by an
+operator word, such as `and` or `or`. Put a space after the `$`:
 
 ```asm
         org 1234h
         ld hl,$ and 0ffh        ; => 21 34 00
-        ld hl,$and 0ffh         ; => error
+        ld hl,$ or 1            ; => 21 37 12
+        ld hl,$and 0ffh         ; => error: "$and" isn't a hex number; for the address, put a space after the $
+        ld hl,$or 1             ; => error: "$or" isn't a hex number
 ```
 
 `__line__` is the number of the current line in its file, counting from 1, as

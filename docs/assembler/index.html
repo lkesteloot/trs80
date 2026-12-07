@@ -525,12 +525,15 @@ have both in one expression: <code>$+$1</code> is the address plus 1.</p>
         ld hl,$-1       ; =&gt; 21 05 01
         ld hl,$ - 1     ; =&gt; 21 08 01
         ld hl,$+$1      ; =&gt; 21 0D 01</code></pre>
-<p>The digit has to be right after the <code>$</code>. This matters when the <code>$</code> is
-followed by an operator word that starts with a hex digit, such as <code>and</code>,
-since <code>$a</code> is read as a number. Put a space after the <code>$</code>:</p>
+<p>As in zmac, a <code>$</code> followed directly by letters, digits, or <code>_</code> is read as one
+word. It&#39;s a hex number if the rest is hex digits, and otherwise an error,
+since names can&#39;t contain a <code>$</code>. This matters when the <code>$</code> is followed by an
+operator word, such as <code>and</code> or <code>or</code>. Put a space after the <code>$</code>:</p>
 <pre><code>        org 1234h
         ld hl,$ and 0ffh        ; =&gt; 21 34 00
-        ld hl,$and 0ffh         ; =&gt; error</code></pre>
+        ld hl,$ or 1            ; =&gt; 21 37 12
+        ld hl,$and 0ffh         ; =&gt; error: &quot;$and&quot; isn't a hex number; for the address, put a space after the $
+        ld hl,$or 1             ; =&gt; error: &quot;$or&quot; isn't a hex number</code></pre>
 <p><code>__line__</code> is the number of the current line in its file, counting from 1, as
 editors do. In a macro&#39;s body, it&#39;s the line of the call. It works anywhere a
 value does:</p>
@@ -4868,10 +4871,11 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
         push                ; =&gt; error: missing operands for push
         ld a,(1             ; =&gt; error: missing close parenthesis
         ld a,&quot;abc&quot;          ; =&gt; error: invalid character constant</code></pre>
-<p><code>invalid number</code>, <code>found H at end of non-hex number: TEXT</code>, <code>invalid character &quot;C&quot;</code>, <code>string is missing end quote</code>
+<p><code>invalid number</code>, <code>found H at end of non-hex number: TEXT</code>, <code>&quot;$X&quot; isn&#39;t a hex number; for the address, put a space after the $</code>, <code>invalid character &quot;C&quot;</code>, <code>string is missing end quote</code>
 : Part of the line can&#39;t be read at all: a number with a prefix and no digits,
-  a suffix that doesn&#39;t match the digits (also <code>O</code>, <code>B</code>, and <code>D</code>), a character
-  that isn&#39;t part of the syntax, or a string with no closing quote. This
+  a suffix that doesn&#39;t match the digits (also <code>O</code>, <code>B</code>, and <code>D</code>), a <code>$</code> word
+  that isn&#39;t a hex number, a character that isn&#39;t part of the syntax, or a
+  string with no closing quote. This
   message replaces whatever the rest of the line would have reported. See
   <a href="#numbers">Numbers</a> and <a href="#characters-and-strings">Characters and strings</a>.</p>
 <pre><code>        ld a,18o            ; =&gt; error: found O at end of non-octal number: 18o
@@ -6158,8 +6162,8 @@ without an error:</p>
 <ul>
 <li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C and
 zmac, but unlike many other assemblers. See <a href="#operators">Operators</a>.</li>
-<li>A <code>$</code> followed by a hex digit is a number, so write <code>$ and</code>, not <code>$and</code>. See
-<a href="#special-symbols">Special symbols</a>.</li>
+<li>A <code>$</code> followed directly by a word is one word, as in zmac, so write <code>$ and</code>,
+not <code>$and</code>. See <a href="#special-symbols">Special symbols</a>.</li>
 <li>A trailing apostrophe on an identifier isn&#39;t ignored. See <a href="#alternate-registers">Alternate
 registers</a>.</li>
 </ul>

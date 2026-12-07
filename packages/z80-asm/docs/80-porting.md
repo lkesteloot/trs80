@@ -671,8 +671,8 @@ without an error:
 
 * The comparison operators bind tighter than `&`, `^`, and `|`, as in C and
   zmac, but unlike many other assemblers. See [Operators](#operators).
-* A `$` followed by a hex digit is a number, so write `$ and`, not `$and`. See
-  [Special symbols](#special-symbols).
+* A `$` followed directly by a word is one word, as in zmac, so write `$ and`,
+  not `$and`. See [Special symbols](#special-symbols).
 * A trailing apostrophe on an identifier isn't ignored. See [Alternate
   registers](#alternate-registers).
 

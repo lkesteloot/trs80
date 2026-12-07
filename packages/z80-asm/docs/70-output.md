@@ -300,10 +300,11 @@ expressions, directives, macros and conditionals, and files and scopes.
         ld a,"abc"          ; => error: invalid character constant
 ```
 
-`invalid number`, `found H at end of non-hex number: TEXT`, `invalid character "C"`, `string is missing end quote`
+`invalid number`, `found H at end of non-hex number: TEXT`, `"$X" isn't a hex number; for the address, put a space after the $`, `invalid character "C"`, `string is missing end quote`
 : Part of the line can't be read at all: a number with a prefix and no digits,
-  a suffix that doesn't match the digits (also `O`, `B`, and `D`), a character
-  that isn't part of the syntax, or a string with no closing quote. This
+  a suffix that doesn't match the digits (also `O`, `B`, and `D`), a `$` word
+  that isn't a hex number, a character that isn't part of the syntax, or a
+  string with no closing quote. This
   message replaces whatever the rest of the line would have reported. See
   [Numbers](#numbers) and [Characters and strings](#characters-and-strings).
 
