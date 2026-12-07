@@ -1647,8 +1647,9 @@ text, so <code>3-1</code> is what the next call sees as its argument, not <code>
     endif
     endm
     countdown 3         ; =&gt; 03 02 01 00</code></pre>
-<p>A macro that calls itself without a terminating condition never finishes. The
-assembler doesn&#39;t limit the depth, and it runs until it runs out of memory.</p>
+<p>A macro that calls itself without a terminating condition would never finish,
+so the assembler stops it with an error when calls nest more than 100 deep (see
+<a href="#macro-and-conditional-errors">Macro and conditional errors</a>).</p>
 <h4 id="parameters-and-tags">Parameters and tags</h4>
 <p>After the name, a macro can list parameters, separated by commas. In the body, a
 parameter name is replaced by the matching argument wherever it appears after a
@@ -6094,9 +6095,9 @@ registers</a>.</li>
 <ul>
 <li>An indented <code>#endinsert</code> is part of the text, so the insert doesn&#39;t end. Start
 it in the first column. See <a href="#inserting-text">Inserting text</a>.</li>
-<li>A macro named like an instruction replaces the instruction, and a macro that
-calls itself by that name doesn&#39;t stop: it runs until the assembler is out of
-memory, which in the IDE hangs the tab. Use a different name. See <a href="#defining-a-macro">Defining a
+<li>A macro named like an instruction replaces the instruction, so a macro that
+uses the instruction in its body calls itself instead, until the calls nest
+too deep and it&#39;s an error. Use a different name. See <a href="#defining-a-macro">Defining a
 macro</a>.</li>
 <li>Names of registers and flags can&#39;t be macro names or labels, so a one-letter
 macro named <code>a</code>, <code>b</code>, or <code>m</code> can&#39;t be called. See <a href="#reserved-names">Reserved

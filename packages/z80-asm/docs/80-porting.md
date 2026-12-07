@@ -682,9 +682,9 @@ without an error:
 
 * An indented `#endinsert` is part of the text, so the insert doesn't end. Start
   it in the first column. See [Inserting text](#inserting-text).
-* A macro named like an instruction replaces the instruction, and a macro that
-  calls itself by that name doesn't stop: it runs until the assembler is out of
-  memory, which in the IDE hangs the tab. Use a different name. See [Defining a
+* A macro named like an instruction replaces the instruction, so a macro that
+  uses the instruction in its body calls itself instead, until the calls nest
+  too deep and it's an error. Use a different name. See [Defining a
   macro](#defining-a-macro).
 * Names of registers and flags can't be macro names or labels, so a one-letter
   macro named `a`, `b`, or `m` can't be called. See [Reserved

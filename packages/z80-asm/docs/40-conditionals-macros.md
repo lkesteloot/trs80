@@ -376,8 +376,9 @@ text, so `3-1` is what the next call sees as its argument, not `2`:
     countdown 3         ; => 03 02 01 00
 ```
 
-A macro that calls itself without a terminating condition never finishes. The
-assembler doesn't limit the depth, and it runs until it runs out of memory.
+A macro that calls itself without a terminating condition would never finish,
+so the assembler stops it with an error when calls nest more than 100 deep (see
+[Macro and conditional errors](#macro-and-conditional-errors)).
 
 #### Parameters and tags
 
