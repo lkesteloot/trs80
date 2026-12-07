@@ -389,6 +389,10 @@ expressions, directives, macros and conditionals, and files and scopes.
 `division by zero`
 : The right side of `/`, `%`, or `mod` is 0. See [Division](#division).
 
+`shift count N is negative`
+: The right side of `<<`, `>>`, `shl`, or `shr` is below zero. See
+  [Arithmetic](#arithmetic).
+
 #### Directive errors
 
 `must have label for constant`

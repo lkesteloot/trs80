@@ -2610,6 +2610,29 @@ class LineParser {
     }
 
     /**
+     * Shifts a 32-bit signed value. JavaScript takes the count modulo 32, so a count of 32 or
+     * more is handled here: it shifts every bit out, leaving 0, or -1 for a negative value
+     * shifted right (the right shift copies the sign bit). A negative count is an error,
+     * reported only in later passes, since in the first a forward reference reads as 0.
+     *
+     * @param value the value to shift.
+     * @param count how many bits to shift it by.
+     * @param left whether to shift left (otherwise right).
+     */
+    private shift(value: number, count: number, left: boolean): number {
+        if (count < 0) {
+            if (this.pass.passNumber > 1 && this.assembledLine.error === undefined) {
+                this.assembledLine.error = "shift count " + count + " is negative";
+            }
+            return 0;
+        }
+        if (count >= 32) {
+            return left ? 0 : (value | 0) < 0 ? -1 : 0;
+        }
+        return left ? value << count : value >> count;
+    }
+
+    /**
      * Read a shift (<< and >>) expression.
      */
     private readShift(): number {
@@ -2620,9 +2643,9 @@ class LineParser {
             const subValue = this.readSum();
 
             if (op === "<<") {
-                value <<= subValue;
+                value = this.shift(value, subValue, true);
             } else if (op === ">>") {
-                value >>= subValue;
+                value = this.shift(value, subValue, false);
             } else {
                 value = subValue;
             }

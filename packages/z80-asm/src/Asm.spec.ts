@@ -1463,3 +1463,17 @@ describe("error directive", () => {
         expect(assembleOne("error Out of room").errors).to.deep.equal(["Out of room"]);
     });
 });
+
+describe("shifts", () => {
+    it("shift every bit out for a count of 32 or more", () => {
+        expect(assembleOne("dw 1<<32").bytes).to.deep.equal([0, 0]);
+        expect(assembleOne("dw 3 shl 100").bytes).to.deep.equal([0, 0]);
+        expect(assembleOne("db 255>>32").bytes).to.deep.equal([0]);
+        expect(assembleOne("db -1>>32").bytes).to.deep.equal([0xFF]);
+        expect(assembleOne("dw 1<<31>>31").bytes).to.deep.equal([0xFF, 0xFF]);
+    });
+    it("reject a negative count", () => {
+        expect(assembleOne("db 1<<-1").errors).to.deep.equal(["shift count -1 is negative"]);
+        expect(assembleOne("db 1>>-2").errors).to.deep.equal(["shift count -2 is negative"]);
+    });
+});

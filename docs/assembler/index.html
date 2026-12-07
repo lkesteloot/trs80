@@ -746,10 +746,12 @@ The right shift copies the sign bit:</p>
         db -1&gt;&gt;7                ; =&gt; FF
         dw 1&lt;&lt;15                ; =&gt; 00 80
         dw 1&lt;&lt;16                ; =&gt; error: 65536 doesn't fit in a word</code></pre>
-<p>Only the low bits of the shift count are used (the count is taken modulo 32),
-so shifting by 32 doesn&#39;t shift at all:</p>
-<pre><code>        dw 1&lt;&lt;32                ; =&gt; 01 00
-        dw 1&lt;&lt;33                ; =&gt; 02 00</code></pre>
+<p>A shift by 32 or more moves every bit out. A negative shift count is an
+error:</p>
+<pre><code>        dw 1&lt;&lt;32                ; =&gt; 00 00
+        dw 1&lt;&lt;33                ; =&gt; 00 00
+        db -1&gt;&gt;40               ; The sign bit is copied =&gt; FF
+        db 1&lt;&lt;-1                ; =&gt; error: shift count -1 is negative</code></pre>
 <p>The value of the whole expression has to fit where it&#39;s stored. A byte takes
 -128 to 255, and a word -32768 to 65535, so both a signed and an unsigned value
 work. A negative number is stored in two&#39;s complement. A value outside the range
@@ -4884,6 +4886,9 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 : An <code>org</code> address is negative or above 64K. See <a href="#org">ORG</a>.</p>
 <p><code>division by zero</code>
 : The right side of <code>/</code>, <code>%</code>, or <code>mod</code> is 0. See <a href="#division">Division</a>.</p>
+<p><code>shift count N is negative</code>
+: The right side of <code>&lt;&lt;</code>, <code>&gt;&gt;</code>, <code>shl</code>, or <code>shr</code> is below zero. See
+  <a href="#arithmetic">Arithmetic</a>.</p>
 <h4 id="directive-errors">Directive errors</h4>
 <p><code>must have label for constant</code>
 : <code>equ</code> needs a symbol to define, in the first column. See <a href="#equ">EQU</a>.</p>

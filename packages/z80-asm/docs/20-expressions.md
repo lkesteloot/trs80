@@ -487,12 +487,14 @@ The right shift copies the sign bit:
         dw 1<<16                ; => error: 65536 doesn't fit in a word
 ```
 
-Only the low bits of the shift count are used (the count is taken modulo 32),
-so shifting by 32 doesn't shift at all:
+A shift by 32 or more moves every bit out. A negative shift count is an
+error:
 
 ```asm
-        dw 1<<32                ; => 01 00
-        dw 1<<33                ; => 02 00
+        dw 1<<32                ; => 00 00
+        dw 1<<33                ; => 00 00
+        db -1>>40               ; The sign bit is copied => FF
+        db 1<<-1                ; => error: shift count -1 is negative
 ```
 
 The value of the whole expression has to fit where it's stored. A byte takes
