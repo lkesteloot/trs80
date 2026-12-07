@@ -158,19 +158,9 @@ a.b:    nop             ; => 00
 
 | zmac feature | What to do here |
 | --- | --- |
-| `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
 | A register alias, `name equ hl` | Not supported. Register names can't be used as symbols. See [Reserved names](#reserved-names). |
 | `*mod` (module names) | Not supported. |
 | `extern`, `ext`, `extrn`, `public`, `global`, `entry` (only meaningful for `.rel` output) | Not supported. Delete them. |
-
-```asm file=data.bin
-ABC
-```
-
-```asm
-        incbin "data.bin"       ; => error
-#insert "data.bin"              ; => 41 42 43
-```
 
 ```asm
 alias   equ hl          ; => error
@@ -188,9 +178,6 @@ alias   equ hl          ; => error
 | `aseg`, `cseg`, `dseg`, `common` | Not supported. Delete them. |
 | `ifdef`, `ifndef` | Not supported. Define the symbol to 0 or 1, and test it with `if` (an undefined symbol is an error, so you can't ask whether one is defined). |
 | `ifeq a,b`, and likewise `ifne`, `iflt`, and `ifgt` | Not supported. Write the comparison in an `if`, as in `if a == b`. |
-| `include "file"` (also `read`, `*include`, `*get`; the quotes are optional) | Change to `#include "file"`, with the quotes. In the IDE there are no other files to include. See [#INCLUDE](#hash-include) and [Paths](#paths). |
-| `import` (include once) | Not supported. |
-| `maclib` | Not supported. Use `#include`. |
 | `comment X` (ignore text up to the next X) | Not supported. Use `;` on each line, or a skipped `if 0` block. |
 | `assert expr` | Not supported. Use `if`, `error`, and `endif`. See [ERROR](#error). |
 | `sett`, `tstate`, `setocf` | Not supported. |
@@ -203,10 +190,6 @@ alias   equ hl          ; => error
 The `if` and `error` combination does the job of `assert`. It stops the
 assembly when the condition fails, and shows the message on the `error` line.
 
-```asm file=defs.asm
-five equ 5
-```
-
 ```asm
         phase 8000h     ; => error
         dephase         ; => error
@@ -217,8 +200,6 @@ five equ 5
         ifne 1,2        ; => error
         iflt 1,2        ; => error
         ifgt 2,1        ; => error
-        import "x"      ; => error
-        maclib x        ; => error
         comment !       ; => error
         assert 1        ; => error
         sett 0          ; => error
@@ -240,10 +221,6 @@ size    equ 300
         if size > 255
         error size does not fit in a byte       ; => error: size does not fit
         endif
-        include "defs.asm"      ; => error
-        read "defs.asm"         ; => error
-#include "defs.asm"
-        ld a,five               ; => 3E 05
 ```
 
 #### Cycle counting, macros, and expressions
@@ -293,8 +270,6 @@ and `#code` works like `org`.
 | `#data`, `#end`, `#test` | Not supported. |
 | `#if`, `#elif`, `#else`, `#endif` | Change to `if`, `else`, and `endif`. There is no `elif`: nest an `if` inside the `else`. |
 | `#define`, `#assert`, `#charset`, `#compress`, `#cpath`, `#cflags` | Not supported. |
-| `include "file"` and `*include "file"` (without the `#`) | Change to `#include "file"`. |
-| `incbin "file"` | Change to `#insert "file"`. |
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
 | `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | Assembles differently: zasm writes zeros (FFh for `#target rom`). Here no bytes are written, and the addresses are skipped, as in zmac. Add the fill value, as in `ds n,0`. See [DEFS](#defs). |
 | A macro parameter used without a tag | Change: here each use of a parameter needs a tag. See [Parameters and tags](#parameters-and-tags). |
@@ -347,7 +322,6 @@ contiguous.
         endif
         .local          ; => error
         .endlocal       ; => error
-        *include "defs.asm"     ; => error
         .rept 2         ; => error
         dup 2           ; => error
         edup            ; => error
@@ -489,9 +463,7 @@ and [Numbers](#numbers).
 
 The IDE assembles the program in its editor, and has no other files. A ported
 project that is made of several files has to be joined into one source, or
-assembled with `trs80-tool`. Include files from another assembler may also use
-`include` without the `#`, or `maclib`, `read`, or `import`, none of which are
-accepted here. See [Paths](#paths).
+assembled with `trs80-tool`. See [Paths](#paths).
 
 #### Comparing the bytes
 

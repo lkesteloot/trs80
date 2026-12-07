@@ -1,5 +1,5 @@
 import {assertNever, hi, KnownLabel, lo, toHexWord} from "z80-base";
-import {basename, dirname, parse, resolve} from "./path.js";
+import {basename, dirname, normalize, parse, resolve} from "./path.js";
 import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
 import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES, reservedNameKind} from "./AsmTokenizer.js";
@@ -84,12 +84,25 @@ const PSEUDO_ENDIF = new Set(["endif", "endc"]);
 // End file instruction. Followed by optional entry address or label.
 const PSEUDO_END = new Set(["end"]);
 
+// Include another source file, without the "#". "*include" and "*get" are only recognized in the
+// first column (MRAS spellings), and "maclib" adds ".lib" to the name (from Digital Research's MAC).
+const PSEUDO_INCLUDE = new Set(["include", "read", "*include", "*get", "maclib"]);
+
+// The ones in PSEUDO_INCLUDE that append ".lib" to the filename.
+const PSEUDO_MACLIB = new Set(["maclib"]);
+
+// Include another source file, unless it's already been brought in.
+const PSEUDO_IMPORT = new Set(["import"]);
+
+// Insert a binary file, like "#insert" with a filename.
+const PSEUDO_INCBIN = new Set(["incbin"]);
+
 // Every directive spelled as a word, to catch one in the first column, where it would be a label,
 // and as a macro name.
 const PSEUDO_WORDS = new Set([
     PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_DEF_THREES, PSEUDO_EQU,
     PSEUDO_MINMAX, PSEUDO_PFIX, PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
-    PSEUDO_ENDIF, PSEUDO_END,
+    PSEUDO_ENDIF, PSEUDO_END, PSEUDO_INCLUDE, PSEUDO_IMPORT, PSEUDO_INCBIN,
 ].flatMap((set) => [...set]).filter((word) => word !== "="));
 
 /**
@@ -249,8 +262,12 @@ export function getAsmDirectiveDocs(): AsmDirectiveDoc[] {
             description: "Start a new code segment.",
         },
         {
-            directives: new Set(["#include"]),
+            directives: new Set(["#include", ...PSEUDO_INCLUDE]),
             description: "Include an assembly file or library directory.",
+        },
+        {
+            directives: PSEUDO_IMPORT,
+            description: "Include an assembly file unless it was already brought in.",
         },
         {
             directives: new Set(["#local"]),
@@ -261,7 +278,7 @@ export function getAsmDirectiveDocs(): AsmDirectiveDoc[] {
             description: "End a local scope.",
         },
         {
-            directives: new Set(["#insert"]),
+            directives: new Set(["#insert", ...PSEUDO_INCBIN]),
             description: "Insert a binary file.",
         },
     ];
@@ -894,6 +911,10 @@ export class Asm {
     public macros = new Map<string,Macro>();
     // Entry point into program.
     public entryPoint: number | undefined = undefined;
+    // The normalized pathnames of the source files brought in so far, by any spelling of include,
+    // so that "import" can skip one. Only filled in during the first pass, which is the only one
+    // that includes files.
+    public readonly broughtInFiles = new Set<string>();
     // All symbols, sorted by value.
     public readonly symbols: SymbolInfo[] = [];
 
@@ -956,6 +977,10 @@ export class Asm {
 
         // This array will grow as we include files and expand macros.
         this.assembledLines = sourceFile.assembledLines.slice();
+
+        // The top file counts as brought in, so that "import" of it does nothing.
+        this.broughtInFiles.clear();
+        this.broughtInFiles.add(normalize(pathname));
 
         // FIRST PASS. Expand include files and macros, assemble instructions so that each
         // label knows where it'll be. Symbols that aren't defined yet read as 0.
@@ -1465,6 +1490,25 @@ class LineParser {
             return;
         }
 
+        // Look for "*include" and "*get" in the first column. Anything else starting with "*" is
+        // left for the label and mnemonic code to reject.
+        const firstToken = this.tokenizer.tokens[0];
+        const secondToken = this.tokenizer.tokens[1];
+        const isMrasInclude = firstToken !== undefined && secondToken !== undefined &&
+            firstToken.text === "*" && firstToken.begin === 0 && firstToken.error === undefined &&
+            secondToken.tag === "identifier" && secondToken.begin === 1 &&
+            PSEUDO_INCLUDE.has("*" + secondToken.text.toLowerCase());
+        if (isMrasInclude) {
+            if (enabledLine) {
+                this.tokenizer.tokenIndex = 2;
+                this.parseFileWord("include");
+                this.ensureEndOfLine();
+            } else {
+                this.tokenizer.skipToEndOfLine();
+            }
+            return;
+        }
+
         // Look for label in the first column.
         let label: string | undefined;
         let originalSpelling: string | undefined;
@@ -1831,6 +1875,8 @@ class LineParser {
             } else if (PSEUDO_ENDM.has(mnemonic)) {
                 this.assembledLine.error = "endm outside of macro definition";
                 return;
+            } else if (PSEUDO_INCLUDE.has(mnemonic) || PSEUDO_IMPORT.has(mnemonic) || PSEUDO_INCBIN.has(mnemonic)) {
+                this.parseFileWord(mnemonic);
             } else if (PSEUDO_END.has(mnemonic)) {
                 // End of source file. See if there's an optional entry address or label.
                 if (!this.tokenizer.isEndOfLine()) {
@@ -2237,6 +2283,113 @@ class LineParser {
         }
     }
 
+    /**
+     * Read the filename of an include or insert, in quotes or bare. Bare text isn't tokens, so
+     * the line's token errors are ignored when it's used.
+     *
+     * @return the filename as written, or undefined if there's none (with no error set unless the
+     * string was malformed).
+     */
+    private readFilename(): string | undefined {
+        const result = this.tokenizer.readFilename();
+        if (result === undefined) {
+            return undefined;
+        }
+        if (!result.quoted) {
+            this.readRawText = true;
+        }
+        return result.filename;
+    }
+
+    /**
+     * Handle a directive that takes a filename: "include", "read", "maclib", "import", and
+     * "incbin" (as words or after a "#"), and "insert" with a filename.
+     *
+     * @param word the directive, in lower case and without any "#", dot, or "*".
+     */
+    private parseFileWord(word: string): void {
+        const filename = this.readFilename();
+        if (filename === undefined) {
+            if (this.assembledLine.error === undefined) {
+                this.assembledLine.error = PSEUDO_INCBIN.has(word) || word === "insert"
+                    ? "must specify pathname of file to insert"
+                    : "missing included filename";
+            }
+        } else if (PSEUDO_INCBIN.has(word) || word === "insert") {
+            this.insertBinaryFile(filename);
+        } else if (PSEUDO_IMPORT.has(word)) {
+            this.importFile(filename);
+        } else if (PSEUDO_MACLIB.has(word)) {
+            this.includeFile(filename + ".lib");
+        } else {
+            this.includeFile(filename);
+        }
+    }
+
+    /**
+     * Includes a source file, in the first pass: its lines are inserted after this line. Errors if
+     * the file includes itself, nests too deep, or can't be read.
+     *
+     * @param filename the filename as written, relative to the directory of this line's file.
+     */
+    private includeFile(filename: string): void {
+        if (this.pass.passNumber !== 1) {
+            return;
+        }
+        const fileInfo = this.assembledLine.fileInfo;
+        const includePathname = resolve(dirname(fileInfo.pathname), filename);
+        if (fileInfo.isWithin(includePathname)) {
+            this.assembledLine.error = includePathname + " includes itself";
+        } else if (fileInfo.depth >= MAX_INCLUDE_DEPTH) {
+            this.assembledLine.error = "includes nested more than " + MAX_INCLUDE_DEPTH + " deep";
+        } else {
+            const sourceFile = this.pass.asm.loadSourceFile(includePathname, this.assembledLine);
+            if (sourceFile === undefined) {
+                this.assembledLine.error = "cannot read file " + includePathname;
+            } else {
+                this.pass.asm.broughtInFiles.add(normalize(includePathname));
+                // Insert the included lines right in our listing.
+                this.pass.insertLines(sourceFile.assembledLines);
+            }
+        }
+    }
+
+    /**
+     * Includes a source file like includeFile(), unless it has already been brought in by any
+     * include, in which case it does nothing. Files are compared by their resolved paths.
+     *
+     * @param filename the filename as written, relative to the directory of this line's file.
+     */
+    private importFile(filename: string): void {
+        if (this.pass.passNumber !== 1) {
+            return;
+        }
+        const pathname = resolve(dirname(this.assembledLine.fileInfo.pathname), filename);
+        const alreadyBroughtIn = this.pass.asm.broughtInFiles.has(normalize(pathname));
+        if (!alreadyBroughtIn) {
+            this.includeFile(filename);
+        }
+    }
+
+    /**
+     * Adds the bytes of a binary file to this line.
+     *
+     * @param pathname the file, relative to the directory of this line's file.
+     */
+    private insertBinaryFile(pathname: string): void {
+        // Pathname is relative to including file.
+        const resolvedPathname = resolve(dirname(this.assembledLine.fileInfo.pathname), pathname);
+
+        // Load the file.
+        const binary = this.pass.asm.fileSystem.readBinaryFile(resolvedPathname);
+        if (binary === undefined) {
+            this.assembledLine.error = "file \"" + resolvedPathname + "\" not found";
+            return;
+        }
+
+        this.assembledLine.binary.push(...binary);
+    }
+
     private parseDirective(): void {
         const directive = this.tokenizer.readIdentifier(true)?.name;
         if (directive === undefined || directive === "") {
@@ -2283,6 +2436,7 @@ class LineParser {
                 break;
 
             case "include": {
+                const filenameIndex = this.tokenizer.tokenIndex;
                 const token = this.tokenizer.readIdentifier(false)?.name;
                 if (token === "library") {
                     const dir = this.readString();
@@ -2291,29 +2445,16 @@ class LineParser {
                     } else if (this.pass.passNumber === 1) {
                         this.includeLibrary(dir);
                     }
-                } else if (token !== undefined) {
-                    this.assembledLine.error = "unknown identifier " + token;
                 } else {
-                    // Try to parse it as a string.
-                    const filename = this.readString();
+                    // Not "library", so it's a filename, which may be bare text.
+                    this.tokenizer.tokenIndex = filenameIndex;
+                    const filename = this.readFilename();
                     if (filename === undefined) {
-                        this.assembledLine.error = "missing included filename";
-                    } else if (this.pass.passNumber === 1) {
-                        const fileInfo = this.assembledLine.fileInfo;
-                        const includePathname = resolve(dirname(fileInfo.pathname), filename);
-                        if (fileInfo.isWithin(includePathname)) {
-                            this.assembledLine.error = includePathname + " includes itself";
-                        } else if (fileInfo.depth >= MAX_INCLUDE_DEPTH) {
-                            this.assembledLine.error = "includes nested more than " + MAX_INCLUDE_DEPTH + " deep";
-                        } else {
-                            const sourceFile = this.pass.asm.loadSourceFile(includePathname, this.assembledLine);
-                            if (sourceFile === undefined) {
-                                this.assembledLine.error = "cannot read file " + includePathname;
-                            } else {
-                                // Insert the included lines right in our listing.
-                                this.pass.insertLines(sourceFile.assembledLines);
-                            }
+                        if (this.assembledLine.error === undefined) {
+                            this.assembledLine.error = "missing included filename";
                         }
+                    } else {
+                        this.includeFile(filename);
                     }
                 }
                 break;
@@ -2363,26 +2504,7 @@ class LineParser {
                     break;
                 }
 
-                // Must specify pathname as string.
-                const pathname = this.readString();
-                if (pathname === undefined) {
-                    if (this.assembledLine.error === undefined) {
-                        this.assembledLine.error = "must specify pathname of file to insert";
-                    }
-                    return;
-                }
-
-                // Pathname is relative to including file.
-                const resolvedPathname = resolve(dirname(this.assembledLine.fileInfo.pathname), pathname);
-
-                // Load the file.
-                const binary = this.pass.asm.fileSystem.readBinaryFile(resolvedPathname);
-                if (binary === undefined) {
-                    this.assembledLine.error = "file \"" + resolvedPathname + "\" not found";
-                    return;
-                }
-
-                this.assembledLine.binary.push(...binary);
+                this.parseFileWord("insert");
                 break;
             }
 

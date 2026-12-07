@@ -926,14 +926,33 @@ supported.
 
 ```asm-untested
 #include "filename"
+#include filename
+include "filename"
+read "filename"
+*include filename
+*get filename
+maclib name
 #include library "directory"
 ```
 
 Assembles the lines of another file at this point, as if they were pasted
-here. The `library` form includes the files of a directory that define symbols
+here. The quotes are optional. `include`, `read`, `*include`, and `*get` (the last
+two only in the first column) are other spellings, and `maclib name` includes
+`name.lib`. The `library` form includes the files of a directory that define symbols
 the program has used but hasn't defined. The path is relative to the file that
-has the `#include`. See [Including files](#including-files) for libraries and
+has the directive. See [Including files](#including-files) for libraries and
 nesting, and [Paths](#paths).
+
+### IMPORT
+
+```asm-untested
+import "filename"
+import filename
+```
+
+Like `#include`, but does nothing if the file has already been brought in, by any
+kind of include (or if it's the file being assembled). See
+[Including a file once](#including-a-file-once).
 
 ### #LOCAL
 
@@ -956,12 +975,15 @@ Ends the innermost `#local` scope. See [Local scopes](#local-scopes).
 
 ```asm-untested
 #insert "filename"
+#insert filename
+incbin "filename"
 #insert
 text lines
 #endinsert
 ```
 
-Puts the bytes of a file directly into the output, without assembling them. With
+Puts the bytes of a file directly into the output, without assembling them. The
+quotes are optional, and `incbin` is another spelling. With
 no filename, the lines up to `#endinsert` are inserted as text instead. See
 [Inserting binary files](#inserting-binary-files).
 

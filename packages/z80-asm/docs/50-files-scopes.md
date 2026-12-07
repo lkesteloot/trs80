@@ -27,7 +27,7 @@ five equ 5
 ### Including files
 
 `#include "filename"` assembles the lines of another file at that point, as if
-you had pasted them there. See [#INCLUDE](#hash-include) for the short form.
+you had pasted them there. See [#INCLUDE](#hash-include) for the other spellings.
 
 The included file defines symbols like any other lines do, so the usual use is
 for constants and routines that several programs share:
@@ -65,14 +65,37 @@ When files are nested, every `#include` that the error came through shows it,
 with the name of the file that has the error. An error in a library file shows
 on the `#include library` line in the same way.
 
-The filename must be in quotes, and the file must exist. Anything after the
-filename is an error, but the file is included anyway:
+The file must exist. Anything after the filename is an error, but the file is
+included anyway:
 
 ```asm
 #include "missing.asm"      ; => error: cannot read file ./missing.asm
-#include nothing           ; => error: unknown identifier nothing
+#include nothing           ; => error: cannot read file ./nothing
 #include                    ; => error: missing included filename
 #include "defs.asm" junk    ; => error: syntax error
+```
+
+The filename can be in quotes or not. Without quotes it runs to the next space,
+tab, or comma, and it can have any characters, so `../lib/defs.asm` works. A `;`
+in it is part of the name, so put a space before a comment.
+
+```asm
+#include defs.asm
+    ld a,five           ; => 3E 05
+```
+
+Other assemblers' spellings work too, with or without quotes and without the `#`.
+`include` and `read` are the same as `#include`. `*include` and `*get` are too, but only
+in the first column (so `*include defs.asm` includes a file, and `* defs.asm` is
+still an error). `maclib name` includes `name.lib`, adding the `.lib` itself. A label
+on the line is defined at the current address, as on any other line, and the
+directive does nothing in a section skipped by `if`.
+
+```asm
+here:   include "defs.asm"
+    read defs.asm
+*get defs.asm
+    ld hl,here          ; => 21 00 00
 ```
 
 An included file can include other files. The path in an `#include` is relative
@@ -103,6 +126,38 @@ never end. Includes can nest at most 64 deep.
 ```asm
 #include "example.asm"  ; => error: ./example.asm includes itself
 ```
+
+#### Including a file once
+
+`import "filename"` is like `#include`, except that it does nothing when the file
+has already been brought in. That makes it safe for a file that every module needs,
+no matter how many of them ask for it:
+
+```asm
+    import "twice.asm"
+    import "twice.asm"
+    import twice.asm
+    jp after            ; => C3 05 00
+after:
+```
+
+The `twice.asm` file has two `nop` instructions, and they're assembled only once,
+so `after` is at 3 + 2 = 5. The second and third `import` lines do nothing, and aren't errors.
+
+A file counts as brought in when anything has included it, with any spelling of
+`include`, with `import`, or through `#include library`. The file that you're
+assembling counts too, so importing it does nothing (instead of the error that
+including it gives). Files are compared by their full paths, so two names for one
+file, such as `inc/../defs.asm` and `defs.asm`, are the same file:
+
+```asm
+#include "defs.asm"
+    import "inc/../defs.asm"
+    ld a,five           ; => 3E 05
+```
+
+Only `import` checks. An `include` or `#include` of a file that has already been
+imported includes it again.
 
 #### Libraries
 
@@ -294,7 +349,8 @@ Here `jp` is 3 bytes, `inc/uses_deep.asm` has a `call` (3 bytes), and `deep` is 
 
 `#insert "filename"` puts the bytes of a file into the output at that point,
 without assembling them. The path is relative to the file that has the
-directive, as for `#include`. See [#INSERT](#hash-insert).
+directive, as for `#include`. See [#INSERT](#hash-insert). `incbin "filename"` is the
+same, and either spelling can leave out the quotes.
 
 ```asm file=data.bin
 ABC
@@ -318,6 +374,8 @@ A file that can't be read is an error, and so is a filename with a missing end
 quote:
 
 ```asm
+        incbin data.bin         ; => 41 42 43
+        incbin "data.bin"       ; => 41 42 43
 #insert "missing.bin"   ; => error: not found
 #insert "data.bin       ; => error: string is missing end quote
 ```
@@ -524,8 +582,8 @@ which is reported on the `#local` line:
 
 ### Paths
 
-Every path in `#include` and `#insert`, and the directory in
-`#include library`, is relative to the directory of the file that has the
+Every path in `#include` and `#insert` (and their other spellings, such as `include`,
+`import`, and `incbin`), and the directory in `#include library`, is relative to the directory of the file that has the
 directive. It isn't relative to the main file or to the directory where the
 assembler was run, so a file can include its neighbors by name, wherever it's
 included from.
@@ -534,7 +592,8 @@ The assembler works out the full name by putting the directive's path after the
 directory of the current file, with `/` as the separator. A path that starts with
 `/` is used as is, and starts over. The assembler doesn't simplify `..` or `.`; it passes
 the result to the host's file system. That means the host decides what a
-path like `../common/defs.asm` or an absolute path means.
+path like `../common/defs.asm` or an absolute path means. (`import` does simplify them,
+but only to decide whether two paths name the same file.)
 
 Here's how the two programs that use this assembler provide the files:
 

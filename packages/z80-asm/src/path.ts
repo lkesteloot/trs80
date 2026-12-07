@@ -55,6 +55,30 @@ export function resolve(...paths: string[]): string {
     return resolvedPath;
 }
 
+/**
+ * Simplify a path, so that two spellings of the same file compare equal: drops "." components,
+ * and resolves ".." against the component before it. A ".." that has nothing to go up to is kept
+ * in a relative path and dropped in an absolute one.
+ */
+export function normalize(path: string): string {
+    const isAbsolute = path.startsWith("/");
+    const parts: string[] = [];
+    for (const part of path.split("/")) {
+        if (part === "" || part === ".") {
+            // Skip it.
+        } else if (part === "..") {
+            if (parts.length > 0 && parts[parts.length - 1] !== "..") {
+                parts.pop();
+            } else if (!isAbsolute) {
+                parts.push(part);
+            }
+        } else {
+            parts.push(part);
+        }
+    }
+    return (isAbsolute ? "/" : "") + parts.join("/");
+}
+
 // Replace the Node "path.basename()" function, without the suffix parameter.
 export function basename(path: string): string {
     // Skip trailing slashes.

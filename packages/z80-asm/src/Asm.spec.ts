@@ -5,6 +5,7 @@ import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {mnemonicMap, opcodeVariantToString } from "z80-inst";
 import {Disasm} from "z80-disasm";
 import {hi, lo} from "z80-base";
+import {normalize} from "./path.js";
 
 // Test tokenizer.
 describe("tokenizer", () => {
@@ -845,6 +846,255 @@ describe("include", () => {
             ["main.asm", ["#include \"sub/../main.asm\""]],
         ]));
         expect(errors).to.deep.equal(["includes nested more than 64 deep"]);
+    });
+});
+
+/**
+ * Assemble main.asm from the given text and binary files, which are keyed by simplified path
+ * ("sub/x.asm"), and return the bytes and the errors of every line, in listing order.
+ */
+function assembleFiles(files: Record<string, string[]>, binaries: Record<string, number[]> = {}):
+    {bytes: number[], errors: string[]} {
+
+    const asm = new Asm({
+        readBinaryFile(pathname: string): Uint8Array | undefined {
+            const bytes = binaries[normalize(pathname)];
+            return bytes === undefined ? undefined : new Uint8Array(bytes);
+        }, readDirectory(pathname: string): string[] | undefined {
+            return undefined;
+        }, readTextFile(pathname: string): string[] | undefined {
+            return files[normalize(pathname)];
+        }
+    });
+    asm.assembleFile("main.asm");
+    return {
+        bytes: asm.assembledLines.flatMap(line => line.binary),
+        errors: asm.assembledLines.flatMap(line => line.error === undefined ? [] : [line.error]),
+    };
+}
+
+describe("include spellings", () => {
+    // Every spelling that includes "sub/lib.asm", written two ways.
+    const spellings = [
+        "#include", "include", "read", "import", ".include", "INCLUDE", "*include", "*get",
+    ];
+    for (const spelling of spellings) {
+        const isFirstColumn = spelling.startsWith("*");
+        const indent = isFirstColumn ? "" : "    ";
+        for (const quote of ["\"", ""]) {
+            it(spelling + " with " + (quote === "" ? "no quotes" : "quotes"), () => {
+                const {bytes, errors} = assembleFiles({
+                    "main.asm": [indent + spelling + " " + quote + "sub/lib.asm" + quote + " ; comment", "    db 2"],
+                    "sub/lib.asm": ["    db 1"],
+                });
+                expect(errors).to.deep.equal([]);
+                expect(bytes).to.deep.equal([1, 2]);
+            });
+        }
+    }
+    it("unquoted path with ..", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    include ../lib/defs.asm"],
+            "../lib/defs.asm": ["    db 7"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([7]);
+    });
+    it("unquoted name ends at a comma, which is junk", () => {
+        const {errors} = assembleFiles({
+            "main.asm": ["    include x.asm,y"],
+            "x.asm": ["    db 1"],
+        });
+        expect(errors.length).to.equal(1);
+        expect(errors[0]).to.contain("syntax error");
+    });
+    it("missing filename", () => {
+        expect(assembleFiles({"main.asm": ["    include"]}).errors).to.deep.equal(["missing included filename"]);
+        expect(assembleFiles({"main.asm": ["    include ; none"]}).errors)
+            .to.deep.equal(["missing included filename"]);
+        expect(assembleFiles({"main.asm": ["*include"]}).errors).to.deep.equal(["missing included filename"]);
+    });
+    it("unreadable file", () => {
+        expect(assembleFiles({"main.asm": ["    include nope.asm"]}).errors)
+            .to.deep.equal(["cannot read file ./nope.asm"]);
+    });
+    it("unquoted #include of a name that looks like a keyword", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["#include library.asm"],
+            "library.asm": ["    db 1"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1]);
+    });
+    it("include of itself", () => {
+        expect(assembleFiles({"main.asm": ["    include main.asm"]}).errors)
+            .to.deep.equal(["./main.asm includes itself"]);
+    });
+    it("*include and *get only in the first column", () => {
+        const files = {"main.asm": ["    *include x.asm", "    *get x.asm"], "x.asm": ["    db 1"]};
+        expect(assembleFiles(files).errors.length).to.equal(2);
+    });
+    it("a comment starting with * is still an error", () => {
+        expect(assembleFiles({"main.asm": ["* includes stuff"]}).errors.length).to.equal(1);
+        expect(assembleFiles({"main.asm": ["*included x.asm"]}).errors.length).to.equal(1);
+    });
+    it("maclib adds .lib", () => {
+        const files = {"main.asm": ["    maclib sub/util"], "sub/util.lib": ["    db 9"], "sub/util": ["    db 8"]};
+        const {bytes, errors} = assembleFiles(files);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([9]);
+    });
+    it("label on an include line", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    nop", "here: include x.asm", "    dw here"],
+            "x.asm": ["    db 1"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0, 1, 1, 0]);
+    });
+    it("include in a false if does nothing", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": [
+                "    if 0",
+                "    include nope.asm",
+                "    read nope.asm",
+                "    import nope.asm",
+                "    maclib nope",
+                "    incbin nope.bin",
+                "*include nope.asm",
+                "*get nope.asm",
+                "lbl: include nope.asm",
+                "    else",
+                "    db 5",
+                "    endif",
+            ],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([5]);
+    });
+    it("include in a true if", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    if 1", "    include x.asm", "    endif"],
+            "x.asm": ["    db 4"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([4]);
+    });
+});
+
+describe("import", () => {
+    it("skips a file already included", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["#include \"x.asm\"", "    import x.asm", "    db 2"],
+            "x.asm": ["    db 1"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+    it("skips a file already imported", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    import \"x.asm\"", "    import x.asm", "    db 2"],
+            "x.asm": ["    db 1"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+    it("skips a file already brought in by any spelling", () => {
+        for (const first of ["include x.asm", "read x.asm", "*include x.asm", "*get x.asm", "maclib x"]) {
+            const {bytes, errors} = assembleFiles({
+                "main.asm": [first.startsWith("*") ? first : "    " + first,
+                    first === "maclib x" ? "    import x.lib" : "    import x.asm", "    db 2"],
+                "x.asm": ["    db 1"],
+                "x.lib": ["    db 1"],
+            });
+            expect(errors).to.deep.equal([]);
+            expect(bytes).to.deep.equal([1, 2]);
+        }
+    });
+    it("skips a file reached by a different relative path", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    include sub/x.asm", "    import other/../sub/./x.asm", "    import sub/y.asm"],
+            "sub/x.asm": ["    db 1", "    import ../sub/y.asm"],
+            "sub/y.asm": ["    db 2"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+    it("skips a file imported from another directory", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    import sub/a.asm", "    import sub/b.asm"],
+            "sub/a.asm": ["    db 1", "    import common.asm"],
+            "sub/b.asm": ["    db 2", "    import common.asm", "    import ../sub/common.asm"],
+            "sub/common.asm": ["    db 3"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 3, 2]);
+    });
+    it("skips the main file", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    db 1", "    import main.asm", "    import ./main.asm"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1]);
+    });
+    it("is followed by include, which includes again", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    import x.asm", "    include x.asm", "    #include x.asm", "    import x.asm"],
+            "x.asm": ["    db 1"],
+        });
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 1, 1]);
+    });
+    it("skips a file brought in by include library", () => {
+        const asm = new Asm({
+            readBinaryFile: () => undefined,
+            readDirectory: (pathname) => pathname === "./lib" ? ["util.asm"] : undefined,
+            readTextFile: (pathname) => ({
+                "main.asm": ["    call util", "    import lib/util.asm", "#include library \"lib\""],
+                "lib/util.asm": ["util: ret"],
+            } as Record<string, string[]>)[normalize(pathname)],
+        });
+        asm.assembleFile("main.asm");
+        // The import comes before the library include, so the file is imported first, and then the
+        // library sees that it defines util already.
+        const errors = asm.assembledLines.flatMap(line => line.error === undefined ? [] : [line.error]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([0xCD, 0x03, 0x00, 0xC9]);
+    });
+    it("is not run twice by later passes", () => {
+        // Later passes don't include; the second pass must not report the repeat as an error.
+        const {errors} = assembleFiles({
+            "main.asm": ["    import x.asm", "    import x.asm", "    jp later", "later:"],
+            "x.asm": ["    db 1"],
+        });
+        expect(errors).to.deep.equal([]);
+    });
+});
+
+describe("incbin", () => {
+    for (const spelling of ["incbin", "#insert", ".incbin", "INCBIN"]) {
+        for (const quote of ["\"", ""]) {
+            it(spelling + " with " + (quote === "" ? "no quotes" : "quotes"), () => {
+                const {bytes, errors} = assembleFiles({
+                    "main.asm": ["    " + spelling + " " + quote + "sub/data.bin" + quote, "    db 9"],
+                }, {"sub/data.bin": [1, 2, 3]});
+                expect(errors).to.deep.equal([]);
+                expect(bytes).to.deep.equal([1, 2, 3, 9]);
+            });
+        }
+    }
+    it("missing file and missing name", () => {
+        expect(assembleFiles({"main.asm": ["    incbin nope.bin"]}).errors)
+            .to.deep.equal(["file \"./nope.bin\" not found"]);
+        expect(assembleFiles({"main.asm": ["    incbin"]}).errors)
+            .to.deep.equal(["must specify pathname of file to insert"]);
+    });
+    it("label on an incbin line", () => {
+        const {bytes, errors} = assembleFiles({
+            "main.asm": ["    nop", "data: incbin d.bin", "    dw data"],
+        }, {"d.bin": [5, 6]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0, 5, 6, 1, 0]);
     });
 });
 

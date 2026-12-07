@@ -671,6 +671,42 @@ export class AsmTokenizer {
     }
 
     /**
+     * Reads a filename, which is either a string like "abc.asm" or, as in zmac, bare text like
+     * abc.asm that runs to the next whitespace or comma. The bare text isn't tokenized, so it can
+     * hold any characters, such as "../lib/defs.asm". Returns undefined if there's no filename,
+     * which includes a string that's malformed (whose error the line reports).
+     *
+     * @return the filename, and whether it was in quotes. The tokenizer is left after it.
+     */
+    public readFilename(): { filename: string, quoted: boolean } | undefined {
+        const token = this.getCurrentToken();
+        if (token === undefined || token.tag === "comment") {
+            return undefined;
+        }
+        if (token.tag === "string") {
+            if (token.error !== undefined) {
+                return undefined;
+            }
+            this.tokenIndex += 1;
+            return { filename: token.value, quoted: true };
+        }
+
+        let end = token.begin;
+        while (end < this.line.length && !isWhitespace(this.line[end]) && this.line[end] !== ",") {
+            end += 1;
+        }
+        if (end === token.begin) {
+            // A comma, say.
+            return undefined;
+        }
+        // Skip every token that the filename covers.
+        while (this.tokenIndex < this.tokens.length && this.tokens[this.tokenIndex].begin < end) {
+            this.tokenIndex += 1;
+        }
+        return { filename: this.line.substring(token.begin, end), quoted: false };
+    }
+
+    /**
      * Reads a character constant, like 'A' or "A", and returns its unicode value, in this
      * case 65. A two-character constant is a 16-bit value with the first character in
      * the low byte, as in zmac, so 'AB' is 4241h and is stored as "AB". Returns undefined

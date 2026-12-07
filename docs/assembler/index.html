@@ -79,6 +79,7 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#hash-target">#TARGET</a></li>
 <li><a href="#hash-code">#CODE</a></li>
 <li><a href="#hash-include">#INCLUDE</a></li>
+<li><a href="#import">IMPORT</a></li>
 <li><a href="#hash-local">#LOCAL</a></li>
 <li><a href="#hash-endlocal">#ENDLOCAL</a></li>
 <li><a href="#hash-insert">#INSERT</a></li>
@@ -928,10 +929,11 @@ with the forms it accepts.</p>
 <tr><td><a href="#end"><code>end</code></a></td><td>End of file, optionally followed by entry address or label.</td></tr>
 <tr><td><a href="#hash-target"><code>#target</code></a></td><td>Specify whether targeting bin or rom.</td></tr>
 <tr><td><a href="#hash-code"><code>#code</code></a></td><td>Start a new code segment.</td></tr>
-<tr><td><a href="#hash-include"><code>#include</code></a></td><td>Include an assembly file or library directory.</td></tr>
+<tr><td><a href="#hash-include"><code>#include</code> <code>*get</code> <code>*include</code> <code>include</code> <code>maclib</code> <code>read</code></a></td><td>Include an assembly file or library directory.</td></tr>
+<tr><td><a href="#import"><code>import</code></a></td><td>Include an assembly file unless it was already brought in.</td></tr>
 <tr><td><a href="#hash-local"><code>#local</code></a></td><td>Start a local scope.</td></tr>
 <tr><td><a href="#hash-endlocal"><code>#endlocal</code></a></td><td>End a local scope.</td></tr>
-<tr><td><a href="#hash-insert"><code>#insert</code></a></td><td>Insert a binary file.</td></tr>
+<tr><td><a href="#hash-insert"><code>#insert</code> <code>incbin</code></a></td><td>Insert a binary file.</td></tr>
 </tbody>
 </table>
 <p>A directive is a pseudo-instruction: it tells the assembler what to do rather
@@ -1515,12 +1517,26 @@ supported.</p>
 <pre><code>    #data DATA,0,10     ; =&gt; error: unknown directive #data</code></pre>
 <h3 id="hash-include">#INCLUDE</h3>
 <pre><code>#include &quot;filename&quot;
+#include filename
+include &quot;filename&quot;
+read &quot;filename&quot;
+*include filename
+*get filename
+maclib name
 #include library &quot;directory&quot;</code></pre>
 <p>Assembles the lines of another file at this point, as if they were pasted
-here. The <code>library</code> form includes the files of a directory that define symbols
+here. The quotes are optional. <code>include</code>, <code>read</code>, <code>*include</code>, and <code>*get</code> (the last
+two only in the first column) are other spellings, and <code>maclib name</code> includes
+<code>name.lib</code>. The <code>library</code> form includes the files of a directory that define symbols
 the program has used but hasn&#39;t defined. The path is relative to the file that
-has the <code>#include</code>. See <a href="#including-files">Including files</a> for libraries and
+has the directive. See <a href="#including-files">Including files</a> for libraries and
 nesting, and <a href="#paths">Paths</a>.</p>
+<h3 id="import">IMPORT</h3>
+<pre><code>import &quot;filename&quot;
+import filename</code></pre>
+<p>Like <code>#include</code>, but does nothing if the file has already been brought in, by any
+kind of include (or if it&#39;s the file being assembled). See
+<a href="#including-a-file-once">Including a file once</a>.</p>
 <h3 id="hash-local">#LOCAL</h3>
 <pre><code>#local</code></pre>
 <p>Starts a local scope. Symbols defined in it are visible only until the matching
@@ -1530,10 +1546,13 @@ nesting, and <a href="#paths">Paths</a>.</p>
 <p>Ends the innermost <code>#local</code> scope. See <a href="#local-scopes">Local scopes</a>.</p>
 <h3 id="hash-insert">#INSERT</h3>
 <pre><code>#insert &quot;filename&quot;
+#insert filename
+incbin &quot;filename&quot;
 #insert
 text lines
 #endinsert</code></pre>
-<p>Puts the bytes of a file directly into the output, without assembling them. With
+<p>Puts the bytes of a file directly into the output, without assembling them. The
+quotes are optional, and <code>incbin</code> is another spelling. With
 no filename, the lines up to <code>#endinsert</code> are inserted as text instead. See
 <a href="#inserting-binary-files">Inserting binary files</a>.</p>
 <h3 id="hash-endinsert">#ENDINSERT</h3>
@@ -2091,7 +2110,7 @@ macro that calls itself forever, as this one does:</p>
     db 3</code></pre>
 <h3 id="including-files">Including files</h3>
 <p><code>#include &quot;filename&quot;</code> assembles the lines of another file at that point, as if
-you had pasted them there. See <a href="#hash-include">#INCLUDE</a> for the short form.</p>
+you had pasted them there. See <a href="#hash-include">#INCLUDE</a> for the other spellings.</p>
 <p>The included file defines symbols like any other lines do, so the usual use is
 for constants and routines that several programs share:</p>
 <pre><code>#include &quot;defs.asm&quot;
@@ -2111,12 +2130,27 @@ name and the line number, so that you can find it from the including file:</p>
 <p>When files are nested, every <code>#include</code> that the error came through shows it,
 with the name of the file that has the error. An error in a library file shows
 on the <code>#include library</code> line in the same way.</p>
-<p>The filename must be in quotes, and the file must exist. Anything after the
-filename is an error, but the file is included anyway:</p>
+<p>The file must exist. Anything after the filename is an error, but the file is
+included anyway:</p>
 <pre><code>#include &quot;missing.asm&quot;      ; =&gt; error: cannot read file ./missing.asm
-#include nothing           ; =&gt; error: unknown identifier nothing
+#include nothing           ; =&gt; error: cannot read file ./nothing
 #include                    ; =&gt; error: missing included filename
 #include &quot;defs.asm&quot; junk    ; =&gt; error: syntax error</code></pre>
+<p>The filename can be in quotes or not. Without quotes it runs to the next space,
+tab, or comma, and it can have any characters, so <code>../lib/defs.asm</code> works. A <code>;</code>
+in it is part of the name, so put a space before a comment.</p>
+<pre><code>#include defs.asm
+    ld a,five           ; =&gt; 3E 05</code></pre>
+<p>Other assemblers&#39; spellings work too, with or without quotes and without the <code>#</code>.
+<code>include</code> and <code>read</code> are the same as <code>#include</code>. <code>*include</code> and <code>*get</code> are too, but only
+in the first column (so <code>*include defs.asm</code> includes a file, and <code>* defs.asm</code> is
+still an error). <code>maclib name</code> includes <code>name.lib</code>, adding the <code>.lib</code> itself. A label
+on the line is defined at the current address, as on any other line, and the
+directive does nothing in a section skipped by <code>if</code>.</p>
+<pre><code>here:   include &quot;defs.asm&quot;
+    read defs.asm
+*get defs.asm
+    ld hl,here          ; =&gt; 21 00 00</code></pre>
 <p>An included file can include other files. The path in an <code>#include</code> is relative
 to the directory of the file that has it, so a file in <code>inc/</code> that says
 <code>#include &quot;inner.asm&quot;</code> gets <code>inc/inner.asm</code>, not the <code>inner.asm</code> next to the main
@@ -2134,6 +2168,27 @@ doesn&#39;t change (as for a constant):</p>
 <p>A file can&#39;t include itself, directly or through other files, since that would
 never end. Includes can nest at most 64 deep.</p>
 <pre><code>#include &quot;example.asm&quot;  ; =&gt; error: ./example.asm includes itself</code></pre>
+<h4 id="including-a-file-once">Including a file once</h4>
+<p><code>import &quot;filename&quot;</code> is like <code>#include</code>, except that it does nothing when the file
+has already been brought in. That makes it safe for a file that every module needs,
+no matter how many of them ask for it:</p>
+<pre><code>    import &quot;twice.asm&quot;
+    import &quot;twice.asm&quot;
+    import twice.asm
+    jp after            ; =&gt; C3 05 00
+after:</code></pre>
+<p>The <code>twice.asm</code> file has two <code>nop</code> instructions, and they&#39;re assembled only once,
+so <code>after</code> is at 3 + 2 = 5. The second and third <code>import</code> lines do nothing, and aren&#39;t errors.</p>
+<p>A file counts as brought in when anything has included it, with any spelling of
+<code>include</code>, with <code>import</code>, or through <code>#include library</code>. The file that you&#39;re
+assembling counts too, so importing it does nothing (instead of the error that
+including it gives). Files are compared by their full paths, so two names for one
+file, such as <code>inc/../defs.asm</code> and <code>defs.asm</code>, are the same file:</p>
+<pre><code>#include &quot;defs.asm&quot;
+    import &quot;inc/../defs.asm&quot;
+    ld a,five           ; =&gt; 3E 05</code></pre>
+<p>Only <code>import</code> checks. An <code>include</code> or <code>#include</code> of a file that has already been
+imported includes it again.</p>
 <h4 id="libraries">Libraries</h4>
 <p><code>#include library &quot;directory&quot;</code> includes only the files of a directory that the
 program needs. It looks at the symbols that the program has used up to that
@@ -2244,7 +2299,8 @@ after:</code></pre>
 <h3 id="inserting-binary-files">Inserting binary files</h3>
 <p><code>#insert &quot;filename&quot;</code> puts the bytes of a file into the output at that point,
 without assembling them. The path is relative to the file that has the
-directive, as for <code>#include</code>. See <a href="#hash-insert">#INSERT</a>.</p>
+directive, as for <code>#include</code>. See <a href="#hash-insert">#INSERT</a>. <code>incbin &quot;filename&quot;</code> is the
+same, and either spelling can leave out the quotes.</p>
 <pre><code>ABC</code></pre>
 <pre><code>#insert &quot;data.bin&quot;      ; =&gt; 41 42 43</code></pre>
 <p>Here the file holds the three characters <code>ABC</code> and no newline, so those are
@@ -2255,7 +2311,9 @@ directive are moved forward:</p>
     db $-start          ; =&gt; 03</code></pre>
 <p>A file that can&#39;t be read is an error, and so is a filename with a missing end
 quote:</p>
-<pre><code>#insert &quot;missing.bin&quot;   ; =&gt; error: not found
+<pre><code>        incbin data.bin         ; =&gt; 41 42 43
+        incbin &quot;data.bin&quot;       ; =&gt; 41 42 43
+#insert &quot;missing.bin&quot;   ; =&gt; error: not found
 #insert &quot;data.bin       ; =&gt; error: string is missing end quote</code></pre>
 <h4 id="inserting-text">Inserting text</h4>
 <p>With no filename, <code>#insert</code> starts a section of text that ends at <code>#endinsert</code>.
@@ -2390,8 +2448,8 @@ which is reported on the <code>#local</code> line:</p>
 #local                  ; =&gt; error: missing #endlocal
     nop</code></pre>
 <h3 id="paths">Paths</h3>
-<p>Every path in <code>#include</code> and <code>#insert</code>, and the directory in
-<code>#include library</code>, is relative to the directory of the file that has the
+<p>Every path in <code>#include</code> and <code>#insert</code> (and their other spellings, such as <code>include</code>,
+<code>import</code>, and <code>incbin</code>), and the directory in <code>#include library</code>, is relative to the directory of the file that has the
 directive. It isn&#39;t relative to the main file or to the directory where the
 assembler was run, so a file can include its neighbors by name, wherever it&#39;s
 included from.</p>
@@ -2399,7 +2457,8 @@ included from.</p>
 directory of the current file, with <code>/</code> as the separator. A path that starts with
 <code>/</code> is used as is, and starts over. The assembler doesn&#39;t simplify <code>..</code> or <code>.</code>; it passes
 the result to the host&#39;s file system. That means the host decides what a
-path like <code>../common/defs.asm</code> or an absolute path means.</p>
+path like <code>../common/defs.asm</code> or an absolute path means. (<code>import</code> does simplify them,
+but only to decide whether two paths name the same file.)</p>
 <p>Here&#39;s how the two programs that use this assembler provide the files:</p>
 <ul>
 <li><strong><code>trs80-tool asm</code></strong> reads the files from disk. The main file is the path you
@@ -5381,10 +5440,6 @@ a.b:    nop             ; =&gt; 00
 </tr>
 </thead>
 <tbody><tr>
-<td><code>incbin &quot;file&quot;</code></td>
-<td>Change to <code>#insert &quot;file&quot;</code>. See <a href="#inserting-binary-files">Inserting binary files</a>.</td>
-</tr>
-<tr>
 <td>A register alias, <code>name equ hl</code></td>
 <td>Not supported. Register names can&#39;t be used as symbols. See <a href="#reserved-names">Reserved names</a>.</td>
 </tr>
@@ -5397,9 +5452,6 @@ a.b:    nop             ; =&gt; 00
 <td>Not supported. Delete them.</td>
 </tr>
 </tbody></table>
-<pre><code>ABC</code></pre>
-<pre><code>        incbin &quot;data.bin&quot;       ; =&gt; error
-#insert &quot;data.bin&quot;              ; =&gt; 41 42 43</code></pre>
 <pre><code>alias   equ hl          ; =&gt; error
         extern foo      ; =&gt; error
         public foo      ; =&gt; error
@@ -5428,18 +5480,6 @@ a.b:    nop             ; =&gt; 00
 <tr>
 <td><code>ifeq a,b</code>, and likewise <code>ifne</code>, <code>iflt</code>, and <code>ifgt</code></td>
 <td>Not supported. Write the comparison in an <code>if</code>, as in <code>if a == b</code>.</td>
-</tr>
-<tr>
-<td><code>include &quot;file&quot;</code> (also <code>read</code>, <code>*include</code>, <code>*get</code>; the quotes are optional)</td>
-<td>Change to <code>#include &quot;file&quot;</code>, with the quotes. In the IDE there are no other files to include. See <a href="#hash-include">#INCLUDE</a> and <a href="#paths">Paths</a>.</td>
-</tr>
-<tr>
-<td><code>import</code> (include once)</td>
-<td>Not supported.</td>
-</tr>
-<tr>
-<td><code>maclib</code></td>
-<td>Not supported. Use <code>#include</code>.</td>
 </tr>
 <tr>
 <td><code>comment X</code> (ignore text up to the next X)</td>
@@ -5476,7 +5516,6 @@ a.b:    nop             ; =&gt; 00
 </tbody></table>
 <p>The <code>if</code> and <code>error</code> combination does the job of <code>assert</code>. It stops the
 assembly when the condition fails, and shows the message on the <code>error</code> line.</p>
-<pre><code>five equ 5</code></pre>
 <pre><code>        phase 8000h     ; =&gt; error
         dephase         ; =&gt; error
         common /x/      ; =&gt; error
@@ -5486,8 +5525,6 @@ assembly when the condition fails, and shows the message on the <code>error</cod
         ifne 1,2        ; =&gt; error
         iflt 1,2        ; =&gt; error
         ifgt 2,1        ; =&gt; error
-        import &quot;x&quot;      ; =&gt; error
-        maclib x        ; =&gt; error
         comment !       ; =&gt; error
         assert 1        ; =&gt; error
         sett 0          ; =&gt; error
@@ -5508,11 +5545,7 @@ assembly when the condition fails, and shows the message on the <code>error</cod
 size    equ 300
         if size &gt; 255
         error size does not fit in a byte       ; =&gt; error: size does not fit
-        endif
-        include &quot;defs.asm&quot;      ; =&gt; error
-        read &quot;defs.asm&quot;         ; =&gt; error
-#include &quot;defs.asm&quot;
-        ld a,five               ; =&gt; 3E 05</code></pre>
+        endif</code></pre>
 <h4 id="cycle-counting-macros-and-expressions">Cycle counting, macros, and expressions</h4>
 <table>
 <thead>
@@ -5610,14 +5643,6 @@ and <code>#code</code> works like <code>org</code>.</p>
 <td>Not supported.</td>
 </tr>
 <tr>
-<td><code>include &quot;file&quot;</code> and <code>*include &quot;file&quot;</code> (without the <code>#</code>)</td>
-<td>Change to <code>#include &quot;file&quot;</code>.</td>
-</tr>
-<tr>
-<td><code>incbin &quot;file&quot;</code></td>
-<td>Change to <code>#insert &quot;file&quot;</code>.</td>
-</tr>
-<tr>
 <td><code>.local</code>, <code>.endlocal</code></td>
 <td>Change to <code>#local</code> and <code>#endlocal</code>.</td>
 </tr>
@@ -5709,7 +5734,6 @@ contiguous.</p>
         endif
         .local          ; =&gt; error
         .endlocal       ; =&gt; error
-        *include &quot;defs.asm&quot;     ; =&gt; error
         .rept 2         ; =&gt; error
         dup 2           ; =&gt; error
         edup            ; =&gt; error
@@ -5818,9 +5842,7 @@ and <a href="#numbers">Numbers</a>.</p>
 <h4 id="the-ide-has-only-one-file">The IDE has only one file</h4>
 <p>The IDE assembles the program in its editor, and has no other files. A ported
 project that is made of several files has to be joined into one source, or
-assembled with <code>trs80-tool</code>. Include files from another assembler may also use
-<code>include</code> without the <code>#</code>, or <code>maclib</code>, <code>read</code>, or <code>import</code>, none of which are
-accepted here. See <a href="#paths">Paths</a>.</p>
+assembled with <code>trs80-tool</code>. See <a href="#paths">Paths</a>.</p>
 <h4 id="comparing-the-bytes">Comparing the bytes</h4>
 <p>A ported program that assembles may still differ from the original, because of
 the rules above. After you port it, compare its bytes with the original&#39;s.</p>
