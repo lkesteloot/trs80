@@ -43,7 +43,7 @@ work here unchanged.
 | `DEFB`, `DEFW` | Works as is. |
 | `DEFM 'text'` | Works as is. It produces the characters and nothing else. |
 | `DEFS n` | Works as is. No bytes are written for it. See [DEFS](#defs). |
-| `EQU` (a label can be defined once) | Works as is, and a second definition isn't reported. See [EQU](#equ). |
+| `EQU` (a label can be defined once) | Works as is. See [Redefining a symbol](#redefining-a-symbol). |
 | `DEFL` (a label can be redefined) | Works as is. |
 | `$`, the current address | Works as is. |
 | `+`, `-`, and `&` in expressions | Works as is. |
@@ -234,7 +234,7 @@ a.b:    nop             ; => error
 | `dc count,value` | Works as is. |
 | `bytes` | Change to `dc` or `ds`. |
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
-| `equ` | Works as is. Redefinition isn't an error here, even with a different value. See [EQU](#equ). |
+| `equ` | Works as is. |
 | `defl` and `=` | Works as is. |
 | `set` and `aset` for `defl` | Change to `defl` or `=`. |
 | `x += 1` and the other `op=` forms | Change to `x = x + 1`. |
@@ -653,13 +653,6 @@ that's defined below it, but labels then get the wrong addresses. Move every
 `equ` that these directives use to the top of the file. See [Forward
 references](#forward-references) and [Forward references in
 conditions](#forward-references-in-conditions).
-
-#### Duplicate labels
-
-A label that's defined twice isn't reported, and neither is redefining an `equ`
-with another value, so a typo that duplicates a name passes silently. The
-original assembler would have flagged these. See [Redefining a
-symbol](#redefining-a-symbol).
 
 #### Values aren't range checked
 

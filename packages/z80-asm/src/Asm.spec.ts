@@ -663,6 +663,15 @@ describe("predefined constants", () => {
         expect(symbolInfo?.originalSpelling).to.equal("__MODEL_3__");
         expect(symbolInfo?.type).to.equal(SymbolType.CONSTANT);
     });
+    it("redefined by the program", () => {
+        // A predefined constant isn't part of the program, so the program may define its own.
+        const asm = assembleWithConstants([
+            "__MODEL__ equ 4",
+            "    ld a,__MODEL__",
+        ], [{name: "__MODEL__", value: 3}]);
+        expect(asm.assembledLines.map(line => line.error)).to.deep.equal([undefined, undefined]);
+        expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([0x3E, 0x04]);
+    });
 });
 
 describe("assemble", () => {

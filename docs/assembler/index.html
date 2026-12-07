@@ -821,9 +821,9 @@ boundary equ 16</code></pre>
         ds count                ; =&gt; nothing
         ds count,0ffh           ; =&gt; FF FF FF
         align 8                 ; =&gt; nothing</code></pre>
-<p>A symbol that&#39;s defined more than once has the latest value at each point, and
-can&#39;t be used before its first definition if the value changes. See
-<a href="#equ">EQU</a>. A label after an <code>end</code> directive isn&#39;t defined for the <code>end</code>
+<p>A variable (<code>defl</code> or <code>=</code>) that&#39;s defined more than once has the latest value at
+each point, and can&#39;t be used before its first definition if the value changes.
+See <a href="#redefining-a-symbol">Redefining a symbol</a>. A label after an <code>end</code> directive isn&#39;t defined for the <code>end</code>
 operand either. See <a href="#end">END</a>.</p>
 <h2 id="directives">Directives</h2>
 <p>The table below lists every directive. Each links to its section, which starts
@@ -1010,12 +1010,9 @@ here equ $+1            ; =&gt; nothing
 second equ 3            ; =&gt; nothing
     ld a,first          ; =&gt; 3E 04</code></pre>
 <h4 id="redefining-a-symbol">Redefining a symbol</h4>
-<p>You may be used to assemblers where <code>equ</code> defines a constant that can be
-defined only once, and <code>defl</code> (or <code>set</code>) defines a variable that can change.
-This assembler doesn&#39;t make that distinction. The three spellings behave
-identically, as the table shows. Neither a second <code>equ</code> on the same symbol nor
-a duplicate label is reported, so a typo that duplicates a name passes
-silently.</p>
+<p><code>equ</code> and <code>.equ</code> define a constant, which can be defined again only with the
+same value. <code>defl</code> and <code>=</code> define a variable, which can be given a new value.
+A label is a constant too, whose value is its address.</p>
 <table>
 <thead>
 <tr>
@@ -1029,19 +1026,25 @@ silently.</p>
 <td><code>equ</code></td>
 <td>Yes</td>
 <td>Yes</td>
-<td>Yes, no error</td>
+<td>No, an error</td>
 </tr>
 <tr>
 <td><code>defl</code></td>
 <td>Yes</td>
 <td>Yes</td>
-<td>Yes, no error</td>
+<td>Yes</td>
 </tr>
 <tr>
 <td><code>=</code></td>
 <td>Yes</td>
 <td>Yes</td>
-<td>Yes, no error</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>A label</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>No, an error</td>
 </tr>
 </tbody></table>
 <p>Each row of the table is backed by examples. First, using the symbol before its
@@ -1051,7 +1054,9 @@ k1  equ 5
     ld a,k2             ; =&gt; 3E 05
 k2  defl 5
     ld a,k3             ; =&gt; 3E 05
-k3  = 5</code></pre>
+k3  = 5
+    jp k4               ; =&gt; C3 09 00
+k4: nop</code></pre>
 <p>A redefinition to the same value is fine:</p>
 <pre><code>k1  equ 5               ; =&gt; nothing
 k1  equ 5               ; =&gt; nothing
@@ -1061,13 +1066,13 @@ k3  = 5                 ; =&gt; nothing
 k3  = 5                 ; =&gt; nothing
     ld a,k1             ; =&gt; 3E 05
     ld a,k2             ; =&gt; 3E 05
-    ld a,k3             ; =&gt; 3E 05</code></pre>
-<p>A redefinition to a different value is also fine, and each use sees the most
-recent definition above it:</p>
+    ld a,k3             ; =&gt; 3E 05
+k4:
+k4: nop                 ; =&gt; 00</code></pre>
+<p>A variable can be redefined to a different value, and each use sees the most
+recent definition above it. A constant or label can&#39;t:</p>
 <pre><code>k1  equ 5               ; =&gt; nothing
-    ld a,k1             ; =&gt; 3E 05
-k1  equ 6               ; =&gt; nothing
-    ld a,k1             ; =&gt; 3E 06
+k1  equ 6               ; =&gt; error: k1 is already defined with a different value
 k2  defl 5              ; =&gt; nothing
     ld a,k2             ; =&gt; 3E 05
 k2  defl 6              ; =&gt; nothing
@@ -1075,43 +1080,37 @@ k2  defl 6              ; =&gt; nothing
 k3  = 5                 ; =&gt; nothing
     ld a,k3             ; =&gt; 3E 05
 k3  = 6                 ; =&gt; nothing
-    ld a,k3             ; =&gt; 3E 06</code></pre>
-<p>The three directives can be mixed on one symbol:</p>
-<pre><code>k   equ 1               ; =&gt; nothing
-k   defl 2              ; =&gt; nothing
-k   = 3                 ; =&gt; nothing
-    ld a,k              ; =&gt; 3E 03</code></pre>
+    ld a,k3             ; =&gt; 3E 06
+k4: nop                 ; =&gt; 00
+k4: nop                 ; =&gt; error: k4 is already defined with a different value</code></pre>
+<p><code>defl</code> and <code>=</code> can be mixed on one variable, but a constant or label can&#39;t be
+changed with them, and a variable can&#39;t be changed with <code>equ</code> or a label:</p>
+<pre><code>k   defl 1              ; =&gt; nothing
+k   = 2                 ; =&gt; nothing
+    ld a,k              ; =&gt; 3E 02
+con equ 1               ; =&gt; nothing
+con defl 2              ; =&gt; error: con is already defined with a different value
+var defl 1              ; =&gt; nothing
+var equ 2               ; =&gt; error: var is already defined with a different value</code></pre>
 <p>A redefinition may refer to the symbol&#39;s previous value:</p>
 <pre><code>n   = 1
 n   = n+1
     ld a,n              ; =&gt; 3E 02</code></pre>
-<p>The exception to all of this is a use that comes before a definition when the
-symbol later changes value. The assembler can&#39;t know which value the early use
-should see, so it reports an error on the early use:</p>
-<pre><code>    ld a,k1             ; =&gt; error: not yet defined here
-k1  equ 5
-k1  equ 6
-    ld a,k2             ; =&gt; error: not yet defined here
+<p>The exception to all of this is a use that comes before the first definition of
+a variable that later changes value. The assembler can&#39;t know which value the
+early use should see, so it reports an error on the early use:</p>
+<pre><code>    ld a,k2             ; =&gt; error: not yet defined here
 k2  defl 5
 k2  defl 6
     ld a,k3             ; =&gt; error: not yet defined here
 k3  = 5
 k3  = 6</code></pre>
 <p>An early use is fine again if the value never changes, as shown at the top of
-this section. The error is the same for all three directives, and for a
-symbol that is defined by a label and then again by <code>equ</code>.</p>
-<p>Labels behave the same way. A label that is defined twice, or redefined with
-<code>equ</code>, isn&#39;t an error, and each use after a definition sees that definition,
-as long as nothing uses it before the first definition:</p>
-<pre><code>dup:    nop             ; =&gt; 00
-dup:    nop             ; =&gt; 00
-        jp dup          ; =&gt; C3 01 00
-there:  nop             ; =&gt; 00
-there   equ 4           ; =&gt; nothing
-        ld a,there      ; =&gt; 3E 04
-        ld a,later      ; =&gt; error: not yet defined here
-later:  nop             ; =&gt; 00
-later:  nop             ; =&gt; 00</code></pre>
+this section.</p>
+<p>The symbols that the IDE and <code>trs80-tool</code> define before assembling, the ROM
+labels and the <code>__MODEL__</code> constants (see <a href="#assembling-with-trs80-tool">Assembling with
+trs80-tool</a>), aren&#39;t part of the program, so the
+program can define its own symbol with one of their names.</p>
 <p>A label in a macro body is defined again by every call. See <a href="#labels-in-macros">Labels in
 macros</a>.</p>
 <p>The <code>set</code> spelling, which other assemblers use as a synonym for <code>defl</code>, isn&#39;t
@@ -1822,27 +1821,24 @@ A comma at the end of the arguments is an error:</p>
     two2 ,1             ; =&gt; error: syntax error
     two2 1,             ; =&gt; error: missing macro argument after comma</code></pre>
 <h4 id="labels-in-macros">Labels in macros</h4>
-<p>If you call a macro twice, a label in its body is defined twice. The assembler
-doesn&#39;t give an error for that, because it allows a label to be defined more
-than once. A reference that comes after the label in the body works, because it
-sees the most recent definition:</p>
+<p>If you call a macro twice, a label in its body is defined twice, at two
+different addresses. That&#39;s an error on the second call, as it would be for any
+label (see <a href="#redefining-a-symbol">Redefining a symbol</a>):</p>
 <pre><code>    macro spin
 again:
     jr again
     endm
     spin                ; =&gt; 18 FE
-    spin                ; =&gt; 18 FE</code></pre>
+    spin                ; =&gt; error: again is already defined with a different value</code></pre>
 <p>A reference that comes before the label in the body, a forward reference, can&#39;t
-tell which definition it means. The first call gets an error. The second call
-gets no error, but its <code>jp</code> goes to the label in the first expansion (address 3),
-not the one in its own expansion (address 7):</p>
+tell which definition it means, so even the first call gets an error:</p>
 <pre><code>    macro skip
     jp over
 over:
     nop
     endm
     skip                ; =&gt; error: not yet defined here
-    skip                ; =&gt; C3 03 00 00</code></pre>
+    skip                ; =&gt; error: over is already defined with a different value</code></pre>
 <p>To avoid this, give the macro its own unique labels. A parameter with a <code>?</code> in
 front of its name isn&#39;t an argument. Each time the macro is expanded, every use
 of <code>?name</code> in the body is replaced with a new, unique label, and the same one
@@ -2038,11 +2034,11 @@ that can&#39;t be read is an error, and so is a missing directory name:</p>
     #include library &quot;nowhere&quot; ; =&gt; error: can't read directory
     #include library           ; =&gt; error: missing library directory</code></pre>
 <p>A symbol that&#39;s used before the directive but defined after it is still included
-from the library, because it isn&#39;t defined yet when the directive is processed,
-and then it&#39;s defined twice:</p>
+from the library, because it isn&#39;t defined yet when the directive is processed.
+Then it&#39;s defined twice, by the library file and below the directive:</p>
 <pre><code>    call early          ; =&gt; error: not yet defined here
     #include library &quot;lib&quot;
-early:
+early:                  ; =&gt; error: early is already defined with a different value
     ret</code></pre>
 <p>The directory is relative to the directory of the file that has the
 <code>#include</code>, as for a regular include. In an included file, that&#39;s the included
@@ -4810,6 +4806,11 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 <p><code>label &quot;X&quot; not yet defined here</code>
 : A symbol has more than one definition with different values, and you used it
   above the first one. See <a href="#redefining-a-symbol">Redefining a symbol</a>.</p>
+<p><code>X is already defined with a different value</code>
+: A label or an <code>equ</code> constant is defined again with another value. Only a
+  variable, defined with <code>defl</code> or <code>=</code>, can change value. A label in a macro
+  that&#39;s called twice is defined twice. See <a href="#redefining-a-symbol">Redefining a
+  symbol</a> and <a href="#labels-in-macros">Labels in macros</a>.</p>
 <p><code>missing close parenthesis</code>
 : An opening parenthesis in an expression has no match. See
   <a href="#parentheses">Parentheses</a>.</p>
@@ -4823,8 +4824,7 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 byte or a word is cut down, an index offset isn&#39;t checked, and division by zero
 gives zero. The only range checks are on relative jumps and on operands that
 allow only some values. See <a href="#arithmetic">Arithmetic</a> and <a href="#index-register-offsets">Index register
-offsets</a>. A label defined twice isn&#39;t an error either
-(see <a href="#redefining-a-symbol">Redefining a symbol</a>).</p>
+offsets</a>.</p>
 <h4 id="directive-errors">Directive errors</h4>
 <p><code>must have label for constant</code>
 : <code>equ</code> needs a symbol to define, in the first column. See <a href="#equ">EQU</a>.</p>
@@ -4992,7 +4992,7 @@ work here unchanged.</p>
 </tr>
 <tr>
 <td><code>EQU</code> (a label can be defined once)</td>
-<td>Works as is, and a second definition isn&#39;t reported. See <a href="#equ">EQU</a>.</td>
+<td>Works as is. See <a href="#redefining-a-symbol">Redefining a symbol</a>.</td>
 </tr>
 <tr>
 <td><code>DEFL</code> (a label can be redefined)</td>
@@ -5336,7 +5336,7 @@ a.b:    nop             ; =&gt; error
 </tr>
 <tr>
 <td><code>equ</code></td>
-<td>Works as is. Redefinition isn&#39;t an error here, even with a different value. See <a href="#equ">EQU</a>.</td>
+<td>Works as is.</td>
 </tr>
 <tr>
 <td><code>defl</code> and <code>=</code></td>
@@ -6005,11 +6005,6 @@ that&#39;s defined below it, but labels then get the wrong addresses. Move every
 <code>equ</code> that these directives use to the top of the file. See <a href="#forward-references">Forward
 references</a> and <a href="#forward-references-in-conditions">Forward references in
 conditions</a>.</p>
-<h4 id="duplicate-labels">Duplicate labels</h4>
-<p>A label that&#39;s defined twice isn&#39;t reported, and neither is redefining an <code>equ</code>
-with another value, so a typo that duplicates a name passes silently. The
-original assembler would have flagged these. See <a href="#redefining-a-symbol">Redefining a
-symbol</a>.</p>
 <h4 id="values-aren-t-range-checked">Values aren&#39;t range checked</h4>
 <p>A value too big for a byte or a word is cut down without an error, and negative
 values wrap. An out-of-range value in the original is a mistake that only the port

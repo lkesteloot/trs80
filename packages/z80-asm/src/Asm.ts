@@ -30,6 +30,9 @@ const PSEUDO_DEF_LONGS = new Set([".long"]);
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z72.htm
 const PSEUDO_EQU = new Set(["equ", ".equ", "defl", "="]);
 
+// The ones in PSEUDO_EQU that define a variable, whose value may change.
+const PSEUDO_DEFL = new Set(["defl", "="]);
+
 // Org-setting pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z50.htm
 const PSEUDO_ORG = new Set(["org", ".org", ".loc"]);
@@ -216,6 +219,17 @@ export enum SymbolType {
     ARRAY,
 }
 
+/**
+ * A definition of a symbol, for checking the next definition against.
+ */
+interface LastDefinition {
+    // The pass that made it.
+    pass: number;
+    value: number;
+    // Whether it was a variable (defl or =), which a later definition may change.
+    isVariable: boolean;
+}
+
 // Information about a symbol (label, constant).
 export class SymbolInfo {
     // Lower-case version of symbol name:
@@ -234,6 +248,10 @@ export class SymbolInfo {
     public references: SymbolAppearance[] = [];
     // If it has multiple definitions with different values.
     public changesValue = false;
+    // The last definition in the source on a line without an error, to check that a later
+    // definition doesn't change a constant. Undefined if there's none (it's predefined or only
+    // used so far).
+    public lastDefinition: LastDefinition | undefined = undefined;
 
     constructor(name: string, originalSpelling: string, value: number) {
         this.name = name;
@@ -1155,6 +1173,9 @@ class LineParser {
         // Type of the symbol we're defining, if any.
         let symbolType = SymbolType.UNKNOWN;
 
+        // Whether the symbol we're defining is a variable (defl or =), which may change value.
+        let labelIsVariable = false;
+
         // Look for compiler directive.
         if (enabledLine && this.tokenizer.found("#")) {
             this.parseDirective();
@@ -1317,6 +1338,7 @@ class LineParser {
                     // Remember constant.
                     labelValue = value;
                     symbolType = SymbolType.CONSTANT;
+                    labelIsVariable = PSEUDO_DEFL.has(mnemonic);
                 }
             } else if (PSEUDO_ORG.has(mnemonic)) {
                 this.assembledLine.nextAddress = this.readExpression();
@@ -1530,6 +1552,18 @@ class LineParser {
                 if (symbolInfo.definitions.length > 0 && symbolInfo.value !== labelValue) {
                     symbolInfo.changesValue = true;
                 }
+                // Only a variable may change value. Check in the last pass, when the values are
+                // final, and only against this pass's definitions, so that a predefined symbol
+                // may be redefined.
+                const last = symbolInfo.lastDefinition;
+                const changesConstant = this.pass.passNumber === 2 &&
+                    last !== undefined &&
+                    last.pass === this.pass.passNumber &&
+                    last.value !== labelValue &&
+                    !(last.isVariable && labelIsVariable);
+                if (changesConstant && this.assembledLine.error === undefined) {
+                    this.assembledLine.error = originalSpelling + " is already defined with a different value";
+                }
                 symbolInfo.value = labelValue;
             } else {
                 symbolInfo = new SymbolInfo(label, originalSpelling, labelValue);
@@ -1541,6 +1575,15 @@ class LineParser {
             if (this.pass.passNumber === 1) {
                 symbolInfo.definitions.push(new SymbolAppearance(
                     symbolInfo, this.assembledLine, 0, symbolInfo.definitions.length));
+            }
+            // A line with an error may not have meant to define the symbol, as when "k set 5"
+            // fails and defines k as an address, so don't hold the next definition to it.
+            if (this.assembledLine.error === undefined) {
+                symbolInfo.lastDefinition = {
+                    pass: this.pass.passNumber,
+                    value: labelValue,
+                    isVariable: labelIsVariable,
+                };
             }
         }
     }

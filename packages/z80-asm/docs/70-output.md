@@ -333,6 +333,12 @@ expressions, directives, macros and conditionals, and files and scopes.
 : A symbol has more than one definition with different values, and you used it
   above the first one. See [Redefining a symbol](#redefining-a-symbol).
 
+`X is already defined with a different value`
+: A label or an `equ` constant is defined again with another value. Only a
+  variable, defined with `defl` or `=`, can change value. A label in a macro
+  that's called twice is defined twice. See [Redefining a
+  symbol](#redefining-a-symbol) and [Labels in macros](#labels-in-macros).
+
 `missing close parenthesis`
 : An opening parenthesis in an expression has no match. See
   [Parentheses](#parentheses).
@@ -350,8 +356,7 @@ These produce no error, which can hide mistakes: a value that is too big for a
 byte or a word is cut down, an index offset isn't checked, and division by zero
 gives zero. The only range checks are on relative jumps and on operands that
 allow only some values. See [Arithmetic](#arithmetic) and [Index register
-offsets](#index-register-offsets). A label defined twice isn't an error either
-(see [Redefining a symbol](#redefining-a-symbol)).
+offsets](#index-register-offsets).
 
 #### Directive errors
 

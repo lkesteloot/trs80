@@ -288,18 +288,16 @@ second equ 3            ; => nothing
 
 #### Redefining a symbol
 
-You may be used to assemblers where `equ` defines a constant that can be
-defined only once, and `defl` (or `set`) defines a variable that can change.
-This assembler doesn't make that distinction. The three spellings behave
-identically, as the table shows. Neither a second `equ` on the same symbol nor
-a duplicate label is reported, so a typo that duplicates a name passes
-silently.
+`equ` and `.equ` define a constant, which can be defined again only with the
+same value. `defl` and `=` define a variable, which can be given a new value.
+A label is a constant too, whose value is its address.
 
 | Directive | Used before its definition | Redefined, same value | Redefined, different value |
 |-----------|----------------------------|-----------------------|----------------------------|
-| `equ`     | Yes                        | Yes                   | Yes, no error              |
-| `defl`    | Yes                        | Yes                   | Yes, no error              |
-| `=`       | Yes                        | Yes                   | Yes, no error              |
+| `equ`     | Yes                        | Yes                   | No, an error               |
+| `defl`    | Yes                        | Yes                   | Yes                        |
+| `=`       | Yes                        | Yes                   | Yes                        |
+| A label   | Yes                        | Yes                   | No, an error               |
 
 Each row of the table is backed by examples. First, using the symbol before its
 definition:
@@ -311,6 +309,8 @@ k1  equ 5
 k2  defl 5
     ld a,k3             ; => 3E 05
 k3  = 5
+    jp k4               ; => C3 09 00
+k4: nop
 ```
 
 A redefinition to the same value is fine:
@@ -325,16 +325,16 @@ k3  = 5                 ; => nothing
     ld a,k1             ; => 3E 05
     ld a,k2             ; => 3E 05
     ld a,k3             ; => 3E 05
+k4:
+k4: nop                 ; => 00
 ```
 
-A redefinition to a different value is also fine, and each use sees the most
-recent definition above it:
+A variable can be redefined to a different value, and each use sees the most
+recent definition above it. A constant or label can't:
 
 ```asm
 k1  equ 5               ; => nothing
-    ld a,k1             ; => 3E 05
-k1  equ 6               ; => nothing
-    ld a,k1             ; => 3E 06
+k1  equ 6               ; => error: k1 is already defined with a different value
 k2  defl 5              ; => nothing
     ld a,k2             ; => 3E 05
 k2  defl 6              ; => nothing
@@ -343,15 +343,21 @@ k3  = 5                 ; => nothing
     ld a,k3             ; => 3E 05
 k3  = 6                 ; => nothing
     ld a,k3             ; => 3E 06
+k4: nop                 ; => 00
+k4: nop                 ; => error: k4 is already defined with a different value
 ```
 
-The three directives can be mixed on one symbol:
+`defl` and `=` can be mixed on one variable, but a constant or label can't be
+changed with them, and a variable can't be changed with `equ` or a label:
 
 ```asm
-k   equ 1               ; => nothing
-k   defl 2              ; => nothing
-k   = 3                 ; => nothing
-    ld a,k              ; => 3E 03
+k   defl 1              ; => nothing
+k   = 2                 ; => nothing
+    ld a,k              ; => 3E 02
+con equ 1               ; => nothing
+con defl 2              ; => error: con is already defined with a different value
+var defl 1              ; => nothing
+var equ 2               ; => error: var is already defined with a different value
 ```
 
 A redefinition may refer to the symbol's previous value:
@@ -362,14 +368,11 @@ n   = n+1
     ld a,n              ; => 3E 02
 ```
 
-The exception to all of this is a use that comes before a definition when the
-symbol later changes value. The assembler can't know which value the early use
-should see, so it reports an error on the early use:
+The exception to all of this is a use that comes before the first definition of
+a variable that later changes value. The assembler can't know which value the
+early use should see, so it reports an error on the early use:
 
 ```asm
-    ld a,k1             ; => error: not yet defined here
-k1  equ 5
-k1  equ 6
     ld a,k2             ; => error: not yet defined here
 k2  defl 5
 k2  defl 6
@@ -379,24 +382,12 @@ k3  = 6
 ```
 
 An early use is fine again if the value never changes, as shown at the top of
-this section. The error is the same for all three directives, and for a
-symbol that is defined by a label and then again by `equ`.
+this section.
 
-Labels behave the same way. A label that is defined twice, or redefined with
-`equ`, isn't an error, and each use after a definition sees that definition,
-as long as nothing uses it before the first definition:
-
-```asm
-dup:    nop             ; => 00
-dup:    nop             ; => 00
-        jp dup          ; => C3 01 00
-there:  nop             ; => 00
-there   equ 4           ; => nothing
-        ld a,there      ; => 3E 04
-        ld a,later      ; => error: not yet defined here
-later:  nop             ; => 00
-later:  nop             ; => 00
-```
+The symbols that the IDE and `trs80-tool` define before assembling, the ROM
+labels and the `__MODEL__` constants (see [Assembling with
+trs80-tool](#assembling-with-trs80-tool)), aren't part of the program, so the
+program can define its own symbol with one of their names.
 
 A label in a macro body is defined again by every call. See [Labels in
 macros](#labels-in-macros).

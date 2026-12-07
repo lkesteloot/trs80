@@ -598,7 +598,7 @@ count   equ 3
         align 8                 ; => nothing
 ```
 
-A symbol that's defined more than once has the latest value at each point, and
-can't be used before its first definition if the value changes. See
-[EQU](#equ). A label after an `end` directive isn't defined for the `end`
+A variable (`defl` or `=`) that's defined more than once has the latest value at
+each point, and can't be used before its first definition if the value changes.
+See [Redefining a symbol](#redefining-a-symbol). A label after an `end` directive isn't defined for the `end`
 operand either. See [END](#end).

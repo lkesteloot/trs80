@@ -656,10 +656,9 @@ A comma at the end of the arguments is an error:
 
 #### Labels in macros
 
-If you call a macro twice, a label in its body is defined twice. The assembler
-doesn't give an error for that, because it allows a label to be defined more
-than once. A reference that comes after the label in the body works, because it
-sees the most recent definition:
+If you call a macro twice, a label in its body is defined twice, at two
+different addresses. That's an error on the second call, as it would be for any
+label (see [Redefining a symbol](#redefining-a-symbol)):
 
 ```asm
     macro spin
@@ -667,13 +666,11 @@ again:
     jr again
     endm
     spin                ; => 18 FE
-    spin                ; => 18 FE
+    spin                ; => error: again is already defined with a different value
 ```
 
 A reference that comes before the label in the body, a forward reference, can't
-tell which definition it means. The first call gets an error. The second call
-gets no error, but its `jp` goes to the label in the first expansion (address 3),
-not the one in its own expansion (address 7):
+tell which definition it means, so even the first call gets an error:
 
 ```asm
     macro skip
@@ -682,7 +679,7 @@ over:
     nop
     endm
     skip                ; => error: not yet defined here
-    skip                ; => C3 03 00 00
+    skip                ; => error: over is already defined with a different value
 ```
 
 To avoid this, give the macro its own unique labels. A parameter with a `?` in

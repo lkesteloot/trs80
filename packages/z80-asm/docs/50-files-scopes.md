@@ -266,13 +266,13 @@ that can't be read is an error, and so is a missing directory name:
 ```
 
 A symbol that's used before the directive but defined after it is still included
-from the library, because it isn't defined yet when the directive is processed,
-and then it's defined twice:
+from the library, because it isn't defined yet when the directive is processed.
+Then it's defined twice, by the library file and below the directive:
 
 ```asm
     call early          ; => error: not yet defined here
     #include library "lib"
-early:
+early:                  ; => error: early is already defined with a different value
     ret
 ```
 
