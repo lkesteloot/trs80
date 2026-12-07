@@ -434,11 +434,10 @@ exponents such as <code>1e3</code>, and underscores or other separators in digit
         ld a,17q        ; =&gt; error
         ld a,1e3        ; =&gt; error
         ld a,1_000      ; =&gt; error</code></pre>
-<p>There is no limit on the number of digits, but only the low 16 bits are used
-where a word is stored and only the low 8 where a byte is. See
-<a href="#arithmetic">Arithmetic</a>.</p>
-<pre><code>        ld hl,12345678h ; =&gt; 21 78 56
-        ld a,12345678h  ; =&gt; 3E 78</code></pre>
+<p>There is no limit on the number of digits, but the value has to fit where it&#39;s
+stored. See <a href="#arithmetic">Arithmetic</a>.</p>
+<pre><code>        ld hl,0000001234h   ; =&gt; 21 34 12
+        ld hl,12345678h     ; =&gt; error: 305419896 doesn't fit in a word</code></pre>
 <h3 id="characters-and-strings">Characters and strings</h3>
 <p>A string is text in single or double quotes. The two kinds of quotes are the
 same, so use whichever lets you avoid doubling. To put the quote character
@@ -479,12 +478,11 @@ not supported. The error from a directive says what&#39;s wrong:</p>
         dw ''                   ; =&gt; error: invalid character constant</code></pre>
 <p>A string that has no closing quote is an error:</p>
 <pre><code>        db &quot;abc                 ; =&gt; error</code></pre>
-<p>A character&#39;s value is its Unicode code unit. Where it&#39;s stored in a byte,
-only the low 8 bits are kept, so characters up to 255 are their Latin-1
-codes, and others are cut off. Strings aren&#39;t converted to UTF-8 or to the
-TRS-80&#39;s character set.</p>
+<p>A character&#39;s value is its Unicode code unit, so characters up to 255 are their
+Latin-1 codes. Strings aren&#39;t converted to UTF-8 or to the TRS-80&#39;s character
+set. A single character above 255 doesn&#39;t fit in a byte:</p>
 <pre><code>        db &quot;é&quot;                  ; =&gt; E9
-        db &quot;€&quot;                  ; =&gt; AC</code></pre>
+        db &quot;€&quot;                  ; =&gt; error: 8364 doesn't fit in a byte</code></pre>
 <h3 id="special-symbols">Special symbols</h3>
 <p>The dollar sign <code>$</code> stands for the address of the current line, the address
 where the line&#39;s first byte goes. It is not the address of the byte being
@@ -492,7 +490,7 @@ stored, so every <code>$</code> on a line has the same value:</p>
 <pre><code>        org 1234h
         dw $                    ; =&gt; 34 12
         dw $,$                  ; =&gt; 36 12 36 12
-        db 1,2,$                ; =&gt; 01 02 3A</code></pre>
+        db 1,2,low $            ; =&gt; 01 02 3A</code></pre>
 <p>It can be used with other operators, and it&#39;s usually used for relative
 addresses and for the size of something just defined:</p>
 <pre><code>        org 100h
@@ -695,14 +693,14 @@ right side. Both sides are always evaluated.</p>
 <h4 id="division">Division</h4>
 <p>The division operator <code>/</code> discards the fraction, rounding toward zero. The
 remainder operator <code>%</code> (or <code>mod</code>) takes the sign of the left side. Division
-and remainder by zero don&#39;t give an error: the result is 0.</p>
+and remainder by zero are errors.</p>
 <pre><code>        db 7/2                  ; =&gt; 03
         db -7/2                 ; =&gt; FD
         db 7%4                  ; =&gt; 03
         db 7 mod 4              ; =&gt; 03
         db -7%3                 ; =&gt; FF
-        db 7/0                  ; =&gt; 00
-        db 7%0                  ; =&gt; 00</code></pre>
+        db 7/0                  ; =&gt; error: division by zero
+        db 7%0                  ; =&gt; error: division by zero</code></pre>
 <h4 id="functions">Functions</h4>
 <p>The prefix words <code>low</code> and <code>high</code> (or <code>lo</code> and <code>hi</code>) give the low and high
 byte of a 16-bit value: the value&#39;s bits 0 to 7 and bits 8 to 15. They are
@@ -737,38 +735,42 @@ don&#39;t have this problem.</p>
 and shift operators (<code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, and <code>&gt;&gt;</code>) work on 32-bit
 signed values, so bits above bit 31 are lost and the result can be negative.
 The right shift copies the sign bit:</p>
-<pre><code>        dw 65535*65535          ; Low 16 bits of 0FFFE0001h =&gt; 01 00
+<pre><code>        .long 65535*65535       ; 0FFFE0001h =&gt; 01 00 FE FF
         db -8&gt;&gt;1                ; Arithmetic shift, -4 =&gt; FC
         db -1&gt;&gt;7                ; =&gt; FF
         dw 1&lt;&lt;15                ; =&gt; 00 80
-        dw 1&lt;&lt;16                ; =&gt; 00 00</code></pre>
+        dw 1&lt;&lt;16                ; =&gt; error: 65536 doesn't fit in a word</code></pre>
 <p>Only the low bits of the shift count are used (the count is taken modulo 32),
 so shifting by 32 doesn&#39;t shift at all:</p>
 <pre><code>        dw 1&lt;&lt;32                ; =&gt; 01 00
         dw 1&lt;&lt;33                ; =&gt; 02 00</code></pre>
-<p>The value of the whole expression is cut down to fit where it&#39;s stored. A
-byte keeps the low 8 bits, a word the low 16, and neither gives an error when
-the value is bigger or negative. A negative number is stored in two&#39;s
-complement:</p>
-<pre><code>        db 255+1                ; =&gt; 00
-        db 256                  ; =&gt; 00
-        db 300                  ; =&gt; 2C
+<p>The value of the whole expression has to fit where it&#39;s stored. A byte takes
+-128 to 255, and a word -32768 to 65535, so both a signed and an unsigned value
+work. A negative number is stored in two&#39;s complement. A value outside the range
+is an error, though the line still gets its bytes, the low bits of the value:</p>
+<pre><code>        db 255                  ; =&gt; FF
         db -1                   ; =&gt; FF
         db -128                 ; =&gt; 80
-        db -129                 ; =&gt; 7F
-        dw 65536                ; =&gt; 00 00
-        dw -1                   ; =&gt; FF FF
-        ld a,300                ; =&gt; 3E 2C
-        ld hl,65537             ; =&gt; 21 01 00
+        db 256                  ; =&gt; error: 256 doesn't fit in a byte (-128 to 255)
+        db -129                 ; =&gt; error: -129 doesn't fit in a byte (-128 to 255)
+        dw 65535                ; =&gt; FF FF
+        dw -32768               ; =&gt; 00 80
+        dw 65536                ; =&gt; error: 65536 doesn't fit in a word (-32768 to 65535)
+        dw -32769               ; =&gt; error: -32769 doesn't fit in a word (-32768 to 65535)
+        ld a,300                ; =&gt; error: 300 doesn't fit in a byte
+        ld hl,65537             ; =&gt; error: 65537 doesn't fit in a word
         jp -1                   ; =&gt; C3 FF FF
-        out (300),a             ; =&gt; D3 2C
-        ld (ix+5),300           ; =&gt; DD 36 05 2C</code></pre>
-<p>The same goes for an index offset, which also isn&#39;t checked (see <a href="#index-register-offsets">Index
-register offsets</a>). The only value checks are on
-relative jumps (see <a href="#relative-jump-range">Relative jump range</a>) and on
-operands that allow only some values, such as <code>im</code> and <code>bit</code> (see <a href="#operands-that-allow-only-some-values">Operands
-that allow only some values</a>). Division
-and remainder by zero give 0, as shown above.</p>
+        out (300),a             ; =&gt; error: 300 doesn't fit in a byte
+        ld (ix+5),300           ; =&gt; error: 300 doesn't fit in a byte</code></pre>
+<p>A <code>.long</code> takes -2147483648 to 4294967295, an index offset -128 to 127 (see
+<a href="#index-register-offsets">Index register offsets</a>), and an <code>org</code> address 0 to
+65535. A relative jump has its own check (see <a href="#relative-jump-range">Relative jump
+range</a>), and so do operands that allow only some values,
+such as <code>im</code> and <code>bit</code> (see <a href="#operands-that-allow-only-some-values">Operands that allow only some
+values</a>).</p>
+<p>To store part of a larger value, say which part, with <code>low</code>, <code>high</code>, or <code>&amp;</code>:</p>
+<pre><code>        db low 1234h            ; =&gt; 34
+        db 1234h &amp; 0ffh         ; =&gt; 34</code></pre>
 <h3 id="forward-references">Forward references</h3>
 <p>A symbol can be used before the line that defines it. The assembler makes
 several passes. In the first, it finds where each label is and what each
@@ -1140,8 +1142,10 @@ overlaps:</p>
     jp $                ; =&gt; C3 00 01
     org 100h
     jp $                ; =&gt; C3 00 01</code></pre>
-<p>An address is required:</p>
-<pre><code>    org                 ; =&gt; error</code></pre>
+<p>An address is required, and it must be from 0 to 65535:</p>
+<pre><code>    org                 ; =&gt; error
+    org -1              ; =&gt; error: address -1 is out of range (0 to 65535)
+    org 10000h          ; =&gt; error: address 65536 is out of range (0 to 65535)</code></pre>
 <p>The address can use a symbol defined below the <code>org</code> (see <a href="#forward-references">Forward
 references</a>). For how gaps
 and the origin appear in the exported file, see <a href="#gaps-and-several-blocks">Gaps and several
@@ -1189,10 +1193,10 @@ Without one, no bytes are written, and the address advances by <code>count</code
     defs 3              ; =&gt; nothing
     defs 0              ; =&gt; nothing
     defs 0,9            ; =&gt; nothing</code></pre>
-<p>The value is truncated:</p>
-<pre><code>    defs 2,300          ; =&gt; 2C 2C
-    defs 1,-1           ; =&gt; FF
-    defs 1,'a'          ; =&gt; 61</code></pre>
+<p>The value has to fit in a byte, -128 to 255:</p>
+<pre><code>    defs 1,-1           ; =&gt; FF
+    defs 1,'a'          ; =&gt; 61
+    defs 2,300          ; =&gt; error: 300 doesn't fit in a byte</code></pre>
 <p>The count can use a symbol defined below the <code>defs</code> (see <a href="#forward-references">Forward
 references</a>).</p>
 <p>A count that&#39;s negative is an error, as is a missing count or value:</p>
@@ -2256,15 +2260,17 @@ instruction. The tables are generated from the same data the assembler uses
 <p>The instruction table writes operands that the assembler reads as expressions
 with these names:</p>
 <ul>
-<li><code>nn</code> is an 8-bit value, as in <code>ld a,nn</code>. The assembler keeps the low 8 bits
-and doesn&#39;t check the range (see <a href="#arithmetic">Arithmetic</a>).</li>
-<li><code>nnnn</code> is a 16-bit value, stored low byte first. The low 16 bits are kept.</li>
+<li><code>nn</code> is an 8-bit value, as in <code>ld a,nn</code>, from -128 to 255 (see
+<a href="#arithmetic">Arithmetic</a>).</li>
+<li><code>nnnn</code> is a 16-bit value, stored low byte first, from -32768 to 65535.</li>
 <li><code>dd</code> is the displacement of an index register, as in <code>(ix+dd)</code>.</li>
 <li><code>offset</code> is the target address of a relative jump (<code>jr</code> and <code>djnz</code>), not the
 displacement. The assembler computes the displacement.</li>
 </ul>
-<pre><code>    ld a,300        ; =&gt; 3E 2C
-    ld hl,12345h    ; =&gt; 21 45 23
+<pre><code>    ld a,255        ; =&gt; 3E FF
+    ld a,300        ; =&gt; error: 300 doesn't fit in a byte
+    ld hl,0ffffh    ; =&gt; 21 FF FF
+    ld hl,12345h    ; =&gt; error: 74565 doesn't fit in a word
     jr $            ; =&gt; 18 FE</code></pre>
 <h4 id="parentheses-and-indirection">Parentheses and indirection</h4>
 <p>Parentheses around an operand mean &quot;the memory at this address&quot;. Without them,
@@ -2420,16 +2426,14 @@ nothing after it. The index register must come first.</p>
     ld a,(ix*2)     ; =&gt; error
     ld a,(ix+)      ; =&gt; error
     ld a,(5+ix)     ; =&gt; error</code></pre>
-<p>The assembler keeps the low 8 bits of the offset and doesn&#39;t check that it
-fits in a signed byte. An offset of <code>+127</code> is the largest that the processor
-reads as positive, and <code>-128</code> is the smallest. Beyond those, the value wraps
-without an error, so <code>(ix+128)</code> assembles to the same byte as <code>(ix-128)</code>.</p>
+<p>The processor reads the offset as a signed byte, so it must be from -128 to
++127. Unlike other byte values, an offset can&#39;t be written as an unsigned byte:
+<code>(ix+255)</code> is an error, not <code>(ix-1)</code>.</p>
 <pre><code>    ld a,(ix+127)   ; =&gt; DD 7E 7F
     ld a,(ix-128)   ; =&gt; DD 7E 80
-    ld a,(ix+128)   ; =&gt; DD 7E 80
-    ld a,(ix-129)   ; =&gt; DD 7E 7F
-    ld a,(ix+255)   ; =&gt; DD 7E FF
-    ld a,(ix+256)   ; =&gt; DD 7E 00</code></pre>
+    ld a,(ix+128)   ; =&gt; error: index offset 128 is out of range (-128 to 127)
+    ld a,(ix-129)   ; =&gt; error: index offset -129 is out of range (-128 to 127)
+    ld a,(ix+255)   ; =&gt; error: index offset 255 is out of range</code></pre>
 <h4 id="relative-jump-range">Relative jump range</h4>
 <p><code>jr</code> and <code>djnz</code> take the address of the target, not a displacement. The
 displacement is computed from the end of the instruction, and it must be
@@ -4831,12 +4835,16 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 <p><code>destination is too far by N byte(s) for relative jump</code>
 : A <code>jr</code> or <code>djnz</code> target is out of range, by <code>N</code> bytes. For <code>jr</code> the message
   continues with <code>; use jp</code>. See <a href="#relative-jump-range">Relative jump range</a>.</p>
-<h4 id="values-that-aren-t-checked">Values that aren&#39;t checked</h4>
-<p>These produce no error, which can hide mistakes: a value that is too big for a
-byte or a word is cut down, an index offset isn&#39;t checked, and division by zero
-gives zero. The only range checks are on relative jumps and on operands that
-allow only some values. See <a href="#arithmetic">Arithmetic</a> and <a href="#index-register-offsets">Index register
-offsets</a>.</p>
+<p><code>N doesn&#39;t fit in a byte (-128 to 255)</code>, <code>N doesn&#39;t fit in a word (-32768 to 65535)</code>, <code>N doesn&#39;t fit in a long (-2147483648 to 4294967295)</code>
+: A value is too big or too small for where it&#39;s stored. The line still gets
+  the low bits of the value. See <a href="#arithmetic">Arithmetic</a>.</p>
+<p><code>index offset N is out of range (-128 to 127)</code>
+: The offset in <code>(ix+d)</code> or <code>(iy+d)</code> doesn&#39;t fit in a signed byte. See <a href="#index-register-offsets">Index
+  register offsets</a>.</p>
+<p><code>address N is out of range (0 to 65535)</code>
+: An <code>org</code> address is negative or above 64K. See <a href="#org">ORG</a>.</p>
+<p><code>division by zero</code>
+: The right side of <code>/</code>, <code>%</code>, or <code>mod</code> is 0. See <a href="#division">Division</a>.</p>
 <h4 id="directive-errors">Directive errors</h4>
 <p><code>must have label for constant</code>
 : <code>equ</code> needs a symbol to define, in the first column. See <a href="#equ">EQU</a>.</p>
@@ -6016,12 +6024,11 @@ symbol&#39;s value is 0. Move the <code>equ</code> lines that an <code>if</code>
 file. See <a href="#forward-references-in-conditions">Forward references in
 conditions</a>. <code>org</code>, <code>ds</code>, and <code>align</code> can
 use a later symbol. See <a href="#forward-references">Forward references</a>.</p>
-<h4 id="values-aren-t-range-checked">Values aren&#39;t range checked</h4>
-<p>A value too big for a byte or a word is cut down without an error, and negative
-values wrap. An out-of-range value in the original is a mistake that only the port
-shows, since the original assembler would have rejected it. See
-<a href="#arithmetic">Arithmetic</a> and <a href="#values-that-aren-t-checked">Values that aren&#39;t
-checked</a>.</p>
+<h4 id="unsigned-index-offsets">Unsigned index offsets</h4>
+<p>Some assemblers accept an index offset written as an unsigned byte, such as
+<code>(ix+0ffh)</code> for <code>(ix-1)</code>. Here that&#39;s an error, since the offset has to be from
+-128 to 127. Write the negative offset. See <a href="#index-register-offsets">Index register
+offsets</a>.</p>
 <h4 id="expression-rules">Expression rules</h4>
 <p>A few expression rules differ from other assemblers, and they change a result
 without an error:</p>

@@ -106,13 +106,12 @@ exponents such as `1e3`, and underscores or other separators in digits.
         ld a,1_000      ; => error
 ```
 
-There is no limit on the number of digits, but only the low 16 bits are used
-where a word is stored and only the low 8 where a byte is. See
-[Arithmetic](#arithmetic).
+There is no limit on the number of digits, but the value has to fit where it's
+stored. See [Arithmetic](#arithmetic).
 
 ```asm
-        ld hl,12345678h ; => 21 78 56
-        ld a,12345678h  ; => 3E 78
+        ld hl,0000001234h   ; => 21 34 12
+        ld hl,12345678h     ; => error: 305419896 doesn't fit in a word
 ```
 
 ### Characters and strings
@@ -184,14 +183,13 @@ A string that has no closing quote is an error:
         db "abc                 ; => error
 ```
 
-A character's value is its Unicode code unit. Where it's stored in a byte,
-only the low 8 bits are kept, so characters up to 255 are their Latin-1
-codes, and others are cut off. Strings aren't converted to UTF-8 or to the
-TRS-80's character set.
+A character's value is its Unicode code unit, so characters up to 255 are their
+Latin-1 codes. Strings aren't converted to UTF-8 or to the TRS-80's character
+set. A single character above 255 doesn't fit in a byte:
 
 ```asm
         db "é"                  ; => E9
-        db "€"                  ; => AC
+        db "€"                  ; => error: 8364 doesn't fit in a byte
 ```
 
 ### Special symbols
@@ -204,7 +202,7 @@ stored, so every `$` on a line has the same value:
         org 1234h
         dw $                    ; => 34 12
         dw $,$                  ; => 36 12 36 12
-        db 1,2,$                ; => 01 02 3A
+        db 1,2,low $            ; => 01 02 3A
 ```
 
 It can be used with other operators, and it's usually used for relative
@@ -410,7 +408,7 @@ There is no word form of `~` or `!`; `not` is not an operator.
 
 The division operator `/` discards the fraction, rounding toward zero. The
 remainder operator `%` (or `mod`) takes the sign of the left side. Division
-and remainder by zero don't give an error: the result is 0.
+and remainder by zero are errors.
 
 ```asm
         db 7/2                  ; => 03
@@ -418,8 +416,8 @@ and remainder by zero don't give an error: the result is 0.
         db 7%4                  ; => 03
         db 7 mod 4              ; => 03
         db -7%3                 ; => FF
-        db 7/0                  ; => 00
-        db 7%0                  ; => 00
+        db 7/0                  ; => error: division by zero
+        db 7%0                  ; => error: division by zero
 ```
 
 #### Functions
@@ -478,11 +476,11 @@ signed values, so bits above bit 31 are lost and the result can be negative.
 The right shift copies the sign bit:
 
 ```asm
-        dw 65535*65535          ; Low 16 bits of 0FFFE0001h => 01 00
+        .long 65535*65535       ; 0FFFE0001h => 01 00 FE FF
         db -8>>1                ; Arithmetic shift, -4 => FC
         db -1>>7                ; => FF
         dw 1<<15                ; => 00 80
-        dw 1<<16                ; => 00 00
+        dw 1<<16                ; => error: 65536 doesn't fit in a word
 ```
 
 Only the low bits of the shift count are used (the count is taken modulo 32),
@@ -493,33 +491,41 @@ so shifting by 32 doesn't shift at all:
         dw 1<<33                ; => 02 00
 ```
 
-The value of the whole expression is cut down to fit where it's stored. A
-byte keeps the low 8 bits, a word the low 16, and neither gives an error when
-the value is bigger or negative. A negative number is stored in two's
-complement:
+The value of the whole expression has to fit where it's stored. A byte takes
+-128 to 255, and a word -32768 to 65535, so both a signed and an unsigned value
+work. A negative number is stored in two's complement. A value outside the range
+is an error, though the line still gets its bytes, the low bits of the value:
 
 ```asm
-        db 255+1                ; => 00
-        db 256                  ; => 00
-        db 300                  ; => 2C
+        db 255                  ; => FF
         db -1                   ; => FF
         db -128                 ; => 80
-        db -129                 ; => 7F
-        dw 65536                ; => 00 00
-        dw -1                   ; => FF FF
-        ld a,300                ; => 3E 2C
-        ld hl,65537             ; => 21 01 00
+        db 256                  ; => error: 256 doesn't fit in a byte (-128 to 255)
+        db -129                 ; => error: -129 doesn't fit in a byte (-128 to 255)
+        dw 65535                ; => FF FF
+        dw -32768               ; => 00 80
+        dw 65536                ; => error: 65536 doesn't fit in a word (-32768 to 65535)
+        dw -32769               ; => error: -32769 doesn't fit in a word (-32768 to 65535)
+        ld a,300                ; => error: 300 doesn't fit in a byte
+        ld hl,65537             ; => error: 65537 doesn't fit in a word
         jp -1                   ; => C3 FF FF
-        out (300),a             ; => D3 2C
-        ld (ix+5),300           ; => DD 36 05 2C
+        out (300),a             ; => error: 300 doesn't fit in a byte
+        ld (ix+5),300           ; => error: 300 doesn't fit in a byte
 ```
 
-The same goes for an index offset, which also isn't checked (see [Index
-register offsets](#index-register-offsets)). The only value checks are on
-relative jumps (see [Relative jump range](#relative-jump-range)) and on
-operands that allow only some values, such as `im` and `bit` (see [Operands
-that allow only some values](#operands-that-allow-only-some-values)). Division
-and remainder by zero give 0, as shown above.
+A `.long` takes -2147483648 to 4294967295, an index offset -128 to 127 (see
+[Index register offsets](#index-register-offsets)), and an `org` address 0 to
+65535. A relative jump has its own check (see [Relative jump
+range](#relative-jump-range)), and so do operands that allow only some values,
+such as `im` and `bit` (see [Operands that allow only some
+values](#operands-that-allow-only-some-values)).
+
+To store part of a larger value, say which part, with `low`, `high`, or `&`:
+
+```asm
+        db low 1234h            ; => 34
+        db 1234h & 0ffh         ; => 34
+```
 
 ### Forward references
 

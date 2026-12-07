@@ -654,13 +654,12 @@ file. See [Forward references in
 conditions](#forward-references-in-conditions). `org`, `ds`, and `align` can
 use a later symbol. See [Forward references](#forward-references).
 
-#### Values aren't range checked
+#### Unsigned index offsets
 
-A value too big for a byte or a word is cut down without an error, and negative
-values wrap. An out-of-range value in the original is a mistake that only the port
-shows, since the original assembler would have rejected it. See
-[Arithmetic](#arithmetic) and [Values that aren't
-checked](#values-that-aren-t-checked).
+Some assemblers accept an index offset written as an unsigned byte, such as
+`(ix+0ffh)` for `(ix-1)`. Here that's an error, since the offset has to be from
+-128 to 127. Write the negative offset. See [Index register
+offsets](#index-register-offsets).
 
 #### Expression rules
 

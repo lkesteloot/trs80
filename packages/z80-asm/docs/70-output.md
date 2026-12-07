@@ -356,13 +356,19 @@ expressions, directives, macros and conditionals, and files and scopes.
 : A `jr` or `djnz` target is out of range, by `N` bytes. For `jr` the message
   continues with `; use jp`. See [Relative jump range](#relative-jump-range).
 
-#### Values that aren't checked
+`N doesn't fit in a byte (-128 to 255)`, `N doesn't fit in a word (-32768 to 65535)`, `N doesn't fit in a long (-2147483648 to 4294967295)`
+: A value is too big or too small for where it's stored. The line still gets
+  the low bits of the value. See [Arithmetic](#arithmetic).
 
-These produce no error, which can hide mistakes: a value that is too big for a
-byte or a word is cut down, an index offset isn't checked, and division by zero
-gives zero. The only range checks are on relative jumps and on operands that
-allow only some values. See [Arithmetic](#arithmetic) and [Index register
-offsets](#index-register-offsets).
+`index offset N is out of range (-128 to 127)`
+: The offset in `(ix+d)` or `(iy+d)` doesn't fit in a signed byte. See [Index
+  register offsets](#index-register-offsets).
+
+`address N is out of range (0 to 65535)`
+: An `org` address is negative or above 64K. See [ORG](#org).
+
+`division by zero`
+: The right side of `/`, `%`, or `mod` is 0. See [Division](#division).
 
 #### Directive errors
 

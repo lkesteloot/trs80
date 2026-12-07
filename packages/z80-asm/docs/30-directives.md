@@ -441,10 +441,12 @@ overlaps:
     jp $                ; => C3 00 01
 ```
 
-An address is required:
+An address is required, and it must be from 0 to 65535:
 
 ```asm
     org                 ; => error
+    org -1              ; => error: address -1 is out of range (0 to 65535)
+    org 10000h          ; => error: address 65536 is out of range (0 to 65535)
 ```
 
 The address can use a symbol defined below the `org` (see [Forward
@@ -526,12 +528,12 @@ Without one, no bytes are written, and the address advances by `count`:
     defs 0,9            ; => nothing
 ```
 
-The value is truncated:
+The value has to fit in a byte, -128 to 255:
 
 ```asm
-    defs 2,300          ; => 2C 2C
     defs 1,-1           ; => FF
     defs 1,'a'          ; => 61
+    defs 2,300          ; => error: 300 doesn't fit in a byte
 ```
 
 The count can use a symbol defined below the `defs` (see [Forward

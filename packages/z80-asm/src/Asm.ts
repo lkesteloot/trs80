@@ -9,6 +9,14 @@ const PSEUDO_TITLE = new Set([".title"]);
 // Force an error (for programmer errors).
 const PSEUDO_ERROR = new Set(["error"]);
 
+// Ranges of values that fit in a byte, word, or long, as the union of the signed and unsigned ranges.
+const BYTE_MIN = -128;
+const BYTE_MAX = 255;
+const WORD_MIN = -32768;
+const WORD_MAX = 65535;
+const LONG_MIN = -2147483648;
+const LONG_MAX = 4294967295;
+
 // Byte-defining pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z54.htm
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z51.htm
@@ -1368,6 +1376,8 @@ class LineParser {
             } else if (PSEUDO_DEF_BYTES.has(mnemonic)) {
                 while (true) {
                     const argTokenIndex = this.tokenizer.tokenIndex;
+                    // An earlier item on this line may have set an error (such as a range error).
+                    const errorBeforeString = this.assembledLine.error;
                     let s = this.readString();
                     if (s !== undefined && s.length === 1) {
                         this.tokenizer.tokenIndex = argTokenIndex;
@@ -1375,7 +1385,7 @@ class LineParser {
                         s = undefined;
                     }
                     if (s === undefined) {
-                        if (this.assembledLine.error !== undefined) {
+                        if (this.assembledLine.error !== errorBeforeString) {
                             // Error parsing string.
                             return;
                         }
@@ -1384,6 +1394,7 @@ class LineParser {
                         if (s === undefined) {
                             // Try a normal expression.
                             const value = this.readExpression();
+                            this.checkByte(value);
                             this.assembledLine.binary.push(lo(value));
                         }
                     }
@@ -1404,6 +1415,7 @@ class LineParser {
             } else if (PSEUDO_DEF_WORDS.has(mnemonic)) {
                 while (true) {
                     const value = this.readExpression();
+                    this.checkWord(value);
                     this.assembledLine.binary.push(lo(value));
                     this.assembledLine.binary.push(hi(value));
                     if (!this.tokenizer.found(',')) {
@@ -1413,6 +1425,7 @@ class LineParser {
             } else if (PSEUDO_DEF_LONGS.has(mnemonic)) {
                 while (true) {
                     const value = this.readExpression();
+                    this.checkRange(value, LONG_MIN, LONG_MAX, "a long");
                     this.assembledLine.binary.push(lo(value));
                     this.assembledLine.binary.push(hi(value));
                     this.assembledLine.binary.push(lo(value >> 16));
@@ -1432,7 +1445,9 @@ class LineParser {
                     labelIsVariable = PSEUDO_DEFL.has(mnemonic);
                 }
             } else if (PSEUDO_ORG.has(mnemonic)) {
-                this.assembledLine.nextAddress = this.readExpression();
+                const address = this.readExpression();
+                this.checkAddress(address);
+                this.assembledLine.nextAddress = address;
             } else if (PSEUDO_ALIGN.has(mnemonic)) {
                 const align = this.readExpression();
                 if (align <= 0) {
@@ -1449,6 +1464,7 @@ class LineParser {
                     if (fillChar === undefined) {
                         this.assembledLine.nextAddress = thisAddress + (align - thisAddress%align)%align;
                     } else {
+                        this.checkByte(fillChar);
                         fillChar = lo(fillChar);
 
                         let address = thisAddress;
@@ -1484,6 +1500,7 @@ class LineParser {
                         // Don't fill with zeros, just skip the bytes.
                         this.assembledLine.nextAddress = thisAddress + length;
                     } else {
+                        this.checkByte(fillChar);
                         fillChar = lo(fillChar);
 
                         for (let i = 0; i < length; i++) {
@@ -2020,12 +2037,22 @@ class LineParser {
                             }
                             switch (op) {
                                 case "nn":
+                                    this.checkByte(value);
+                                    this.assembledLine.binary.push(lo(value));
+                                    break;
+
                                 case "dd":
+                                    this.checkIndexOffset(value);
+                                    this.assembledLine.binary.push(lo(value));
+                                    break;
+
                                 case "offset":
+                                    // Already range-checked where it was computed.
                                     this.assembledLine.binary.push(lo(value));
                                     break;
 
                                 case "nnnn":
+                                    this.checkWord(value);
                                     this.assembledLine.binary.push(lo(value));
                                     this.assembledLine.binary.push(hi(value));
                                     break;
@@ -2385,6 +2412,70 @@ class LineParser {
     }
 
     /**
+     * Check that a value fits a range, setting the line's error if not. This is done only in later
+     * passes, because in pass 1 forward references read as 0 and labels may be at the wrong address.
+     * Doesn't replace an existing error. The caller still emits the truncated bytes, so that the
+     * line's size doesn't change between passes.
+     *
+     * @param value the value to check.
+     * @param min the smallest allowed value.
+     * @param max the largest allowed value.
+     * @param description what the value is, such as "a byte"; used in the error message.
+     */
+    private checkRange(value: number, min: number, max: number, description: string): void {
+        if (this.pass.passNumber > 1 && (value < min || value > max) && this.assembledLine.error === undefined) {
+            this.assembledLine.error = value + " doesn't fit in " + description +
+                " (" + min + " to " + max + ")";
+        }
+    }
+
+    /**
+     * Check that a value fits in a byte, signed or unsigned (-128 to 255).
+     */
+    private checkByte(value: number): void {
+        this.checkRange(value, BYTE_MIN, BYTE_MAX, "a byte");
+    }
+
+    /**
+     * Check that a value fits in a word, signed or unsigned (-32768 to 65535).
+     */
+    private checkWord(value: number): void {
+        this.checkRange(value, WORD_MIN, WORD_MAX, "a word");
+    }
+
+    /**
+     * Check that an IX or IY index offset is in -128 to 127. Only done in later passes.
+     */
+    private checkIndexOffset(value: number): void {
+        if (this.pass.passNumber > 1 && (value < -128 || value > 127) && this.assembledLine.error === undefined) {
+            this.assembledLine.error = "index offset " + value + " is out of range (-128 to 127)";
+        }
+    }
+
+    /**
+     * Check that an address is in 0 to 65535. Only done in later passes.
+     */
+    private checkAddress(value: number): void {
+        if (this.pass.passNumber > 1 && (value < 0 || value > WORD_MAX) && this.assembledLine.error === undefined) {
+            this.assembledLine.error = "address " + value + " is out of range (0 to 65535)";
+        }
+    }
+
+    /**
+     * Handle a division or remainder by zero. In pass 1 a forward reference reads as 0, so this
+     * is silent then. In later passes it sets the line's error. Doesn't throw, because that would
+     * lose the line's bytes and shift later addresses between passes.
+     *
+     * @return the value to use for the result, which is always 0.
+     */
+    private divisionByZero(): number {
+        if (this.pass.passNumber > 1 && this.assembledLine.error === undefined) {
+            this.assembledLine.error = "division by zero";
+        }
+        return 0;
+    }
+
+    /**
      * Read a factor (*, /, %).
      */
     private readProduct(): number {
@@ -2399,11 +2490,19 @@ class LineParser {
                     break;
 
                 case "/":
-                    value = Math.trunc(value / subValue);
+                    if (subValue === 0) {
+                        value = this.divisionByZero();
+                    } else {
+                        value = Math.trunc(value / subValue);
+                    }
                     break;
 
                 case "%":
-                    value %= subValue;
+                    if (subValue === 0) {
+                        value = this.divisionByZero();
+                    } else {
+                        value %= subValue;
+                    }
                     break;
             }
 

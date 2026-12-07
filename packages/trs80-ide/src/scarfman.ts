@@ -522,7 +522,7 @@ label37:
         inc iy
         jp label40
 label38:
-        ld a,(ix+0xFF)
+        ld a,(ix-1)
         cp 0x80
         jp z,label35
         dec ix

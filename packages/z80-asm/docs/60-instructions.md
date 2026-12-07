@@ -22,16 +22,18 @@ Mnemonics, register names, and condition names are not case sensitive (see
 The instruction table writes operands that the assembler reads as expressions
 with these names:
 
-- `nn` is an 8-bit value, as in `ld a,nn`. The assembler keeps the low 8 bits
-  and doesn't check the range (see [Arithmetic](#arithmetic)).
-- `nnnn` is a 16-bit value, stored low byte first. The low 16 bits are kept.
+- `nn` is an 8-bit value, as in `ld a,nn`, from -128 to 255 (see
+  [Arithmetic](#arithmetic)).
+- `nnnn` is a 16-bit value, stored low byte first, from -32768 to 65535.
 - `dd` is the displacement of an index register, as in `(ix+dd)`.
 - `offset` is the target address of a relative jump (`jr` and `djnz`), not the
   displacement. The assembler computes the displacement.
 
 ```asm
-    ld a,300        ; => 3E 2C
-    ld hl,12345h    ; => 21 45 23
+    ld a,255        ; => 3E FF
+    ld a,300        ; => error: 300 doesn't fit in a byte
+    ld hl,0ffffh    ; => 21 FF FF
+    ld hl,12345h    ; => error: 74565 doesn't fit in a word
     jr $            ; => 18 FE
 ```
 
@@ -249,18 +251,16 @@ nothing after it. The index register must come first.
     ld a,(5+ix)     ; => error
 ```
 
-The assembler keeps the low 8 bits of the offset and doesn't check that it
-fits in a signed byte. An offset of `+127` is the largest that the processor
-reads as positive, and `-128` is the smallest. Beyond those, the value wraps
-without an error, so `(ix+128)` assembles to the same byte as `(ix-128)`.
+The processor reads the offset as a signed byte, so it must be from -128 to
++127. Unlike other byte values, an offset can't be written as an unsigned byte:
+`(ix+255)` is an error, not `(ix-1)`.
 
 ```asm
     ld a,(ix+127)   ; => DD 7E 7F
     ld a,(ix-128)   ; => DD 7E 80
-    ld a,(ix+128)   ; => DD 7E 80
-    ld a,(ix-129)   ; => DD 7E 7F
-    ld a,(ix+255)   ; => DD 7E FF
-    ld a,(ix+256)   ; => DD 7E 00
+    ld a,(ix+128)   ; => error: index offset 128 is out of range (-128 to 127)
+    ld a,(ix-129)   ; => error: index offset -129 is out of range (-128 to 127)
+    ld a,(ix+255)   ; => error: index offset 255 is out of range
 ```
 
 #### Relative jump range

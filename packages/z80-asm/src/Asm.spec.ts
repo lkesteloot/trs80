@@ -999,3 +999,143 @@ describe("forward references", () => {
         expect(asm.getEntryPoint().entryPoint).to.equal(3);
     });
 });
+
+/**
+ * Assemble one line and return its bytes and errors.
+ */
+function assembleOne(line: string): {bytes: number[], errors: string[]} {
+    const {bytes, errors} = assembleBytesAndErrors(["    " + line]);
+    return {bytes, errors};
+}
+
+describe("range checks", () => {
+    /**
+     * Check that a line assembles to the given bytes with no error.
+     */
+    function expectOk(line: string, expected: number[]): void {
+        const {bytes, errors} = assembleOne(line);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal(expected);
+    }
+
+    /**
+     * Check that a line gives the given error and still assembles to the given (truncated) bytes.
+     */
+    function expectError(line: string, message: string, expected: number[]): void {
+        const {bytes, errors} = assembleOne(line);
+        expect(errors).to.deep.equal([message]);
+        expect(bytes).to.deep.equal(expected);
+    }
+
+    it("byte edges", () => {
+        expectOk("db -128", [0x80]);
+        expectOk("db 255", [0xFF]);
+        expectOk("ld a,-128", [0x3E, 0x80]);
+        expectOk("ld a,255", [0x3E, 0xFF]);
+        expectOk("out (254),a", [0xD3, 0xFE]);
+        expectOk("ld (ix+1),255", [0xDD, 0x36, 0x01, 0xFF]);
+    });
+    it("byte out of range", () => {
+        expectError("db 256", "256 doesn't fit in a byte (-128 to 255)", [0x00]);
+        expectError("db -129", "-129 doesn't fit in a byte (-128 to 255)", [0x7F]);
+        expectError("ld a,300", "300 doesn't fit in a byte (-128 to 255)", [0x3E, 0x2C]);
+        expectError("ld a,-129", "-129 doesn't fit in a byte (-128 to 255)", [0x3E, 0x7F]);
+        expectError("out (256),a", "256 doesn't fit in a byte (-128 to 255)", [0xD3, 0x00]);
+        expectError("ld (ix+1),256", "256 doesn't fit in a byte (-128 to 255)", [0xDD, 0x36, 0x01, 0x00]);
+        expectError("db 1,2,300,4", "300 doesn't fit in a byte (-128 to 255)", [1, 2, 0x2C, 4]);
+    });
+    it("fill value", () => {
+        expectOk("ds 2,255", [0xFF, 0xFF]);
+        expectOk("ds 2,-128", [0x80, 0x80]);
+        expectError("ds 2,256", "256 doesn't fit in a byte (-128 to 255)", [0, 0]);
+        expectError(".block 2,-129", "-129 doesn't fit in a byte (-128 to 255)", [0x7F, 0x7F]);
+        expectOk("align 4,255", []);
+        const {bytes, errors} = assembleBytesAndErrors(["    nop", "    align 4,256"]);
+        expect(errors).to.deep.equal(["256 doesn't fit in a byte (-128 to 255)"]);
+        expect(bytes).to.deep.equal([0, 0, 0, 0]);
+    });
+    it("word edges", () => {
+        expectOk("dw -32768", [0x00, 0x80]);
+        expectOk("dw 65535", [0xFF, 0xFF]);
+        expectOk("ld hl,-32768", [0x21, 0x00, 0x80]);
+        expectOk("jp 65535", [0xC3, 0xFF, 0xFF]);
+    });
+    it("word out of range", () => {
+        expectError("dw 70000", "70000 doesn't fit in a word (-32768 to 65535)", [0x70, 0x11]);
+        expectError("dw -32769", "-32769 doesn't fit in a word (-32768 to 65535)", [0xFF, 0x7F]);
+        expectError("ld hl,65536", "65536 doesn't fit in a word (-32768 to 65535)", [0x21, 0x00, 0x00]);
+        expectError("jp 70000", "70000 doesn't fit in a word (-32768 to 65535)", [0xC3, 0x70, 0x11]);
+    });
+    it("long edges and out of range", () => {
+        expectOk(".long -2147483648", [0x00, 0x00, 0x00, 0x80]);
+        expectOk(".long 4294967295", [0xFF, 0xFF, 0xFF, 0xFF]);
+        expectError(".long 4294967296", "4294967296 doesn't fit in a long (-2147483648 to 4294967295)",
+            [0x00, 0x00, 0x00, 0x00]);
+        expectError(".long -2147483649", "-2147483649 doesn't fit in a long (-2147483648 to 4294967295)",
+            [0xFF, 0xFF, 0xFF, 0x7F]);
+    });
+    it("index offset", () => {
+        expectOk("ld a,(ix+127)", [0xDD, 0x7E, 0x7F]);
+        expectOk("ld a,(ix-128)", [0xDD, 0x7E, 0x80]);
+        expectOk("ld a,(iy+0)", [0xFD, 0x7E, 0x00]);
+        expectError("ld a,(ix+128)", "index offset 128 is out of range (-128 to 127)", [0xDD, 0x7E, 0x80]);
+        expectError("ld a,(ix-129)", "index offset -129 is out of range (-128 to 127)", [0xDD, 0x7E, 0x7F]);
+        expectError("ld (ix+200),1", "index offset 200 is out of range (-128 to 127)", [0xDD, 0x36, 0xC8, 0x01]);
+        expectError("ld a,(iy+256)", "index offset 256 is out of range (-128 to 127)", [0xFD, 0x7E, 0x00]);
+    });
+    it("org", () => {
+        for (const value of [0, 65535]) {
+            const {errors} = assembleBytesAndErrors(["    org " + value, "    nop"]);
+            expect(errors).to.deep.equal([]);
+        }
+        let result = assembleBytesAndErrors(["    org 65536", "    nop"]);
+        expect(result.errors).to.deep.equal(["address 65536 is out of range (0 to 65535)"]);
+        result = assembleBytesAndErrors(["    org -1", "    nop"]);
+        expect(result.errors).to.deep.equal(["address -1 is out of range (0 to 65535)"]);
+    });
+    it("division by zero", () => {
+        expectError("db 7/0", "division by zero", [0]);
+        expectError("db 7%0", "division by zero", [0]);
+        expectError("db 7 mod 0", "division by zero", [0]);
+        expectError("db 1,7/0,3", "division by zero", [1, 0, 3]);
+        expectOk("db 7/2,7%4", [3, 3]);
+    });
+    it("forward reference that is out of range only in pass 1", () => {
+        let result = assembleBytesAndErrors([
+            "    ld a,b2-b1",
+            "b1: nop",
+            "    nop",
+            "b2: nop",
+        ]);
+        expect(result.errors).to.deep.equal([]);
+        expect(result.bytes).to.deep.equal([0x3E, 0x02, 0, 0, 0]);
+
+        result = assembleBytesAndErrors([
+            "    db 6/two",
+            "two equ 2",
+        ]);
+        expect(result.errors).to.deep.equal([]);
+        expect(result.bytes).to.deep.equal([3]);
+
+        result = assembleBytesAndErrors([
+            "    db 6%two",
+            "two equ 4",
+        ]);
+        expect(result.errors).to.deep.equal([]);
+        expect(result.bytes).to.deep.equal([2]);
+
+        result = assembleBytesAndErrors([
+            "    ld a,(ix+off)",
+            "off equ 5",
+        ]);
+        expect(result.errors).to.deep.equal([]);
+        expect(result.bytes).to.deep.equal([0xDD, 0x7E, 0x05]);
+    });
+    it("division by zero by a symbol defined later is still an error", () => {
+        const result = assembleBytesAndErrors([
+            "    db 6/zero",
+            "zero equ 0",
+        ]);
+        expect(result.errors).to.deep.equal(["division by zero"]);
+    });
+});
