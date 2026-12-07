@@ -289,7 +289,7 @@ expressions, directives, macros and conditionals, and files and scopes.
         nop 5               ; => error: nop takes no operands
         push                ; => error: missing operands for push
         ld a,(1             ; => error: missing close parenthesis
-        ld a,"ab"           ; => error: invalid character constant
+        ld a,"abc"          ; => error: invalid character constant
 ```
 
 `invalid number`, `found H at end of non-hex number: TEXT`, `invalid character "C"`, `string is missing end quote`
@@ -334,7 +334,8 @@ expressions, directives, macros and conditionals, and files and scopes.
 ```
 
 `invalid character constant`
-: A quoted string with more than one character where a single value is needed.
+: A quoted string with no characters, or more than two, where a single value
+  is needed.
   See [Characters and strings](#characters-and-strings).
 
 `invalid expression for +dd offset`
@@ -398,6 +399,10 @@ expressions, directives, macros and conditionals, and files and scopes.
 
 `length cannot be negative`
 : The operand of `defs` is below zero. See [DEFS](#defs).
+
+`X takes a length, not a string (use db for text)`
+: The first operand of `defs` or one of its spellings, such as `dc`, is a
+  string of two or more characters. See [DEFS](#defs).
 
 `error`
 : The [ERROR](#error) directive reports the rest of the line as the message.

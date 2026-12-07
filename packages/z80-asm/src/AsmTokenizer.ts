@@ -632,21 +632,40 @@ export class AsmTokenizer {
     }
 
     /**
-     * Reads a single-quoted character constant, like 'A' or "A", and returns its
-     * unicode value, in this case 65. Returns undefined if this is not
-     * a character constant. Throws if it's a mis-formatted character constant.
+     * Reads a character constant, like 'A' or "A", and returns its unicode value, in this
+     * case 65. A two-character constant is a 16-bit value with the first character in
+     * the low byte, as in zmac, so 'AB' is 4241h and is stored as "AB". Returns undefined
+     * if this is not a character constant. Throws if it's a mis-formatted character constant.
      */
     public readCharConstant(): number | undefined {
         const token = this.getCurrentValidToken();
         if (token === undefined || token.tag !== "string") {
             return undefined;
         }
-        if (token.value.length !== 1) {
-            throw new Error("invalid character constant");
+        let value: number;
+        switch (token.value.length) {
+            case 1:
+                value = token.value.charCodeAt(0);
+                break;
+
+            case 2: {
+                const low = token.value.charCodeAt(0);
+                const high = token.value.charCodeAt(1);
+                for (const ch of [low, high]) {
+                    if (ch > 255) {
+                        throw new Error(ch + " doesn't fit in a byte");
+                    }
+                }
+                value = low | (high << 8);
+                break;
+            }
+
+            default:
+                throw new Error("invalid character constant");
         }
         this.tokenIndex += 1;
 
-        return token.value.charCodeAt(0);
+        return value;
     }
 
     /**

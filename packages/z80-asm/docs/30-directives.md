@@ -199,12 +199,15 @@ second:
     nop
 ```
 
-A single-character string is its character code, in a word. A longer string
-isn't allowed:
+A single-character string is its character code, in a word. A
+two-character string is both codes, with the first in the low byte, so the
+characters are stored in order (see [Characters and
+strings](#characters-and-strings)). A longer string isn't allowed:
 
 ```asm
     dw "a"              ; => 61 00
-    dw "ab"             ; => error
+    dw "ab"             ; => 61 62
+    dw "abc"            ; => error
 ```
 
 At least one operand is required:
@@ -555,6 +558,14 @@ A count that's negative is an error, as is a missing count or value:
     defs -1             ; => error: length cannot be negative
     defs                ; => error
     defs 2,             ; => error
+```
+
+A string of two or more characters is an error as a count, rather than a
+16-bit length. Other assemblers use `dc` for text, and here that's `db`:
+
+```asm
+    dc "ab"             ; => error: dc takes a length, not a string (use db for text)
+    db "ab"             ; => 61 62
 ```
 
 The difference between writing the fill and not writing it matters when the

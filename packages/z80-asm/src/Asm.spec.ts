@@ -1167,8 +1167,8 @@ describe("error messages", () => {
         expect(errorsFor("ld (hl")).to.deep.equal(["missing close parenthesis"]);
     });
     it("keeps the operand's own error", () => {
-        expect(errorsFor("ld a,'AB'")).to.deep.equal(["invalid character constant"]);
-        expect(errorsFor("dw 'AB'")).to.deep.equal(["invalid character constant"]);
+        expect(errorsFor("ld a,'ABC'")).to.deep.equal(["invalid character constant"]);
+        expect(errorsFor("dw 'ABC'")).to.deep.equal(["invalid character constant"]);
     });
     it("tokenizer errors win", () => {
         expect(errorsFor("ld a,18o")).to.deep.equal(["found O at end of non-octal number: 18o"]);
@@ -1285,5 +1285,41 @@ describe("set and aset", () => {
             "k set 6",
         ]);
         expect(errors).to.have.length(1);
+    });
+});
+
+describe("two-character constants", () => {
+    it("are 16-bit values with the first character in the low byte", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    dw 'AB'",
+            "    ld hl,'AB'",
+            "    dw \"AB\"+1",
+            "    ld bc,'A'+'B'*256",
+            "    db 'AB'",
+            "k   equ 'OK'",
+            "    dw k",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([
+            0x41, 0x42,
+            0x21, 0x41, 0x42,
+            0x42, 0x42,
+            0x01, 0x41, 0x42,
+            0x41, 0x42,
+            0x4F, 0x4B,
+        ]);
+    });
+    it("don't fit in a byte", () => {
+        expect(assembleOne("ld a,'AB'").errors).to.deep.equal(["16961 doesn't fit in a byte (-128 to 255)"]);
+        expect(assembleOne("dw 'A€'").errors).to.deep.equal(["8364 doesn't fit in a byte"]);
+    });
+});
+
+describe("fill lengths", () => {
+    it("reject a string, rather than reading it as a 16-bit length", () => {
+        expect(assembleOne("dc \"ab\"").errors).to.deep.equal([
+            "dc takes a length, not a string (use db for text)"]);
+        expect(assembleOne("ds 'AB',0").errors).to.have.length(1);
+        expect(assembleOne("ds 'A',0").bytes).to.have.length(65);
     });
 });

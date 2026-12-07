@@ -182,7 +182,7 @@ where they matter.
 | `;` comments | Works as is. |
 | Hex with `h`, `$`, or `0x`; binary with `b`; octal with `o`; decimal with `d` | Works as is. See [Numbers](#numbers). |
 | Octal with a `q` suffix | Change to `o`. |
-| Two-character strings, `'LH'` (the value is H times 256 plus L) | Not supported. Write `'L'+'H'*256`. |
+| Two-character strings, `'LH'` (the value is H times 256 plus L) | Works as is. See [Characters and strings](#characters-and-strings). |
 | Mnemonics as values, as in `mvi a,xra` or `dw ldir` | Not supported. Write the opcode value. |
 | A colon after labels is optional | Works as is. |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
@@ -204,8 +204,7 @@ a$b:    nop             ; => error
 a.b:    nop             ; => error
         ld a,17q        ; => error
         ld a,17o        ; => 3E 0F
-        ld hl,'LH'      ; => error
-        ld hl,'L'+'H'*256 ; => 21 4C 48
+        ld hl,'LH'      ; => 21 4C 48
         dw ldir         ; => error
         ld a,(hl')      ; => error
 * a comment             ; => error
@@ -271,7 +270,7 @@ ABC
         rmem 1          ; => error
         dc 2,5          ; Same as zmac's dc count,value => 05 05
         bytes 1,5       ; => error
-        dc "ab"         ; => error
+        dc "ab"         ; => error: use db for text
         db "ab","c"+80h ; => 61 62 E3
         incbin "data.bin"       ; => error
 #insert "data.bin"              ; => 41 42 43
@@ -766,8 +765,6 @@ hard ones:
 * **Repeat blocks** (M80, zmac, zasm): `rept`, `irp`, `irpc`, `dup`, and
   `edup`. See [Cycle counting, macros, and
   expressions](#cycle-counting-macros-and-expressions).
-* **Two-character constants** (zmac), such as `'AB'`. See [Syntax and
-  numbers](#syntax-and-numbers).
 
 The rest are spelling, which the assembler rejects with an error so you can't
 miss it, or listing control, which doesn't change the output: [symbol

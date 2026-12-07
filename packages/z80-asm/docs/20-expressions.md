@@ -150,23 +150,27 @@ be used in an expression anywhere a number can:
         ld a,'"'                ; => 3E 22
 ```
 
+A two-character constant is a 16-bit number, as in zmac, with the first
+character in the low byte. So `'AB'` is `4241h`, and a word stores its
+characters in the order they're written:
+
+```asm
+        dw 'AB'                 ; => 41 42
+        ld hl,'AB'              ; => 21 41 42
+        dw 'A'+'B'*256          ; The same value => 41 42
+        ld a,'AB'               ; => error: 16961 doesn't fit in a byte
+```
+
 A longer string is not a number. It can be only an argument of a
 byte-defining directive such as `db`, which stores one byte for each
-character, and it can't be part of an expression there:
+character, and it can't be part of an expression there. In `db`, a
+two-character string is a string, too:
 
 ```asm
         db "abc",0              ; => 61 62 63 00
+        db "ab"                 ; => 61 62
         db "ab"+1               ; => error
-        dw "ab"                 ; => error
-        ld a,"ab"               ; => error
-```
-
-Two-character constants, which some assemblers read as a 16-bit number, are
-not supported. The error from a directive says what's wrong:
-
-```asm
-        dw 'AB'                 ; => error: invalid character constant
-        dw 'A'*256+'B'          ; This works instead => 42 41
+        dw "abc"                ; => error: invalid character constant
 ```
 
 An empty string stores nothing in `db`, and is an error as a value:

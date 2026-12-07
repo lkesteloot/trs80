@@ -463,17 +463,21 @@ be used in an expression anywhere a number can:</p>
         ld a,' '                ; =&gt; 3E 20
         ld a,''''               ; =&gt; 3E 27
         ld a,'&quot;'                ; =&gt; 3E 22</code></pre>
+<p>A two-character constant is a 16-bit number, as in zmac, with the first
+character in the low byte. So <code>&#39;AB&#39;</code> is <code>4241h</code>, and a word stores its
+characters in the order they&#39;re written:</p>
+<pre><code>        dw 'AB'                 ; =&gt; 41 42
+        ld hl,'AB'              ; =&gt; 21 41 42
+        dw 'A'+'B'*256          ; The same value =&gt; 41 42
+        ld a,'AB'               ; =&gt; error: 16961 doesn't fit in a byte</code></pre>
 <p>A longer string is not a number. It can be only an argument of a
 byte-defining directive such as <code>db</code>, which stores one byte for each
-character, and it can&#39;t be part of an expression there:</p>
+character, and it can&#39;t be part of an expression there. In <code>db</code>, a
+two-character string is a string, too:</p>
 <pre><code>        db &quot;abc&quot;,0              ; =&gt; 61 62 63 00
+        db &quot;ab&quot;                 ; =&gt; 61 62
         db &quot;ab&quot;+1               ; =&gt; error
-        dw &quot;ab&quot;                 ; =&gt; error
-        ld a,&quot;ab&quot;               ; =&gt; error</code></pre>
-<p>Two-character constants, which some assemblers read as a 16-bit number, are
-not supported. The error from a directive says what&#39;s wrong:</p>
-<pre><code>        dw 'AB'                 ; =&gt; error: invalid character constant
-        dw 'A'*256+'B'          ; This works instead =&gt; 42 41</code></pre>
+        dw &quot;abc&quot;                ; =&gt; error: invalid character constant</code></pre>
 <p>An empty string stores nothing in <code>db</code>, and is an error as a value:</p>
 <pre><code>        db &quot;&quot;                   ; =&gt; nothing
         db &quot;&quot;,1                 ; =&gt; 01
@@ -968,10 +972,13 @@ first:
     nop
 second:
     nop</code></pre>
-<p>A single-character string is its character code, in a word. A longer string
-isn&#39;t allowed:</p>
+<p>A single-character string is its character code, in a word. A
+two-character string is both codes, with the first in the low byte, so the
+characters are stored in order (see <a href="#characters-and-strings">Characters and
+strings</a>). A longer string isn&#39;t allowed:</p>
 <pre><code>    dw &quot;a&quot;              ; =&gt; 61 00
-    dw &quot;ab&quot;             ; =&gt; error</code></pre>
+    dw &quot;ab&quot;             ; =&gt; 61 62
+    dw &quot;abc&quot;            ; =&gt; error</code></pre>
 <p>At least one operand is required:</p>
 <pre><code>    dw                  ; =&gt; error</code></pre>
 <h3 id=".long">.LONG</h3>
@@ -1215,6 +1222,10 @@ references</a>).</p>
 <pre><code>    defs -1             ; =&gt; error: length cannot be negative
     defs                ; =&gt; error
     defs 2,             ; =&gt; error</code></pre>
+<p>A string of two or more characters is an error as a count, rather than a
+16-bit length. Other assemblers use <code>dc</code> for text, and here that&#39;s <code>db</code>:</p>
+<pre><code>    dc &quot;ab&quot;             ; =&gt; error: dc takes a length, not a string (use db for text)
+    db &quot;ab&quot;             ; =&gt; 61 62</code></pre>
 <p>The difference between writing the fill and not writing it matters when the
 bytes are later exported (see <a href="#gaps-and-several-blocks">Gaps and several blocks</a>).
 In the next example, the first array starts at 0x100, so the second is at
@@ -4800,7 +4811,7 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
         nop 5               ; =&gt; error: nop takes no operands
         push                ; =&gt; error: missing operands for push
         ld a,(1             ; =&gt; error: missing close parenthesis
-        ld a,&quot;ab&quot;           ; =&gt; error: invalid character constant</code></pre>
+        ld a,&quot;abc&quot;          ; =&gt; error: invalid character constant</code></pre>
 <p><code>invalid number</code>, <code>found H at end of non-hex number: TEXT</code>, <code>invalid character &quot;C&quot;</code>, <code>string is missing end quote</code>
 : Part of the line can&#39;t be read at all: a number with a prefix and no digits,
   a suffix that doesn&#39;t match the digits (also <code>O</code>, <code>B</code>, and <code>D</code>), a character
@@ -4830,7 +4841,8 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 <pre><code>        dw 2+               ; =&gt; error: syntax error at end of line
         org                 ; =&gt; error: syntax error at end of line</code></pre>
 <p><code>invalid character constant</code>
-: A quoted string with more than one character where a single value is needed.
+: A quoted string with no characters, or more than two, where a single value
+  is needed.
   See <a href="#characters-and-strings">Characters and strings</a>.</p>
 <p><code>invalid expression for +dd offset</code>
 : The offset in <code>(ix...)</code> or <code>(iy...)</code> isn&#39;t empty and doesn&#39;t start with <code>+</code> or
@@ -4877,6 +4889,9 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 : The operand of <code>align</code> is zero or negative. See <a href="#align">ALIGN</a>.</p>
 <p><code>length cannot be negative</code>
 : The operand of <code>defs</code> is below zero. See <a href="#defs">DEFS</a>.</p>
+<p><code>X takes a length, not a string (use db for text)</code>
+: The first operand of <code>defs</code> or one of its spellings, such as <code>dc</code>, is a
+  string of two or more characters. See <a href="#defs">DEFS</a>.</p>
 <p><code>error</code>
 : The <a href="#error">ERROR</a> directive reports the rest of the line as the message.</p>
 <p><code>must specify target</code>, <code>unknown target X</code>, <code>segment name expected</code>
@@ -5258,7 +5273,7 @@ where they matter.</p>
 </tr>
 <tr>
 <td>Two-character strings, <code>&#39;LH&#39;</code> (the value is H times 256 plus L)</td>
-<td>Not supported. Write <code>&#39;L&#39;+&#39;H&#39;*256</code>.</td>
+<td>Works as is. See <a href="#characters-and-strings">Characters and strings</a>.</td>
 </tr>
 <tr>
 <td>Mnemonics as values, as in <code>mvi a,xra</code> or <code>dw ldir</code></td>
@@ -5310,8 +5325,7 @@ a$b:    nop             ; =&gt; error
 a.b:    nop             ; =&gt; error
         ld a,17q        ; =&gt; error
         ld a,17o        ; =&gt; 3E 0F
-        ld hl,'LH'      ; =&gt; error
-        ld hl,'L'+'H'*256 ; =&gt; 21 4C 48
+        ld hl,'LH'      ; =&gt; 21 4C 48
         dw ldir         ; =&gt; error
         ld a,(hl')      ; =&gt; error
 * a comment             ; =&gt; error
@@ -5438,7 +5452,7 @@ a.b:    nop             ; =&gt; error
         rmem 1          ; =&gt; error
         dc 2,5          ; Same as zmac's dc count,value =&gt; 05 05
         bytes 1,5       ; =&gt; error
-        dc &quot;ab&quot;         ; =&gt; error
+        dc &quot;ab&quot;         ; =&gt; error: use db for text
         db &quot;ab&quot;,&quot;c&quot;+80h ; =&gt; 61 62 E3
         incbin &quot;data.bin&quot;       ; =&gt; error
 #insert &quot;data.bin&quot;              ; =&gt; 41 42 43</code></pre>
@@ -6139,8 +6153,6 @@ control, and listing</a>.</li>
 <li><strong>Repeat blocks</strong> (M80, zmac, zasm): <code>rept</code>, <code>irp</code>, <code>irpc</code>, <code>dup</code>, and
 <code>edup</code>. See <a href="#cycle-counting-macros-and-expressions">Cycle counting, macros, and
 expressions</a>.</li>
-<li><strong>Two-character constants</strong> (zmac), such as <code>&#39;AB&#39;</code>. See <a href="#syntax-and-numbers">Syntax and
-numbers</a>.</li>
 </ul>
 <p>The rest are spelling, which the assembler rejects with an error so you can&#39;t
 miss it, or listing control, which doesn&#39;t change the output: <a href="#location-input-control-and-listing">symbol

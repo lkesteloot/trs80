@@ -1513,6 +1513,13 @@ class LineParser {
                     }
                 }
             } else if (PSEUDO_FILL.has(mnemonic)) {
+                // A two-character string would be a 16-bit length, which is never what's meant.
+                // It's usually zmac's "dc", which is a string there.
+                const token = this.tokenizer.getCurrentValidToken();
+                if (token !== undefined && token.tag === "string" && token.value.length > 1) {
+                    this.assembledLine.error = mnemonic + " takes a length, not a string (use db for text)";
+                    return;
+                }
                 const length = this.readExpression();
                 if (length === undefined) {
                     this.assembledLine.error = "length value expected";
