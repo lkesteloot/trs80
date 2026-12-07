@@ -448,10 +448,11 @@ expressions, directives, macros and conditionals, and files and scopes.
   too (see [Cascading errors](#cascading-errors)). See [Defining a
   macro](#defining-a-macro).
 
-`must specify name of macro`, `macro "X" already defined`, `macro has no endm`, `macros can't be defined inside macros`
+`must specify name of macro`, `macro "X" already defined`, `"X" is an instruction, so it can't be a macro name`, `"X" is a directive, so it can't be a macro name`, `macro has no endm`, `macros can't be defined inside macros`
 : A `macro` with no name, a macro name defined twice (macro names ignore case),
-  a definition that runs to the end of the file, and a `macro` line inside
-  another macro's body. See [Defining a macro](#defining-a-macro).
+  a macro named after an instruction or a directive, a definition that runs to
+  the end of the file, and a `macro` line inside another macro's body. See
+  [Defining a macro](#defining-a-macro) and [Calling a macro](#calling-a-macro).
 
 `Inconsistent tags in macro: A and B`, `expected macro parameter name`
 : The parameters of a macro use different tag characters, or an item in the

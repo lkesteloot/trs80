@@ -67,7 +67,8 @@ const PSEUDO_ENDIF = new Set(["endif", "endc"]);
 // End file instruction. Followed by optional entry address or label.
 const PSEUDO_END = new Set(["end"]);
 
-// Every directive spelled as a word, to catch one in the first column, where it would be a label.
+// Every directive spelled as a word, to catch one in the first column, where it would be a label,
+// and as a macro name.
 const PSEUDO_WORDS = new Set([
     PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_EQU,
     PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
@@ -1830,7 +1831,13 @@ class LineParser {
         } else {
             // Convert to lower case because all mnemonics are case-insensitive.
             name = name.toLowerCase();
-            if (this.pass.asm.macros.has(name)) {
+            const isInstruction = getAsmInstructionTrie().tokens.has(name);
+            if (isInstruction || PSEUDO_WORDS.has(name)) {
+                // A macro named after an instruction would replace it everywhere after, and one
+                // named after a directive could never be called.
+                this.assembledLine.error = "\"" + name + "\" is " +
+                    (isInstruction ? "an instruction" : "a directive") + ", so it can't be a macro name";
+            } else if (this.pass.asm.macros.has(name)) {
                 this.assembledLine.error = "macro \"" + name + "\" already defined";
             } else {
                 const parsedTag = this.readMacroParameters(tag, params, labels);

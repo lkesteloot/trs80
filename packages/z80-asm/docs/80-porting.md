@@ -681,10 +681,10 @@ without an error:
 
 #### Conditionals, macros, and directives
 
-* A macro named like an instruction replaces the instruction, so a macro that
-  uses the instruction in its body calls itself instead, until the calls nest
-  too deep and it's an error. Use a different name. See [Defining a
-  macro](#defining-a-macro).
+* Some assemblers let a macro replace an instruction by taking its name. Here
+  a macro named like an instruction or a directive is an error: give it a
+  different name, and call it where the instruction was. See [Calling a
+  macro](#calling-a-macro).
 * Names of registers and flags can't be macro names or labels, so a one-letter
   macro named `a`, `b`, or `m` can't be called. See [Reserved
   names](#reserved-names).

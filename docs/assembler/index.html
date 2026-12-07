@@ -1814,16 +1814,16 @@ an error:</p>
     bad 1,2             ; =&gt; error: unknown mnemonic</code></pre>
 <h4 id="calling-a-macro">Calling a macro</h4>
 <p>The call is the macro&#39;s name where an instruction would be, followed by
-arguments separated by commas. A macro with the name of an instruction replaces
-that instruction for the lines after its definition. A macro with the name of a
-directive, like <code>db</code>, is defined without an error but is never called, because
-the directive is looked at first:</p>
-<pre><code>    macro db
+arguments separated by commas. A macro can&#39;t have the name of an instruction,
+which it would replace, or of a directive, like <code>db</code>, which is looked at first,
+so that the macro could never be called. Either one is an error, and the macro
+isn&#39;t defined:</p>
+<pre><code>    macro db            ; =&gt; error: &quot;db&quot; is a directive, so it can't be a macro name
     endm
     db 1                ; =&gt; 01
-    macro ld a
+    macro ld a          ; =&gt; error: &quot;ld&quot; is an instruction, so it can't be a macro name
     endm
-    ld 5                ; =&gt; nothing</code></pre>
+    ld a,5              ; =&gt; 3E 05</code></pre>
 <p>The number of arguments must match the number of parameters. Too few, or too
 many, are errors, and the message for too few names the first missing
 parameter:</p>
@@ -1952,12 +1952,11 @@ mnemonic:</p>
     bad_tags 1,2            ; =&gt; error: unknown mnemonic</code></pre>
 <p>A macro can call another macro, or itself, but calls can nest at most 100 deep,
 and all the calls together can expand to at most 200,000 lines. That stops a
-macro that calls itself forever, as this one does through the instruction it&#39;s
-named after:</p>
-<pre><code>inc macro r
-    inc r
+macro that calls itself forever, as this one does:</p>
+<pre><code>incr macro r
+    incr r
     endm
-    inc bc              ; =&gt; error: macro calls nested more than 100 deep</code></pre>
+    incr bc             ; =&gt; error: macro calls nested more than 100 deep</code></pre>
 <h2 id="files-and-scopes">Files and scopes</h2>
 <p>The examples in this chapter use these files:</p>
 <pre><code>five equ 5</code></pre>
@@ -4953,10 +4952,11 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   error, its body is assembled as ordinary lines and its <code>endm</code> reports this
   too (see <a href="#cascading-errors">Cascading errors</a>). See <a href="#defining-a-macro">Defining a
   macro</a>.</p>
-<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>macro has no endm</code>, <code>macros can&#39;t be defined inside macros</code>
+<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>&quot;X&quot; is an instruction, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a directive, so it can&#39;t be a macro name</code>, <code>macro has no endm</code>, <code>macros can&#39;t be defined inside macros</code>
 : A <code>macro</code> with no name, a macro name defined twice (macro names ignore case),
-  a definition that runs to the end of the file, and a <code>macro</code> line inside
-  another macro&#39;s body. See <a href="#defining-a-macro">Defining a macro</a>.</p>
+  a macro named after an instruction or a directive, a definition that runs to
+  the end of the file, and a <code>macro</code> line inside another macro&#39;s body. See
+  <a href="#defining-a-macro">Defining a macro</a> and <a href="#calling-a-macro">Calling a macro</a>.</p>
 <p><code>Inconsistent tags in macro: A and B</code>, <code>expected macro parameter name</code>
 : The parameters of a macro use different tag characters, or an item in the
   parameter list isn&#39;t a name. See <a href="#parameters-and-tags">Parameters and tags</a>.</p>
@@ -6134,9 +6134,9 @@ registers</a>.</li>
 </ul>
 <h4 id="conditionals-macros-and-directives">Conditionals, macros, and directives</h4>
 <ul>
-<li>A macro named like an instruction replaces the instruction, so a macro that
-uses the instruction in its body calls itself instead, until the calls nest
-too deep and it&#39;s an error. Use a different name. See <a href="#defining-a-macro">Defining a
+<li>Some assemblers let a macro replace an instruction by taking its name. Here
+a macro named like an instruction or a directive is an error: give it a
+different name, and call it where the instruction was. See <a href="#calling-a-macro">Calling a
 macro</a>.</li>
 <li>Names of registers and flags can&#39;t be macro names or labels, so a one-letter
 macro named <code>a</code>, <code>b</code>, or <code>m</code> can&#39;t be called. See <a href="#reserved-names">Reserved

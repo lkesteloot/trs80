@@ -1863,3 +1863,28 @@ describe("mnemonics as values", () => {
         expect(assembleOne("db xra").errors).to.deep.equal(["unknown identifier \"xra\""]);
     });
 });
+
+describe("macro names", () => {
+    it("can't be instructions", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro LD a",
+            "    nop",
+            "    endm",
+            "    ld a,b",
+        ]);
+        expect(errors).to.deep.equal(["\"ld\" is an instruction, so it can't be a macro name"]);
+        expect(bytes).to.deep.equal([0x78]);
+    });
+    it("can't be directives, in either form", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    macro defs",
+            "    endm",
+            "db macro",
+            "    endm",
+        ]);
+        expect(errors).to.deep.equal([
+            "\"defs\" is a directive, so it can't be a macro name",
+            "\"db\" is a directive, so it can't be a macro name",
+        ]);
+    });
+});

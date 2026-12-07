@@ -544,18 +544,18 @@ an error:
 #### Calling a macro
 
 The call is the macro's name where an instruction would be, followed by
-arguments separated by commas. A macro with the name of an instruction replaces
-that instruction for the lines after its definition. A macro with the name of a
-directive, like `db`, is defined without an error but is never called, because
-the directive is looked at first:
+arguments separated by commas. A macro can't have the name of an instruction,
+which it would replace, or of a directive, like `db`, which is looked at first,
+so that the macro could never be called. Either one is an error, and the macro
+isn't defined:
 
 ```asm
-    macro db
+    macro db            ; => error: "db" is a directive, so it can't be a macro name
     endm
     db 1                ; => 01
-    macro ld a
+    macro ld a          ; => error: "ld" is an instruction, so it can't be a macro name
     endm
-    ld 5                ; => nothing
+    ld a,5              ; => 3E 05
 ```
 
 The number of arguments must match the number of parameters. Too few, or too
@@ -747,12 +747,11 @@ mnemonic:
 
 A macro can call another macro, or itself, but calls can nest at most 100 deep,
 and all the calls together can expand to at most 200,000 lines. That stops a
-macro that calls itself forever, as this one does through the instruction it's
-named after:
+macro that calls itself forever, as this one does:
 
 ```asm
-inc macro r
-    inc r
+incr macro r
+    incr r
     endm
-    inc bc              ; => error: macro calls nested more than 100 deep
+    incr bc             ; => error: macro calls nested more than 100 deep
 ```
