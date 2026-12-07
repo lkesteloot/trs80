@@ -1836,11 +1836,12 @@ export class Editor {
     }
 
     /**
-     * Make a raw binary file, loading at address 0, from the assembled code.
+     * Make a raw binary file from the assembled code, starting at the lowest address that
+     * the program puts a byte at.
      */
     public makeRawBinaryFile(): Uint8Array {
         const results = this.getAssemblyResults();
-        return asmToRawBinary(0, results.asm);
+        return asmToRawBinary(undefined, results.asm);
     }
 
     /**

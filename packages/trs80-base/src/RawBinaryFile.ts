@@ -75,13 +75,17 @@ export class RawBinaryFileBuilder extends ProgramBuilder {
     /**
      * Get the binary, assuming that it loads at "org". Does not include anything before
      * org, and fills gaps with nuls.
+     *
+     * @param org the address of the first byte, or undefined for the lowest address
+     * that has a byte.
      */
-    public getBinary(org: number): Uint8Array {
+    public getBinary(org: number | undefined): Uint8Array {
         // Sort blocks by address.
         this.blocks.sort((a, b) => a.address - b.address);
         if (this.blocks.length === 0) {
             return new Uint8Array(0);
         }
+        org ??= this.blocks[0].address;
 
         const lastBlock = this.blocks[this.blocks.length - 1];
         const size = lastBlock.address + lastBlock.bytes.length - org;

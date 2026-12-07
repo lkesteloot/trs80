@@ -711,7 +711,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 % trs80-tool asm --listing program.lst program.asm program.cmd</code></pre>
             </div>
             <p>It can generate <code>.CMD</code>, <code>.3BN</code>, <code>.CAS</code>, <code>.WAV</code>,
-            <code>BIN</code>, or <code>HEX</code> files.</p>
+            <code>BIN</code>, or <code>HEX</code> files. A <code>.BIN</code> file starts at the lowest
+            address that the program puts a byte at, and doesn't record that address.</p>
 
             <table class="flags">
                 <tr>

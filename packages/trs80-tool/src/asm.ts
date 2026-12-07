@@ -182,7 +182,7 @@ export function asm(srcPathname: string, outPathname: string, speed: CassetteSpe
         }
 
         case ".BIN":
-            binary = asmToRawBinary(0, asm);
+            binary = asmToRawBinary(undefined, asm);
             break;
 
         case ".HEX": {

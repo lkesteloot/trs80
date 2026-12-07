@@ -719,14 +719,12 @@ accepted here. See [Paths](#paths).
 A ported program that assembles may still differ from the original, because of
 the rules above. After you port it, compare its bytes with the original's.
 
-The `.bin` export, File > Export > Raw Binary, is memory from address 0 up to
-your last byte, so a program at `org 5200h` has 5200h (20992) zero bytes in
-front of its code. See [BIN files](#bin-files). To compare it with the
-original program's bytes, skip those bytes. With the original's code saved as a
-raw file, `cmp` can skip them in the first file:
+The `.bin` export, File > Export > Raw Binary, is memory from your first byte
+to your last. See [BIN files](#bin-files). With the original's code saved as a
+raw file from the same address, `cmp` compares the two:
 
 ```text
-cmp -i 20992:0 program.bin original.bin
+cmp program.bin original.bin
 ```
 
 `cmp` prints the offset of the first byte that differs, and notes if one file

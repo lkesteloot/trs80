@@ -67,8 +67,12 @@ export function asmToIntelHex(asm: Asm): string[] {
 /**
  * Generate a BIN or ROM file from the assembled program. Does not
  * output anything before the load address (org), and fills gaps with nuls.
+ *
+ * @param org the address of the file's first byte, or undefined to start at the lowest
+ * address the program puts a byte at, as zmac's .cim files do.
+ * @param asm assembled program.
  */
-export function asmToRawBinary(org: number, asm: Asm): Uint8Array {
+export function asmToRawBinary(org: number | undefined, asm: Asm): Uint8Array {
     const builder = new RawBinaryFileBuilder();
     addAsmToBuilder(asm, builder);
     return builder.getBinary(org);

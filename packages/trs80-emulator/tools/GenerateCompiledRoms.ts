@@ -95,6 +95,7 @@ function assembleForModel(modelType: ModelType): Uint8Array {
         process.exit(1);
     }
 
+    // A ROM always starts at address 0, even if its first bytes are a gap.
     return asmToRawBinary(0, asm);
 }
 

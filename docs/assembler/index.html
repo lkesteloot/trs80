@@ -4580,7 +4580,7 @@ program has an error or produced no bytes.</p>
 <tr>
 <td>File &gt; Export &gt; Raw Binary (.bin)</td>
 <td><code>.bin</code></td>
-<td>The memory image from address 0 up to your last byte, with nuls in the gaps.</td>
+<td>The memory image from your first byte to your last, with nuls in the gaps.</td>
 </tr>
 <tr>
 <td>File &gt; Export &gt; Intel HEX (.hex)</td>
@@ -4691,11 +4691,17 @@ so the file has an extra bit for every eight. The <code>.wav</code> file is the 
 that, at 22,050 samples per second. The Export menu&#39;s <code>.cas</code> is always the
 500-baud one.</p>
 <h4 id="bin-files">BIN files</h4>
-<p>A <code>.bin</code> file is memory, starting at address 0 and ending at the last byte your
-program produces. Everything before your first byte, and every gap in the
-middle, is filled with zero bytes. A program that starts at <code>org 5200h</code> yields
-a file with 5200h zero bytes first. If the program produced no bytes, the file
-is empty. The file has no entry address.</p>
+<p>A <code>.bin</code> file is memory, starting at the lowest address your program puts a
+byte at and ending at the last byte it produces. Every gap in the middle is
+filled with zero bytes. A program at <code>org 5200h</code> yields a file whose first byte
+is the one at 5200h. The file records neither that address nor an entry
+address, so whatever loads it has to know where it goes. If the program
+produced no bytes, the file is empty.</p>
+<p>This is what zmac&#39;s <code>.cim</code> files hold. It&#39;s what you want for a ROM image, a
+CP/M program (which loads at 100h), or a program you load into an emulator or
+monitor at a given address. A gap at the start doesn&#39;t count: a ROM that begins
+with a <code>defs</code> without a fill value starts at its first real byte, so give the
+<code>defs</code> a fill value to keep it.</p>
 <h4 id="hex-files">HEX files</h4>
 <p>A <code>.hex</code> file is Intel HEX text: one data record for each run of up to 16
 bytes, then an end-of-file record. Addresses are 16 bits, and each line ends in
@@ -6123,12 +6129,10 @@ accepted here. See <a href="#paths">Paths</a>.</p>
 <h4 id="comparing-the-bytes">Comparing the bytes</h4>
 <p>A ported program that assembles may still differ from the original, because of
 the rules above. After you port it, compare its bytes with the original&#39;s.</p>
-<p>The <code>.bin</code> export, File &gt; Export &gt; Raw Binary, is memory from address 0 up to
-your last byte, so a program at <code>org 5200h</code> has 5200h (20992) zero bytes in
-front of its code. See <a href="#bin-files">BIN files</a>. To compare it with the
-original program&#39;s bytes, skip those bytes. With the original&#39;s code saved as a
-raw file, <code>cmp</code> can skip them in the first file:</p>
-<pre><code>cmp -i 20992:0 program.bin original.bin</code></pre>
+<p>The <code>.bin</code> export, File &gt; Export &gt; Raw Binary, is memory from your first byte
+to your last. See <a href="#bin-files">BIN files</a>. With the original&#39;s code saved as a
+raw file from the same address, <code>cmp</code> compares the two:</p>
+<pre><code>cmp program.bin original.bin</code></pre>
 <p><code>cmp</code> prints the offset of the first byte that differs, and notes if one file
 ends early. If the original is a <code>.cmd</code> file, assemble to <code>.cmd</code> as well (with
 <code>trs80-tool asm program.asm program.cmd</code>) and compare the two files: both hold

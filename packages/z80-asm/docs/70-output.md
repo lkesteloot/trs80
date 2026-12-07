@@ -12,7 +12,7 @@ program has an error or produced no bytes.
 |-----------|------|----------|
 | File > Export > Diskette Program (.cmd) | `.cmd` | A TRSDOS-style load module: your name, the code in blocks, and the entry address. |
 | File > Export > Cassette Program (.cas) | `.cas` | A SYSTEM tape at 500 baud (the "low speed"), as a CAS tape image. |
-| File > Export > Raw Binary (.bin) | `.bin` | The memory image from address 0 up to your last byte, with nuls in the gaps. |
+| File > Export > Raw Binary (.bin) | `.bin` | The memory image from your first byte to your last, with nuls in the gaps. |
 | File > Export > Intel HEX (.hex) | `.hex` | Intel HEX text: data records and an end-of-file record. |
 | File > Export > Cassette Audio (.wav, low speed) | `.wav` | The 500-baud SYSTEM tape as audio. |
 | File > Export > Cassette Audio (.wav, high speed) | `.wav` | The 1500-baud SYSTEM tape as audio. |
@@ -140,11 +140,18 @@ that, at 22,050 samples per second. The Export menu's `.cas` is always the
 
 #### BIN files
 
-A `.bin` file is memory, starting at address 0 and ending at the last byte your
-program produces. Everything before your first byte, and every gap in the
-middle, is filled with zero bytes. A program that starts at `org 5200h` yields
-a file with 5200h zero bytes first. If the program produced no bytes, the file
-is empty. The file has no entry address.
+A `.bin` file is memory, starting at the lowest address your program puts a
+byte at and ending at the last byte it produces. Every gap in the middle is
+filled with zero bytes. A program at `org 5200h` yields a file whose first byte
+is the one at 5200h. The file records neither that address nor an entry
+address, so whatever loads it has to know where it goes. If the program
+produced no bytes, the file is empty.
+
+This is what zmac's `.cim` files hold. It's what you want for a ROM image, a
+CP/M program (which loads at 100h), or a program you load into an emulator or
+monitor at a given address. A gap at the start doesn't count: a ROM that begins
+with a `defs` without a fill value starts at its first real byte, so give the
+`defs` a fill value to keep it.
 
 #### HEX files
 
