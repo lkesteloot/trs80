@@ -208,8 +208,8 @@ The column for this program reads:
 7   +7
 13  +6
 20  +7
-27  +7/12
-43  +16/21
+27  +12/7
+43  +21/16
 47  +4
 ```
 
@@ -217,12 +217,12 @@ The rules, from the way the IDE computes them:
 
 - The number after the plus sign is the instruction's T-states. When the time
   depends on a condition, two numbers are shown, separated by a slash: first
-  the time when the branch isn't taken (or the repeat has ended), then the
-  time when it is taken (or the instruction repeats). So `jr nz` is `7/12`,
-  and `ldir` is `16/21`, the second number being each pass through the loop
-  except the last.
-- The running total always adds the first number, the one without the branch.
-  It doesn't follow jumps.
+  the time when the branch is taken (or the instruction repeats), then the
+  time when it isn't (or the repeat has ended). This is the order of the
+  instruction table's T-states column. So `jr nz` is `12/7`, and `ldir` is
+  `21/16`, the first number being each pass through the loop except the last.
+- The running total always adds the second number, the one without the
+  branch. It doesn't follow jumps.
 - The total restarts at zero on any line that defines a symbol, such as a
   label, since the IDE assumes the label starts a loop. The line that defines
   the label is counted in the new total.
@@ -232,9 +232,7 @@ The rules, from the way the IDE computes them:
   comes from an `#include`d file or from a macro expansion isn't shown or added
   in.
 
-The numbers are the documented T-states of the Z80, whatever the machine. The
-instruction table lists a conditional instruction's two times the other way
-around, with the taken time first (`jr nz` is `12/7`). To
+The numbers are the documented T-states of the Z80, whatever the machine. To
 get time, divide by the clock: the emulator uses about 1.77 MHz for a
 Model I, 2.03 MHz for a Model III, and 2.03 or 4.05 MHz for a Model 4, which
 runs at 2 MHz until the program sets bit 6 of port `0xEC`.

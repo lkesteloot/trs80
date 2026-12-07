@@ -977,8 +977,9 @@ export class Editor {
             dom.append(clockNode);
             clockNode.append(makeNode("span", "hover-tooltip-clocks-label", "Clocks: "));
             clockNode.append(makeNode("span", "hover-tooltip-clocks-value",
-                clr.without_jump_clock_count + (clr.with_jump_clock_count !== clr.without_jump_clock_count ?
-                    " (" + clr.with_jump_clock_count + " with jump)" : "")));
+                clr.with_jump_clock_count !== clr.without_jump_clock_count
+                    ? clr.with_jump_clock_count + " with jump, " + clr.without_jump_clock_count + " without"
+                    : clr.without_jump_clock_count.toString()));
             if (clr.flags === "------") {
                 dom.append(makeNode("div", "hover-tooltip-flags-unaffected", "Flags are unaffected"));
             } else {
@@ -1690,11 +1691,13 @@ export class Editor {
                             text = timing.toString();
                         }
 
-                        // Assume 3 digits max. Scarfman got as high as 500.
-                        text = text.padEnd(4, " ") + "+" + clr.without_jump_clock_count.toString();
+                        // Assume 3 digits max. Scarfman got as high as 500. Like the instruction
+                        // tables, show the time with the jump (or repeat) first.
+                        text = text.padEnd(4, " ") + "+";
                         if (clr.with_jump_clock_count !== clr.without_jump_clock_count) {
-                            text += "/" + clr.with_jump_clock_count;
+                            text += clr.with_jump_clock_count + "/";
                         }
+                        text += clr.without_jump_clock_count.toString();
                         return new InfoGutter(text);
                     }
                 }
