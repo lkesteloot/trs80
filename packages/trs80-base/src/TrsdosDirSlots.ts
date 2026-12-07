@@ -106,6 +106,7 @@ function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
 export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number> {
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS:
             return new Set(systemFileDecs(trsdos));
@@ -161,6 +162,7 @@ function placesFilesByHash(ruleSet: TrsdosRuleSet): boolean {
             return true;
 
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:

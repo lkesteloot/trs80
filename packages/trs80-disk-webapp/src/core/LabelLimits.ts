@@ -47,6 +47,7 @@ export function getLabelLimits(trsdos: Trsdos, ruleSet: TrsdosRuleSet, info: Trs
             autoLength = 30;
             break;
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:
@@ -72,6 +73,7 @@ export function getLabelLimits(trsdos: Trsdos, ruleSet: TrsdosRuleSet, info: Trs
             upperCaseName = false;
             break;
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.TRSDOS_6:

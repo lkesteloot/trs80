@@ -2,7 +2,10 @@ import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
 import zlib from "zlib";
-import {convertFloppy, FloppyImageFormat, makeTrsdos23TestDisk, TRSDOS_FORMAT_DOSES, TrsdosFormatDos} from "trs80-base";
+import {
+    convertFloppy, FloppyImageFormat, makeTrsdos23BDataDisk, makeTrsdos23TestDisk, TRSDOS_FORMAT_DOSES, TrsdosFormatDos,
+    TrsdosRuleSet,
+} from "trs80-base";
 import {describe, expect, it} from "vitest";
 import {
     createFloppy, type CreateFloppyRequest, createHardDisk, countFilesToErase, formatFloppy, formatHardDiskPartition,
@@ -145,6 +148,16 @@ describe("formatFloppy", () => {
 
         formatFloppy(session, {...request, force: true});
         expect(countFilesToErase(session)).to.equal(0);
+    });
+
+    it("has no DOS to format a TRSDOS 2.3B disk for, since we have no template for it", () => {
+        const dmk = convertFloppy(makeTrsdos23BDataDisk(), FloppyImageFormat.DMK);
+        if (typeof dmk === "string") {
+            throw new Error(dmk);
+        }
+        const session = DiskSession.fromBinary("test.dmk", dmk.binary, {templates: TEMPLATES});
+        expect(session.getWriteGate()?.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_2_3B);
+        expect(getSessionFormatDos(session)).to.be.undefined;
     });
 });
 

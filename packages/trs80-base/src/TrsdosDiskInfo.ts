@@ -76,6 +76,7 @@ export function trsdosGatDateYearRange(ruleSet: TrsdosRuleSet, hasTimeStamps: bo
             // dates go to 2043 (see "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md).
             return {first: 1980, last: 2043};
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
             return {first: 1978, last};
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
@@ -149,6 +150,7 @@ export function trsdosKeepsAutoInSystemInformation(ruleSet: TrsdosRuleSet | unde
         case TrsdosRuleSet.TRSDOS_6:
             return true;
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:

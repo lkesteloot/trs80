@@ -223,6 +223,7 @@ describe("help dos", () => {
             "  dosplus-iv     DOSPLUS IV (also dosplus-4, dosplus4, dosplusiv)",
             "  multidos-2.10  MultiDOS 2.10 (also multidos-2.1)",
             "  multidos-4     MultiDOS 4.01 and later (also esoteric)",
+            "  trsdos-2.3b    TRSDOS 2.3B",
         ]);
     });
 

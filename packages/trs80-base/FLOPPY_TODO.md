@@ -152,9 +152,9 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
 - [ ] **The hit floor.** The 2.3 layout's floor in `evaluate()` is two hits, or
       one when it's DIR/SYS naming the candidate's directory lump, which covers
       MultiDOS 1.x and 2.00, whose directories have no BOOT/SYS (#67). A blank
-      TRSDOS 2.3B data disk, which has no entries at all, passes with zero hits
+      TRSDOS 2.3B data disk, which has no entries at all (or just one file), passes with fewer hits
       when its boot sector is 2.3B's and names the candidate's cylinder and the
-      GAT passes the strict check (`isEmptyTrsdos23BDirectory()`), as the 2.7
+      GAT passes the strict check (`isSparseTrsdos23BDirectory()`), as the 2.7
       layout's empty-directory rule does. It may still reject a blank UltraDOS
       disk (no BOOT/SYS, and unknown whether it has DIR/SYS). (`issue-1/m1-trsdos-blank.dmk`
       passes now that TRSDOS 2.x's 0x2C DIR/SYS hash counts as a hit. The 1.3 blank
@@ -316,19 +316,13 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         and MultiDOS II. ("MultiDOS or Esoteric", what the FORMATs of 4.01 on write, is written as 4.01's.)
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
-- [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for TRSDOS 2.3B, VTOS 3.0 and 4.0,
+- [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for VTOS 3.0 and 4.0,
       UltraDOS, DoubleDOS, DOSPLUS II, SuperDOS, DOS500, or RAPIDOS, and nothing writes CP/M, RS-DOS, Model II
       TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal files. **Decided** (December 2026, #30, #58): not until
       someone asks for a particular one. What Ira's notes add, for whoever picks one up (unverified unless the
       DOS's own section of FLOPPY_FORMATS.md says so):
       - Every 2.x-family DOS finds its system files by directory slot, not by name, and needs all of a system
         file's space in its first extent, with SYS0 at cylinder 0 sector 5.
-      - TRSDOS 2.3B: see "TRSDOS 2.3B" in FLOPPY_FORMATS.md. With no BOOT/SYS or DIR/SYS, the write gate's
-        directory size check and the hash-hit floor have to take the directory from boot byte 2, or a blank 2.3B
-        data disk is never writable. `hitNumberToDirEntry()` assumes 2.3's fixed slots, but 2.3B puts SYS0 at
-        index 0. On a data disk, 2.3B's COPY used only entries 2-7 of each directory sector, as 2.3 does, and
-        KILL zeroed the HIT byte and let the slot be reused (Ira's bare and written 2.3B data disks, #58); a
-        writer should still avoid every slot that 2.3 or 2.3B uses for a system file.
       - VTOS 3.0 (GAT 0xCB 0x30, DIR/SYS HIT byte C4h, access hash 9642h) won't run unless cylinder 0 sector 4
         is unformatted (Pennington): that's its mini-sector protection, so a writer or `repair()` must take the
         sector's absence as intended. VTOS 4.0 is LDOS 5's predecessor; whether LDOS 5's rules fit is open.
@@ -338,6 +332,11 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - UltraDOS's system files are `SYS00/SYS` to `SYSFE/SYS`. It patches its track count and step rate into
         cylinder 0 sector 6, bytes 97h-98h (step 18h-1Bh for 5, 10, 20, and 40 ms; tracks 23h, 28h, 4Dh, or
         50h).
+- [ ] **Creating and formatting TRSDOS 2.3B data disks.** Writing them works (`TrsdosRuleSet.TRSDOS_2_3B`),
+      but `format` and `create` refuse, since `getSessionFormatDos()` has no 2.3B format and no template. Its
+      data-disk boot sector differs from the system disk's only in byte 216, so the template would come from a
+      bare data disk through `packages/trs80-tool/tools/ExtractTemplates.ts`. (The system disk would also need
+      SYS0 on cylinder 0 sector 5 and the system files in 2.3B's slots; see "TRSDOS 2.3B" in FLOPPY_FORMATS.md.)
 - [ ] **Protection level names on TRSDOS 1.3 and 2.7** are TRSDOS 6's (1
       remove, 3 write, 4 update), which comes from 1.3 being Model II
       TRSDOS's descendant, not from a manual: the TRSDOS 1.3 Reference Guide

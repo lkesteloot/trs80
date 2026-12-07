@@ -42,6 +42,7 @@ export function isMultidosRuleSet(ruleSet: TrsdosRuleSet): boolean {
             return true;
 
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.TRSDOS_6:

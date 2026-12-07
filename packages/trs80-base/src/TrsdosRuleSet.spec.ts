@@ -39,7 +39,7 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.TRSDOS, "2.3"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.x"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.2", "2.3"), TrsdosRuleSet.TRSDOS_2],
-    [makeDosName(DosFamily.TRSDOS, "2.3B"), undefined],
+    [makeDosName(DosFamily.TRSDOS, "2.3B"), TrsdosRuleSet.TRSDOS_2_3B],
     [makeDosName(DosFamily.TRSDOS, "3.0"), undefined],
     [makeDosName(DosFamily.LDOS, "5.0.0"), TrsdosRuleSet.LDOS_5],
     [makeDosName(DosFamily.LDOS, "5.1.4"), TrsdosRuleSet.LDOS_5],
@@ -215,7 +215,7 @@ describe("identifyTrsdosRuleSet", () => {
 
     it("recognizes a DOS that we have no rules for", () => {
         const trsdos = decodeTrsdos(makeTrsdos23TestDisk([]))!;
-        expect(identifyTrsdosRuleSet(withDosName(trsdos, makeDosName(DosFamily.TRSDOS, "2.3B")))).to.eql({ruleSet: undefined, recognized: true});
+        expect(identifyTrsdosRuleSet(withDosName(trsdos, makeDosName(DosFamily.TRSDOS, "3.0")))).to.eql({ruleSet: undefined, recognized: true});
     });
 });
 

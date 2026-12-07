@@ -470,6 +470,9 @@ export function getSessionFormatDos(session: DiskSession): TrsdosFormatDos | und
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
             return TrsdosFormatDos.TRSDOS_2_3;
+        case TrsdosRuleSet.TRSDOS_2_3B:
+            // We have no 2.3B format template yet, and TRSDOS_2_3 would silently turn the disk into a 2.3 one.
+            return undefined;
         case TrsdosRuleSet.TRSDOS_1_3:
             return TrsdosFormatDos.TRSDOS_1_3;
         case TrsdosRuleSet.LDOS_5:

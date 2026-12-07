@@ -6,7 +6,8 @@ import {
     decodeDirEntry, decodeTrsdos, decodeTrsdosHardDiskPartition, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
     explainTrsdosWithLayoutFailure, hashForFilename, TRSDOS_13_EXTENTS_PER_ENTRY,
     TRSDOS_BLANK_PASSWORD_HASH, type Trsdos, type Trsdos23TimeStamp, trsdos23TimeStampToWord, TrsdosDateForm,
-    type TrsdosDirEntry, type TrsdosDirectory, type TrsdosDirSlot, TrsdosProtectionLevel, TrsdosVersion,
+    trsdosCountsLastSector, type TrsdosDirEntry, type TrsdosDirectory, type TrsdosDirSlot, TrsdosProtectionLevel,
+    TrsdosVersion,
 } from "./Trsdos.js";
 import {
     allocateGranules, type AllocatedExtent, findUnwritableGranuleSectors, freeGranuleFlags, maxGranulesPerExtent,
@@ -173,6 +174,7 @@ export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boole
 
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
             return undefined;
@@ -317,6 +319,7 @@ function trsdosAttributeRefusals(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Trsdos
         }
 
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
             return {
@@ -397,6 +400,7 @@ export function trsdosHasCreatedAndModifiedBits(ruleSet: TrsdosRuleSet): boolean
             return true;
 
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
         case TrsdosRuleSet.TRSDOS_1_3:
@@ -1265,9 +1269,20 @@ export class TrsdosWriter {
     }
 
     /**
-     * Build the bytes of a file's primary directory entry in this layout. The size rule is the layout's: the
-     * 2.3 family counts a partly filled last sector in the entry's sector count, while TRSDOS 1.3 and 2.7 count only
-     * full sectors and add the end-of-file offset to them (see "File sizes" in FLOPPY_FORMATS.md). TRSDOS 2.7's entry
+     * The value for a directory entry's sector count (bytes 20 and 21) for a file of this size. It follows
+     * how the decoded disk counts a partial last sector (see {@link trsdosCountsLastSector}), not the rule
+     * set, so that the file reads back at the size we wrote.
+     */
+    private sectorCountField(size: number): number {
+        const countsLastSector = trsdosCountsLastSector(this.trsdos.version, this.trsdos.lastSectorIsCounted);
+        return countsLastSector ? Math.ceil(size/SECTOR_SIZE) : Math.floor(size/SECTOR_SIZE);
+    }
+
+    /**
+     * Build the bytes of a file's primary directory entry in this layout. The size rule is the disk's (see
+     * {@link sectorCountField}): the 2.3 family counts a partly filled last sector in the entry's sector count, while
+     * TRSDOS 1.3, 2.7, and 2.3B count only full sectors and add the end-of-file offset to them (see "File sizes" and
+     * "TRSDOS 2.3B" in FLOPPY_FORMATS.md). TRSDOS 2.7's entry
      * is the 2.3 family's, except that it keeps 1.3's size rule, its dates and its granule counts (stored as they
      * are, not less one); see "Which DOSes share a layout" in FLOPPY_FORMATS.md.
      *
@@ -1292,7 +1307,7 @@ export class TrsdosWriter {
                     updatePassword: attributes.updatePassword,
                     accessPassword: attributes.accessPassword,
                     timeStamp: attributes.timeStamp,
-                    sectorCount: Math.ceil(size/SECTOR_SIZE),
+                    sectorCount: this.sectorCountField(size),
                     extents,
                     nextDec,
                     granuleCountBasis: 1,
@@ -1308,7 +1323,7 @@ export class TrsdosWriter {
                     rawFilename,
                     updatePassword: attributes.updatePassword,
                     accessPassword: attributes.accessPassword,
-                    sectorCount: Math.floor(size/SECTOR_SIZE),
+                    sectorCount: this.sectorCountField(size),
                     extents,
                 });
 
@@ -1323,7 +1338,7 @@ export class TrsdosWriter {
                     updatePassword: attributes.updatePassword,
                     accessPassword: attributes.accessPassword,
                     timeStamp: undefined,
-                    sectorCount: Math.floor(size/SECTOR_SIZE),
+                    sectorCount: this.sectorCountField(size),
                     extents,
                     nextDec,
                     granuleCountBasis: 0,
@@ -1411,6 +1426,7 @@ export class TrsdosWriter {
 
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
             case TrsdosRuleSet.DOSPLUS:
                 // No file dates: bytes 1 and 2 stay as they were, and a date is ignored, with a warning.
                 warning = this.makeDateFields(options.date).warning;
@@ -1727,6 +1743,7 @@ export class TrsdosWriter {
 
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
             case TrsdosRuleSet.DOSPLUS: {
                 // Only the LDOS line has file dates, so bytes 1 and 2 stay zero.
                 const warning = date === undefined ? undefined :
@@ -1842,6 +1859,7 @@ export class TrsdosWriter {
                 return true;
 
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
             case TrsdosRuleSet.LDOS_5:
             case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
@@ -2206,6 +2224,7 @@ export class TrsdosWriter {
         }
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
             case TrsdosRuleSet.LDOS_5:
             case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
@@ -2387,6 +2406,7 @@ export class TrsdosWriter {
         }
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
             case TrsdosRuleSet.LDOS_5:
             case TrsdosRuleSet.DOSPLUS_IV:
             case TrsdosRuleSet.TRSDOS_6:
@@ -2476,8 +2496,8 @@ export class TrsdosWriter {
                     throw new TrsdosWriteError(`The AUTO command is ${command.length} characters, but at most ` +
                         `${fieldLength - 1} fit on this disk`);
                 }
-                // The DOSes that keep it here pad with spaces, except TRSDOS 2.x and NEWDOS/80, whose FORMAT
-                // leaves 0xFF.
+                // The DOSes that keep it here pad with spaces (TRSDOS 2.3B among them), except TRSDOS 2.x and
+                // NEWDOS/80, whose FORMAT leaves 0xFF.
                 const filler = this.ruleSet === TrsdosRuleSet.TRSDOS_2 || this.ruleSet === TrsdosRuleSet.NEWDOS_80 ?
                     0xFF : 0x20;
                 gatBytes.fill(filler, GAT_AUTO_OFFSET, fieldEnd);
@@ -2533,6 +2553,7 @@ export class TrsdosWriter {
                 return trimmed;
 
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
             case TrsdosRuleSet.TRSDOS_1_3:
             case TrsdosRuleSet.LDOS_5:
             case TrsdosRuleSet.TRSDOS_6:
@@ -2895,20 +2916,7 @@ export class TrsdosWriter {
 
             const newSize = program.binary.length;
             const oldSize = file.getSize();
-            let sectorCount: number;
-            switch (this.trsdos.version) {
-                case TrsdosVersion.V2_3:
-                    sectorCount = Math.ceil(newSize/SECTOR_SIZE);
-                    break;
-
-                case TrsdosVersion.V1_3:
-                case TrsdosVersion.V2_7:
-                    sectorCount = Math.floor(newSize/SECTOR_SIZE);
-                    break;
-
-                default:
-                    assertNever(this.trsdos.version);
-            }
+            const sectorCount = this.sectorCountField(newSize);
 
             const {sectorPosition, offset} = this.trsdos.getDirEntryLocation(slot.hitIndex);
             const copy = this.getDirSectorCopy(sectorPosition);

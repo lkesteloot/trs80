@@ -1061,7 +1061,9 @@ only for its SYS and user files, and a 2.3B *data* disk has no directory entries
 at all until a file is written, which leaves nothing for the HIT check to
 confirm. Such a disk is read when the boot sector vouches instead: it's 2.3B's,
 its byte 2 names the candidate's directory cylinder, and the GAT passes the
-strict check (`isEmptyTrsdos23BDirectory()`).
+strict check (`isSparseTrsdos23BDirectory()`). The same rule reads a data disk
+with only one file, which has a single hash hit where the floor is otherwise
+two.
 
 Measured on a data disk that 2.3B's FORMAT made on a 35-track blank, then the
 same disk after 2.3B copied files to it and killed one (Ira, #58):
@@ -1076,14 +1078,33 @@ same disk after 2.3B copied files to it and killed one (Ira, #58):
   directory sectors.
 - **Placement**: user files go in entries 2-7 of each directory sector, as on
   2.3, never in entries 0-1, which stay empty although 2.3B has no BOOT/SYS or
-  DIR/SYS to put there. Byte 0 is `10`, both password hashes `96 42`, no date.
-  KILL zeroes the HIT byte, and the slot is reused.
+  DIR/SYS to put there. Byte 0 is `10`, bytes 1, 2, and 4 are `00`, both
+  password hashes `96 42` (blank), no date. KILL zeroes the whole 32-byte entry
+  and the HIT byte, and the slot is reused. The example, `SAMPLE/SRC` of 16,744
+  bytes, written by 2.3B's COPY: `10 00 00 68 00 53 41 4D 50 4C 45 20 20 53 52
+  43 96 42 96 42 41 00 00 2D FF FF FF FF FF FF FF FF`, where the extent `00 2D`
+  is cylinder 0, granule offset 1, and 14 granules, in 2.3's granule count
+  encoding.
+- **The AUTO field** at GAT 0xE0 is `0D` followed by spaces (0x20) on a fresh
+  data disk, not `FF` as on 2.3. Bytes 0xC0-0xCF are as above and stay as they
+  are.
 - **The sector count (bytes 20-21) counts only full sectors**, as on 1.3 and
   2.7, not as on 2.3. 2.3B's DIR lists `SAMPLE/SRC` (count `41`, EOF `68`) as 66
   records with EOF 104, and the file's only `1A` is at offset 16,743, so it's
   16,744 bytes; read with 2.3's rule it would be 16,488 and end mid-line. The
   same file on the RS 26-0310 system disk has the same count and EOF. So sizes
   on a 2.3B disk use `Trsdos.lastSectorIsCounted`.
+
+### Writing TRSDOS 2.3B
+
+The write rule set is `TrsdosRuleSet.TRSDOS_2_3B` (CLI name `trsdos-2.3b`), on the
+TRSDOS 2.3 layout. It follows 2.3's rules (no file dates, blank password hashes,
+entries 2-7 of each directory sector, KILL zeroing the whole entry) with two
+differences: the sector count leaves out a partial last sector, and the AUTO
+field is padded with spaces. The writer takes the count's form from the decoded
+disk (`trsdosCountsLastSector()`), so what it writes reads back at the same
+size, and it leaves GAT bytes 0xC0-0xCF alone. Creating and formatting 2.3B
+disks isn't supported yet, since we have no template for one.
 
 ## Cylinders, sides, and allocation
 

@@ -1708,6 +1708,29 @@ export interface TrsdosDirectory {
 }
 
 /**
+ * Whether a directory entry's sector count (bytes 20 and 21) includes a partial last sector, as TRSDOS 2.3's
+ * does, rather than leaving it out, as TRSDOS 1.3's, 2.7's, and 2.3B's do. Both the decoder and the writer
+ * use this, so that what we write reads back the same size.
+ *
+ * @param version the layout of the disk.
+ * @param lastSectorIsCounted the disk's own answer if it differs from its layout's (see
+ * {@link Trsdos.lastSectorIsCounted}), or undefined to follow the layout.
+ */
+export function trsdosCountsLastSector(version: TrsdosVersion, lastSectorIsCounted: boolean | undefined): boolean {
+    switch (version) {
+        case TrsdosVersion.V2_3:
+            return lastSectorIsCounted ?? true;
+
+        case TrsdosVersion.V1_3:
+        case TrsdosVersion.V2_7:
+            return lastSectorIsCounted ?? false;
+
+        default:
+            assertNever(version);
+    }
+}
+
+/**
  * Single (valid) directory entry for a file.
  */
 export class TrsdosDirEntry implements FloppyDirEntry {
@@ -1915,20 +1938,7 @@ export class TrsdosDirEntry implements FloppyDirEntry {
 
         // On model 1/4, the last sector size byte represents the size of the last sector, which is
         // counted in the sector count. On model 3 (and 2.7) it's in addition to the sector count.
-        let lastSectorIsCounted: boolean;
-        switch (this.version) {
-            case TrsdosVersion.V2_3:
-                lastSectorIsCounted = this.lastSectorIsCounted ?? true;
-                break;
-
-            case TrsdosVersion.V1_3:
-            case TrsdosVersion.V2_7:
-                lastSectorIsCounted = this.lastSectorIsCounted ?? false;
-                break;
-
-            default:
-                assertNever(this.version);
-        }
+        const lastSectorIsCounted = trsdosCountsLastSector(this.version, this.lastSectorIsCounted);
         if (lastSectorIsCounted && this.lastSectorSize > 0) {
             size -= BYTES_PER_SECTOR;
         }
@@ -2039,6 +2049,7 @@ function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean,
         case TrsdosRuleSet.MULTIDOS_4:
             return TrsdosDateForm.MULTIDOS_4;
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.TRSDOS_6:
@@ -3093,7 +3104,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         switch (this.version) {
             case TrsdosVersion.V2_3:
                 if (hashHits < 2 && !(hashHits === 1 && dirSysConfirmsDir) &&
-                    !this.isEmptyTrsdos23BDirectory(hashHits, hashMisses, badExtentEntries)) {
+                    !this.isSparseTrsdos23BDirectory(hashMisses, badExtentEntries)) {
                     // Even blank disks have DIR/SYS and BOOT/SYS, except on DOSes whose directory
                     // doesn't list BOOT/SYS (MultiDOS 1.x and 2.00), where DIR/SYS naming this
                     // directory's lump is enough, and TRSDOS 2.3B, which lists neither.
@@ -4618,13 +4629,13 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
-     * Whether this is a TRSDOS 2.3B data disk as its FORMAT leaves it: no directory entries at all
-     * (2.3B lists neither BOOT/SYS nor DIR/SYS), so no hashes, and the boot sector must vouch
-     * instead. It must be 2.3B's, name this directory cylinder in its byte 2, and the GAT must pass
-     * the strict check. See "TRSDOS 2.3B" in FLOPPY_FORMATS.md.
+     * Whether this is a TRSDOS 2.3B data disk as its FORMAT leaves it, with no files or with just one:
+     * 2.3B lists neither BOOT/SYS nor DIR/SYS, so there are no hashes or only one, and the boot sector
+     * must vouch instead. It must be 2.3B's, name this directory cylinder in its byte 2, and the GAT must
+     * pass the strict check, and no entry may be wrong. See "TRSDOS 2.3B" in FLOPPY_FORMATS.md.
      */
-    private isEmptyTrsdos23BDirectory(hashHits: number, hashMisses: number, badExtentEntries: number): boolean {
-        return hashHits === 0 && hashMisses === 0 && badExtentEntries === 0 &&
+    private isSparseTrsdos23BDirectory(hashMisses: number, badExtentEntries: number): boolean {
+        return hashMisses === 0 && badExtentEntries === 0 &&
             this.gatPassesStrictCheck && this.hasTrsdos23BBootSector() &&
             this.getBootSectorDirLump() === this.dirLumpNumber;
     }

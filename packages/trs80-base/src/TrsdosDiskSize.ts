@@ -242,6 +242,7 @@ export function findDosDiskSize(trsdos: Trsdos, floppy: FloppyDisk, use: TrsdosC
                     "we don't know where " + dosNameToString(dosName) + " records a disk's size";
                 break;
             case TrsdosRuleSet.TRSDOS_2:
+            case TrsdosRuleSet.TRSDOS_2_3B:
                 // A disk ZAPped to more cylinders shows them in its GAT.
                 size = usedOrFreeEnd > TRSDOS_2_CYLINDERS ?
                     {cylinderCount: usedOrFreeEnd, source: "the GAT"} :

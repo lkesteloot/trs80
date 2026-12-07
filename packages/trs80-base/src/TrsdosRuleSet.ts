@@ -81,6 +81,12 @@ export enum TrsdosRuleSet {
      * FLOPPY_FORMATS.md.
      */
     MULTIDOS_4,
+
+    /**
+     * TRSDOS 2.3B, which follows 2.3's rules except that its sector count leaves out a partial last
+     * sector and its FORMAT pads the AUTO field with spaces. See "TRSDOS 2.3B" in FLOPPY_FORMATS.md.
+     */
+    TRSDOS_2_3B,
 }
 
 /**
@@ -103,6 +109,7 @@ export enum TrsdosKillClearing {
 export function trsdosKillClearing(ruleSet: TrsdosRuleSet): TrsdosKillClearing {
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
             return TrsdosKillClearing.WHOLE_ENTRY;
 
@@ -163,6 +170,7 @@ export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
 export function trsdosExtendedEntriesUnsupported(ruleSet: TrsdosRuleSet): string | undefined {
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
             return "writing TRSDOS 2.x's extended directory entries isn't supported yet";
 
         case TrsdosRuleSet.TRSDOS_2_7:
@@ -215,6 +223,8 @@ export function trsdosRuleSetToString(ruleSet: TrsdosRuleSet): string {
             return "MultiDOS 2.10";
         case TrsdosRuleSet.MULTIDOS_4:
             return "MultiDOS 4.01 and later";
+        case TrsdosRuleSet.TRSDOS_2_3B:
+            return "TRSDOS 2.3B";
         default:
             assertNever(ruleSet);
     }
@@ -248,6 +258,8 @@ export function trsdosRuleSetCliName(ruleSet: TrsdosRuleSet): string {
             return "multidos-2.10";
         case TrsdosRuleSet.MULTIDOS_4:
             return "multidos-4";
+        case TrsdosRuleSet.TRSDOS_2_3B:
+            return "trsdos-2.3b";
         default:
             assertNever(ruleSet);
     }
@@ -268,6 +280,7 @@ export const TRSDOS_RULE_SETS: readonly TrsdosRuleSet[] = [
     TrsdosRuleSet.DOSPLUS_IV,
     TrsdosRuleSet.MULTIDOS_2_10,
     TrsdosRuleSet.MULTIDOS_4,
+    TrsdosRuleSet.TRSDOS_2_3B,
 ];
 
 /**
@@ -277,6 +290,7 @@ export const TRSDOS_RULE_SETS: readonly TrsdosRuleSet[] = [
 export function trsdosRuleSetAliases(ruleSet: TrsdosRuleSet): string[] {
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS:
@@ -325,6 +339,7 @@ export function trsdosRuleSetLayout(ruleSet: TrsdosRuleSet): TrsdosVersion {
         case TrsdosRuleSet.TRSDOS_1_3:
             return TrsdosVersion.V1_3;
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.TRSDOS_6:
         case TrsdosRuleSet.DOSPLUS:
@@ -342,9 +357,12 @@ export function trsdosRuleSetLayout(ruleSet: TrsdosRuleSet): TrsdosVersion {
 }
 
 // The TRSDOS 2.x releases that follow TRSDOS 2.3's rules (2.1C is a variant of 2.1), including the
-// data disks that only know their GAT says 0x21. Not 2.3B, which differs from 2.3 (see "TRSDOS 2.3B"
-// in FLOPPY_FORMATS.md).
+// data disks that only know their GAT says 0x21. Not 2.3B, which differs from 2.3 and has a rule set of
+// its own (see "TRSDOS 2.3B" in FLOPPY_FORMATS.md).
 const TRSDOS_2_VERSIONS = ["2.0", "2.1", "2.2", "2.3", "2.0C", "2.1C", "2.2C", "2.3C", "2.x"];
+
+// TRSDOS 2.3B, as its banner and data disks name it.
+const TRSDOS_2_3B_VERSIONS = ["2.3B"];
 
 // Tandy's 2.7DD, 2.7SD and 2.8.0 as their banners name them, and the data disks that only know
 // their layout.
@@ -370,7 +388,7 @@ const NEWDOS_PLUS_VERSIONS = ["2.1"];
  * The rule set that one release of a family follows, or undefined if we have none. Among the
  * releases that have none on purpose:
  *
- * - TRSDOS 2.3B, which differs from 2.3, and TRSDOS 3.0, a later rewrite.
+ * - TRSDOS 3.0, a later rewrite.
  * - NEWDOS+ 2.2, which hasn't been checked.
  * - DOSPLUS 4.0, which is another machine's, and DOSPLUS with no version, which is 4.0 or 3.4a. (DOSPLUS
  *   IV, the Model 4 DOSPLUS, is a family of its own.)
@@ -388,6 +406,7 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
                     return TrsdosRuleSet.TRSDOS_1_3;
                 case 2:
                     return isOneOf(TRSDOS_2_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 :
+                        isOneOf(TRSDOS_2_3B_VERSIONS) ? TrsdosRuleSet.TRSDOS_2_3B :
                         isOneOf(TRSDOS_2_7_VERSIONS) ? TrsdosRuleSet.TRSDOS_2_7 : undefined;
                 case 6:
                     return TrsdosRuleSet.TRSDOS_6;
@@ -555,6 +574,7 @@ export function identifyTrsdosRuleSet(trsdos: Trsdos): TrsdosDosIdentity {
 export function trsdosRuleSetBasicDialect(ruleSet: TrsdosRuleSet): BasicDialect {
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS:

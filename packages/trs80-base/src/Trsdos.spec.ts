@@ -8,7 +8,7 @@ import {
 import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {Density, SectorData, type SectorPosition} from "./FloppyDisk.js";
 import type {DmkFloppyDisk} from "./DmkFloppyDisk.js";
-import {makeTrsdos23TestDisk} from "./TrsdosTestDisk.js";
+import {makeTrsdos23TestDisk, TRSDOS_23B_BOOT_CODE} from "./TrsdosTestDisk.js";
 import {DosFamily, isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 
 /**
@@ -815,13 +815,6 @@ describe("TRSDOS 2.3B disks", () => {
     const GAT_OFFSET = 17*10*256;
     const HIT_OFFSET = GAT_OFFSET + 256;
     const DIR_END = GAT_OFFSET + 10*256;
-    // The start of the boot sector of a data disk that 2.3B's FORMAT made, from byte 3, through the
-    // "LD D,0; LD E,5" that reads SYS0/SYS from cylinder 0 sector 5.
-    const TRSDOS_23B_BOOT_CODE = new Uint8Array([
-        0xF3, 0x31, 0xFC, 0x41, 0xCD, 0xC9, 0x01, 0x3E, 0x01, 0x32, 0xE1, 0x37, 0x3A, 0xD8, 0x42, 0xB7,
-        0x21, 0xBF, 0x42, 0x20, 0x5E, 0xD9, 0x16, 0x00, 0x1E, 0x05,
-    ]);
-
     /**
      * A 2.3B disk with one file: GAT version byte 0, and 2.3B's boot sector (00 FE 11 and its code).
      */

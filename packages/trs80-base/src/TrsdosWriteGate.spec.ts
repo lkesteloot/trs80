@@ -250,11 +250,11 @@ describe("the gate's DOS rules", () => {
     });
 
     it("blocks a DOS that we have no rules for", () => {
-        const gate = evaluateTrsdosWriteGate(withName(decode(), makeDosName(DosFamily.TRSDOS, "2.3B")));
+        const gate = evaluateTrsdosWriteGate(withName(decode(), makeDosName(DosFamily.TRSDOS, "3.0")));
         expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
         expect(kinds(gate.blockers)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
         expect(gate.blockers[0].forceable).to.equal(false);
-        expect(gate.blockers[0].message).to.equal("Writing TRSDOS 2.3B disks isn't supported yet.");
+        expect(gate.blockers[0].message).to.equal("Writing TRSDOS 3.0 disks isn't supported yet.");
     });
 
     it("blocks a rule set that differs from the disk's DOS, and lets it be forced", () => {

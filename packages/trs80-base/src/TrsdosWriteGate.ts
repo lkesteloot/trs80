@@ -511,6 +511,7 @@ export function gatProvesSides(trsdos: Trsdos): boolean {
     switch (ruleSet) {
         case undefined:
         case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.TRSDOS_2_7:

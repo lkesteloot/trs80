@@ -534,3 +534,34 @@ export function makeTrsdos23TestDisk(files: TestFile[], options: TestDiskOptions
     }
     return disk;
 }
+
+/**
+ * The start of the boot sector of a data disk that TRSDOS 2.3B's FORMAT made, from byte 3, through the
+ * "LD D,0; LD E,5" that reads SYS0/SYS from cylinder 0 sector 5. See "TRSDOS 2.3B" in FLOPPY_FORMATS.md.
+ */
+export const TRSDOS_23B_BOOT_CODE = new Uint8Array([
+    0xF3, 0x31, 0xFC, 0x41, 0xCD, 0xC9, 0x01, 0x3E, 0x01, 0x32, 0xE1, 0x37, 0x3A, 0xD8, 0x42, 0xB7,
+    0x21, 0xBF, 0x42, 0x20, 0x5E, 0xD9, 0x16, 0x00, 0x1E, 0x05,
+]);
+
+/**
+ * Make a bare TRSDOS 2.3B data disk as its FORMAT leaves it (see "TRSDOS 2.3B" in FLOPPY_FORMATS.md): the
+ * 2.3B boot sector, GAT version byte 0, byte 1 of the boot sector 0xFE, no directory entries at all (the
+ * HIT and the directory are zero), GAT byte 0xC0 set to 0x24, and the AUTO field "0D" and spaces.
+ *
+ * @return the disk, decoded as JV1.
+ */
+export function makeTrsdos23BDataDisk(): Jv1FloppyDisk {
+    const gatOffset = DIR_CYLINDER*SECTORS_PER_TRACK*256;
+    // A throwaway file, so that the disk has its usual layout; it's freed again below.
+    const file: TestFile = {name: "HELLO/TXT", extents: [{lump: 1, granuleOffset: 0, granuleCount: 1}], size: 1000};
+    const disk = makeTrsdos23TestDisk([file], {dosVersion: 0, bootCode: TRSDOS_23B_BOOT_CODE});
+    const binary = disk.binary;
+    binary[1] = 0xFE;
+    binary.fill(0, gatOffset + 256, gatOffset + SECTORS_PER_TRACK*256);
+    binary[gatOffset + 1] = 0xFC;
+    binary[gatOffset + 0xC0] = 0x24;
+    binary.fill(0x20, gatOffset + 0xE0, gatOffset + 0xFF);
+    binary[gatOffset + 0xE0] = 0x0D;
+    return disk;
+}
