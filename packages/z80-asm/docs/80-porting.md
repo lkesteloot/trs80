@@ -122,6 +122,10 @@ the manual's own sections. It lists the zmac directives and syntax that
 differ here, and the options that change zmac's behavior (`--mras`, `--dri`, `--zmac`) are mentioned
 where they matter.
 
+zmac's spellings of the undocumented instructions, such as `sl1` and `hx`, and
+its short forms, such as `add b` and `jp hl`, are listed in the [zmac syntax
+variants](#the-zmac-syntax-variants) table in the chapter on instructions.
+
 #### Syntax and numbers
 
 | zmac feature | What to do here |
@@ -144,7 +148,6 @@ a?b:    nop             ; => error
 a@b:    nop             ; => error
 a$b:    nop             ; => error
 a.b:    nop             ; => 00
-        ld a,17q        ; => error
         ld a,17o        ; => 3E 0F
         db xra          ; => error
         ld a,(hl')      ; => error
@@ -156,9 +159,6 @@ a.b:    nop             ; => 00
 | zmac feature | What to do here |
 | --- | --- |
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
-| `x += 1` and the other `op=` forms | Change to `x = x + 1`. |
-| `x++` and `x--` | Change to `x = x + 1` and `x = x - 1`. |
-| `x min a,b` and `x max a,b` | Change to the conditional operator: `x defl a<b?a:b`. |
 | A register alias, `name equ hl` | Not supported. Register names can't be used as symbols. See [Reserved names](#reserved-names). |
 | `*mod` (module names) | Not supported. |
 | `extern`, `ext`, `extrn`, `public`, `global`, `entry` (only meaningful for `.rel` output) | Not supported. Delete them. |
@@ -173,12 +173,6 @@ ABC
 ```
 
 ```asm
-n       defl 1
-n       += 1            ; => error
-n       ++              ; => error
-foo     min 1,2         ; => error
-lo2     equ 3<5?3:5     ; => nothing
-        ld a,lo2        ; => 3E 03
 alias   equ hl          ; => error
         extern foo      ; => error
         public foo      ; => error
@@ -261,8 +255,6 @@ size    equ 300
 | Local labels in a macro, written with `?` | Change: declare them as `?name` parameters after an ordinary parameter. See [Labels in macros](#labels-in-macros). |
 | `local` (the M80 form) | Change to `?name` parameters. |
 | `exitm`, `nul`, `rept`, `irp`, `irpc` | Not supported. |
-| `not` | Change to `~`. See [Unary operators](#unary-operators). |
-| `[` and `]` for grouping | Change to `(` and `)`. |
 | MRAS dot operators, such as `.and.` | Change to `and`. |
 | MRAS evaluation (strictly left to right, `!` for or, `<` for shift, truth as -1) | Not supported. Expressions here follow the table in [Operators](#operators). |
 
@@ -279,28 +271,8 @@ size    equ 300
         ld a,t(0)       ; => error
         ld a,tilo(0)    ; => error
         ld a,ocf(0)     ; => error
-        ld a,~0         ; => 3E FF
-        ld a,not 0      ; => error
-        ld a,[1+2]      ; => error
-        db (1+2)        ; => 03
         ld a,1 .and. 3  ; => error
         ld a,1 and 3    ; => 3E 01
-```
-
-#### Undocumented instructions and syntax variants
-
-zmac's spellings of the undocumented instructions, such as `sl1` and `hx`, and
-its short forms, such as `add b` and `jp hl`, work here. The [zmac syntax
-variants](#the-zmac-syntax-variants) table in the chapter on instructions
-lists them. The one exception:
-
-| zmac feature | What to do here |
-| --- | --- |
-| `pfix` and `pfiy` | Change to `db 0ddh` and `db 0fdh`. |
-
-```asm
-        pfix            ; => error
-        db 0ddh         ; => DD
 ```
 
 ### zasm
@@ -566,6 +538,4 @@ The rest are spelling, which the assembler rejects with an error so you can't
 miss it, or listing control, which doesn't change the output: [symbol
 tests](#location-input-control-and-listing), [other
 CPUs](#location-input-control-and-listing), [zasm's source-level
-features](#zasm), [expression functions](#zasm), [assignment
-shorthand](#data-and-symbols), and [undocumented-instruction
-spellings](#undocumented-instructions-and-syntax-variants).
+features](#zasm), and [expression functions](#zasm).

@@ -2135,3 +2135,82 @@ describe("other assemblers' syntax that works unchanged", () => {
         ])).to.deep.equal([0x3E, 0x04, 0x12, 0x34, 0x61, 0x62, 0xE3]);
     });
 });
+
+describe("zmac compatibility additions", () => {
+    it("octal with a q suffix", () => {
+        expect(assembleOne("ld a,17q")).to.deep.equal({bytes: [0x3E, 0x0F], errors: []});
+        expect(assembleOne("ld a,17Q")).to.deep.equal({bytes: [0x3E, 0x0F], errors: []});
+        expect(assembleOne("ld a,17o")).to.deep.equal({bytes: [0x3E, 0x0F], errors: []});
+        expect(assembleOne("ld a,18q").errors).to.deep.equal(["found Q at end of non-octal number: 18q"]);
+    });
+    it("not is ~", () => {
+        expect(assembleOne("ld a,not 0")).to.deep.equal({bytes: [0x3E, 0xFF], errors: []});
+        expect(assembleOne("ld a,NOT 0Fh")).to.deep.equal({bytes: [0x3E, 0xF0], errors: []});
+        expect(assembleOne("ld a,not not 5")).to.deep.equal({bytes: [0x3E, 0x05], errors: []});
+        expect(assembleOne("ld a,not 0 and 7")).to.deep.equal({bytes: [0x3E, 0x07], errors: []});
+    });
+    it("square brackets group", () => {
+        expect(assembleOne("ld a,[1+2]")).to.deep.equal({bytes: [0x3E, 0x03], errors: []});
+        expect(assembleOne("ld a,(1+2)")).to.deep.equal({bytes: [0x3A, 0x03, 0x00], errors: []});
+        expect(assembleOne("ld a,[1+2]*2")).to.deep.equal({bytes: [0x3E, 0x06], errors: []});
+        expect(assembleOne("ld a,[[1+2]*2]+1")).to.deep.equal({bytes: [0x3E, 0x07], errors: []});
+        expect(assembleOne("ld a,([1+2])")).to.deep.equal({bytes: [0x3A, 0x03, 0x00], errors: []});
+        expect(assembleOne("db [1+2]")).to.deep.equal({bytes: [0x03], errors: []});
+        expect(assembleOne("ld a,[1+2").errors).to.deep.equal(["missing close bracket"]);
+        expect(assembleOne("ld a,[1+2)").errors).to.deep.equal(["missing close bracket"]);
+    });
+    it("assignment shorthand", () => {
+        const cases: [string, number][] = [
+            ["+= 5", 6], ["-= 5", -4], ["*= 2+3", 5], ["/= 2", 0], ["%= 2", 1], ["&= 3", 1], ["|= 6", 7],
+            ["^= 3", 2], ["&&= 5", 1], ["||= 0", 1], ["<<= 3", 8], [">>= 1", 0], ["++", 2], ["--", 0],
+        ];
+        for (const [operation, value] of cases) {
+            const lines = ["n   defl 1", "n   " + operation, "    db n"];
+            expect(assembleBytesAndErrors(lines), operation).to.deep.include({errors: [], bytes: [value & 0xFF]});
+        }
+        // Spacing.
+        expect(assembleClean(["n = 1", "n ++", "n++", "n += 1", "n+=1", "n -- ", "n--", "n-=1", "    db n"]))
+            .to.deep.equal([2]);
+        // A variable starts from any earlier definition, and the old value is used.
+        expect(assembleClean(["n = 3", "n *= n", "    db n", "n |= 0x10", "    db n"])).to.deep.equal([9, 0x19]);
+    });
+    it("assignment shorthand errors", () => {
+        expect(assembleBytesAndErrors(["n equ 5", "n += 1"]).errors)
+            .to.deep.equal(["n is already defined with a different value"]);
+        expect(assembleBytesAndErrors(["n: nop", "n++"]).errors)
+            .to.deep.equal(["n is already defined with a different value"]);
+        // Without an earlier value it's the same error as "xx defl xx+1".
+        expect(assembleBytesAndErrors(["xx += 1"]).errors)
+            .to.deep.equal(assembleBytesAndErrors(["xx defl xx+1"]).errors);
+        expect(assembleBytesAndErrors(["xx += 1"]).errors).to.have.length(1);
+        expect(assembleBytesAndErrors(["    += 1"]).errors).to.deep.equal(["must have label for constant"]);
+        expect(assembleBytesAndErrors(["    ++"]).errors).to.deep.equal(["must have label for constant"]);
+        expect(assembleBytesAndErrors(["n = 1", "n += 1 2"]).errors).to.have.length(1);
+        expect(assembleBytesAndErrors(["n = 1", "n /= 0"]).errors).to.deep.equal(["division by zero"]);
+        expect(assembleBytesAndErrors(["n = 1", "n ++ 1"]).errors).to.have.length(1);
+        // "+ =" isn't an operator.
+        expect(assembleBytesAndErrors(["n = 1", "n + = 1"]).errors).to.have.length(1);
+    });
+    it("min and max", () => {
+        expect(assembleClean(["lo1 min 3,5", "hi1 max 3,5", "    db lo1,hi1"])).to.deep.equal([3, 5]);
+        expect(assembleClean(["lo1 min -1,1", "hi1 max -1,1", "    db lo1,hi1"])).to.deep.equal([0xFF, 1]);
+        expect(assembleClean(["val min 1+1,3", "val max val,1", "    db val"])).to.deep.equal([2]);
+        expect(assembleClean(["val: MIN 7,2", "    db val"])).to.deep.equal([2]);
+        expect(assembleClean(["val .max 7,2", "    db val"])).to.deep.equal([7]);
+        // Defines a variable.
+        expect(assembleClean(["val min 3,5", "val min 1,2", "    db val"])).to.deep.equal([1]);
+        expect(assembleBytesAndErrors(["val equ 3", "val min 1,2"]).errors)
+            .to.deep.equal(["val is already defined with a different value"]);
+        expect(assembleOne("min 1,2").errors).to.deep.equal(["must have label for min"]);
+        expect(assembleOne("max 1,2").errors).to.deep.equal(["must have label for max"]);
+        expect(assembleBytesAndErrors(["val min 1"]).errors).to.deep.equal(["min needs two values, separated by a comma"]);
+        expect(assembleBytesAndErrors(["val min 1,2,3"]).errors).to.have.length(1);
+    });
+    it("pfix and pfiy", () => {
+        expect(assembleOne("pfix")).to.deep.equal({bytes: [0xDD], errors: []});
+        expect(assembleOne("PFIY")).to.deep.equal({bytes: [0xFD], errors: []});
+        expect(assembleClean(["    pfix", "    ld a,b"])).to.deep.equal([0xDD, 0x78]);
+        expect(assembleOne("pfix 5").errors).to.have.length(1);
+        expect(assembleOne("pfiy a").errors).to.have.length(1);
+    });
+});

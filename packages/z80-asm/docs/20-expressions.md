@@ -15,7 +15,7 @@ C-style prefixes, assembler-style prefixes, and assembler-style suffixes:
 |-------------|--------|--------|----------------------------------|
 | Decimal     | none   | `d`    | `100`, `100d`                    |
 | Hexadecimal | `0x`, `$` | `h` | `0x3c00`, `$3c00`, `3c00h`       |
-| Octal       | `0o`   | `o`    | `0o17`, `17o`                    |
+| Octal       | `0o`   | `o`, `q` | `0o17`, `17o`, `17q`           |
 | Binary      | `0b`   | `b`    | `0b1010`, `1010b`                |
 
 Letters in numbers can be upper or lower case.
@@ -28,6 +28,7 @@ Letters in numbers can be upper or lower case.
         ld a,10001010b  ; => 3E 8A
         ld a,0o17       ; => 3E 0F
         ld a,17o        ; => 3E 0F
+        ld a,17q        ; => 3E 0F
         ld a,100        ; => 3E 64
         ld a,100d       ; => 3E 64
 ```
@@ -47,7 +48,7 @@ The assembler decides the base before it reads the digits. It looks at the
 digits and the letter that follows them:
 
 * If the digits are all hexadecimal digits and `h` follows, it's hexadecimal.
-* Otherwise, if the digits are all octal digits and `o` follows, it's octal.
+* Otherwise, if the digits are all octal digits and `o` or `q` follows, it's octal.
 * Otherwise, if the digits are all `0` and `1` and `b` follows (and a
   hexadecimal digit doesn't come after the `b`), it's binary.
 * Otherwise, a leading `0x`, `0o`, or `0b` picks the base.
@@ -90,18 +91,18 @@ is a generic syntax error, not one that mentions the number:
         ld a,102b       ; 2 isn't a binary digit => error
         ld a,0b102      ; => error
         ld a,18o        ; 8 isn't an octal digit => error
+        ld a,18q        ; => error
         ld a,0x         ; No digits => error
         ld a,0x1g       ; => error
         ld a,0a         ; Hexadecimal digit without the h => error
 ```
 
 The formats not on the list aren't supported: a `%` prefix for binary (see
-[% as modulo, not binary](#as-modulo-not-binary)), the `q` suffix for octal,
-exponents such as `1e3`, and underscores or other separators in digits.
+[% as modulo, not binary](#as-modulo-not-binary)), exponents such as `1e3`, and
+underscores or other separators in digits.
 
 ```asm
         ld a,%1010      ; => error
-        ld a,17q        ; => error
         ld a,1e3        ; => error
         ld a,1_000      ; => error
 ```
@@ -383,6 +384,7 @@ stacked:
         db -5+10                ; (-5)+10 => 05
         db -2*3                 ; => FA
         db ~0                   ; => FF
+        db not 0                ; => FF
         db !5                   ; => 00
         db !0                   ; => 01
         db !!5                  ; => 01
@@ -392,6 +394,16 @@ stacked:
         db 5+-3                 ; => 02
         db +5                   ; => 05
         db ~-1                  ; => 00
+```
+
+The word `not` is another spelling of `~`, as in zmac, with the same precedence.
+It inverts every bit, so it isn't the logical negation that `!` is. Because it's
+a word, `not` can't also be the name of a symbol.
+
+```asm
+        db not -1               ; => 00
+        db not 5 and 7          ; (not 5) and 7 => 02
+        db not not 5            ; => 05
 ```
 
 #### Truth values
@@ -467,10 +479,11 @@ A `?` without its `:` is an error:
         db 1 SHL 3              ; => 08
 ```
 
-There is no word form of `~` or `!`; `not` is not an operator.
+The word `not` is a spelling of `~`. There is no word form of `!`. See [Unary
+operators](#unary-operators).
 
 ```asm
-        db not 1                ; => error
+        db not 5                ; => FA
 ```
 
 #### Division
@@ -524,17 +537,26 @@ Round brackets group, and can be nested:
         db 2*(3+(4-1))          ; => 0C
 ```
 
-Square brackets aren't supported:
+Square brackets group too, as in zmac, and can be mixed with round ones:
 
 ```asm
-        db [1+2]*3              ; => error
+        db [1+2]*3              ; => 09
+        db [2*(3+[4-1])]        ; => 0C
         db (1+2                 ; => error: missing close parenthesis
+        db [1+2                 ; => error: missing close bracket
 ```
 
 In an instruction operand, parentheses around the whole operand mean something
 else: they make the operand a memory reference. See [Parentheses and
-indirection](#parentheses-and-indirection). Directives such as `db` and `dw`
-don't have memory references.
+indirection](#parentheses-and-indirection). Square brackets never do. They only
+group, so the operand is always a value:
+
+```asm
+        ld a,(1+2)              ; Memory at address 3 => 3A 03 00
+        ld a,[1+2]              ; The value 3 => 3E 03
+```
+
+Directives such as `db` and `dw` don't have memory references.
 
 ### Arithmetic
 

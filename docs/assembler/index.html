@@ -66,6 +66,7 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#.long">.LONG</a></li>
 <li><a href="#def3">DEF3</a></li>
 <li><a href="#equ">EQU</a></li>
+<li><a href="#min">MIN</a></li>
 <li><a href="#org">ORG</a></li>
 <li><a href="#align">ALIGN</a></li>
 <li><a href="#defs">DEFS</a></li>
@@ -373,8 +374,8 @@ C-style prefixes, assembler-style prefixes, and assembler-style suffixes:</p>
 <tr>
 <td>Octal</td>
 <td><code>0o</code></td>
-<td><code>o</code></td>
-<td><code>0o17</code>, <code>17o</code></td>
+<td><code>o</code>, <code>q</code></td>
+<td><code>0o17</code>, <code>17o</code>, <code>17q</code></td>
 </tr>
 <tr>
 <td>Binary</td>
@@ -391,6 +392,7 @@ C-style prefixes, assembler-style prefixes, and assembler-style suffixes:</p>
         ld a,10001010b  ; =&gt; 3E 8A
         ld a,0o17       ; =&gt; 3E 0F
         ld a,17o        ; =&gt; 3E 0F
+        ld a,17q        ; =&gt; 3E 0F
         ld a,100        ; =&gt; 3E 64
         ld a,100d       ; =&gt; 3E 64</code></pre>
 <p>A number written with a suffix must start with a decimal digit, so a
@@ -404,7 +406,7 @@ not <code>ffh</code>. Without the zero, <code>ffh</code> is a symbol.</p>
 digits and the letter that follows them:</p>
 <ul>
 <li>If the digits are all hexadecimal digits and <code>h</code> follows, it&#39;s hexadecimal.</li>
-<li>Otherwise, if the digits are all octal digits and <code>o</code> follows, it&#39;s octal.</li>
+<li>Otherwise, if the digits are all octal digits and <code>o</code> or <code>q</code> follows, it&#39;s octal.</li>
 <li>Otherwise, if the digits are all <code>0</code> and <code>1</code> and <code>b</code> follows (and a
 hexadecimal digit doesn&#39;t come after the <code>b</code>), it&#39;s binary.</li>
 <li>Otherwise, a leading <code>0x</code>, <code>0o</code>, or <code>0b</code> picks the base.</li>
@@ -436,14 +438,14 @@ is a generic syntax error, not one that mentions the number:</p>
 <pre><code>        ld a,102b       ; 2 isn't a binary digit =&gt; error
         ld a,0b102      ; =&gt; error
         ld a,18o        ; 8 isn't an octal digit =&gt; error
+        ld a,18q        ; =&gt; error
         ld a,0x         ; No digits =&gt; error
         ld a,0x1g       ; =&gt; error
         ld a,0a         ; Hexadecimal digit without the h =&gt; error</code></pre>
 <p>The formats not on the list aren&#39;t supported: a <code>%</code> prefix for binary (see
-<a href="#as-modulo-not-binary">% as modulo, not binary</a>), the <code>q</code> suffix for octal,
-exponents such as <code>1e3</code>, and underscores or other separators in digits.</p>
+<a href="#as-modulo-not-binary">% as modulo, not binary</a>), exponents such as <code>1e3</code>, and
+underscores or other separators in digits.</p>
 <pre><code>        ld a,%1010      ; =&gt; error
-        ld a,17q        ; =&gt; error
         ld a,1e3        ; =&gt; error
         ld a,1_000      ; =&gt; error</code></pre>
 <p>There is no limit on the number of digits, but the value has to fit where it&#39;s
@@ -687,6 +689,7 @@ stacked:</p>
 <pre><code>        db -5+10                ; (-5)+10 =&gt; 05
         db -2*3                 ; =&gt; FA
         db ~0                   ; =&gt; FF
+        db not 0                ; =&gt; FF
         db !5                   ; =&gt; 00
         db !0                   ; =&gt; 01
         db !!5                  ; =&gt; 01
@@ -696,6 +699,12 @@ stacked:</p>
         db 5+-3                 ; =&gt; 02
         db +5                   ; =&gt; 05
         db ~-1                  ; =&gt; 00</code></pre>
+<p>The word <code>not</code> is another spelling of <code>~</code>, as in zmac, with the same precedence.
+It inverts every bit, so it isn&#39;t the logical negation that <code>!</code> is. Because it&#39;s
+a word, <code>not</code> can&#39;t also be the name of a symbol.</p>
+<pre><code>        db not -1               ; =&gt; 00
+        db not 5 and 7          ; (not 5) and 7 =&gt; 02
+        db not not 5            ; =&gt; 05</code></pre>
 <h4 id="truth-values">Truth values</h4>
 <p>The comparison operators, <code>!</code>, <code>&amp;&amp;</code>, and <code>||</code> give 1 for true and 0 for false. Anywhere a
 condition is tested (<code>!</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>?:</code>, and the <code>if</code> directive), any
@@ -748,8 +757,9 @@ already decides the answer:</p>
         db 16 shr 2             ; =&gt; 04
         db ~5                   ; =&gt; FA
         db 1 SHL 3              ; =&gt; 08</code></pre>
-<p>There is no word form of <code>~</code> or <code>!</code>; <code>not</code> is not an operator.</p>
-<pre><code>        db not 1                ; =&gt; error</code></pre>
+<p>The word <code>not</code> is a spelling of <code>~</code>. There is no word form of <code>!</code>. See <a href="#unary-operators">Unary
+operators</a>.</p>
+<pre><code>        db not 5                ; =&gt; FA</code></pre>
 <h4 id="division">Division</h4>
 <p>The division operator <code>/</code> discards the fraction, rounding toward zero. The
 remainder operator <code>%</code> (or <code>mod</code>) takes the sign of the left side. Division
@@ -782,13 +792,18 @@ an error:</p>
 <p>Round brackets group, and can be nested:</p>
 <pre><code>        db (1+2)*3              ; =&gt; 09
         db 2*(3+(4-1))          ; =&gt; 0C</code></pre>
-<p>Square brackets aren&#39;t supported:</p>
-<pre><code>        db [1+2]*3              ; =&gt; error
-        db (1+2                 ; =&gt; error: missing close parenthesis</code></pre>
+<p>Square brackets group too, as in zmac, and can be mixed with round ones:</p>
+<pre><code>        db [1+2]*3              ; =&gt; 09
+        db [2*(3+[4-1])]        ; =&gt; 0C
+        db (1+2                 ; =&gt; error: missing close parenthesis
+        db [1+2                 ; =&gt; error: missing close bracket</code></pre>
 <p>In an instruction operand, parentheses around the whole operand mean something
 else: they make the operand a memory reference. See <a href="#parentheses-and-indirection">Parentheses and
-indirection</a>. Directives such as <code>db</code> and <code>dw</code>
-don&#39;t have memory references.</p>
+indirection</a>. Square brackets never do. They only
+group, so the operand is always a value:</p>
+<pre><code>        ld a,(1+2)              ; Memory at address 3 =&gt; 3A 03 00
+        ld a,[1+2]              ; The value 3 =&gt; 3E 03</code></pre>
+<p>Directives such as <code>db</code> and <code>dw</code> don&#39;t have memory references.</p>
 <h3 id="arithmetic">Arithmetic</h3>
 <p>Expression values are signed numbers with more than 16 bits. The results of
 <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, and <code>%</code> can be as big as a 53-bit integer. The bitwise
@@ -900,6 +915,8 @@ with the forms it accepts.</p>
 <tr><td><a href="#.long"><code>.long</code> <code>defd</code> <code>dword</code></a></td><td>Define a sequence of 32-bit longs.</td></tr>
 <tr><td><a href="#def3"><code>d3</code> <code>def3</code></a></td><td>Define a sequence of 24-bit values.</td></tr>
 <tr><td><a href="#equ"><code>.equ</code> <code>=</code> <code>aset</code> <code>defl</code> <code>equ</code></a></td><td>Assign a value to a symbol.</td></tr>
+<tr><td><a href="#min"><code>max</code> <code>min</code></a></td><td>Set a variable to the smaller (min) or larger (max) of two values.</td></tr>
+<tr><td><a href="#pfix"><code>pfix</code> <code>pfiy</code></a></td><td>Emit the index-register prefix byte DD (pfix) or FD (pfiy).</td></tr>
 <tr><td><a href="#org"><code>.loc</code> <code>.org</code> <code>org</code></a></td><td>Specify address of next instruction.</td></tr>
 <tr><td><a href="#align"><code>.align</code> <code>align</code></a></td><td>Add fill bytes until address is multiple of specified value.</td></tr>
 <tr><td><a href="#defs"><code>.blkb</code> <code>.block</code> <code>.ds</code> <code>block</code> <code>bytes</code> <code>data</code> <code>dc</code> <code>defs</code> <code>ds</code> <code>rmem</code></a></td><td>Fill memory with repeated bytes.</td></tr>
@@ -1212,6 +1229,59 @@ k   set k+1             ; =&gt; nothing
     ld a,k              ; =&gt; 3E 06
     set 3,a             ; =&gt; CB DF
 here set 3,a            ; A label, then the instruction =&gt; CB DF</code></pre>
+<h4 id="assignment-shorthand">Assignment shorthand</h4>
+<p>As in zmac, a variable can be changed in place with an operator and <code>=</code>:</p>
+<pre><code>label += expression
+label++
+label--</code></pre>
+<p>The operators are <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&amp;&amp;=</code>, <code>||=</code>,
+<code>&lt;&lt;=</code>, and <code>&gt;&gt;=</code>. <code>label op= expression</code> is the same as
+<code>label defl label op (expression)</code>, with the expression in parentheses, so
+<code>n *= 2+3</code> multiplies by 5. <code>label++</code> is <code>label += 1</code>, and <code>label--</code> is
+<code>label -= 1</code>. The operator and its <code>=</code> must be written together, but there can be
+spaces before the operator, and around the expression.</p>
+<pre><code>n   = 1
+n   += 4                ; 1+4
+    db n                ; =&gt; 05
+n   *= 2+3              ; 5*(2+3)
+    db n                ; =&gt; 19
+n   &lt;&lt;= 1
+    db n                ; =&gt; 32
+n   ++
+n++
+    db n                ; =&gt; 34
+n   --
+    db n                ; =&gt; 33
+n   %=7
+    db n                ; =&gt; 02</code></pre>
+<p>Everything that goes for <code>defl</code> applies: the symbol becomes a variable, and it
+is an error to change a constant (a symbol defined with <code>equ</code>, or a label), or to
+use a symbol that has no earlier value. See <a href="#redefining-a-symbol">Redefining a
+symbol</a>. A label is required:</p>
+<pre><code>n   equ 5               ; =&gt; nothing
+n   += 1                ; =&gt; error: n is already defined with a different value
+    += 1                ; =&gt; error: must have label
+total += 1              ; Never given a value =&gt; error: doesn't settle</code></pre>
+<h3 id="min">MIN</h3>
+<pre><code>label min expression, expression
+label max expression, expression</code></pre>
+<p>Sets <code>label</code> to the smaller (<code>min</code>) or larger (<code>max</code>) of the two expressions, as
+in zmac. Like <code>defl</code>, it defines a variable, so it can be used again to give the
+label a new value. The values are compared as signed numbers, so -1 is less than</p>
+<ol>
+<li>The directive produces no bytes, and the label is required.</li>
+</ol>
+<pre><code>lo1 min 3,5             ; =&gt; nothing
+hi1 max 3,5             ; =&gt; nothing
+    db lo1,hi1          ; =&gt; 03 05
+neg min -1,1            ; =&gt; nothing
+    db neg              ; =&gt; FF
+top max 2,9             ; =&gt; nothing
+top max top,4           ; The larger so far =&gt; nothing
+    db top              ; =&gt; 09
+    min 1,2             ; =&gt; error: must have label for min
+    max 1,2             ; =&gt; error: must have label for max
+bad min 1               ; =&gt; error: min needs two values</code></pre>
 <h3 id="org">ORG</h3>
 <pre><code>org address</code></pre>
 <p>Sets the address of the next byte. The spellings are <code>org</code>, <code>.org</code>, and
@@ -2404,8 +2474,10 @@ expression after it is an error.</p>
     ld a,(ix+1)*2   ; =&gt; error</code></pre>
 <p>Directives such as <code>db</code> and <code>dw</code> aren&#39;t instructions, so they don&#39;t have this
 problem. See <a href="#parentheses">Parentheses</a> for grouping in expressions.</p>
-<p>Square brackets aren&#39;t parentheses.</p>
-<pre><code>    ld a,[5]        ; =&gt; error</code></pre>
+<p>Square brackets aren&#39;t parentheses: they only group, and never make a memory
+reference. See <a href="#parentheses">Parentheses</a>.</p>
+<pre><code>    ld a,[5]        ; =&gt; 3E 05
+    ld a,([5])      ; =&gt; 3A 05 00</code></pre>
 <h4 id="optional-a-on-arithmetic">Optional A on arithmetic</h4>
 <p>For the eight-bit arithmetic and logic instructions, the <code>a,</code> destination is
 optional. <code>add b</code> and <code>add a,b</code> assemble to the same byte, and likewise for
@@ -2805,6 +2877,18 @@ for a mirror.</p>
 <p>To emit a mirror, write its bytes yourself.</p>
 <pre><code>    defb 0edh,4ch   ; =&gt; ED 4C
     defb 0edh,55h   ; =&gt; ED 55</code></pre>
+<h4 id="pfix">PFIX</h4>
+<pre><code>pfix
+pfiy</code></pre>
+<p>Emits a single prefix byte: <code>DD</code> for <code>pfix</code> and <code>FD</code> for <code>pfiy</code>, as in zmac. The
+prefix is the first byte of an instruction that uses <code>ix</code> or <code>iy</code>, so these let
+you write the prefix separately from the opcode that follows. They take no
+operands.</p>
+<pre><code>    pfix                ; =&gt; DD
+    pfiy                ; =&gt; FD
+    pfix                ; =&gt; DD
+    ld a,b              ; =&gt; 78
+    pfix 1              ; =&gt; error</code></pre>
 <h3 id="accepted-spellings">Accepted spellings</h3>
 <p>These spellings assemble to the same bytes as the Zilog form beside them. The
 instruction table lists only the Zilog form; its Notes column says
@@ -5229,6 +5313,9 @@ the TRS-80. Its manual is at <a href="https://48k.ca/zmac.html">https://48k.ca/z
 the manual&#39;s own sections. It lists the zmac directives and syntax that
 differ here, and the options that change zmac&#39;s behavior (<code>--mras</code>, <code>--dri</code>, <code>--zmac</code>) are mentioned
 where they matter.</p>
+<p>zmac&#39;s spellings of the undocumented instructions, such as <code>sl1</code> and <code>hx</code>, and
+its short forms, such as <code>add b</code> and <code>jp hl</code>, are listed in the <a href="#the-zmac-syntax-variants">zmac syntax
+variants</a> table in the chapter on instructions.</p>
 <h4 id="syntax-and-numbers">Syntax and numbers</h4>
 <table>
 <thead>
@@ -5281,7 +5368,6 @@ a?b:    nop             ; =&gt; error
 a@b:    nop             ; =&gt; error
 a$b:    nop             ; =&gt; error
 a.b:    nop             ; =&gt; 00
-        ld a,17q        ; =&gt; error
         ld a,17o        ; =&gt; 3E 0F
         db xra          ; =&gt; error
         ld a,(hl')      ; =&gt; error
@@ -5299,18 +5385,6 @@ a.b:    nop             ; =&gt; 00
 <td>Change to <code>#insert &quot;file&quot;</code>. See <a href="#inserting-binary-files">Inserting binary files</a>.</td>
 </tr>
 <tr>
-<td><code>x += 1</code> and the other <code>op=</code> forms</td>
-<td>Change to <code>x = x + 1</code>.</td>
-</tr>
-<tr>
-<td><code>x++</code> and <code>x--</code></td>
-<td>Change to <code>x = x + 1</code> and <code>x = x - 1</code>.</td>
-</tr>
-<tr>
-<td><code>x min a,b</code> and <code>x max a,b</code></td>
-<td>Change to the conditional operator: <code>x defl a&lt;b?a:b</code>.</td>
-</tr>
-<tr>
 <td>A register alias, <code>name equ hl</code></td>
 <td>Not supported. Register names can&#39;t be used as symbols. See <a href="#reserved-names">Reserved names</a>.</td>
 </tr>
@@ -5326,13 +5400,7 @@ a.b:    nop             ; =&gt; 00
 <pre><code>ABC</code></pre>
 <pre><code>        incbin &quot;data.bin&quot;       ; =&gt; error
 #insert &quot;data.bin&quot;              ; =&gt; 41 42 43</code></pre>
-<pre><code>n       defl 1
-n       += 1            ; =&gt; error
-n       ++              ; =&gt; error
-foo     min 1,2         ; =&gt; error
-lo2     equ 3&lt;5?3:5     ; =&gt; nothing
-        ld a,lo2        ; =&gt; 3E 03
-alias   equ hl          ; =&gt; error
+<pre><code>alias   equ hl          ; =&gt; error
         extern foo      ; =&gt; error
         public foo      ; =&gt; error
         global foo      ; =&gt; error
@@ -5474,14 +5542,6 @@ size    equ 300
 <td>Not supported.</td>
 </tr>
 <tr>
-<td><code>not</code></td>
-<td>Change to <code>~</code>. See <a href="#unary-operators">Unary operators</a>.</td>
-</tr>
-<tr>
-<td><code>[</code> and <code>]</code> for grouping</td>
-<td>Change to <code>(</code> and <code>)</code>.</td>
-</tr>
-<tr>
 <td>MRAS dot operators, such as <code>.and.</code></td>
 <td>Change to <code>and</code>.</td>
 </tr>
@@ -5502,31 +5562,8 @@ size    equ 300
         ld a,t(0)       ; =&gt; error
         ld a,tilo(0)    ; =&gt; error
         ld a,ocf(0)     ; =&gt; error
-        ld a,~0         ; =&gt; 3E FF
-        ld a,not 0      ; =&gt; error
-        ld a,[1+2]      ; =&gt; error
-        db (1+2)        ; =&gt; 03
         ld a,1 .and. 3  ; =&gt; error
         ld a,1 and 3    ; =&gt; 3E 01</code></pre>
-<h4 id="undocumented-instructions-and-syntax-variants">Undocumented instructions and syntax variants</h4>
-<p>zmac&#39;s spellings of the undocumented instructions, such as <code>sl1</code> and <code>hx</code>, and
-its short forms, such as <code>add b</code> and <code>jp hl</code>, work here. The <a href="#the-zmac-syntax-variants">zmac syntax
-variants</a> table in the chapter on instructions
-lists them. The one exception:</p>
-<table>
-<thead>
-<tr>
-<th>zmac feature</th>
-<th>What to do here</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>pfix</code> and <code>pfiy</code></td>
-<td>Change to <code>db 0ddh</code> and <code>db 0fdh</code>.</td>
-</tr>
-</tbody></table>
-<pre><code>        pfix            ; =&gt; error
-        db 0ddh         ; =&gt; DD</code></pre>
 <h3 id="zasm">zasm</h3>
 <p>zasm is Günter Woigk&#39;s assembler, which is where this assembler&#39;s <code>#target</code>,
 <code>#code</code>, <code>#local</code>, <code>#include</code>, and <code>#insert</code> come from. Its documentation is at
@@ -5820,9 +5857,7 @@ expressions</a>.</li>
 miss it, or listing control, which doesn&#39;t change the output: <a href="#location-input-control-and-listing">symbol
 tests</a>, <a href="#location-input-control-and-listing">other
 CPUs</a>, <a href="#zasm">zasm&#39;s source-level
-features</a>, <a href="#zasm">expression functions</a>, <a href="#data-and-symbols">assignment
-shorthand</a>, and <a href="#undocumented-instructions-and-syntax-variants">undocumented-instruction
-spellings</a>.</p>
+features</a>, and <a href="#zasm">expression functions</a>.</p>
 </section>
 </body>
 </html>

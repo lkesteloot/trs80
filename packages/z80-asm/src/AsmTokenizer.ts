@@ -30,7 +30,7 @@ export enum PositionRequirement {
 /**
  * Regular expressions to match various token types.
  */
-const SYMBOL_RE = /^(?:<<|>>|<>|&&|==|!=|<=|>=|\|\||[-$~+*/^%!()&|?:,=<>#])/;
+const SYMBOL_RE = /^(?:<<|>>|<>|&&|==|!=|<=|>=|\|\||[-$~+*/^%!()\[\]&|?:,=<>#])/;
 // A name can have a period anywhere, as in zmac, but can't start with a digit, even after one.
 const IDENTIFIER_RE = /^(?:af'|\.?[a-z_][a-z0-9_.]*)/i;
 
@@ -159,7 +159,7 @@ function readString(s: string, pos: number): { value: string, end: number, error
  *
  * Decimal: 1234, 1234d
  * Binary: 0b1010, 1010b (and %1010 if SUPPORT_PERCENT_BINARY is set)
- * Octal: 0o1234, 1234o
+ * Octal: 0o1234, 1234o, 1234q
  * Hex: 0x1234, 1234h, $1234
  *
  * Does not handle negative numbers.
@@ -199,14 +199,14 @@ function readNumericLiteral(s: string): { value: number, end: number, error: str
     }
 
     // Before we parse the number, we need to look ahead to see
-    // if it ends with O, like 123O.
+    // if it ends with O or Q, like 123O or 123Q.
     if (base === 10) {
         const saveColumn = pos;
         while (pos < s.length && parseDigit(s[pos], 8) !== undefined) {
             pos++;
         }
-        if (pos < s.length && s[pos].toUpperCase() === "O" &&
-            // "O" can't be followed by octal digit, or it's not the final character.
+        if (pos < s.length && (s[pos].toUpperCase() === "O" || s[pos].toUpperCase() === "Q") &&
+            // The suffix can't be followed by octal digit, or it's not the final character.
             (pos === s.length || parseDigit(s[pos + 1], 8) === undefined)) {
 
             base = 8;
@@ -287,10 +287,10 @@ function readNumericLiteral(s: string): { value: number, end: number, error: str
             } else {
                 pos++;
             }
-        } else if (baseChar === "O") {
+        } else if (baseChar === "O" || baseChar === "Q") {
             // Check for programmer errors.
             if (base !== 8) {
-                error = "found O at end of non-octal number: " + s.substring(0, pos + 1);
+                error = "found " + baseChar + " at end of non-octal number: " + s.substring(0, pos + 1);
             } else {
                 pos++;
             }
@@ -787,7 +787,7 @@ export class AsmTokenizer {
      *
      * Decimal: 1234
      * Binary: 0b1010, 1010b, and %1010 if SUPPORT_PERCENT_BINARY is set
-     * Octal: 0o1234, 1234o
+     * Octal: 0o1234, 1234o, 1234q
      * Hex: 0x1234, 1234h, $1234
      * Current line address: $
      *

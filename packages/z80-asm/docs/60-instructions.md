@@ -79,10 +79,12 @@ expression after it is an error.
 Directives such as `db` and `dw` aren't instructions, so they don't have this
 problem. See [Parentheses](#parentheses) for grouping in expressions.
 
-Square brackets aren't parentheses.
+Square brackets aren't parentheses: they only group, and never make a memory
+reference. See [Parentheses](#parentheses).
 
 ```asm
-    ld a,[5]        ; => error
+    ld a,[5]        ; => 3E 05
+    ld a,([5])      ; => 3A 05 00
 ```
 
 #### Optional A on arithmetic
@@ -569,6 +571,26 @@ To emit a mirror, write its bytes yourself.
 ```asm
     defb 0edh,4ch   ; => ED 4C
     defb 0edh,55h   ; => ED 55
+```
+
+#### PFIX
+
+```asm-untested
+pfix
+pfiy
+```
+
+Emits a single prefix byte: `DD` for `pfix` and `FD` for `pfiy`, as in zmac. The
+prefix is the first byte of an instruction that uses `ix` or `iy`, so these let
+you write the prefix separately from the opcode that follows. They take no
+operands.
+
+```asm
+    pfix                ; => DD
+    pfiy                ; => FD
+    pfix                ; => DD
+    ld a,b              ; => 78
+    pfix 1              ; => error
 ```
 
 ### Accepted spellings

@@ -444,6 +444,78 @@ k   set k+1             ; => nothing
 here set 3,a            ; A label, then the instruction => CB DF
 ```
 
+#### Assignment shorthand
+
+As in zmac, a variable can be changed in place with an operator and `=`:
+
+```asm-untested
+label += expression
+label++
+label--
+```
+
+The operators are `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `&&=`, `||=`,
+`<<=`, and `>>=`. `label op= expression` is the same as
+`label defl label op (expression)`, with the expression in parentheses, so
+`n *= 2+3` multiplies by 5. `label++` is `label += 1`, and `label--` is
+`label -= 1`. The operator and its `=` must be written together, but there can be
+spaces before the operator, and around the expression.
+
+```asm
+n   = 1
+n   += 4                ; 1+4
+    db n                ; => 05
+n   *= 2+3              ; 5*(2+3)
+    db n                ; => 19
+n   <<= 1
+    db n                ; => 32
+n   ++
+n++
+    db n                ; => 34
+n   --
+    db n                ; => 33
+n   %=7
+    db n                ; => 02
+```
+
+Everything that goes for `defl` applies: the symbol becomes a variable, and it
+is an error to change a constant (a symbol defined with `equ`, or a label), or to
+use a symbol that has no earlier value. See [Redefining a
+symbol](#redefining-a-symbol). A label is required:
+
+```asm
+n   equ 5               ; => nothing
+n   += 1                ; => error: n is already defined with a different value
+    += 1                ; => error: must have label
+total += 1              ; Never given a value => error: doesn't settle
+```
+
+### MIN
+
+```asm-untested
+label min expression, expression
+label max expression, expression
+```
+
+Sets `label` to the smaller (`min`) or larger (`max`) of the two expressions, as
+in zmac. Like `defl`, it defines a variable, so it can be used again to give the
+label a new value. The values are compared as signed numbers, so -1 is less than
+1. The directive produces no bytes, and the label is required.
+
+```asm
+lo1 min 3,5             ; => nothing
+hi1 max 3,5             ; => nothing
+    db lo1,hi1          ; => 03 05
+neg min -1,1            ; => nothing
+    db neg              ; => FF
+top max 2,9             ; => nothing
+top max top,4           ; The larger so far => nothing
+    db top              ; => 09
+    min 1,2             ; => error: must have label for min
+    max 1,2             ; => error: must have label for max
+bad min 1               ; => error: min needs two values
+```
+
 ### ORG
 
 ```asm-untested

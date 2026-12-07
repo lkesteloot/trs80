@@ -49,6 +49,12 @@ const PSEUDO_EQU = new Set(["equ", ".equ", "defl", "aset", "="]);
 // The ones in PSEUDO_EQU that define a variable, whose value may change.
 const PSEUDO_DEFL = new Set(["defl", "aset", "="]);
 
+// Pseudo instructions that set a variable to the smaller or larger of two values, as in zmac.
+const PSEUDO_MINMAX = new Set(["min", "max"]);
+
+// Pseudo instructions that emit a single index-register prefix byte, DD or FD, as in zmac.
+const PSEUDO_PFIX = new Set(["pfix", "pfiy"]);
+
 // Org-setting pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z50.htm
 const PSEUDO_ORG = new Set(["org", ".org", ".loc"]);
@@ -82,7 +88,7 @@ const PSEUDO_END = new Set(["end"]);
 // and as a macro name.
 const PSEUDO_WORDS = new Set([
     PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_DEF_THREES, PSEUDO_EQU,
-    PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
+    PSEUDO_MINMAX, PSEUDO_PFIX, PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
     PSEUDO_ENDIF, PSEUDO_END,
 ].flatMap((set) => [...set]).filter((word) => word !== "="));
 
@@ -98,6 +104,24 @@ function directiveName(name: string): string | undefined {
     const withoutDot = name.substring(1);
     const isDotted = name.startsWith(".") && !withoutDot.startsWith(".");
     return isDotted && PSEUDO_WORDS.has(withoutDot) ? withoutDot : undefined;
+}
+
+/**
+ * The operator in an assignment shorthand, such as "+" in "x += 1".
+ */
+type AssignmentOperator = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "&&" | "||" | "<<" | ">>";
+
+// The operators that can be followed by "=" in an assignment shorthand, as in zmac.
+const ASSIGNMENT_OPERATORS: AssignmentOperator[] = ["+", "-", "*", "/", "%", "&", "|", "^", "&&", "||", "<<", ">>"];
+
+/**
+ * An assignment shorthand: "x += expr" (and the other "op=" forms), or "x++" and "x--", which
+ * are "x += 1" and "x -= 1".
+ */
+interface AssignmentShorthand {
+    operator: AssignmentOperator;
+    // Whether it's "++" or "--", with no expression.
+    isIncrement: boolean;
 }
 
 // Valid extensions for files in library directories. Use the same list as zasm.
@@ -171,6 +195,14 @@ export function getAsmDirectiveDocs(): AsmDirectiveDoc[] {
         {
             directives: PSEUDO_EQU,
             description: "Assign a value to a symbol.",
+        },
+        {
+            directives: PSEUDO_MINMAX,
+            description: "Set a variable to the smaller (min) or larger (max) of two values.",
+        },
+        {
+            directives: PSEUDO_PFIX,
+            description: "Emit the index-register prefix byte DD (pfix) or FD (pfiy).",
         },
         {
             directives: PSEUDO_ORG,
@@ -1498,6 +1530,7 @@ class LineParser {
 
         // Parse mnemonic.
         let mnemonic: string | undefined = undefined;
+        let shorthand: AssignmentShorthand | undefined = undefined;
         const mnemonicInfo = this.tokenizer.readIdentifier(false, PositionRequirement.NOT_FIRST_COLUMN);
         if (mnemonicInfo !== undefined) {
             mnemonic = directiveName(mnemonicInfo.name) ?? mnemonicInfo.name;
@@ -1512,6 +1545,14 @@ class LineParser {
             if (currentColumn > 0 && this.tokenizer.found("=")) {
                 mnemonic = "=";
                 this.assembledLine.mnemonicColumn = currentColumn;
+            } else if (currentColumn > 0) {
+                // "x += 1", "x++", and so on.
+                shorthand = this.readAssignmentShorthand();
+                if (shorthand !== undefined) {
+                    // Not a name that any directive or instruction uses.
+                    mnemonic = "op=";
+                    this.assembledLine.mnemonicColumn = currentColumn;
+                }
             }
         }
         if (mnemonic !== undefined) {
@@ -1672,6 +1713,37 @@ class LineParser {
                     symbolType = SymbolType.CONSTANT;
                     labelIsVariable = PSEUDO_DEFL.has(mnemonic);
                 }
+            } else if (shorthand !== undefined) {
+                // The same as "label defl label op (expression)".
+                if (label === undefined || originalSpelling === undefined) {
+                    // Read the expression anyway, so that its own errors come first.
+                    if (!shorthand.isIncrement) {
+                        this.readExpression();
+                    }
+                    this.assembledLine.error = "must have label for constant";
+                } else {
+                    const oldValue = this.readSymbolValue(label, 0, originalSpelling);
+                    const operand = shorthand.isIncrement ? 1 : this.readExpression();
+                    labelValue = this.applyAssignmentOperator(shorthand.operator, oldValue, operand);
+                    symbolType = SymbolType.CONSTANT;
+                    labelIsVariable = true;
+                }
+            } else if (PSEUDO_MINMAX.has(mnemonic)) {
+                const first = this.readExpression();
+                if (!this.tokenizer.found(",")) {
+                    throw new Error(mnemonic + " needs two values, separated by a comma");
+                }
+                const second = this.readExpression();
+                if (label === undefined) {
+                    this.assembledLine.error = "must have label for " + mnemonic;
+                } else {
+                    // Remember the variable, as "defl" does.
+                    labelValue = mnemonic === "max" ? Math.max(first, second) : Math.min(first, second);
+                    symbolType = SymbolType.CONSTANT;
+                    labelIsVariable = true;
+                }
+            } else if (PSEUDO_PFIX.has(mnemonic)) {
+                this.assembledLine.binary.push(mnemonic === "pfix" ? 0xDD : 0xFD);
             } else if (PSEUDO_ORG.has(mnemonic)) {
                 const address = this.readExpression();
                 this.checkAddress(address);
@@ -2628,6 +2700,92 @@ class LineParser {
     }
 
     /**
+     * If the line continues with an assignment shorthand ("+=", "-=", "*=", "/=", "%=", "&=", "|=",
+     * "^=", "&&=", "||=", "<<=", ">>=", "++", or "--"), skips it and returns it. The characters of
+     * the operator must be adjacent, so "+ =" isn't one. Returns undefined, and doesn't move the
+     * tokenizer, if it isn't there.
+     */
+    private readAssignmentShorthand(): AssignmentShorthand | undefined {
+        const tokens = this.tokenizer.tokens;
+        const index = this.tokenizer.tokenIndex;
+        const first = tokens[index];
+        const second = tokens[index + 1];
+        if (first === undefined || first.tag !== "symbol" || first.error !== undefined) {
+            return undefined;
+        }
+
+        // "++" and "--".
+        const isIncrement = (first.text === "+" || first.text === "-") && second !== undefined &&
+            second.tag === "symbol" && second.text === first.text && second.begin === first.end;
+        if (isIncrement) {
+            this.tokenizer.tokenIndex += 2;
+            return {operator: first.text === "+" ? "+" : "-", isIncrement: true};
+        }
+
+        // "op=".
+        const operator = ASSIGNMENT_OPERATORS.find((op) => op === first.text);
+        const isAssignment = operator !== undefined && second !== undefined && second.tag === "symbol" &&
+            second.text === "=" && second.begin === first.end;
+        if (operator !== undefined && isAssignment) {
+            this.tokenizer.tokenIndex += 2;
+            return {operator, isIncrement: false};
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Applies the operator of an assignment shorthand, with the same results as the operator
+     * in an expression.
+     *
+     * @param operator the operator.
+     * @param left the symbol's current value.
+     * @param right the value of the expression (or 1 for "++" and "--").
+     */
+    private applyAssignmentOperator(operator: AssignmentOperator, left: number, right: number): number {
+        switch (operator) {
+            case "+":
+                return left + right;
+
+            case "-":
+                return left - right;
+
+            case "*":
+                return left * right;
+
+            case "/":
+                return right === 0 ? this.divisionByZero() : Math.trunc(left / right);
+
+            case "%":
+                return right === 0 ? this.divisionByZero() : left % right;
+
+            case "&":
+                return left & right;
+
+            case "|":
+                return left | right;
+
+            case "^":
+                return left ^ right;
+
+            case "&&":
+                return left !== 0 && right !== 0 ? 1 : 0;
+
+            case "||":
+                return left !== 0 || right !== 0 ? 1 : 0;
+
+            case "<<":
+                return this.shift(left, right, true);
+
+            case ">>":
+                return this.shift(left, right, false);
+
+            default:
+                return assertNever(operator);
+        }
+    }
+
+    /**
      * Whether the rest of the line, up to any comment, has a comma outside strings. That tells
      * the Z80 "set" instruction, which always has one ("set 3,a"), from the "set" that means
      * "defl" ("k set 5"). Doesn't move the tokenizer.
@@ -3141,7 +3299,7 @@ class LineParser {
      * Read a monadic (unary prefix operator) expression.
      */
     private readMonadic(): number {
-        let ch = this.tokenizer.foundAnyOf(["+", "-", "~", "!", "low", "lo", "high", "hi"]);
+        let ch = this.tokenizer.foundAnyOf(["+", "-", "~", "not", "!", "low", "lo", "high", "hi"]);
         if (ch !== undefined) {
             const value = this.readMonadic();
             switch (ch) {
@@ -3153,6 +3311,7 @@ class LineParser {
                     return -value;
 
                 case "~":
+                case "not":
                     return ~value;
 
                 case "!":
@@ -3184,6 +3343,16 @@ class LineParser {
             return value;
         }
 
+        // Square brackets also group, as in zmac. In an instruction's operand they never mean
+        // memory, only parentheses do.
+        if (this.tokenizer.found('[')) {
+            const value = this.readExpression();
+            if (!this.tokenizer.found(']')) {
+                throw new Error("missing close bracket");
+            }
+            return value;
+        }
+
         // The line number, counting from 1. A line from a macro has the line number of the call.
         if (this.tokenizer.found("__line__")) {
             const lineNumber = expansionRoot(this.assembledLine).lineNumber;
@@ -3194,51 +3363,70 @@ class LineParser {
         const identifierInfo = this.tokenizer.readIdentifier(false);
         if (identifierInfo !== undefined) {
             // Must be symbol reference. Get address of identifier or value of constant.
-            const { name: identifier, column: identifierColumn, originalSpelling } = identifierInfo;
-
-            // Local symbols can shadow global ones, and might not be defined yet, so only check
-            // the local scope in pass 1. In pass 2 the identifier must have been defined somewhere.
-            let symbolInfo = this.pass.locals().get(identifier, this.pass.passNumber !== 1);
-            if (symbolInfo === undefined) {
-                if (this.pass.passNumber === 1) {
-                    // Record that this identifier was used so that we can include its file with
-                    // library includes. We don't know whether it's a local or global symbol.
-                    // Assume local and push it out in #endlocal.
-                    symbolInfo = new SymbolInfo(identifier, originalSpelling, 0);
-                    this.pass.locals().set(symbolInfo);
-                } else {
-                    // Programmer error.
-                    throw new Error("Identifier " + identifier + " was not defined in pass 1");
-                }
-            }
-            // A mnemonic that isn't a symbol stands for its opcode, as in zmac.
-            const mnemonicValue = MNEMONIC_VALUES.get(identifier.toLowerCase());
-            if (this.pass.passNumber === 1) {
-                const symbolAppearance = new SymbolAppearance(symbolInfo,
-                    this.assembledLine, identifierColumn, symbolInfo.references.length);
-                symbolInfo.references.push(symbolAppearance);
-            } else if (symbolInfo.definitions.length === 0) {
-                if (mnemonicValue !== undefined) {
-                    return mnemonicValue;
-                }
-                throw new Error("unknown identifier \"" + identifier + "\"");
-            } else if (symbolInfo.definitions.length > 1 &&
-                symbolInfo.changesValue &&
-                symbolInfo.definitions[0].assembledLine !== undefined &&
-                symbolInfo.definitions[0].assembledLine.listingLineNumber >= this.assembledLine.listingLineNumber) {
-
-                throw new Error("label \"" + identifier + "\" not yet defined here");
-            }
-            if (this.pass.passNumber === 1 && symbolInfo.definitions.length === 0) {
-                // Not (yet) defined in this scope. For the value, fall back to an enclosing
-                // scope's definition, if any, so that pass 1 sees predefined and earlier global
-                // symbols. Otherwise an "if" in a #local can pick a different branch here than
-                // in pass 2, and every label after it moves.
-                return this.pass.locals().parent?.get(identifier, true)?.value ?? mnemonicValue ?? 0;
-            }
-            return symbolInfo.value;
+            return this.readSymbolValue(identifierInfo.name, identifierInfo.column,
+                identifierInfo.originalSpelling);
         }
 
+        return this.readLiteralOrFail();
+    }
+
+    /**
+     * Returns the value of a symbol that the line refers to, recording the reference in the first
+     * pass. Throws if the symbol isn't defined, or is a variable that changes value but isn't
+     * defined yet here.
+     *
+     * @param identifier the symbol's name, in lower case.
+     * @param identifierColumn the column of the reference, for the symbol's list of references.
+     * @param originalSpelling the name as written, for the symbol's list of references.
+     */
+    private readSymbolValue(identifier: string, identifierColumn: number, originalSpelling: string): number {
+        // Local symbols can shadow global ones, and might not be defined yet, so only check
+        // the local scope in pass 1. In pass 2 the identifier must have been defined somewhere.
+        let symbolInfo = this.pass.locals().get(identifier, this.pass.passNumber !== 1);
+        if (symbolInfo === undefined) {
+            if (this.pass.passNumber === 1) {
+                // Record that this identifier was used so that we can include its file with
+                // library includes. We don't know whether it's a local or global symbol.
+                // Assume local and push it out in #endlocal.
+                symbolInfo = new SymbolInfo(identifier, originalSpelling, 0);
+                this.pass.locals().set(symbolInfo);
+            } else {
+                // Programmer error.
+                throw new Error("Identifier " + identifier + " was not defined in pass 1");
+            }
+        }
+        // A mnemonic that isn't a symbol stands for its opcode, as in zmac.
+        const mnemonicValue = MNEMONIC_VALUES.get(identifier.toLowerCase());
+        if (this.pass.passNumber === 1) {
+            const symbolAppearance = new SymbolAppearance(symbolInfo,
+                this.assembledLine, identifierColumn, symbolInfo.references.length);
+            symbolInfo.references.push(symbolAppearance);
+        } else if (symbolInfo.definitions.length === 0) {
+            if (mnemonicValue !== undefined) {
+                return mnemonicValue;
+            }
+            throw new Error("unknown identifier \"" + identifier + "\"");
+        } else if (symbolInfo.definitions.length > 1 &&
+            symbolInfo.changesValue &&
+            symbolInfo.definitions[0].assembledLine !== undefined &&
+            symbolInfo.definitions[0].assembledLine.listingLineNumber >= this.assembledLine.listingLineNumber) {
+
+            throw new Error("label \"" + identifier + "\" not yet defined here");
+        }
+        if (this.pass.passNumber === 1 && symbolInfo.definitions.length === 0) {
+            // Not (yet) defined in this scope. For the value, fall back to an enclosing
+            // scope's definition, if any, so that pass 1 sees predefined and earlier global
+            // symbols. Otherwise an "if" in a #local can pick a different branch here than
+            // in pass 2, and every label after it moves.
+            return this.pass.locals().parent?.get(identifier, true)?.value ?? mnemonicValue ?? 0;
+        }
+        return symbolInfo.value;
+    }
+
+    /**
+     * Reads a character constant or number at the current position, or throws a syntax error.
+     */
+    private readLiteralOrFail(): number {
         // Try literal character, like 'a'.
         const ch = this.tokenizer.readCharConstant();
         if (ch !== undefined) {
