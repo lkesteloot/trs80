@@ -2028,9 +2028,9 @@ class LineParser {
         }
     }
 
-    // Parse a pre-defined name, returning its value.
+    // Parse a pre-defined name that stands for a string, returning its value.
     private parsePredefinedName(): string | undefined {
-        const name = this.tokenizer.foundAnyOf(["__date__", "__time__", "__file__", "__line__"]);
+        const name = this.tokenizer.foundAnyOf(["__date__", "__time__", "__file__"]);
         if (name === undefined) {
             return undefined;
         }
@@ -2056,12 +2056,6 @@ class LineParser {
 
             case "__file__":
                 value = this.assembledLine.fileInfo.pathname;
-                break;
-
-            case "__line__":
-                // Zero-based.
-                // The line number might be undefined if the line is synthetic.
-                value = (this.assembledLine.lineNumber ?? 0).toString();
                 break;
         }
 
@@ -3093,6 +3087,12 @@ class LineParser {
                 throw new Error("missing close parenthesis");
             }
             return value;
+        }
+
+        // The line number, counting from 1. A line from a macro has the line number of the call.
+        if (this.tokenizer.found("__line__")) {
+            const lineNumber = expansionRoot(this.assembledLine).lineNumber;
+            return lineNumber === undefined ? 0 : lineNumber + 1;
         }
 
         // Try identifier.

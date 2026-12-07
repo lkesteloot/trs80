@@ -248,9 +248,19 @@ since `$a` is read as a number. Put a space after the `$`:
         ld hl,$and 0ffh         ; => error
 ```
 
+`__line__` is the number of the current line in its file, counting from 1, as
+editors do. In a macro's body, it's the line of the call. It works anywhere a
+value does:
+
+```asm
+        nop
+        dw __line__             ; => 02 00
+        ld a,__line__+10        ; => 3E 0D
+```
+
 There are no other special symbols in expressions. The predefined names
-`__date__`, `__time__`, `__file__`, and `__line__` work only as arguments of
-byte-defining directives. See [Predefined strings](#predefined-strings).
+`__date__`, `__time__`, and `__file__` are strings, and work only as arguments
+of byte-defining directives. See [Predefined strings](#predefined-strings).
 
 ### Mnemonics as values
 

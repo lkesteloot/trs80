@@ -210,9 +210,11 @@ mod:    nop             ; => 00
         ld hl,mod       ; => 21 00 00
 ```
 
-The names `__date__`, `__time__`, `__file__`, and `__line__` are special
-only as an argument to a byte-defining directive such as `db`, where they
-stand for a string. See [Predefined strings](#predefined-strings).
+The names `__date__`, `__time__`, and `__file__` are special only as an
+argument to a byte-defining directive such as `db`, where they stand for a
+string. See [Predefined strings](#predefined-strings). `__line__` is the
+current line number, anywhere a value goes. See [Special
+symbols](#special-symbols).
 
 #### Names that look like numbers
 

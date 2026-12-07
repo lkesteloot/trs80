@@ -241,9 +241,11 @@ expression, since the expression parser reads them as the function:</p>
 after a complete operand, so they can be used as symbols:</p>
 <pre><code>mod:    nop             ; =&gt; 00
         ld hl,mod       ; =&gt; 21 00 00</code></pre>
-<p>The names <code>__date__</code>, <code>__time__</code>, <code>__file__</code>, and <code>__line__</code> are special
-only as an argument to a byte-defining directive such as <code>db</code>, where they
-stand for a string. See <a href="#predefined-strings">Predefined strings</a>.</p>
+<p>The names <code>__date__</code>, <code>__time__</code>, and <code>__file__</code> are special only as an
+argument to a byte-defining directive such as <code>db</code>, where they stand for a
+string. See <a href="#predefined-strings">Predefined strings</a>. <code>__line__</code> is the
+current line number, anywhere a value goes. See <a href="#special-symbols">Special
+symbols</a>.</p>
 <h4 id="names-that-look-like-numbers">Names that look like numbers</h4>
 <p>A word that starts with a digit is a number, never a symbol. A word that
 starts with a letter, an underscore, or a period is a symbol, never a
@@ -526,9 +528,15 @@ since <code>$a</code> is read as a number. Put a space after the <code>$</code>:
 <pre><code>        org 1234h
         ld hl,$ and 0ffh        ; =&gt; 21 34 00
         ld hl,$and 0ffh         ; =&gt; error</code></pre>
+<p><code>__line__</code> is the number of the current line in its file, counting from 1, as
+editors do. In a macro&#39;s body, it&#39;s the line of the call. It works anywhere a
+value does:</p>
+<pre><code>        nop
+        dw __line__             ; =&gt; 02 00
+        ld a,__line__+10        ; =&gt; 3E 0D</code></pre>
 <p>There are no other special symbols in expressions. The predefined names
-<code>__date__</code>, <code>__time__</code>, <code>__file__</code>, and <code>__line__</code> work only as arguments of
-byte-defining directives. See <a href="#predefined-strings">Predefined strings</a>.</p>
+<code>__date__</code>, <code>__time__</code>, and <code>__file__</code> are strings, and work only as arguments
+of byte-defining directives. See <a href="#predefined-strings">Predefined strings</a>.</p>
 <h3 id="mnemonics-as-values">Mnemonics as values</h3>
 <p>A Z80 mnemonic in an expression stands for its opcode, as in zmac. Self-modifying
 code uses this to store an instruction, such as a <code>ret</code> that it writes over the
@@ -961,14 +969,14 @@ order:</p>
 <pre><code>    db 1,               ; =&gt; error
     db                  ; =&gt; error</code></pre>
 <h4 id="predefined-strings">Predefined strings</h4>
-<p>In <code>defb</code> and its aliases (and nowhere else), four names stand for strings:
+<p>In <code>defb</code> and its aliases (and nowhere else), three names stand for strings:
 <code>__date__</code> is the assembly date as <code>YYYY-MM-DD</code>, <code>__time__</code> is the time as
-<code>HH:MM:SS</code>, <code>__file__</code> is the pathname of the current source file, and
-<code>__line__</code> is the line number of the line, written as decimal digits. The line
-number counts from 0, so the first line of a file is <code>0</code>.</p>
+<code>HH:MM:SS</code>, and <code>__file__</code> is the pathname of the current source file.
+<code>__line__</code> is different: it&#39;s the line number as a value, counting from 1, so
+in <code>db</code> it&#39;s one byte (see <a href="#special-symbols">Special symbols</a>).</p>
 <pre><code>    db __file__         ; =&gt; 65 78 61 6D 70 6C 65 2E 61 73 6D
-    db __line__         ; =&gt; 31
-    db __line__,0       ; =&gt; 32 00</code></pre>
+    db __line__         ; =&gt; 02
+    db __line__,0       ; =&gt; 03 00</code></pre>
 <p>The first example is the file name <code>example.asm</code>, which is the name this
 manual&#39;s examples are assembled under. The date and time are not shown, since
 they change.</p>
@@ -6007,7 +6015,7 @@ works like <code>org</code>.</p>
 </tr>
 <tr>
 <td><code>__date__</code>, <code>__time__</code>, <code>__file__</code>, <code>__line__</code></td>
-<td>Works as is, in <code>db</code> and its spellings. See <a href="#predefined-strings">Predefined strings</a>.</td>
+<td>Works as is, in <code>db</code> and its spellings. <code>__line__</code> is a number, counting from 1, and works in any expression. See <a href="#predefined-strings">Predefined strings</a>.</td>
 </tr>
 </tbody></table>
 <p>Segments in zasm are placed one after the other. Here <code>#code</code> sets the

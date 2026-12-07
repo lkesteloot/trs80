@@ -117,16 +117,16 @@ A trailing comma or a missing operand is an error:
 
 #### Predefined strings
 
-In `defb` and its aliases (and nowhere else), four names stand for strings:
+In `defb` and its aliases (and nowhere else), three names stand for strings:
 `__date__` is the assembly date as `YYYY-MM-DD`, `__time__` is the time as
-`HH:MM:SS`, `__file__` is the pathname of the current source file, and
-`__line__` is the line number of the line, written as decimal digits. The line
-number counts from 0, so the first line of a file is `0`.
+`HH:MM:SS`, and `__file__` is the pathname of the current source file.
+`__line__` is different: it's the line number as a value, counting from 1, so
+in `db` it's one byte (see [Special symbols](#special-symbols)).
 
 ```asm
     db __file__         ; => 65 78 61 6D 70 6C 65 2E 61 73 6D
-    db __line__         ; => 31
-    db __line__,0       ; => 32 00
+    db __line__         ; => 02
+    db __line__,0       ; => 03 00
 ```
 
 The first example is the file name `example.asm`, which is the name this

@@ -520,7 +520,7 @@ works like `org`.
 | `$` for the current address | Works as is. |
 | `.` for the current address (old sources), and `$$` | Not supported. Write `$`. |
 | Predefined labels `_z80_`, `_z180_`, and `_8080_` | Not supported. |
-| `__date__`, `__time__`, `__file__`, `__line__` | Works as is, in `db` and its spellings. See [Predefined strings](#predefined-strings). |
+| `__date__`, `__time__`, `__file__`, `__line__` | Works as is, in `db` and its spellings. `__line__` is a number, counting from 1, and works in any expression. See [Predefined strings](#predefined-strings). |
 
 Segments in zasm are placed one after the other. Here `#code` sets the
 address, so the segments overlap or leave a gap if the starts aren't
