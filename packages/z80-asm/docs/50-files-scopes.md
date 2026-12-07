@@ -485,7 +485,7 @@ inner: nop
 #### Global symbols inside a scope
 
 A label with two colons is global even if it's defined inside a scope. This is how a
-routine can export its entry point and keep its other labels private:
+routine can export its main label and keep its other labels private:
 
 ```asm
 #local

@@ -14,13 +14,17 @@ as `if`, and `endc` the same as `endif`. The words are case-insensitive. See
     if 0
     ld a,2              ; => nothing
     endif
+    cond 1
+    ld a,3              ; => 3E 03
+    endc
 ```
 
 #### What counts as true
 
-Any non-zero value is true, including negative values, values larger than 16
-bits, and character constants. Only zero is false. Comparisons give a true or
-false value, so they can be used directly:
+A condition is true when its value isn't zero (see [Truth
+values](#truth-values)). That includes negative values, values larger than 16
+bits, and character constants. Comparisons give 1 or 0, so they can be used
+directly:
 
 ```asm
     if -1
@@ -211,12 +215,11 @@ there:
 
 #### Forward references in conditions
 
-The assembler makes two passes. In the first pass, a symbol that hasn't been
-defined yet has the value 0, so a condition that tests a symbol defined later in
-the file is evaluated as if the symbol were 0 in the first pass. The second
-pass uses the real value. If the two passes disagree about a condition, the
-number of bytes assembled changes between the passes, and a label after the
-condition has its final address only for lines after the label:
+The assembler reads an `if` in the first pass, when a symbol defined later in
+the file still has the value 0 (see [Forward references](#forward-references)).
+The second pass uses the real value. If the two passes disagree about a
+condition, the number of bytes assembled changes between them, and a label after
+the condition has its final address only for lines after the label:
 
 ```asm
     jp end              ; => C3 03 00
@@ -230,8 +233,8 @@ later equ 1
 
 The `jp end` here is assembled with the address that `end` had in the first
 pass, 3, but the `nop` that the second pass includes moves `end` to 4. The
-assembler gives no error. To avoid this, define the symbols that a condition
-tests before the condition, as in the earlier examples.
+assembler gives no error. Define the symbols that a condition tests before the
+condition, as in the earlier examples.
 
 ### Macros
 

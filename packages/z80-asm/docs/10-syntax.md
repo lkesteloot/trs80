@@ -49,16 +49,8 @@ one local to a `#local` block. See [Files and scopes](#files-and-scopes).
 name::  nop             ; => 00
 ```
 
-The `equ` and `defl` directives, and `=` (which is the same as `defl`), take
-the label as the name to define. They accept the label with or without a
-colon, and produce no bytes:
-
-```asm
-count   equ 5           ; => nothing
-limit:  equ 6           ; => nothing
-index   = 7             ; => nothing
-        ld a,count      ; => 3E 05
-```
+The `equ`, `defl`, and `=` directives use the label as the name to define,
+instead of an address. See [EQU](#equ).
 
 A label that is indented isn't a label. The assembler sees an unknown
 mnemonic and says so:
@@ -218,13 +210,7 @@ mod:    nop             ; => 00
 
 The names `__date__`, `__time__`, `__file__`, and `__line__` are special
 only as an argument to a byte-defining directive such as `db`, where they
-stand for a string. See [Directives](#directives). `__line__` is the
-zero-based line number, as text.
-
-```asm
-        db __line__     ; => 30
-        db __file__     ; => 65 78 61 6D 70 6C 65 2E 61 73 6D
-```
+stand for a string. See [Predefined strings](#predefined-strings).
 
 #### Names that look like numbers
 
@@ -253,8 +239,7 @@ the number 0FCB, and there's no way to name a symbol starting with `$`:
         ld hl,$fcb      ; => 21 CB 0F
 ```
 
-See [Number formats](#number-formats) and [Numbers](#numbers) for the rules
-on suffixes.
+See [Numbers](#numbers) for the rules on prefixes and suffixes.
 
 ### Alternate registers
 
@@ -303,57 +288,22 @@ each one and which reading wins.
 #### $ as a prefix or the current address
 
 A `$` followed immediately by a hexadecimal digit starts a hexadecimal
-number. Otherwise it's the address of the current line. So `$+3` is the
-address plus three, and `$ab` is 171:
-
-```asm
-        org 100h
-        ld hl,$+3       ; => 21 03 01
-        ld hl,$ab       ; => 21 AB 00
-        ld hl,$-1       ; => 21 05 01
-        ld hl,$ - 1     ; => 21 08 01
-```
-
-The digit has to be right after the `$`. This matters when `$` is followed
-by an operator word that starts with a hex digit, such as `and`, since `$a`
-is read as a number. Put a space after the `$`:
-
-```asm
-        org 1234h
-        ld hl,$ and 0ffh        ; => 21 34 00
-        ld hl,$and 0ffh         ; => error
-```
-
-You can have both in one expression: `$+$1` is the address plus 1.
-
-```asm
-        org 100h
-        ld hl,$+$1      ; => 21 01 01
-```
+number, as in `$ab`. Otherwise it's the address of the current line. See
+[Special symbols](#special-symbols), which also covers operator words after a
+`$`, such as `$ and 0ffh`.
 
 #### % as modulo, not binary
 
-The percent sign is the modulo operator, the same as `mod`. It is not a
-prefix for binary numbers, so `%1010` is an error. Use `0b1010` or `1010b`.
-
-```asm
-        ld a,10%3       ; => 3E 01
-        ld a,10 mod 3   ; => 3E 01
-        ld a,%1010      ; => error
-        ld a,0b1010     ; => 3E 0A
-```
+The percent sign is the modulo operator, the same as `mod`. It's not a prefix
+for binary numbers, so `%1010` is an error: write `0b1010` or `1010b`. See
+[Division](#division) and [Numbers](#numbers).
 
 #### The apostrophe
 
-An apostrophe can end `af'` or start a character constant. The tokenizer
-handles `af'` first, so the apostrophe after `af` always belongs to it.
-Anywhere else, an apostrophe (or a double quote) starts a string or a
-character constant. See [Characters and strings](#characters-and-strings).
-
-```asm
-        ex af,af'       ; => 08
-        ld a,'a'        ; => 3E 61
-```
+An apostrophe can end `af'` or start a character constant. The one after `af`
+always belongs to the register. Anywhere else, it starts a character constant
+or a string. See [Alternate registers](#alternate-registers) and [Characters
+and strings](#characters-and-strings).
 
 #### A period before a name
 
@@ -369,8 +319,9 @@ label, and indented it's a directive:
 
 #### An equals sign as comparison or assignment
 
-After a label, `=` is the same as `defl` and assigns a value. Inside an
-expression, it tests for equality, the same as `==` and `eq`:
+After a label, `=` is the same as `defl` and assigns a value (see
+[EQU](#equ)). Inside an expression, it tests for equality, the same as `==`
+and `eq` (see [Truth values](#truth-values)):
 
 ```asm
 flag    = 5             ; => nothing
@@ -382,18 +333,17 @@ flag    = 5             ; => nothing
 #### Parentheses and memory references
 
 In an instruction operand, a `(` at the start of the operand always begins
-a memory reference, never a parenthesized subexpression, which makes
-`ld a,(1+2)*3` an error. See [Operators](#operators) for the workaround.
+a memory reference, never a parenthesized subexpression. See [Parentheses and
+indirection](#parentheses-and-indirection).
 
 #### Operator words as symbols
 
 The words `and`, `or`, `xor`, `mod`, `shl`, `shr`, `eq`, `ne`, `lt`, `le`,
 `gt`, and `ge` are operators when they come after a complete operand, and
 symbols when they come where an operand is expected. The words `low`, `lo`,
-`high`, and `hi` are always operators. See [Symbols](#symbols).
+`high`, and `hi` are always operators. See [Reserved names](#reserved-names).
 
 #### Number-like names
 
-`0ch` is a number and `ch` is a symbol; `$fcb` is a number. See
-[Names that look like numbers](#names-that-look-like-numbers) and
-[Numbers](#numbers).
+`0ch` is a number and `ch` is a symbol; `$fcb` is a number. See [Names that
+look like numbers](#names-that-look-like-numbers).

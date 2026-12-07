@@ -6,7 +6,8 @@ spellings and shorthands it adds to the Zilog syntax, and a table of every
 instruction. The tables are generated from the same data the assembler uses
 (the z80-inst package), so they list exactly what assembles.
 
-Mnemonics, register names, and condition names are not case sensitive.
+Mnemonics, register names, and condition names are not case sensitive (see
+[Case sensitivity](#case-sensitivity)).
 
 ```asm
     ld a,(hl)       ; => 7E
@@ -22,7 +23,7 @@ The instruction table writes operands that the assembler reads as expressions
 with these names:
 
 - `nn` is an 8-bit value, as in `ld a,nn`. The assembler keeps the low 8 bits
-  and doesn't check the range.
+  and doesn't check the range (see [Arithmetic](#arithmetic)).
 - `nnnn` is a 16-bit value, stored low byte first. The low 16 bits are kept.
 - `dd` is the displacement of an index register, as in `(ix+dd)`.
 - `offset` is the target address of a relative jump (`jr` and `djnz`), not the
@@ -47,16 +48,28 @@ the operand is a value.
 ```
 
 Because the assembler decides what an operand is from its first token, an
-operand that merely starts with a parenthesis is read as indirect. Wrap the
-whole expression in an extra pair of parentheses to use it as an address, or
-reorder it so that it doesn't start with one.
+operand that starts with a parenthesis is read as indirect, and it has to end
+with the matching `)`. So `ld a,(1+2)` loads from address 3, and
+`ld a,(2+3)*4` is an error, not a multiplication. To use the expression as a
+value, reorder it so that it doesn't start with a parenthesis, or put
+something in front of it. To use it as an address, wrap the whole expression
+in an extra pair of parentheses. The same rule applies to index registers:
+`(ix+1)` is `ix` with a displacement, and an expression after the closing
+parenthesis is an error.
 
 ```asm
+    ld a,(1+2)      ; => 3A 03 00
     ld a,((2+3)*4)  ; => 3A 14 00
     ld a,4*(2+3)    ; => 3E 14
+    ld a,+(1+2)*3   ; => 3E 09
+    ld a,0+(1+2)*3  ; => 3E 09
     ld a,(2+3)*4    ; => error
     ld a,(1)+2      ; => error
+    ld a,(ix+1)*2   ; => error
 ```
+
+Directives such as `db` and `dw` aren't instructions, so they don't have this
+problem. See [Parentheses](#parentheses) for grouping in expressions.
 
 Square brackets aren't parentheses.
 
@@ -230,7 +243,7 @@ Without a leading sign, an expression is an error, and so is a sign with
 nothing after it. The index register must come first.
 
 ```asm
-    ld a,(ix 5)     ; => error
+    ld a,(ix 5)     ; => error: invalid expression for +dd offset
     ld a,(ix*2)     ; => error
     ld a,(ix+)      ; => error
     ld a,(5+ix)     ; => error
@@ -256,7 +269,9 @@ without an error, so `(ix+128)` assembles to the same byte as `(ix-128)`.
 displacement is computed from the end of the instruction, and it must be
 between -128 and +127. With `jr` at address `$`, the target can be as low as
 `$-126` and as high as `$+129`. A target outside that range is an error that
-says by how many bytes it's too far.
+says by how many bytes it's too far, as in `destination is too far by 1
+byte(s) for relative jump`. The check is made in the second pass, once all the
+addresses are known, and the line gets a zero offset.
 
 ```asm
     org 1000h
@@ -270,7 +285,8 @@ says by how many bytes it's too far.
 ```
 
 The conditional forms and `djnz` have the same limits. The error for `jr`
-suggests `jp`.
+suggests `jp`, with `; use jp` at the end. `djnz` has no absolute form, so
+you have to restructure the loop.
 
 ```asm
     org 1000h
@@ -319,10 +335,29 @@ mean the same under either reading.
     rst 5+3         ; => CF
     rst 16          ; => error
     rst 10h         ; => error
-    rst 38h         ; => error
+    rst 38h         ; => error: 56 is not a valid value for rst
     rst 0x38        ; => error
     rst 56          ; => error
-    rst 7           ; => error
+    rst 7           ; => error: 7 is not a valid value for rst
+```
+
+#### Operands that allow only some values
+
+The operand of `im`, `bit`, `res`, and `set` has to be one of the values that
+the instruction allows: 0, 1, or 2 for `im`, and 0 to 7 for a bit number. The
+same is true of the target of `rst` (above) and the `0` of `out (c),0`. The
+assembler works out the expression first and then checks it, and the error
+message shows the value in decimal.
+
+```asm
+    im 1            ; => ED 56
+    im 1+1          ; => ED 5E
+    im 3            ; => error: 3 is not a valid value for im
+    bit 2+1,a       ; => CB 5F
+    bit 7,a         ; => CB 7F
+    bit 8,a         ; => error: 8 is not a valid value for bit
+    out (c),0       ; => ED 71
+    out (c),1       ; => error: 1 is not a valid value for out
 ```
 
 #### The zmac syntax variants
@@ -537,9 +572,9 @@ reversed `ex` operands, the parentheses-free `in` and `out`, `(bc)` for `(c)`,
 and `nv` and `v` for `po` and `pe`.
 
 The table shows `dd` where an index register offset goes. The offset is
-optional for every `(ix+dd)` and `(iy+dd)` instruction, so `(ix)` is the same
-as `(ix+0)`, and `ld a,(ix)` assembles to the same bytes as `ld a,(ix+0)`. The
-table can't show that, because the data doesn't list it.
+optional for every `(ix+dd)` and `(iy+dd)` instruction (see [Index register
+offsets](#index-register-offsets)), which the table can't show, because the
+data doesn't list it.
 
 ```asm
     ld a,(iy)       ; => FD 7E 00
@@ -551,7 +586,8 @@ table can't show that, because the data doesn't list it.
 
 The table has two spellings that look unlike the others: `in bc,(bc)` for
 `in c,(c)`, and `out (bc),bc` for `out (c),c`. They're the only `(bc)` spellings
-that the assembler has for the C register (see "Input and output" above).
+that the assembler has for the C register (see [Input and
+output](#input-and-output)).
 
 <!-- generated: accepted-spellings -->
 
@@ -598,7 +634,9 @@ columns are these.
   times shows two numbers, with the branch taken first and not taken second:
   `jr nz,offset` is 12/7, `djnz offset` is 13/8, `call nz,nnnn` is 17/10, and
   `ret nz` is 11/5. For the repeating block instructions such as `ldir`, the
-  first number is for a repeat and the second is for the last iteration.
+  first number is for a repeat and the second is for the last iteration. The
+  IDE's timing column lists the two numbers in the other order (see
+  [Timing](#timing)).
 - **Flags** shows what the instruction does to each flag.
 - **Notes** says "Undocumented" for the instructions in the undocumented
   instructions section, "Assembler shorthand" for the shorthands, and

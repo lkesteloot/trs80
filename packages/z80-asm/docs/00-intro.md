@@ -8,7 +8,9 @@ The assembler aims to accept the union of the syntaxes that past Z80
 assemblers used. For example, it accepts both `org` and `.org`, and a label
 with or without a colon. That makes it easier to port old code, but it also
 means that some syntaxes conflict, and this manual says which reading wins in
-each case.
+each case. Most of the [zmac syntax variants](#the-zmac-syntax-variants) are
+accepted, and [Porting old code](#porting-old-code) lists what to change when
+you move source from another assembler.
 
 ### How to read this manual
 
@@ -29,50 +31,3 @@ own data, so they can't go out of date.
 ### Contents
 
 <!-- toc -->
-
-### Number formats
-
-Numbers in decimal need no marking. For other bases, the assembler accepts
-C-style prefixes, assembler-style prefixes, and assembler-style suffixes.
-
-Binary has the C-style prefix `0b` and the suffix `b`:
-
-```asm
-    ld a,0b10001010 ; => 3E 8A
-    ld a,10001010b  ; => 3E 8A
-```
-
-Octal has the prefix `0o` and the suffix `o`:
-
-```asm
-    ld a,0o17       ; => 3E 0F
-    ld a,17o        ; => 3E 0F
-```
-
-Hexadecimal has the C-style prefix `0x`, the assembler-style prefix `$`, and
-the suffix `h`:
-
-```asm
-    ld hl,0x3C00    ; => 21 00 3C
-    ld hl,$3C00     ; => 21 00 3C
-    ld hl,3C00h     ; => 21 00 3C
-```
-
-Decimal numbers can have a `d` suffix:
-
-```asm
-    ld a,100        ; => 3E 64
-    ld a,100d       ; => 3E 64
-```
-
-The `%` prefix for binary, as in `%10001010`, is not supported:
-
-```asm
-    ld a,%10001010  ; => error
-```
-
-### Instruction variants
-
-The assembler handles the mnemonic variants
-[described in the zmac docs](https://48k.ca/zmac.html#zsyn), except for the
-`RST` ones. See the chapter on instructions for details.

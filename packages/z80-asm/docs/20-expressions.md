@@ -8,8 +8,8 @@ at run time.
 
 ### Numbers
 
-The assembler reads these forms, all of which are described in
-[Number formats](#number-formats):
+Numbers in decimal need no marking. For other bases, the assembler accepts
+C-style prefixes, assembler-style prefixes, and assembler-style suffixes:
 
 | Base        | Prefix | Suffix | Example                          |
 |-------------|--------|--------|----------------------------------|
@@ -19,6 +19,18 @@ The assembler reads these forms, all of which are described in
 | Binary      | `0b`   | `b`    | `0b1010`, `1010b`                |
 
 Letters in numbers can be upper or lower case.
+
+```asm
+        ld hl,0x3C00    ; => 21 00 3C
+        ld hl,$3C00     ; => 21 00 3C
+        ld hl,3C00h     ; => 21 00 3C
+        ld a,0b10001010 ; => 3E 8A
+        ld a,10001010b  ; => 3E 8A
+        ld a,0o17       ; => 3E 0F
+        ld a,17o        ; => 3E 0F
+        ld a,100        ; => 3E 64
+        ld a,100d       ; => 3E 64
+```
 
 A number written with a suffix must start with a decimal digit, so a
 hexadecimal number that starts with a letter needs a leading zero: `0ffh`,
@@ -210,11 +222,31 @@ here    equ $                   ; => nothing
 ```
 
 A `$` followed immediately by a hexadecimal digit is the start of a hex
-number instead. See [$ as a prefix or the current address](#as-a-prefix-or-the-current-address).
+number instead, so `$ab` is 171 and `$+3` is the address plus three. You can
+have both in one expression: `$+$1` is the address plus 1.
+
+```asm
+        org 100h
+        ld hl,$+3       ; => 21 03 01
+        ld hl,$ab       ; => 21 AB 00
+        ld hl,$-1       ; => 21 05 01
+        ld hl,$ - 1     ; => 21 08 01
+        ld hl,$+$1      ; => 21 0D 01
+```
+
+The digit has to be right after the `$`. This matters when the `$` is
+followed by an operator word that starts with a hex digit, such as `and`,
+since `$a` is read as a number. Put a space after the `$`:
+
+```asm
+        org 1234h
+        ld hl,$ and 0ffh        ; => 21 34 00
+        ld hl,$and 0ffh         ; => error
+```
 
 There are no other special symbols in expressions. The predefined names
 `__date__`, `__time__`, `__file__`, and `__line__` work only as arguments of
-byte-defining directives. See [Reserved names](#reserved-names).
+byte-defining directives. See [Predefined strings](#predefined-strings).
 
 ### Operators
 
@@ -301,7 +333,7 @@ stacked:
 
 The comparison operators and `!` give 1 for true and 0 for false. Anywhere a
 condition is tested (`!`, `&&`, `||`, `?:`, and the `if` directive), any
-value other than 0 counts as true.
+value other than 0 counts as true, whatever its sign or size.
 
 ```asm
         db 2==2                 ; => 01
@@ -348,7 +380,7 @@ The conditional `a ? b : c` is `b` if `a` isn't 0, else `c`:
 A `?` without its `:` is an error:
 
 ```asm
-        db 1?10                 ; => error
+        db 1?10                 ; => error: ternary expression is missing colon
 ```
 
 #### Bitwise and shift operators
@@ -429,28 +461,13 @@ Square brackets aren't supported:
 
 ```asm
         db [1+2]*3              ; => error
+        db (1+2                 ; => error: missing close parenthesis
 ```
 
-There is one catch. In an instruction that has a memory form, an operand
-that starts with `(` is read as a memory reference, and it must end with the
-matching `)`. So `ld a,(1+2)` loads from address 3, and `ld a,(1+2)*3` is an
-error, not a multiplication. To get around it, put something in front of the
-parenthesis, or reorder the terms:
-
-```asm
-        ld a,(1+2)              ; Memory reference => 3A 03 00
-        ld a,((1+2)*3)          ; Also a memory reference => 3A 09 00
-        ld a,(1+2)*3            ; => error
-        ld a,3*(1+2)            ; => 3E 09
-        ld a,+(1+2)*3           ; => 3E 09
-        ld a,0+(1+2)*3          ; => 3E 09
-        ld a,(ix+1)*2           ; => error
-```
-
-The same rule applies to the index registers: `(ix+1)` is `ix` with a
-displacement, and an expression that follows the closing parenthesis is an
-error, as above. Directives such as `db` and `dw` aren't instructions, so
-they don't have this problem.
+In an instruction operand, a leading `(` means something else: it makes the
+operand a memory reference. See [Parentheses and
+indirection](#parentheses-and-indirection). Directives such as `db` and `dw`
+don't have this problem.
 
 ### Arithmetic
 
@@ -495,47 +512,14 @@ complement:
         jp -1                   ; => C3 FF FF
         out (300),a             ; => D3 2C
         ld (ix+5),300           ; => DD 36 05 2C
-        ld a,(ix+200)           ; => DD 7E C8
-        ld a,(ix-129)           ; => DD 7E 7F
 ```
 
-An index displacement must start with `+` or `-` (or be absent, as in
-`(ix)`):
-
-```asm
-        ld a,(ix)               ; => DD 7E 00
-        ld a,(ix+1+2)           ; => DD 7E 03
-        ld a,(ix-1)             ; => DD 7E FF
-        ld a,(ix 5)             ; => error
-```
-
-The relative jumps, `jr` and `djnz`, take the address of the target, not the
-offset. The assembler subtracts the address after the instruction. The offset
-must be from -128 to 127, and if it's out of range, you get an error that
-says by how many bytes it missed. For `jr`, the message also suggests `jp`.
-The check is made in the second pass, once all the addresses are known.
-
-```asm
-        org 100h
-        jr $+2                  ; Offset 0 => 18 00
-        jr $+129                ; Offset 127, the farthest forward => 18 7F
-        jr $-126                ; Offset -128, the farthest back => 18 80
-        jr $+130                ; => error: too far by 1 byte
-        jr $-127                ; => error: too far by 1 byte
-        jr nz,$+300             ; => error: use jp
-        djnz $+300              ; => error: too far
-```
-
-The operand of `im`, `bit`, `res`, and `set` has to be one of the values
-the instruction allows. The expression is worked out first, and then checked:
-
-```asm
-        im 1                    ; => ED 56
-        im 1+1                  ; => ED 5E
-        im 3                    ; => error: not a valid value
-        bit 2+1,a               ; => CB 5F
-        bit 8,a                 ; => error: not a valid value
-```
+The same goes for an index offset, which also isn't checked (see [Index
+register offsets](#index-register-offsets)). The only value checks are on
+relative jumps (see [Relative jump range](#relative-jump-range)) and on
+operands that allow only some values, such as `im` and `bit` (see [Operands
+that allow only some values](#operands-that-allow-only-some-values)). Division
+and remainder by zero give 0, as shown above.
 
 ### Forward references
 
@@ -578,8 +562,27 @@ their value in the first pass:
 Define the symbols you give to those directives before the directive. Using
 a later definition gives a wrong value in the first pass, which can move
 every address after it, and any reference to a label made before that point
-keeps the first pass's address. `align` with a value that isn't defined yet is
-an error:
+keeps the first pass's address. There's no error. In this example, `target` is
+at 6, but the `jp` was assembled with the address that `target` had in the
+first pass, 3, because `cnt` was 0 then:
+
+```asm
+        ds cnt
+        jp target               ; => C3 03 00
+target: nop
+cnt     equ 3
+```
+
+Moving the `equ` above the `ds` gives `C3 06 00`:
+
+```asm
+cnt     equ 3
+        ds cnt
+        jp target               ; => C3 06 00
+target: nop
+```
+
+An `align` with a value that isn't defined yet is an error:
 
 ```asm
         align boundary          ; => error
@@ -595,27 +598,7 @@ count   equ 3
         align 8                 ; => nothing
 ```
 
-A symbol that's assigned more than once with `defl` or `=` has the latest
-value at each point. It can't be used before its first definition:
-
-```asm
-val     defl 1                  ; => nothing
-        db val                  ; => 01
-val     defl 2                  ; => nothing
-        db val                  ; => 02
-        db val+1                ; => 03
-val     = val+1                 ; => nothing
-        db val                  ; => 03
-        db early                ; => error: not yet defined
-early   defl 5                  ; => nothing
-early   defl 6                  ; => nothing
-```
-
-The assembler ignores every line after an `end` directive, so the entry
-address of `end` can't be a label that is defined after it:
-
-```asm
-        nop                     ; => 00
-        end start               ; => error: unknown identifier
-start:  nop
-```
+A symbol that's defined more than once has the latest value at each point, and
+can't be used before its first definition if the value changes. See
+[EQU](#equ). A label after an `end` directive isn't defined for the `end`
+operand either. See [END](#end).
