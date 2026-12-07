@@ -158,7 +158,7 @@ a.b:    nop             ; => 00
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
 | `x += 1` and the other `op=` forms | Change to `x = x + 1`. |
 | `x++` and `x--` | Change to `x = x + 1` and `x = x - 1`. |
-| `min` and `max` directives | Change to the conditional operator: `x equ a<b?a:b`. |
+| `x min a,b` and `x max a,b` | Change to the conditional operator: `x defl a<b?a:b`. |
 | A register alias, `name equ hl` | Not supported. Register names can't be used as symbols. See [Reserved names](#reserved-names). |
 | `*mod` (module names) | Not supported. |
 | `extern`, `ext`, `extrn`, `public`, `global`, `entry` (only meaningful for `.rel` output) | Not supported. Delete them. |
@@ -176,7 +176,7 @@ ABC
 n       defl 1
 n       += 1            ; => error
 n       ++              ; => error
-        min foo,1,2     ; => error
+foo     min 1,2         ; => error
 lo2     equ 3<5?3:5     ; => nothing
         ld a,lo2        ; => 3E 03
 alias   equ hl          ; => error
@@ -193,7 +193,7 @@ alias   equ hl          ; => error
 | `phase` and `dephase` | Not supported. There is no way to assemble code for an address other than the one where it's stored. |
 | `aseg`, `cseg`, `dseg`, `common` | Not supported. Delete them. |
 | `ifdef`, `ifndef` | Not supported. Define the symbol to 0 or 1, and test it with `if` (an undefined symbol is an error, so you can't ask whether one is defined). |
-| `ifeq`, `ifne`, `iflt`, `ifgt` | Not supported. Write the comparison in an `if`, as in `if a == b`. |
+| `ifeq a,b`, and likewise `ifne`, `iflt`, and `ifgt` | Not supported. Write the comparison in an `if`, as in `if a == b`. |
 | `include "file"` (also `read`, `*include`, `*get`; the quotes are optional) | Change to `#include "file"`, with the quotes. In the IDE there are no other files to include. See [#INCLUDE](#hash-include) and [Paths](#paths). |
 | `import` (include once) | Not supported. |
 | `maclib` | Not supported. Use `#include`. |
@@ -219,10 +219,10 @@ five equ 5
         common /x/      ; => error
         ifdef foo       ; => error
         ifndef foo      ; => error
-        ifeq 1          ; => error
-        ifne 1          ; => error
-        iflt 1          ; => error
-        ifgt 1          ; => error
+        ifeq 1,1        ; => error
+        ifne 1,2        ; => error
+        iflt 1,2        ; => error
+        ifgt 2,1        ; => error
         import "x"      ; => error
         maclib x        ; => error
         comment !       ; => error

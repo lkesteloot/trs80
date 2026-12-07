@@ -5307,8 +5307,8 @@ a.b:    nop             ; =&gt; 00
 <td>Change to <code>x = x + 1</code> and <code>x = x - 1</code>.</td>
 </tr>
 <tr>
-<td><code>min</code> and <code>max</code> directives</td>
-<td>Change to the conditional operator: <code>x equ a&lt;b?a:b</code>.</td>
+<td><code>x min a,b</code> and <code>x max a,b</code></td>
+<td>Change to the conditional operator: <code>x defl a&lt;b?a:b</code>.</td>
 </tr>
 <tr>
 <td>A register alias, <code>name equ hl</code></td>
@@ -5329,7 +5329,7 @@ a.b:    nop             ; =&gt; 00
 <pre><code>n       defl 1
 n       += 1            ; =&gt; error
 n       ++              ; =&gt; error
-        min foo,1,2     ; =&gt; error
+foo     min 1,2         ; =&gt; error
 lo2     equ 3&lt;5?3:5     ; =&gt; nothing
         ld a,lo2        ; =&gt; 3E 03
 alias   equ hl          ; =&gt; error
@@ -5358,7 +5358,7 @@ alias   equ hl          ; =&gt; error
 <td>Not supported. Define the symbol to 0 or 1, and test it with <code>if</code> (an undefined symbol is an error, so you can&#39;t ask whether one is defined).</td>
 </tr>
 <tr>
-<td><code>ifeq</code>, <code>ifne</code>, <code>iflt</code>, <code>ifgt</code></td>
+<td><code>ifeq a,b</code>, and likewise <code>ifne</code>, <code>iflt</code>, and <code>ifgt</code></td>
 <td>Not supported. Write the comparison in an <code>if</code>, as in <code>if a == b</code>.</td>
 </tr>
 <tr>
@@ -5414,10 +5414,10 @@ assembly when the condition fails, and shows the message on the <code>error</cod
         common /x/      ; =&gt; error
         ifdef foo       ; =&gt; error
         ifndef foo      ; =&gt; error
-        ifeq 1          ; =&gt; error
-        ifne 1          ; =&gt; error
-        iflt 1          ; =&gt; error
-        ifgt 1          ; =&gt; error
+        ifeq 1,1        ; =&gt; error
+        ifne 1,2        ; =&gt; error
+        iflt 1,2        ; =&gt; error
+        ifgt 2,1        ; =&gt; error
         import &quot;x&quot;      ; =&gt; error
         maclib x        ; =&gt; error
         comment !       ; =&gt; error
