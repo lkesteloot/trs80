@@ -1886,6 +1886,14 @@ doesn&#39;t mention the macro:</p>
     badload 1           ; =&gt; error: no variant found for ld</code></pre>
 <p>A wrong number of arguments, and a bad argument syntax, are reported on the call
 line itself, as in the examples above.</p>
+<p>A macro can call another macro, or itself, but calls can nest at most 100 deep,
+and all the calls together can expand to at most 200,000 lines. That stops a
+macro that calls itself forever, as this one does through the instruction it&#39;s
+named after:</p>
+<pre><code>inc macro r
+    inc r
+    endm
+    inc bc              ; =&gt; error: macro calls nested more than 100 deep</code></pre>
 <h2 id="files-and-scopes">Files and scopes</h2>
 <p>The examples in this chapter use these files:</p>
 <pre><code>five equ 5</code></pre>
@@ -4865,6 +4873,9 @@ flag    equ 1
 <p><code>Inconsistent tags in macro: A and B</code>, <code>expected macro parameter name</code>
 : The parameters of a macro use different tag characters, or an item in the
   parameter list isn&#39;t a name. See <a href="#parameters-and-tags">Parameters and tags</a>.</p>
+<p><code>macro calls nested more than 100 deep</code>, <code>macros expanded to more than 200000 lines</code>
+: A macro that calls itself, directly or through other macros, with no
+  condition to stop it. See <a href="#errors-in-macros">Errors in macros</a>.</p>
 <p><code>macro missing &quot;P&quot; argument</code>, <code>macro got too many arguments (N instead of M)</code>
 : A macro call has fewer or more arguments than the macro has parameters. <code>P</code> is
   the first parameter with no value.</p>

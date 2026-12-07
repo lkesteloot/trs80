@@ -260,6 +260,13 @@ export class SymbolInfo {
     }
 }
 
+// Deepest that macro calls can nest, to stop a macro that calls itself.
+const MAX_MACRO_DEPTH = 100;
+
+// Most lines that macros can expand to in all, to stop a macro that calls itself more than once,
+// which can grow exponentially before it reaches MAX_MACRO_DEPTH.
+const MAX_MACRO_LINES = 200_000;
+
 // Deepest that includes can nest. Includes in a loop are caught by name, but a loop that names
 // its files with different paths (such as "a/../x.asm") is caught only by this limit.
 const MAX_INCLUDE_DEPTH = 64;
@@ -842,7 +849,9 @@ export class Asm {
                         nextAddress = this.symbols[i + 1].value;
                     } else {
                         // Last symbol, assume it goes to the end of the file.
-                        nextAddress = Math.max(...this.assembledLines.map(line => line.endAddress()));
+                        // Not Math.max(...lines), which overflows the stack on a long listing.
+                        nextAddress = this.assembledLines.reduce(
+                            (max, line) => Math.max(max, line.endAddress()), -Infinity);
                     }
                     symbol.size = nextAddress - symbol.value;
                     switch (symbol.size) {
@@ -953,6 +962,8 @@ class Pass {
     public readonly conditionals: Conditional[] = [];
     // Counter for automatically-generated labels in macros.
     public labelCounter = 1;
+    // Number of lines that macros have expanded to so far.
+    public macroLineCount = 0;
     // Whether between #insert (without filename) and #endinsert.
     public inserting = false;
 
@@ -1864,6 +1875,21 @@ class LineParser {
                 if (args.length > macro.params.length) {
                     this.assembledLine.error = "macro got too many arguments (" + args.length +
                         " instead of " + macro.params.length + ")";
+                    return;
+                }
+
+                // Stop runaway recursion.
+                let depth = 0;
+                for (let line = this.assembledLine.expandedFrom; line !== undefined; line = line.expandedFrom) {
+                    depth += 1;
+                }
+                if (depth >= MAX_MACRO_DEPTH) {
+                    this.assembledLine.error = "macro calls nested more than " + MAX_MACRO_DEPTH + " deep";
+                    return;
+                }
+                this.pass.macroLineCount += macro.lines.length;
+                if (this.pass.macroLineCount > MAX_MACRO_LINES) {
+                    this.assembledLine.error = "macros expanded to more than " + MAX_MACRO_LINES + " lines";
                     return;
                 }
 

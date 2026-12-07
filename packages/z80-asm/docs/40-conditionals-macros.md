@@ -746,3 +746,15 @@ doesn't mention the macro:
 
 A wrong number of arguments, and a bad argument syntax, are reported on the call
 line itself, as in the examples above.
+
+A macro can call another macro, or itself, but calls can nest at most 100 deep,
+and all the calls together can expand to at most 200,000 lines. That stops a
+macro that calls itself forever, as this one does through the instruction it's
+named after:
+
+```asm
+inc macro r
+    inc r
+    endm
+    inc bc              ; => error: macro calls nested more than 100 deep
+```

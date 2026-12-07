@@ -413,6 +413,10 @@ flag    equ 1
 : The parameters of a macro use different tag characters, or an item in the
   parameter list isn't a name. See [Parameters and tags](#parameters-and-tags).
 
+`macro calls nested more than 100 deep`, `macros expanded to more than 200000 lines`
+: A macro that calls itself, directly or through other macros, with no
+  condition to stop it. See [Errors in macros](#errors-in-macros).
+
 `macro missing "P" argument`, `macro got too many arguments (N instead of M)`
 : A macro call has fewer or more arguments than the macro has parameters. `P` is
   the first parameter with no value.

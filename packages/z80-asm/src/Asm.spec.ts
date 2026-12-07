@@ -844,3 +844,41 @@ describe("include", () => {
         expect(errors).to.deep.equal(["includes nested more than 64 deep"]);
     });
 });
+
+/**
+ * Assemble the lines as a file, and return the assembler.
+ */
+function assembleLines(lines: string[]): Asm {
+    const asm = new Asm(linesToFileSystem(lines));
+    asm.assembleFile("unused.asm");
+    return asm;
+}
+
+describe("macro limits", () => {
+    it("recursion that stops", () => {
+        // A macro may call itself, if a condition stops it.
+        const asm = assembleLines([
+            "    macro count #n",
+            "    if #n > 0",
+            "    db #n",
+            "    count #n-1",
+            "    endif",
+            "    endm",
+            "    count 5",
+        ]);
+        expect(asm.assembledLines.flatMap(line => line.error ?? [])).to.deep.equal([]);
+        expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([5, 4, 3, 2, 1]);
+    });
+    it("recursion that doubles", () => {
+        // Each call makes two, so the depth limit alone would allow 2^100 lines.
+        const asm = assembleLines([
+            "    macro twice",
+            "    twice",
+            "    twice",
+            "    endm",
+            "    twice",
+        ]);
+        const errors = new Set(asm.assembledLines.flatMap(line => line.error ?? []));
+        expect(errors.has("macros expanded to more than 200000 lines")).to.be.true;
+    });
+});
