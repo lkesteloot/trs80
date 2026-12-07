@@ -1639,9 +1639,7 @@ class LineParser {
                     return;
                 }
                 const length = this.readExpression();
-                if (length === undefined) {
-                    this.assembledLine.error = "length value expected";
-                } else if (length < 0) {
+                if (length < 0) {
                     // In pass 1 a forward reference reads as 0, so only complain later. Don't fill.
                     if (this.pass.passNumber > 1) {
                         this.assembledLine.error = "length cannot be negative";
@@ -1649,14 +1647,7 @@ class LineParser {
                 } else {
                     let fillChar: number | undefined;
                     if (this.tokenizer.found(",")) {
-                        const expr = this.readExpression();
-                        if (expr === undefined) {
-                            if (this.assembledLine.error === undefined) {
-                                this.assembledLine.error = "error in fill byte";
-                            }
-                            return;
-                        }
-                        fillChar = expr;
+                        fillChar = this.readExpression();
                     }
 
                     if (fillChar === undefined) {
@@ -1696,15 +1687,7 @@ class LineParser {
             } else if (PSEUDO_END.has(mnemonic)) {
                 // End of source file. See if there's an optional entry address or label.
                 if (!this.tokenizer.isEndOfLine()) {
-                    const value = this.readExpression();
-                    if (value === undefined) {
-                        if (this.assembledLine.error === undefined) {
-                            this.assembledLine.error = "invalid expression for entry point";
-                        }
-                        return;
-                    }
-
-                    this.pass.asm.entryPoint = value;
+                    this.pass.asm.entryPoint = this.readExpression();
                 }
 
                 this.pass.sawEnd = true;
@@ -2132,19 +2115,12 @@ class LineParser {
                     if (this.tokenizer.found("*")) {
                         // Keep start address unchanged.
                     } else {
-                        const startAddress = this.readExpression();
-                        if (startAddress === undefined) {
-                            this.assembledLine.error = "start address expected";
-                        } else {
-                            this.assembledLine.nextAddress = startAddress;
-                        }
+                        this.assembledLine.nextAddress = this.readExpression();
                     }
 
                     if (this.tokenizer.found(',')) {
-                        const length = this.readExpression();
-                        if (length === undefined) {
-                            this.assembledLine.error = "length expected";
-                        }
+                        // The length is read but not used.
+                        this.readExpression();
                     }
                 }
                 break;
