@@ -1517,3 +1517,17 @@ describe("#endinsert", () => {
         expect(errors).to.deep.equal(["missing #endinsert"]);
     });
 });
+
+describe("macro parameters", () => {
+    it("match in any case", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro mac Val, ?Top",
+            "?TOP: db \\val,\\VAL,\\Val",
+            "    jr ?top",
+            "    endm",
+            "    mac 5",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([5, 5, 5, 0x18, 0xFB]);
+    });
+});

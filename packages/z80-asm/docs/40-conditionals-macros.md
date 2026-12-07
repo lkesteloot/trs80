@@ -534,20 +534,14 @@ too:
     jp spot             ; => C3 00 00
 ```
 
-A parameter's name is converted to lower case when the macro is defined, but the
-names in the body are compared as written. So a parameter declared as `Value` is
-replaced only by `\value`, and `\Value` is left alone, which leaves a stray
-backslash:
+Parameter names are case-insensitive, like other names, so a parameter
+declared as `Value` is replaced by `\value`, `\Value`, or `\VALUE`:
 
 ```asm
     macro cased Value
-    db \value
+    db \value,\Value,\VALUE
     endm
-    cased 1             ; => 01
-    macro cased2 Value
-    db \Value
-    endm
-    cased2 1            ; => error: invalid character "\"
+    cased 1             ; => 01 01 01
 ```
 
 The parameters in the definition are separated by commas, and anything else is

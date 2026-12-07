@@ -2405,7 +2405,9 @@ class LineParser {
                     endName++;
                 }
 
-                const name = line.substring(beginName, endName);
+                // Parameter names are stored in lower case, and like other names they're
+                // case-insensitive.
+                const name = line.substring(beginName, endName).toLowerCase();
                 const params = ch === "?" ? macro.labels : macro.params;
                 const subs = ch === "?" ? labels : args;
                 const argIndex = params.indexOf(name);

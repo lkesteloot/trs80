@@ -1776,18 +1776,12 @@ too:</p>
     endm
     make_label spot
     jp spot             ; =&gt; C3 00 00</code></pre>
-<p>A parameter&#39;s name is converted to lower case when the macro is defined, but the
-names in the body are compared as written. So a parameter declared as <code>Value</code> is
-replaced only by <code>\value</code>, and <code>\Value</code> is left alone, which leaves a stray
-backslash:</p>
+<p>Parameter names are case-insensitive, like other names, so a parameter
+declared as <code>Value</code> is replaced by <code>\value</code>, <code>\Value</code>, or <code>\VALUE</code>:</p>
 <pre><code>    macro cased Value
-    db \value
+    db \value,\Value,\VALUE
     endm
-    cased 1             ; =&gt; 01
-    macro cased2 Value
-    db \Value
-    endm
-    cased2 1            ; =&gt; error: invalid character &quot;\&quot;</code></pre>
+    cased 1             ; =&gt; 01 01 01</code></pre>
 <p>The parameters in the definition are separated by commas, and anything else is
 an error:</p>
 <pre><code>    macro bad a b       ; =&gt; error: syntax error
