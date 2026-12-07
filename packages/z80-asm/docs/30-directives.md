@@ -6,10 +6,19 @@ with the forms it accepts.
 <!-- generated: directive-summary -->
 
 A directive is a pseudo-instruction: it tells the assembler what to do rather
-than becoming a Z80 instruction. Directive names are case-insensitive, and
-most can be written with or without a leading dot (the aliases are listed in
-each section). The directives that start with `#` can be indented or start in
-the first column.
+than becoming a Z80 instruction. Directive names are case-insensitive. Each
+section lists a directive's spellings, and any of them can also be written
+with a leading dot, as in zmac, so `.defb` is `defb` and `.if` is `if`. A few,
+such as `.long` and `.asciz`, are spelled only with the dot. The directives
+that start with `#` can be indented or start in the first column.
+
+```asm
+    .defb 1             ; => 01
+    .defw 1             ; => 01 00
+    .if 1
+    .defm "a"           ; => 61
+    .endif
+```
 
 In the synopses, square brackets mark an optional part, and `...` means that
 the previous operand can repeat, separated by commas.
@@ -85,14 +94,15 @@ or a string, which becomes one byte per character. You can mix them on one
 line, separated by commas.
 
 The directive has many spellings, all of which behave the same except where
-noted below: `defb`, `db`, `.db`, `.byte`, `defm`, `dm`, `.dm`, `.text`,
-`.ascii`, and `.asciz`.
+noted below: `defb`, `db`, `.db`, `byte`, `.byte`, `defm`, `dm`, `.dm`,
+`text`, `.text`, `ascii`, `.ascii`, and `.asciz`.
 
 ```asm
     defb 1,2,3          ; => 01 02 03
     db 1                ; => 01
     .db 2               ; => 02
-    .byte 3             ; => 03
+    byte 3              ; => 03
+    .byte 4             ; => 04
 ```
 
 An expression has to fit in a byte, -128 to 255 (see
@@ -150,9 +160,9 @@ It still needs at least one operand:
     .asciz              ; => error
 ```
 
-#### `.text`, `.ascii`, `defm`, and `dm`
+#### `text`, `ascii`, `defm`, and `dm`
 
-`.text`, `.ascii`, `defm`, `dm`, and `.dm` are spelled as if for text, but
+`text`, `ascii`, `defm`, and `dm`, with or without a dot, are spelled as if for text, but
 they behave exactly like `defb`. They don't set the high bit on the last
 character (as some assemblers' `defm` does), they don't add a terminator, and
 they accept numbers as well as strings.
@@ -161,7 +171,9 @@ they accept numbers as well as strings.
     defm "hi"           ; => 68 69
     dm "hi"             ; => 68 69
     .dm "hi"            ; => 68 69
+    text "hi"           ; => 68 69
     .text "hi"          ; => 68 69
+    ascii "hi"          ; => 68 69
     .ascii "hi"         ; => 68 69
     defm "hi",13        ; => 68 69 0D
 ```
@@ -176,13 +188,14 @@ defw value[, value ...]
 ```
 
 Defines 16-bit words, each stored low byte first. The spellings are `defw`,
-`dw`, `.dw`, and `.word`.
+`dw`, `.dw`, `word`, and `.word`.
 
 ```asm
     defw 1234h          ; => 34 12
     dw 1,2              ; => 01 00 02 00
     .dw 3               ; => 03 00
-    .word 4             ; => 04 00
+    word 4              ; => 04 00
+    .word 5             ; => 05 00
 ```
 
 A value is truncated to 16 bits, without an error (see
@@ -223,11 +236,13 @@ At least one operand is required:
 .long value[, value ...]
 ```
 
-Defines 32-bit values, each stored low byte first. There's only the one
-spelling.
+Defines 32-bit values, each stored low byte first. The spellings are `.long`,
+and zmac's `defd` and `dword`.
 
 ```asm
     .long 1                 ; => 01 00 00 00
+    defd 2                  ; => 02 00 00 00
+    dword 3                 ; => 03 00 00 00
     .long 12345678h         ; => 78 56 34 12
     .long 1,2               ; => 01 00 00 00 02 00 00 00
     .long -1                ; => FF FF FF FF
@@ -237,6 +252,22 @@ A string isn't accepted, even a short one other than a single character:
 
 ```asm
     .long "abcd"            ; => error
+```
+
+### DEF3
+
+```asm-untested
+def3 value[, value ...]
+```
+
+Defines 24-bit values, each stored low byte first, as in zmac. The spellings
+are `def3` and `d3`. A value has to fit in three bytes, -8388608 to 16777215.
+
+```asm
+    def3 123456h            ; => 56 34 12
+    d3 1,2                  ; => 01 00 00 02 00 00
+    def3 -1                 ; => FF FF FF
+    def3 1000000h           ; => error: 16777216 doesn't fit in three bytes
 ```
 
 ### EQU
@@ -535,9 +566,10 @@ defs count[, value]
 dc "string"
 ```
 
-Reserves `count` bytes. The spellings are `defs`, `ds`, `.ds`, `.block`,
-`.blkb`, `data`, and `dc`. `dc` with one string instead stores the string
-(see [`dc` with a string](#dc-with-a-string)).
+Reserves `count` bytes. The spellings are `defs`, `ds`, `.ds`, `block`,
+`.block`, `.blkb`, `rmem`, `data`, `dc`, and `bytes`. `dc` (and `bytes`, zmac's
+spelling of it) with one string instead stores the string (see [`dc` with a
+string](#dc-with-a-string)).
 
 With a value, each byte is written with that value, truncated to eight bits.
 Without one, no bytes are written, and the address advances by `count`:
@@ -546,7 +578,9 @@ Without one, no bytes are written, and the address advances by `count`:
     defs 3,7            ; => 07 07 07
     ds 2,1              ; => 01 01
     .ds 1,2             ; => 02
+    block 1,3           ; => 03
     .block 1,3          ; => 03
+    rmem 1,3            ; => 03
     .blkb 2,4           ; => 04 04
     data 1,5            ; => 05
     defs 3              ; => nothing
@@ -605,6 +639,7 @@ string in TRS-80 code, since the string needs no terminator. With numbers,
     dc "abc"            ; => 61 62 E3
     dc 'A'              ; => C1
     dc 3,5              ; => 05 05 05
+    bytes "abc"         ; => 61 62 E3
 ```
 
 It takes only one string, which can't be empty:

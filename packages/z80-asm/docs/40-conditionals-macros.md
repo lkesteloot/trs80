@@ -600,13 +600,13 @@ it's pasted with its quotes. And an argument in `<` and `>` is one argument too,
 and is pasted without the angle brackets:
 
 ```asm
-    macro bytes list
+    macro emit list
     db \list
     endm
-    bytes "a,b"         ; => 61 2C 62
-    bytes "a;b"         ; => 61 3B 62
-    bytes <1,2>         ; => 01 02
-    bytes 'x'           ; => 78
+    emit "a,b"          ; => 61 2C 62
+    emit "a;b"          ; => 61 3B 62
+    emit <1,2>          ; => 01 02
+    emit 'x'            ; => 78
 ```
 
 The text in angle brackets can't contain a `>`, so you can't write a
@@ -617,14 +617,14 @@ macro argument`, and a missing close quote is `string is missing end quote`:
 the bracket. -->
 
 ```asm-untested
-    bytes <1,2
+    emit <1,2
 ```
 
 ```asm
-    macro bytes2 list
+    macro emit2 list
     db \list
     endm
-    bytes2 "abc         ; => error: string is missing end quote
+    emit2 "abc          ; => error: string is missing end quote
 ```
 
 An argument can be empty, with `<>` or just by leaving it out between commas. It

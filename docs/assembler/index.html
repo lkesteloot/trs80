@@ -64,6 +64,7 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#defb">DEFB</a></li>
 <li><a href="#defw">DEFW</a></li>
 <li><a href="#.long">.LONG</a></li>
+<li><a href="#def3">DEF3</a></li>
 <li><a href="#equ">EQU</a></li>
 <li><a href="#org">ORG</a></li>
 <li><a href="#align">ALIGN</a></li>
@@ -894,13 +895,14 @@ with the forms it accepts.</p>
 <tbody>
 <tr><td><a href="#.title"><code>.title</code></a></td><td>Set the title of the program, as a string.</td></tr>
 <tr><td><a href="#error"><code>error</code></a></td><td>Force an error.</td></tr>
-<tr><td><a href="#defb"><code>.ascii</code> <code>.asciz</code> <code>.byte</code> <code>.db</code> <code>.dm</code> <code>.text</code> <code>db</code> <code>defb</code> <code>defm</code> <code>dm</code></a></td><td>Define a sequence of bytes, text, or strings.</td></tr>
-<tr><td><a href="#defw"><code>.dw</code> <code>.word</code> <code>defw</code> <code>dw</code></a></td><td>Define a sequence of 16-bit words.</td></tr>
-<tr><td><a href="#.long"><code>.long</code></a></td><td>Define a sequence of 32-bit longs.</td></tr>
+<tr><td><a href="#defb"><code>.ascii</code> <code>.asciz</code> <code>.byte</code> <code>.db</code> <code>.dm</code> <code>.text</code> <code>ascii</code> <code>byte</code> <code>db</code> <code>defb</code> <code>defm</code> <code>dm</code> <code>text</code></a></td><td>Define a sequence of bytes, text, or strings.</td></tr>
+<tr><td><a href="#defw"><code>.dw</code> <code>.word</code> <code>defw</code> <code>dw</code> <code>word</code></a></td><td>Define a sequence of 16-bit words.</td></tr>
+<tr><td><a href="#.long"><code>.long</code> <code>defd</code> <code>dword</code></a></td><td>Define a sequence of 32-bit longs.</td></tr>
+<tr><td><a href="#def3"><code>d3</code> <code>def3</code></a></td><td>Define a sequence of 24-bit values.</td></tr>
 <tr><td><a href="#equ"><code>.equ</code> <code>=</code> <code>aset</code> <code>defl</code> <code>equ</code></a></td><td>Assign a value to a symbol.</td></tr>
 <tr><td><a href="#org"><code>.loc</code> <code>.org</code> <code>org</code></a></td><td>Specify address of next instruction.</td></tr>
 <tr><td><a href="#align"><code>.align</code> <code>align</code></a></td><td>Add fill bytes until address is multiple of specified value.</td></tr>
-<tr><td><a href="#defs"><code>.blkb</code> <code>.block</code> <code>.ds</code> <code>data</code> <code>dc</code> <code>defs</code> <code>ds</code></a></td><td>Fill memory with repeated bytes.</td></tr>
+<tr><td><a href="#defs"><code>.blkb</code> <code>.block</code> <code>.ds</code> <code>block</code> <code>bytes</code> <code>data</code> <code>dc</code> <code>defs</code> <code>ds</code> <code>rmem</code></a></td><td>Fill memory with repeated bytes.</td></tr>
 <tr><td><a href="#macro"><code>.macro</code> <code>macro</code></a></td><td>Start a macro definition.</td></tr>
 <tr><td><a href="#endm"><code>.endm</code> <code>endm</code></a></td><td>End a macro definition.</td></tr>
 <tr><td><a href="#if"><code>cond</code> <code>if</code></a></td><td>If conditional.</td></tr>
@@ -916,10 +918,16 @@ with the forms it accepts.</p>
 </tbody>
 </table>
 <p>A directive is a pseudo-instruction: it tells the assembler what to do rather
-than becoming a Z80 instruction. Directive names are case-insensitive, and
-most can be written with or without a leading dot (the aliases are listed in
-each section). The directives that start with <code>#</code> can be indented or start in
-the first column.</p>
+than becoming a Z80 instruction. Directive names are case-insensitive. Each
+section lists a directive&#39;s spellings, and any of them can also be written
+with a leading dot, as in zmac, so <code>.defb</code> is <code>defb</code> and <code>.if</code> is <code>if</code>. A few,
+such as <code>.long</code> and <code>.asciz</code>, are spelled only with the dot. The directives
+that start with <code>#</code> can be indented or start in the first column.</p>
+<pre><code>    .defb 1             ; =&gt; 01
+    .defw 1             ; =&gt; 01 00
+    .if 1
+    .defm &quot;a&quot;           ; =&gt; 61
+    .endif</code></pre>
 <p>In the synopses, square brackets mark an optional part, and <code>...</code> means that
 the previous operand can repeat, separated by commas.</p>
 <h3 id=".title">.TITLE</h3>
@@ -958,12 +966,13 @@ defb &quot;text&quot;[, value ...]</code></pre>
 or a string, which becomes one byte per character. You can mix them on one
 line, separated by commas.</p>
 <p>The directive has many spellings, all of which behave the same except where
-noted below: <code>defb</code>, <code>db</code>, <code>.db</code>, <code>.byte</code>, <code>defm</code>, <code>dm</code>, <code>.dm</code>, <code>.text</code>,
-<code>.ascii</code>, and <code>.asciz</code>.</p>
+noted below: <code>defb</code>, <code>db</code>, <code>.db</code>, <code>byte</code>, <code>.byte</code>, <code>defm</code>, <code>dm</code>, <code>.dm</code>,
+<code>text</code>, <code>.text</code>, <code>ascii</code>, <code>.ascii</code>, and <code>.asciz</code>.</p>
 <pre><code>    defb 1,2,3          ; =&gt; 01 02 03
     db 1                ; =&gt; 01
     .db 2               ; =&gt; 02
-    .byte 3             ; =&gt; 03</code></pre>
+    byte 3              ; =&gt; 03
+    .byte 4             ; =&gt; 04</code></pre>
 <p>An expression has to fit in a byte, -128 to 255 (see
 <a href="#arithmetic">Arithmetic</a>). A string is written as described in <a href="#characters-and-strings">Characters and
 strings</a>: there are no escape sequences, and a
@@ -996,15 +1005,17 @@ It&#39;s a C-style string:</p>
     .asciz 1,2          ; =&gt; 01 02 00</code></pre>
 <p>It still needs at least one operand:</p>
 <pre><code>    .asciz              ; =&gt; error</code></pre>
-<h4 id=".text-.ascii-defm-and-dm"><code>.text</code>, <code>.ascii</code>, <code>defm</code>, and <code>dm</code></h4>
-<p><code>.text</code>, <code>.ascii</code>, <code>defm</code>, <code>dm</code>, and <code>.dm</code> are spelled as if for text, but
+<h4 id="text-ascii-defm-and-dm"><code>text</code>, <code>ascii</code>, <code>defm</code>, and <code>dm</code></h4>
+<p><code>text</code>, <code>ascii</code>, <code>defm</code>, and <code>dm</code>, with or without a dot, are spelled as if for text, but
 they behave exactly like <code>defb</code>. They don&#39;t set the high bit on the last
 character (as some assemblers&#39; <code>defm</code> does), they don&#39;t add a terminator, and
 they accept numbers as well as strings.</p>
 <pre><code>    defm &quot;hi&quot;           ; =&gt; 68 69
     dm &quot;hi&quot;             ; =&gt; 68 69
     .dm &quot;hi&quot;            ; =&gt; 68 69
+    text &quot;hi&quot;           ; =&gt; 68 69
     .text &quot;hi&quot;          ; =&gt; 68 69
+    ascii &quot;hi&quot;          ; =&gt; 68 69
     .ascii &quot;hi&quot;         ; =&gt; 68 69
     defm &quot;hi&quot;,13        ; =&gt; 68 69 0D</code></pre>
 <p>If you&#39;re porting code that relied on a terminator or a high bit, add them
@@ -1012,11 +1023,12 @@ yourself. See <a href="#porting-old-code">Porting old code</a>.</p>
 <h3 id="defw">DEFW</h3>
 <pre><code>defw value[, value ...]</code></pre>
 <p>Defines 16-bit words, each stored low byte first. The spellings are <code>defw</code>,
-<code>dw</code>, <code>.dw</code>, and <code>.word</code>.</p>
+<code>dw</code>, <code>.dw</code>, <code>word</code>, and <code>.word</code>.</p>
 <pre><code>    defw 1234h          ; =&gt; 34 12
     dw 1,2              ; =&gt; 01 00 02 00
     .dw 3               ; =&gt; 03 00
-    .word 4             ; =&gt; 04 00</code></pre>
+    word 4              ; =&gt; 04 00
+    .word 5             ; =&gt; 05 00</code></pre>
 <p>A value is truncated to 16 bits, without an error (see
 <a href="#arithmetic">Arithmetic</a>).</p>
 <p>Operands can be labels, including ones defined later, which makes the
@@ -1038,14 +1050,24 @@ strings</a>). A longer string isn&#39;t allowed:</p>
 <pre><code>    dw                  ; =&gt; error</code></pre>
 <h3 id=".long">.LONG</h3>
 <pre><code>.long value[, value ...]</code></pre>
-<p>Defines 32-bit values, each stored low byte first. There&#39;s only the one
-spelling.</p>
+<p>Defines 32-bit values, each stored low byte first. The spellings are <code>.long</code>,
+and zmac&#39;s <code>defd</code> and <code>dword</code>.</p>
 <pre><code>    .long 1                 ; =&gt; 01 00 00 00
+    defd 2                  ; =&gt; 02 00 00 00
+    dword 3                 ; =&gt; 03 00 00 00
     .long 12345678h         ; =&gt; 78 56 34 12
     .long 1,2               ; =&gt; 01 00 00 00 02 00 00 00
     .long -1                ; =&gt; FF FF FF FF</code></pre>
 <p>A string isn&#39;t accepted, even a short one other than a single character:</p>
 <pre><code>    .long &quot;abcd&quot;            ; =&gt; error</code></pre>
+<h3 id="def3">DEF3</h3>
+<pre><code>def3 value[, value ...]</code></pre>
+<p>Defines 24-bit values, each stored low byte first, as in zmac. The spellings
+are <code>def3</code> and <code>d3</code>. A value has to fit in three bytes, -8388608 to 16777215.</p>
+<pre><code>    def3 123456h            ; =&gt; 56 34 12
+    d3 1,2                  ; =&gt; 01 00 00 02 00 00
+    def3 -1                 ; =&gt; FF FF FF
+    def3 1000000h           ; =&gt; error: 16777216 doesn't fit in three bytes</code></pre>
 <h3 id="equ">EQU</h3>
 <pre><code>label equ expression
 label .equ expression
@@ -1261,15 +1283,18 @@ references</a>). It doesn&#39;t have to be a power of two:</p>
 <h3 id="defs">DEFS</h3>
 <pre><code>defs count[, value]
 dc &quot;string&quot;</code></pre>
-<p>Reserves <code>count</code> bytes. The spellings are <code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>,
-<code>.blkb</code>, <code>data</code>, and <code>dc</code>. <code>dc</code> with one string instead stores the string
-(see <a href="#dc-with-a-string"><code>dc</code> with a string</a>).</p>
+<p>Reserves <code>count</code> bytes. The spellings are <code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>block</code>,
+<code>.block</code>, <code>.blkb</code>, <code>rmem</code>, <code>data</code>, <code>dc</code>, and <code>bytes</code>. <code>dc</code> (and <code>bytes</code>, zmac&#39;s
+spelling of it) with one string instead stores the string (see <a href="#dc-with-a-string"><code>dc</code> with a
+string</a>).</p>
 <p>With a value, each byte is written with that value, truncated to eight bits.
 Without one, no bytes are written, and the address advances by <code>count</code>:</p>
 <pre><code>    defs 3,7            ; =&gt; 07 07 07
     ds 2,1              ; =&gt; 01 01
     .ds 1,2             ; =&gt; 02
+    block 1,3           ; =&gt; 03
     .block 1,3          ; =&gt; 03
+    rmem 1,3            ; =&gt; 03
     .blkb 2,4           ; =&gt; 04 04
     data 1,5            ; =&gt; 05
     defs 3              ; =&gt; nothing
@@ -1305,7 +1330,8 @@ string in TRS-80 code, since the string needs no terminator. With numbers,
 <code>dc</code> is a fill like <code>defs</code>:</p>
 <pre><code>    dc &quot;abc&quot;            ; =&gt; 61 62 E3
     dc 'A'              ; =&gt; C1
-    dc 3,5              ; =&gt; 05 05 05</code></pre>
+    dc 3,5              ; =&gt; 05 05 05
+    bytes &quot;abc&quot;         ; =&gt; 61 62 E3</code></pre>
 <p>It takes only one string, which can&#39;t be empty:</p>
 <pre><code>    dc &quot;ab&quot;,&quot;cd&quot;        ; =&gt; error: dc takes one string, or a length and a value
     dc &quot;&quot;               ; =&gt; error: dc needs at least one character</code></pre>
@@ -1879,21 +1905,21 @@ makes sense where it&#39;s pasted:</p>
 <p>Two things protect a comma. A quoted string is one argument whatever&#39;s in it, and
 it&#39;s pasted with its quotes. And an argument in <code>&lt;</code> and <code>&gt;</code> is one argument too,
 and is pasted without the angle brackets:</p>
-<pre><code>    macro bytes list
+<pre><code>    macro emit list
     db \list
     endm
-    bytes &quot;a,b&quot;         ; =&gt; 61 2C 62
-    bytes &quot;a;b&quot;         ; =&gt; 61 3B 62
-    bytes &lt;1,2&gt;         ; =&gt; 01 02
-    bytes 'x'           ; =&gt; 78</code></pre>
+    emit &quot;a,b&quot;          ; =&gt; 61 2C 62
+    emit &quot;a;b&quot;          ; =&gt; 61 3B 62
+    emit &lt;1,2&gt;          ; =&gt; 01 02
+    emit 'x'            ; =&gt; 78</code></pre>
 <p>The text in angle brackets can&#39;t contain a <code>&gt;</code>, so you can&#39;t write a
 comparison in one. A missing close bracket is the error <code>Missing &gt; after &lt; in macro argument</code>, and a missing close quote is <code>string is missing end quote</code>:</p>
 <!-- Untested: an expectation comment would itself contain the ">" and close
-the bracket. --><pre><code>    bytes &lt;1,2</code></pre>
-<pre><code>    macro bytes2 list
+the bracket. --><pre><code>    emit &lt;1,2</code></pre>
+<pre><code>    macro emit2 list
     db \list
     endm
-    bytes2 &quot;abc         ; =&gt; error: string is missing end quote</code></pre>
+    emit2 &quot;abc          ; =&gt; error: string is missing end quote</code></pre>
 <p>An argument can be empty, with <code>&lt;&gt;</code> or just by leaving it out between commas. It
 counts as an argument, and the macro text is pasted with nothing in its place.
 A comma at the end of the arguments is an error:</p>
@@ -5212,10 +5238,6 @@ where they matter.</p>
 </tr>
 </thead>
 <tbody><tr>
-<td>A leading <code>.</code> is optional on every pseudo-op</td>
-<td>Not supported for most. Only the dotted forms in the <a href="#directives">directive table</a> exist. <code>.if</code>, <code>.else</code>, <code>.endif</code>, <code>.end</code>, <code>.defb</code>, <code>.defw</code>, and <code>.defs</code> are errors: drop the dot.</td>
-</tr>
-<tr>
 <td>Octal with a <code>q</code> suffix</td>
 <td>Change to <code>o</code>.</td>
 </tr>
@@ -5263,14 +5285,7 @@ a.b:    nop             ; =&gt; 00
         ld a,17o        ; =&gt; 3E 0F
         db xra          ; =&gt; error
         ld a,(hl')      ; =&gt; error
-* a comment             ; =&gt; error
-        .if 1           ; =&gt; error
-        .else           ; =&gt; error
-        .endif          ; =&gt; error
-        .defb 1         ; =&gt; error
-        .defw 1         ; =&gt; error
-        .defs 1         ; =&gt; error
-        .end            ; =&gt; error</code></pre>
+* a comment             ; =&gt; error</code></pre>
 <h4 id="data-and-symbols">Data and symbols</h4>
 <table>
 <thead>
@@ -5280,30 +5295,6 @@ a.b:    nop             ; =&gt; 00
 </tr>
 </thead>
 <tbody><tr>
-<td><code>text</code>, <code>ascii</code>, <code>byte</code> for <code>defb</code></td>
-<td>Change to <code>.text</code>, <code>.ascii</code>, or <code>.byte</code>, or to <code>db</code>.</td>
-</tr>
-<tr>
-<td><code>word</code></td>
-<td>Change to <code>.word</code> or <code>dw</code>.</td>
-</tr>
-<tr>
-<td><code>def3</code> and <code>d3</code> (three bytes)</td>
-<td>Not supported. Write <code>dw</code> for the low 16 bits, then <code>db</code> for the top byte.</td>
-</tr>
-<tr>
-<td><code>defd</code> and <code>dword</code> (32 bits)</td>
-<td>Change to <code>.long</code>.</td>
-</tr>
-<tr>
-<td><code>block</code>, <code>rmem</code></td>
-<td>Change to <code>.block</code> or <code>ds</code>.</td>
-</tr>
-<tr>
-<td><code>bytes</code></td>
-<td>Change to <code>dc</code> or <code>ds</code>.</td>
-</tr>
-<tr>
 <td><code>incbin &quot;file&quot;</code></td>
 <td>Change to <code>#insert &quot;file&quot;</code>. See <a href="#inserting-binary-files">Inserting binary files</a>.</td>
 </tr>
@@ -5333,27 +5324,7 @@ a.b:    nop             ; =&gt; 00
 </tr>
 </tbody></table>
 <pre><code>ABC</code></pre>
-<pre><code>        .text &quot;a&quot;       ; =&gt; 61
-        .ascii &quot;a&quot;      ; =&gt; 61
-        .byte 1         ; =&gt; 01
-        .word 1         ; =&gt; 01 00
-        text &quot;a&quot;        ; =&gt; error
-        ascii &quot;a&quot;       ; =&gt; error
-        byte 1          ; =&gt; error
-        word 1          ; =&gt; error
-        def3 1          ; =&gt; error
-        d3 1            ; =&gt; error
-        dw 1234h        ; The low 16 bits of a three-byte value =&gt; 34 12
-        db 0            ; The top byte =&gt; 00
-        defd 1          ; =&gt; error
-        dword 1         ; =&gt; error
-        .long 1         ; =&gt; 01 00 00 00
-        .block 1,5      ; =&gt; 05
-        block 1         ; =&gt; error
-        rmem 1          ; =&gt; error
-        dc 1,5          ; =&gt; 05
-        bytes 1,5       ; =&gt; error
-        incbin &quot;data.bin&quot;       ; =&gt; error
+<pre><code>        incbin &quot;data.bin&quot;       ; =&gt; error
 #insert &quot;data.bin&quot;              ; =&gt; 41 42 43</code></pre>
 <pre><code>n       defl 1
 n       += 1            ; =&gt; error
@@ -5620,10 +5591,6 @@ and <code>#code</code> works like <code>org</code>.</p>
 <tr>
 <td>A macro parameter used without a tag</td>
 <td>Change: here each use of a parameter needs a tag. See <a href="#parameters-and-tags">Parameters and tags</a>.</td>
-</tr>
-<tr>
-<td><code>.end</code></td>
-<td>Change to <code>end</code>.</td>
 </tr>
 <tr>
 <td><code>rept</code>, <code>.rept</code>, <code>dup</code>, <code>.dup</code>, <code>edup</code>, <code>.edup</code></td>

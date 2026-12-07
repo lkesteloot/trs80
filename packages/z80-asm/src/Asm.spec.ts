@@ -2032,16 +2032,58 @@ describe("other assemblers' syntax that works unchanged", () => {
             "    ld a,k",
         ])).to.deep.equal([0x21, 0x4C, 0x48, 0xED, 0xB0, 0x00, 0x00, 0x05, 0x05, 0x61, 0xE2, 0x3E, 0x06]);
     });
+    it("zmac data spellings", () => {
+        expect(assembleClean([
+            "    text \"a\"",
+            "    ascii \"b\"",
+            "    byte 1",
+            "    word 2",
+            "    defd 3",
+            "    dword 4",
+            "    def3 5",
+            "    d3 6",
+            "    block 1,7",
+            "    rmem 1,8",
+            "    bytes 1,9",
+            "    bytes \"ab\"",
+        ])).to.deep.equal([
+            0x61, 0x62, 0x01, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+            0x05, 0x00, 0x00, 0x06, 0x00, 0x00, 0x07, 0x08, 0x09, 0x61, 0xE2,
+        ]);
+        expect(assembleOne("bytes \"\"").errors).to.deep.equal(["bytes needs at least one character"]);
+    });
+    it("zmac's leading dot on any directive", () => {
+        expect(assembleClean([
+            "    .defb 1",
+            "    .defw 2",
+            "    .defs 1,3",
+            "    .if 1",
+            "    .def3 4",
+            "    .else",
+            "    .defb 5",
+            "    .endif",
+            "k   .equ 6",
+            "    .rmem 1,k",
+            "    .end",
+        ])).to.deep.equal([0x01, 0x02, 0x00, 0x03, 0x04, 0x00, 0x00, 0x06]);
+        // A label that starts with a dot is still a label, even if the rest is a directive.
+        expect(assembleClean([".end:", "    jr .end"])).to.deep.equal([0x18, 0xFE]);
+        // Instructions don't take the dot, and directives take only one.
+        expect(assembleOne(".nop").errors).to.have.length(1);
+        expect(assembleOne("..db 1").errors).to.have.length(1);
+        // Nor can a dotted directive be a macro's name.
+        expect(assembleBytesAndErrors(["    macro .defb", "    endm"]).errors).to.have.length(1);
+    });
     it("zmac macros", () => {
         expect(assembleClean([
             "    macro put2 #value",
             "    ld a,#value",
             "    endm",
             "    put2 6",
-            "    macro bytes list",
+            "    macro emit list",
             "    db \\list",
             "    endm",
-            "    bytes <1,2>",
+            "    emit <1,2>",
             "    macro join a, b",
             "    db \\a\\b",
             "    endm",

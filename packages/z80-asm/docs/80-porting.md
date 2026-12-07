@@ -126,7 +126,6 @@ where they matter.
 
 | zmac feature | What to do here |
 | --- | --- |
-| A leading `.` is optional on every pseudo-op | Not supported for most. Only the dotted forms in the [directive table](#directives) exist. `.if`, `.else`, `.endif`, `.end`, `.defb`, `.defw`, and `.defs` are errors: drop the dot. |
 | Octal with a `q` suffix | Change to `o`. |
 | 8080 mnemonics as values, as in `mvi a,xra` | Change to the Z80 mnemonic, `xor`. Z80 mnemonics have zmac's values. See [Mnemonics as values](#mnemonics-as-values). |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
@@ -150,25 +149,12 @@ a.b:    nop             ; => 00
         db xra          ; => error
         ld a,(hl')      ; => error
 * a comment             ; => error
-        .if 1           ; => error
-        .else           ; => error
-        .endif          ; => error
-        .defb 1         ; => error
-        .defw 1         ; => error
-        .defs 1         ; => error
-        .end            ; => error
 ```
 
 #### Data and symbols
 
 | zmac feature | What to do here |
 | --- | --- |
-| `text`, `ascii`, `byte` for `defb` | Change to `.text`, `.ascii`, or `.byte`, or to `db`. |
-| `word` | Change to `.word` or `dw`. |
-| `def3` and `d3` (three bytes) | Not supported. Write `dw` for the low 16 bits, then `db` for the top byte. |
-| `defd` and `dword` (32 bits) | Change to `.long`. |
-| `block`, `rmem` | Change to `.block` or `ds`. |
-| `bytes` | Change to `dc` or `ds`. |
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
 | `x += 1` and the other `op=` forms | Change to `x = x + 1`. |
 | `x++` and `x--` | Change to `x = x + 1` and `x = x - 1`. |
@@ -182,26 +168,6 @@ ABC
 ```
 
 ```asm
-        .text "a"       ; => 61
-        .ascii "a"      ; => 61
-        .byte 1         ; => 01
-        .word 1         ; => 01 00
-        text "a"        ; => error
-        ascii "a"       ; => error
-        byte 1          ; => error
-        word 1          ; => error
-        def3 1          ; => error
-        d3 1            ; => error
-        dw 1234h        ; The low 16 bits of a three-byte value => 34 12
-        db 0            ; The top byte => 00
-        defd 1          ; => error
-        dword 1         ; => error
-        .long 1         ; => 01 00 00 00
-        .block 1,5      ; => 05
-        block 1         ; => error
-        rmem 1          ; => error
-        dc 1,5          ; => 05
-        bytes 1,5       ; => error
         incbin "data.bin"       ; => error
 #insert "data.bin"              ; => 41 42 43
 ```
@@ -360,7 +326,6 @@ and `#code` works like `org`.
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
 | `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | Assembles differently: zasm writes zeros (FFh for `#target rom`). Here no bytes are written, and the addresses are skipped, as in zmac. Add the fill value, as in `ds n,0`. See [DEFS](#defs). |
 | A macro parameter used without a tag | Change: here each use of a parameter needs a tag. See [Parameters and tags](#parameters-and-tags). |
-| `.end` | Change to `end`. |
 | `rept`, `.rept`, `dup`, `.dup`, `edup`, `.edup` | Not supported. |
 | `.phase` and `.dephase` | Not supported. |
 | `.area`, `.globl` | Not supported. |

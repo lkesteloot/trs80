@@ -15,6 +15,8 @@ const BYTE_MIN = -128;
 const BYTE_MAX = 255;
 const WORD_MIN = -32768;
 const WORD_MAX = 65535;
+const THREE_BYTES_MIN = -8388608;
+const THREE_BYTES_MAX = 16777215;
 const LONG_MIN = -2147483648;
 const LONG_MAX = 4294967295;
 
@@ -22,15 +24,20 @@ const LONG_MAX = 4294967295;
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z54.htm
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z51.htm
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z59.htm
-const PSEUDO_DEF_BYTES = new Set(["defb", "db", ".db", ".byte", "defm", "dm", ".dm", ".text", ".ascii", ".asciz"]);
+// zmac's are at https://48k.ca/zmac.html.
+const PSEUDO_DEF_BYTES = new Set(["defb", "db", ".db", "byte", ".byte", "defm", "dm", ".dm", "text", ".text",
+    "ascii", ".ascii", ".asciz"]);
 
 // Word-defining pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z52.htm
-const PSEUDO_DEF_WORDS = new Set(["defw", "dw", ".dw", ".word"]);
+const PSEUDO_DEF_WORDS = new Set(["defw", "dw", ".dw", "word", ".word"]);
 
 // Long-defining pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z53.htm
-const PSEUDO_DEF_LONGS = new Set([".long"]);
+const PSEUDO_DEF_LONGS = new Set([".long", "defd", "dword"]);
+
+// Pseudo instructions that define 24-bit values, as in zmac.
+const PSEUDO_DEF_THREES = new Set(["def3", "d3"]);
 
 // Instruction to assign a value to a symbol. A "set" with a label and no comma in its
 // operands is also "defl" (as in zmac), but it isn't listed here, since it's usually
@@ -52,7 +59,11 @@ const PSEUDO_ALIGN = new Set(["align", ".align"]);
 
 // Fill pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z56.htm
-const PSEUDO_FILL = new Set(["defs", "ds", ".ds", ".block", ".blkb", "data", "dc"]);
+const PSEUDO_FILL = new Set(["defs", "ds", ".ds", "block", ".block", ".blkb", "rmem", "data", "dc", "bytes"]);
+
+// The ones in PSEUDO_FILL that also take one string, and set the high bit of its last character.
+// zmac's "bytes" is its spelling of "dc".
+const PSEUDO_DC = new Set(["dc", "bytes"]);
 
 // Pseudo instructions to start and end macro definitions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z64.htm#A
@@ -70,10 +81,24 @@ const PSEUDO_END = new Set(["end"]);
 // Every directive spelled as a word, to catch one in the first column, where it would be a label,
 // and as a macro name.
 const PSEUDO_WORDS = new Set([
-    PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_EQU,
+    PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_DEF_THREES, PSEUDO_EQU,
     PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
     PSEUDO_ENDIF, PSEUDO_END,
 ].flatMap((set) => [...set]).filter((word) => word !== "="));
+
+/**
+ * The directive that a word (in lower case) spells, or undefined if it isn't one. As in zmac, a
+ * directive can also be written with a leading dot, so ".defb" is "defb".
+ */
+function directiveName(name: string): string | undefined {
+    if (PSEUDO_WORDS.has(name)) {
+        return name;
+    }
+    // Only one dot: "..db" isn't ".db".
+    const withoutDot = name.substring(1);
+    const isDotted = name.startsWith(".") && !withoutDot.startsWith(".");
+    return isDotted && PSEUDO_WORDS.has(withoutDot) ? withoutDot : undefined;
+}
 
 // Valid extensions for files in library directories. Use the same list as zasm.
 const LIBRARY_EXTS = new Set([".s", ".ass", ".asm"]);
@@ -138,6 +163,10 @@ export function getAsmDirectiveDocs(): AsmDirectiveDoc[] {
         {
             directives: PSEUDO_DEF_LONGS,
             description: "Define a sequence of 32-bit longs.",
+        },
+        {
+            directives: PSEUDO_DEF_THREES,
+            description: "Define a sequence of 24-bit values.",
         },
         {
             directives: PSEUDO_EQU,
@@ -1471,7 +1500,7 @@ class LineParser {
         let mnemonic: string | undefined = undefined;
         const mnemonicInfo = this.tokenizer.readIdentifier(false, PositionRequirement.NOT_FIRST_COLUMN);
         if (mnemonicInfo !== undefined) {
-            mnemonic = mnemonicInfo.name;
+            mnemonic = directiveName(mnemonicInfo.name) ?? mnemonicInfo.name;
             this.assembledLine.mnemonicColumn = mnemonicInfo.column;
             const isSetDirective = mnemonic === "set" && labelInfo !== undefined && !this.operandsHaveComma();
             if (isSetDirective) {
@@ -1622,6 +1651,17 @@ class LineParser {
                         break;
                     }
                 }
+            } else if (PSEUDO_DEF_THREES.has(mnemonic)) {
+                while (true) {
+                    const value = this.readExpression();
+                    this.checkRange(value, THREE_BYTES_MIN, THREE_BYTES_MAX, "three bytes");
+                    this.assembledLine.binary.push(lo(value));
+                    this.assembledLine.binary.push(hi(value));
+                    this.assembledLine.binary.push(lo(value >> 16));
+                    if (!this.tokenizer.found(',')) {
+                        break;
+                    }
+                }
             } else if (PSEUDO_EQU.has(mnemonic)) {
                 const value = this.readExpression();
                 if (label === undefined) {
@@ -1661,14 +1701,15 @@ class LineParser {
             } else if (PSEUDO_FILL.has(mnemonic)) {
                 const token = this.tokenizer.getCurrentValidToken();
                 const firstIsString = token !== undefined && token.tag === "string";
-                if (mnemonic === "dc" && firstIsString && this.isLastOperand(this.tokenizer.tokenIndex)) {
-                    this.defineHighBitString(token.value);
+                const isDc = PSEUDO_DC.has(mnemonic);
+                if (isDc && firstIsString && this.isLastOperand(this.tokenizer.tokenIndex)) {
+                    this.defineHighBitString(mnemonic, token.value);
                     return;
                 }
                 if (firstIsString && token.value.length > 1) {
                     // A two-character string would be a 16-bit length, which is never what's meant.
-                    this.assembledLine.error = mnemonic === "dc"
-                        ? "dc takes one string, or a length and a value"
+                    this.assembledLine.error = isDc
+                        ? mnemonic + " takes one string, or a length and a value"
                         : mnemonic + " takes a length, not a string (use db for text)";
                     return;
                 }
@@ -1853,7 +1894,7 @@ class LineParser {
             if (kind !== undefined) {
                 // It could be defined, but a call would read it as a register or flag.
                 this.assembledLine.error = "\"" + name + "\" is a " + kind + ", so it can't be a macro name";
-            } else if (isInstruction || PSEUDO_WORDS.has(name)) {
+            } else if (isInstruction || directiveName(name) !== undefined) {
                 // A macro named after an instruction would replace it everywhere after, and one
                 // named after a directive could never be called.
                 this.assembledLine.error = "\"" + name + "\" is " +
@@ -2568,11 +2609,14 @@ class LineParser {
     /**
      * Stores the string, which is the current token, with the high bit of its last character
      * set, as zmac's and M80's "dc" does. A common way to end a string in TRS-80 code.
+     *
+     * @param mnemonic the directive's spelling, for the message.
+     * @param text the string.
      */
-    private defineHighBitString(text: string): void {
+    private defineHighBitString(mnemonic: string, text: string): void {
         this.tokenizer.tokenIndex += 1;
         if (text.length === 0) {
-            this.assembledLine.error = "dc needs at least one character";
+            this.assembledLine.error = mnemonic + " needs at least one character";
             return;
         }
         for (let i = 0; i < text.length; i++) {
@@ -2621,7 +2665,8 @@ class LineParser {
         switch (token.tag) {
             case "identifier":
                 const name = token.text.toLowerCase();
-                return this.isMnemonicOrDirective(name) || this.pass.asm.macros.has(name);
+                return this.isMnemonicOrDirective(name) || directiveName(name) !== undefined ||
+                    this.pass.asm.macros.has(name);
             case "symbol":
                 return token.text === "=";
             default:
