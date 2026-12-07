@@ -59,15 +59,17 @@ mnemonic and says so:
     indented: nop       ; => error: unindent
 ```
 
-A mnemonic in the first column isn't a mnemonic either: it's a label, which
-is a problem only if you meant it to be an instruction. A line holding just
-`nop` or `halt` in the first column defines a label with that name and
-produces no bytes, with no error. If operands follow, you get an error:
+A mnemonic or directive in the first column would be a label, which is
+almost always a mistake, made by pasting code without its indentation. So
+it's an error, unless a colon follows it or an instruction, directive, or macro
+call does:
 
 ```asm
-nop                     ; A label named nop, not an instruction => nothing
+nop                     ; => error: "nop" in the first column is a label
+ld a,5                  ; => error: indent it
     ld a,5              ; => 3E 05
-ld a,5                  ; => error
+halt:                   ; A label named halt => nothing
+data db 1               ; A label named data => 01
 ```
 
 Lines that begin with `#`, optionally after whitespace, are directives such
@@ -314,7 +316,7 @@ label, and indented it's a directive:
 ```asm
 .loop:  nop             ; => 00
         .org 100h       ; => nothing
-.org 100h               ; A label named .org, then junk => error
+.org 100h               ; => error: in the first column
 ```
 
 #### An equals sign as comparison or assignment

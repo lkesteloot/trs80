@@ -137,11 +137,11 @@ describe("assemble", () => {
         expect(asm.scopes[0].get("main")?.value).to.equal(5);
     });
 
-    // Mnemonics are allowed as labels.
+    // Mnemonics are allowed as labels, with a colon.
     it("nop (as label)", () => {
         const asm = runTest([
             { line: " .org 5" },
-            { line: "nop" },
+            { line: "nop:" },
         ]);
         expect(asm.scopes[0].get("nop")?.value).to.equal(5);
     });
@@ -1211,5 +1211,45 @@ describe("error messages", () => {
             "    mac 1,@",
         ]);
         expect(result.errors).to.deep.equal(["macro got too many arguments (2 instead of 1)"]);
+    });
+});
+
+describe("first column", () => {
+    /**
+     * The errors of assembling the lines, which aren't indented for them.
+     */
+    function errorsOf(lines: string[]): string[] {
+        return assembleBytesAndErrors(lines).errors;
+    }
+
+    it("rejects an instruction or directive taken as a label", () => {
+        expect(errorsOf(["nop"])).to.deep.equal([
+            "\"nop\" in the first column is a label; indent it, or add a colon to keep it a label"]);
+        expect(errorsOf(["LD A,5"])).to.deep.equal([
+            "\"LD\" in the first column is a label; indent it, or add a colon to keep it a label"]);
+        expect(errorsOf([".org 100h"])).to.deep.equal([
+            "\".org\" in the first column is a label; indent it, or add a colon to keep it a label"]);
+        expect(errorsOf(["halt ; stop"])).to.have.length(1);
+        expect(errorsOf(["end start"])).to.have.length(1);
+    });
+    it("checks lines in a skipped if", () => {
+        // Otherwise an endif in the first column would quietly skip the rest of the file.
+        expect(errorsOf(["    if 0", "endif", "    endif"])).to.have.length(1);
+    });
+    it("allows a label named after one with a colon or a command after it", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "nop:",
+            "halt: halt",
+            "data db 1",
+            "ret ret",
+            "org equ 5",
+            "ds = 6",
+            "    macro mac",
+            "    db 7",
+            "    endm",
+            "cp mac",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0x76, 1, 0xC9, 7]);
     });
 });

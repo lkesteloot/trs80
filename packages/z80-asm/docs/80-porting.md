@@ -613,10 +613,10 @@ start   ld a,5          ; Without the number => 3E 05
 #### Columns
 
 A label must start in the first column, and an instruction or directive must
-not. This is the reverse of assemblers where indentation doesn't matter, and a
-bare `nop` or `halt` in the first column is silently lost, as a label. Search
-the ported source for mnemonics and directives in the first column, and indent
-them. See [Line structure](#line-structure).
+not. This is the reverse of assemblers where indentation doesn't matter. A
+mnemonic or directive in the first column is an error, unless a colon follows
+it, so the assembler finds these lines for you; indent them. See [Line
+structure](#line-structure).
 
 #### DEFM, DC, and strings
 

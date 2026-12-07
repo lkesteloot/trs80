@@ -151,13 +151,15 @@ instead of an address. See <a href="#equ">EQU</a>.</p>
 <p>A label that is indented isn&#39;t a label. The assembler sees an unknown
 mnemonic and says so:</p>
 <pre><code>    indented: nop       ; =&gt; error: unindent</code></pre>
-<p>A mnemonic in the first column isn&#39;t a mnemonic either: it&#39;s a label, which
-is a problem only if you meant it to be an instruction. A line holding just
-<code>nop</code> or <code>halt</code> in the first column defines a label with that name and
-produces no bytes, with no error. If operands follow, you get an error:</p>
-<pre><code>nop                     ; A label named nop, not an instruction =&gt; nothing
+<p>A mnemonic or directive in the first column would be a label, which is
+almost always a mistake, made by pasting code without its indentation. So
+it&#39;s an error, unless a colon follows it or an instruction, directive, or macro
+call does:</p>
+<pre><code>nop                     ; =&gt; error: &quot;nop&quot; in the first column is a label
+ld a,5                  ; =&gt; error: indent it
     ld a,5              ; =&gt; 3E 05
-ld a,5                  ; =&gt; error</code></pre>
+halt:                   ; A label named halt =&gt; nothing
+data db 1               ; A label named data =&gt; 01</code></pre>
 <p>Lines that begin with <code>#</code>, optionally after whitespace, are directives such
 as <code>#include</code> and <code>#local</code>. See <a href="#directives">Directives</a>.</p>
 <h4 id="mnemonics-as-labels">Mnemonics as labels</h4>
@@ -307,7 +309,7 @@ and strings</a>.</p>
 label, and indented it&#39;s a directive:</p>
 <pre><code>.loop:  nop             ; =&gt; 00
         .org 100h       ; =&gt; nothing
-.org 100h               ; A label named .org, then junk =&gt; error</code></pre>
+.org 100h               ; =&gt; error: in the first column</code></pre>
 <h4 id="an-equals-sign-as-comparison-or-assignment">An equals sign as comparison or assignment</h4>
 <p>After a label, <code>=</code> is the same as <code>defl</code> and assigns a value (see
 <a href="#equ">EQU</a>). Inside an expression, it tests for equality, the same as <code>==</code>
@@ -4773,6 +4775,10 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   instruction, a directive, or a macro. If the word is followed by a colon, the
   message adds <code>(if it&#39;s a label, unindent it)</code>. See <a href="#line-structure">Line
   structure</a>.</p>
+<p><code>&quot;X&quot; in the first column is a label; indent it, or add a colon to keep it a label</code>
+: An instruction or directive starts in the first column, where it would be a
+  label. It&#39;s allowed when a colon or another instruction, directive, or macro
+  call follows it. See <a href="#line-structure">Line structure</a>.</p>
 <p><code>invalid operands for X: OPERANDS</code>, <code>X takes no operands</code>, <code>missing operands for X</code>
 : The operands of mnemonic <code>X</code> don&#39;t match any form of it. <code>OPERANDS</code> is the
   operands as written. See the table for <code>X</code> in the <a href="#instruction-table">instruction
@@ -6003,10 +6009,10 @@ for a label and a label can&#39;t start with a digit.</p>
 start   ld a,5          ; Without the number =&gt; 3E 05</code></pre>
 <h4 id="columns">Columns</h4>
 <p>A label must start in the first column, and an instruction or directive must
-not. This is the reverse of assemblers where indentation doesn&#39;t matter, and a
-bare <code>nop</code> or <code>halt</code> in the first column is silently lost, as a label. Search
-the ported source for mnemonics and directives in the first column, and indent
-them. See <a href="#line-structure">Line structure</a>.</p>
+not. This is the reverse of assemblers where indentation doesn&#39;t matter. A
+mnemonic or directive in the first column is an error, unless a colon follows
+it, so the assembler finds these lines for you; indent them. See <a href="#line-structure">Line
+structure</a>.</p>
 <h4 id="defm-dc-and-strings">DEFM, DC, and strings</h4>
 <p><code>defm</code>, <code>dm</code>, <code>.text</code>, and <code>.ascii</code> are <code>db</code> here. They don&#39;t set the high bit
 of the last character, and they don&#39;t add a terminator, so if the original

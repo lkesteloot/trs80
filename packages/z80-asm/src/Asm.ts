@@ -66,6 +66,13 @@ const PSEUDO_ENDIF = new Set(["endif", "endc"]);
 // End file instruction. Followed by optional entry address or label.
 const PSEUDO_END = new Set(["end"]);
 
+// Every directive spelled as a word, to catch one in the first column, where it would be a label.
+const PSEUDO_WORDS = new Set([
+    PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_EQU,
+    PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
+    PSEUDO_ENDIF, PSEUDO_END,
+].flatMap((set) => [...set]).filter((word) => word !== "="));
+
 // Valid extensions for files in library directories. Use the same list as zasm.
 const LIBRARY_EXTS = new Set([".s", ".ass", ".asm"]);
 
@@ -1297,11 +1304,22 @@ class LineParser {
             labelValue = thisAddress;
 
             // Parse optional colons.
+            let labelHasColon = false;
             if (this.tokenizer.found(':')) {
+                labelHasColon = true;
                 if (this.tokenizer.found(':')) {
                     // Double colons indicate global symbols (not local to #local).
                     labelIsGlobal = true;
                 }
+            }
+
+            // An instruction or directive in the first column is a label. That's almost always
+            // a mistake (code pasted without its indentation), unless a command follows it.
+            // (Macro names aren't checked here, since a later pass knows macros defined below.)
+            if (!labelHasColon && this.isMnemonicOrDirective(label) && !this.atCommand()) {
+                this.assembledLine.error = "\"" + originalSpelling + "\" in the first column is a label; " +
+                    "indent it, or add a colon to keep it a label";
+                return;
             }
 
             // Ignore labels on disabled lines. (We have to parse them above though.)
@@ -2175,6 +2193,33 @@ class LineParser {
             lastIndex += 1;
         }
         return this.tokenizer.line.substring(tokens[firstOperandIndex].begin, tokens[lastIndex].end).trimEnd();
+    }
+
+    /**
+     * Whether the name, in lower case, is a Z80 instruction or a directive.
+     */
+    private isMnemonicOrDirective(name: string): boolean {
+        return getAsmInstructionTrie().tokens.has(name) || PSEUDO_WORDS.has(name);
+    }
+
+    /**
+     * Whether the next token starts a statement: an instruction, a directive, or a macro
+     * (or "=", which is "defl"). Doesn't move the tokenizer.
+     */
+    private atCommand(): boolean {
+        const token = this.tokenizer.getCurrentValidToken();
+        if (token === undefined) {
+            return false;
+        }
+        switch (token.tag) {
+            case "identifier":
+                const name = token.text.toLowerCase();
+                return this.isMnemonicOrDirective(name) || this.pass.asm.macros.has(name);
+            case "symbol":
+                return token.text === "=";
+            default:
+                return false;
+        }
     }
 
     /**

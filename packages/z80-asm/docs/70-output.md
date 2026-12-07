@@ -271,6 +271,11 @@ expressions, directives, macros and conditionals, and files and scopes.
   message adds `(if it's a label, unindent it)`. See [Line
   structure](#line-structure).
 
+`"X" in the first column is a label; indent it, or add a colon to keep it a label`
+: An instruction or directive starts in the first column, where it would be a
+  label. It's allowed when a colon or another instruction, directive, or macro
+  call follows it. See [Line structure](#line-structure).
+
 `invalid operands for X: OPERANDS`, `X takes no operands`, `missing operands for X`
 : The operands of mnemonic `X` don't match any form of it. `OPERANDS` is the
   operands as written. See the table for `X` in the [instruction
