@@ -1407,3 +1407,34 @@ describe("conditionals", () => {
         expect(bytes).to.deep.equal([4]);
     });
 });
+
+describe("labels on conditional lines", () => {
+    it("are defined at the line's address", () => {
+        const {asm, errors} = assembleBytesAndErrors([
+            "    nop",
+            "a1: if 0",
+            "    nop",
+            "a2: else",
+            "    nop",
+            "a3: endif",
+            "    jp a1",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.scopes[0].get("a1")?.value).to.equal(1);
+        expect(asm.scopes[0].get("a2")?.value).to.equal(1);
+        expect(asm.scopes[0].get("a3")?.value).to.equal(2);
+    });
+    it("aren't defined in a skipped section", () => {
+        const {asm, errors} = assembleBytesAndErrors([
+            "    if 0",
+            "b1: if 1",
+            "b2: else",
+            "b3: endif",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.scopes[0].get("b1")).to.equal(undefined);
+        expect(asm.scopes[0].get("b2")).to.equal(undefined);
+        expect(asm.scopes[0].get("b3")).to.equal(undefined);
+    });
+});

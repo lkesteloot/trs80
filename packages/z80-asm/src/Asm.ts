@@ -1395,6 +1395,8 @@ class LineParser {
                     this.pass.conditionals.push(new Conditional(this.assembledLine, false));
                 }
                 this.ensureEndOfLine();
+                // The label is outside the if, so it's defined if the line before is enabled.
+                this.defineConditionalLabel(labelInfo, enabledLine, labelIsGlobal, thisAddress);
                 return;
             } else if (PSEUDO_ELSE.has(mnemonic)) {
                 const c = this.pass.conditionals.at(-1);
@@ -1410,6 +1412,9 @@ class LineParser {
                 c.sawElse = true;
                 c.value = !c.value;
                 this.ensureEndOfLine();
+                // The label is defined whichever branch is taken, if the code around the if is enabled.
+                const enclosingEnabled = this.pass.conditionals.slice(0, -1).every(conditional => conditional.value);
+                this.defineConditionalLabel(labelInfo, enclosingEnabled, labelIsGlobal, thisAddress);
                 return;
             } else if (PSEUDO_ENDIF.has(mnemonic)) {
                 if (this.pass.conditionals.length === 0) {
@@ -1418,6 +1423,7 @@ class LineParser {
                 }
                 this.pass.conditionals.pop();
                 this.ensureEndOfLine();
+                this.defineConditionalLabel(labelInfo, this.pass.isEnabled(), labelIsGlobal, thisAddress);
                 return;
             }
 
@@ -1725,46 +1731,78 @@ class LineParser {
 
         // If we're defining a new symbol, record it.
         if (label !== undefined && labelValue !== undefined && originalSpelling !== undefined) {
-            const scope = labelIsGlobal ? this.pass.globals() : this.pass.locals();
-            let symbolInfo = scope.get(label);
-            if (symbolInfo !== undefined) {
-                // Check if value is changing.
-                if (symbolInfo.definitions.length > 0 && symbolInfo.value !== labelValue) {
-                    symbolInfo.changesValue = true;
-                }
-                // Only a variable may change value. Check in the later passes (errors from all but
-                // the last are discarded, and in the last the values are final), and only against
-                // this pass's definitions, so that a predefined symbol may be redefined.
-                const last = symbolInfo.lastDefinition;
-                const changesConstant = this.pass.passNumber > 1 &&
-                    last !== undefined &&
-                    last.pass === this.pass &&
-                    last.value !== labelValue &&
-                    !(last.isVariable && labelIsVariable);
-                if (changesConstant && this.assembledLine.error === undefined) {
-                    this.assembledLine.error = originalSpelling + " is already defined with a different value";
-                }
-                symbolInfo.value = labelValue;
-            } else {
-                symbolInfo = new SymbolInfo(label, originalSpelling, labelValue);
-                if (symbolType !== SymbolType.UNKNOWN) {
-                    symbolInfo.type = symbolType;
-                }
-                scope.set(symbolInfo);
+            this.defineSymbol(label, originalSpelling, labelValue, labelIsGlobal, symbolType, labelIsVariable);
+        }
+    }
+
+    /**
+     * Defines the label of an if, else, or endif line, as the address, if there is one and the
+     * code around the if is enabled. The label belongs to that code, not to either branch.
+     *
+     * @param labelInfo the label read from the first column, if any.
+     * @param enclosingEnabled whether the code around the if is enabled.
+     * @param isGlobal whether it's global even inside a #local ("label::").
+     * @param address the line's address.
+     */
+    private defineConditionalLabel(labelInfo: { name: string, originalSpelling: string } | undefined,
+                                   enclosingEnabled: boolean, isGlobal: boolean, address: number): void {
+        if (labelInfo !== undefined && enclosingEnabled) {
+            this.defineSymbol(labelInfo.name, labelInfo.originalSpelling, address, isGlobal,
+                SymbolType.UNKNOWN, false);
+        }
+    }
+
+    /**
+     * Records the definition of a symbol on this line: a label, or a constant or variable.
+     *
+     * @param name the symbol's name, in lower case.
+     * @param originalSpelling the name as written, for messages.
+     * @param value the symbol's value.
+     * @param isGlobal whether it's global even inside a #local ("label::").
+     * @param symbolType the kind of symbol, or UNKNOWN to leave it as it is.
+     * @param isVariable whether it's a variable (defl or =), which may change value.
+     */
+    private defineSymbol(name: string, originalSpelling: string, value: number, isGlobal: boolean,
+                         symbolType: SymbolType, isVariable: boolean): void {
+        const scope = isGlobal ? this.pass.globals() : this.pass.locals();
+        let symbolInfo = scope.get(name);
+        if (symbolInfo !== undefined) {
+            // Check if value is changing.
+            if (symbolInfo.definitions.length > 0 && symbolInfo.value !== value) {
+                symbolInfo.changesValue = true;
             }
-            if (this.pass.passNumber === 1) {
-                symbolInfo.definitions.push(new SymbolAppearance(
-                    symbolInfo, this.assembledLine, 0, symbolInfo.definitions.length));
+            // Only a variable may change value. Check in the later passes (errors from all but
+            // the last are discarded, and in the last the values are final), and only against
+            // this pass's definitions, so that a predefined symbol may be redefined.
+            const last = symbolInfo.lastDefinition;
+            const changesConstant = this.pass.passNumber > 1 &&
+                last !== undefined &&
+                last.pass === this.pass &&
+                last.value !== value &&
+                !(last.isVariable && isVariable);
+            if (changesConstant && this.assembledLine.error === undefined) {
+                this.assembledLine.error = originalSpelling + " is already defined with a different value";
             }
-            // A line with an error may not have meant to define the symbol, as when "k set 5"
-            // fails and defines k as an address, so don't hold the next definition to it.
-            if (this.assembledLine.error === undefined) {
-                symbolInfo.lastDefinition = {
-                    pass: this.pass,
-                    value: labelValue,
-                    isVariable: labelIsVariable,
-                };
+            symbolInfo.value = value;
+        } else {
+            symbolInfo = new SymbolInfo(name, originalSpelling, value);
+            if (symbolType !== SymbolType.UNKNOWN) {
+                symbolInfo.type = symbolType;
             }
+            scope.set(symbolInfo);
+        }
+        if (this.pass.passNumber === 1) {
+            symbolInfo.definitions.push(new SymbolAppearance(
+                symbolInfo, this.assembledLine, 0, symbolInfo.definitions.length));
+        }
+        // A line with an error may not have meant to define the symbol, as when "k set 5"
+        // fails and defines k as an address, so don't hold the next definition to it.
+        if (this.assembledLine.error === undefined) {
+            symbolInfo.lastDefinition = {
+                pass: this.pass,
+                value: value,
+                isVariable: isVariable,
+            };
         }
     }
 

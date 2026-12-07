@@ -198,17 +198,18 @@ go inside the included file instead.)
 
 #### Labels on conditional lines
 
-A label on the same line as `if`, `else`, or `endif` isn't defined, and no error
-is given for the line itself. Put the label on its own line:
+A label on the same line as `if`, `else`, or `endif` is the address of that
+line. It belongs to the code around the `if`, not to either branch, so it's
+defined whichever branch is taken, unless the whole `if` is in a skipped
+section:
 
 ```asm
-here: if 1
-    endif
-    jp here             ; => error: unknown identifier
-there:
-    if 1
-    endif
-    jp there            ; => C3 03 00
+here: if 0
+    db 1                ; => nothing
+there: else
+    db 2                ; => 02
+done: endif
+    dw here,there,done  ; => 00 00 00 00 01 00
 ```
 
 #### Forward references in conditions
