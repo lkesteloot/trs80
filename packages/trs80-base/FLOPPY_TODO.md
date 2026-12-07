@@ -151,12 +151,12 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       and an ID with no data mark after it.
 - [ ] **The hit floor.** The 2.3 layout's floor in `evaluate()` is two hits, or
       one when it's DIR/SYS naming the candidate's directory lump, which covers
-      MultiDOS 1.x and 2.00, whose directories have no BOOT/SYS (#67). It still
-      rejects a blank TRSDOS 2.3B data disk, which may have no entries at all,
-      and possibly a blank UltraDOS disk (no BOOT/SYS, and unknown whether it has
-      DIR/SYS). A zero-hit rule needs evidence beyond the strict GAT check, which a
-      zeroed GAT passes: perhaps the boot sector naming the candidate's cylinder,
-      as the 2.7 layout's empty-directory rule does. (`issue-1/m1-trsdos-blank.dmk`
+      MultiDOS 1.x and 2.00, whose directories have no BOOT/SYS (#67). A blank
+      TRSDOS 2.3B data disk, which has no entries at all, passes with zero hits
+      when its boot sector is 2.3B's and names the candidate's cylinder and the
+      GAT passes the strict check (`isEmptyTrsdos23BDirectory()`), as the 2.7
+      layout's empty-directory rule does. It may still reject a blank UltraDOS
+      disk (no BOOT/SYS, and unknown whether it has DIR/SYS). (`issue-1/m1-trsdos-blank.dmk`
       passes now that TRSDOS 2.x's 0x2C DIR/SYS hash counts as a hit. The 1.3 blank
       disk, `m3-trsdos-blank.dmk`, has no entries, but Tandy's filler vouches for it.)
 - [ ] **Boot byte 2 as evidence.** It names the directory cylinder (or NEWDOS/80's
@@ -326,9 +326,9 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - TRSDOS 2.3B: see "TRSDOS 2.3B" in FLOPPY_FORMATS.md. With no BOOT/SYS or DIR/SYS, the write gate's
         directory size check and the hash-hit floor have to take the directory from boot byte 2, or a blank 2.3B
         data disk is never writable. `hitNumberToDirEntry()` assumes 2.3's fixed slots, but 2.3B puts SYS0 at
-        index 0. Which slots 2.3B's own KILL and allocation keep for system files hasn't been checked, so a
-        writer should avoid every slot that 2.3 or 2.3B uses for one. Ira offered to FORMAT a bare 2.3B data
-        disk in trs80gp.
+        index 0. On a data disk, 2.3B's COPY used only entries 2-7 of each directory sector, as 2.3 does, and
+        KILL zeroed the HIT byte and let the slot be reused (Ira's bare and written 2.3B data disks, #58); a
+        writer should still avoid every slot that 2.3 or 2.3B uses for a system file.
       - VTOS 3.0 (GAT 0xCB 0x30, DIR/SYS HIT byte C4h, access hash 9642h) won't run unless cylinder 0 sector 4
         is unformatted (Pennington): that's its mini-sector protection, so a writer or `repair()` must take the
         sector's absence as intended. VTOS 4.0 is LDOS 5's predecessor; whether LDOS 5's rules fit is open.

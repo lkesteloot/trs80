@@ -1057,9 +1057,27 @@ says other DOSes needed a special mode for its disks.
 So the DOS never needs BOOT/SYS or DIR/SYS entries: the directory is reached by
 absolute position from the boot sector's byte 2, and those entries are
 bookkeeping. The consequence for decoding is that a 2.3B system disk has hashes
-only for its SYS and user files, and a 2.3B *data* disk may well have no
-directory entries at all — not measured, since we have no such disk — which
-would leave nothing for the HIT check to confirm.
+only for its SYS and user files, and a 2.3B *data* disk has no directory entries
+at all until a file is written, which leaves nothing for the HIT check to
+confirm. Such a disk is read when the boot sector vouches instead: it's 2.3B's,
+its byte 2 names the candidate's directory cylinder, and the GAT passes the
+strict check (`isEmptyTrsdos23BDirectory()`).
+
+Measured on a data disk that 2.3B's FORMAT made on a 35-track blank, then the
+same disk after 2.3B copied files to it and killed one (Ira, #58):
+
+- **The boot sector** is the system disk's except byte 216 (`EB` where the
+  system disk has `00`), so it carries the same `16 00 1E 05` and `00 FE 11`.
+  Cylinder 0 sectors 1-9 are `E5` fill.
+- **The GAT**: `FD` for cylinder 0 (the boot granule), `FC` for every other
+  cylinder but the directory's `FF`, `00` past the last; the lockout table from
+  0x60 is `FC`; 0xC0 is `24`, 0xCB-0xCD are `00`, 0xCE-0xCF are `E0 42`, and the
+  name and date are "DATA" and the date FORMAT was given. The HIT is all zeros and so are the
+  directory sectors.
+- **Placement**: user files go in entries 2-7 of each directory sector, as on
+  2.3, never in entries 0-1, which stay empty although 2.3B has no BOOT/SYS or
+  DIR/SYS to put there. Byte 0 is `10`, both password hashes `96 42`, no date.
+  KILL zeroes the HIT byte, and the slot is reused.
 
 ## Cylinders, sides, and allocation
 

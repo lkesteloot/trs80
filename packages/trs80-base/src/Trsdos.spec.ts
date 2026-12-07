@@ -808,3 +808,56 @@ describe("Trsdos DOS name of Model III TRSDOS data disks", () => {
             .to.eql("TRSDOS 1.5");
     });
 });
+
+describe("TRSDOS 2.3B disks", () => {
+    // The GAT is the first sector of cylinder 17, with 10 sectors per track; the HIT is next, then
+    // the eight directory sectors.
+    const GAT_OFFSET = 17*10*256;
+    const HIT_OFFSET = GAT_OFFSET + 256;
+    const DIR_END = GAT_OFFSET + 10*256;
+    // The start of the boot sector of a data disk that 2.3B's FORMAT made, from byte 3, through the
+    // "LD D,0; LD E,5" that reads SYS0/SYS from cylinder 0 sector 5.
+    const TRSDOS_23B_BOOT_CODE = new Uint8Array([
+        0xF3, 0x31, 0xFC, 0x41, 0xCD, 0xC9, 0x01, 0x3E, 0x01, 0x32, 0xE1, 0x37, 0x3A, 0xD8, 0x42, 0xB7,
+        0x21, 0xBF, 0x42, 0x20, 0x5E, 0xD9, 0x16, 0x00, 0x1E, 0x05,
+    ]);
+
+    /**
+     * A 2.3B disk with one file: GAT version byte 0, and 2.3B's boot sector (00 FE 11 and its code).
+     */
+    function make23BDisk(size: number) {
+        const file = {name: "HELLO/TXT", extents: [{lump: 1, granuleOffset: 0, granuleCount: 1}], size};
+        const disk = makeTrsdos23TestDisk([file], {dosVersion: 0, bootCode: TRSDOS_23B_BOOT_CODE});
+        disk.binary[1] = 0xFE;
+        return disk;
+    }
+
+    /**
+     * A data disk as 2.3B's FORMAT leaves it: no directory entries at all, not even BOOT/SYS and
+     * DIR/SYS, so the HIT is all zeros. The patch, if given, then changes anything else.
+     */
+    function decodeEmpty(patch?: (binary: Uint8Array) => void): Trsdos | undefined {
+        const disk = make23BDisk(1000);
+        const binary = disk.binary;
+        binary.fill(0, HIT_OFFSET, DIR_END);
+        // The test file's granule is free again.
+        binary[GAT_OFFSET + 1] = 0xFC;
+        patch?.(binary);
+        return decodeTrsdos(disk);
+    }
+
+    it("reads a data disk with no directory entries when the boot sector vouches", () => {
+        const trsdos = decodeEmpty();
+        expect(trsdos?.nameAndVersion).to.equal("TRSDOS 2.3B");
+        expect(trsdos?.dirLumpNumber).to.equal(17);
+        expect(trsdos?.getDirEntries(true)).to.eql([]);
+    });
+
+    it("doesn't read an empty directory that the boot sector doesn't name", () => {
+        expect(decodeEmpty(binary => binary[2] = 18)).to.be.undefined;
+    });
+
+    it("doesn't read an empty directory without 2.3B's boot sector", () => {
+        expect(decodeEmpty(binary => binary.fill(0, 3, 256))).to.be.undefined;
+    });
+});

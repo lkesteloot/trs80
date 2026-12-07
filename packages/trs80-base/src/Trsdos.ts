@@ -3070,10 +3070,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const hashesVouch = hashHits > 0 && hashHits >= 2*hashMisses;
         switch (this.version) {
             case TrsdosVersion.V2_3:
-                if (hashHits < 2 && !(hashHits === 1 && dirSysConfirmsDir)) {
+                if (hashHits < 2 && !(hashHits === 1 && dirSysConfirmsDir) &&
+                    !this.isEmptyTrsdos23BDirectory(hashHits, hashMisses, badExtentEntries)) {
                     // Even blank disks have DIR/SYS and BOOT/SYS, except on DOSes whose directory
                     // doesn't list BOOT/SYS (MultiDOS 1.x and 2.00), where DIR/SYS naming this
-                    // directory's lump is enough.
+                    // directory's lump is enough, and TRSDOS 2.3B, which lists neither.
                     return { score: -1, reason: "Didn't find required system files" };
                 }
                 break;
@@ -4590,6 +4591,18 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             return undefined;
         }
         return bootSector.data[2] & 0x7F;
+    }
+
+    /**
+     * Whether this is a TRSDOS 2.3B data disk as its FORMAT leaves it: no directory entries at all
+     * (2.3B lists neither BOOT/SYS nor DIR/SYS), so no hashes, and the boot sector must vouch
+     * instead. It must be 2.3B's, name this directory cylinder in its byte 2, and the GAT must pass
+     * the strict check. See "TRSDOS 2.3B" in FLOPPY_FORMATS.md.
+     */
+    private isEmptyTrsdos23BDirectory(hashHits: number, hashMisses: number, badExtentEntries: number): boolean {
+        return hashHits === 0 && hashMisses === 0 && badExtentEntries === 0 &&
+            this.gatPassesStrictCheck && this.hasTrsdos23BBootSector() &&
+            this.getBootSectorDirLump() === this.dirLumpNumber;
     }
 
     /**
