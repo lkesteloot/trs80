@@ -152,15 +152,17 @@ stands for character codes:
 
 ### Symbols
 
-A symbol name is made of letters, digits, and underscores (`_`), and can't
-start with a digit. It can also start with a period, as in `.loop`, but a
-period elsewhere is not allowed. There is no limit on the length. Other
-characters, such as `$`, `@`, and `-`, are not allowed.
+A symbol name is made of letters, digits, underscores (`_`), and periods (`.`),
+as in `.loop` or `screen.width`. It can't start with a digit, even after a
+leading period. There is no limit on the length. Other characters, such as
+`$`, `?`, `@`, and `-`, are not allowed.
 
 ```asm
 _start:         nop     ; => 00
 .loop:          nop     ; => 00
 name_2:         nop     ; => 00
+a.b:            nop     ; => 00
+screen.width:   nop     ; => 00
 long_name_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz: nop ; => 00
 ```
 
@@ -168,7 +170,7 @@ long_name_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnop
 9lives:         nop     ; Starts with a digit => error
 my-label:       nop     ; Hyphen => error
 price$:         nop     ; Dollar sign => error
-a.b:            nop     ; Period in the middle => error
+.5x:            nop     ; Digit after the period => error
 ```
 
 #### Reserved names

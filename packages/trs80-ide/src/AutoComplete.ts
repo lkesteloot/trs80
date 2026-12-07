@@ -11,7 +11,7 @@ import {StateField} from '@codemirror/state';
 import {AssemblyResults} from './AssemblyResults';
 
 // Regular expression for entire-line label.
-const LABEL_RE = /^[a-z_][a-z0-9_]*$/i;
+const LABEL_RE = /^\.?[a-z_][a-z0-9_.]*$/i;
 
 const ASM_DIRECTIVE_DOCS = getAsmDirectiveDocs();
 

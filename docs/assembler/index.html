@@ -207,18 +207,20 @@ Label:  nop             ; =&gt; 00
 stands for character codes:</p>
 <pre><code>        db 'A','a'      ; =&gt; 41 61</code></pre>
 <h3 id="symbols">Symbols</h3>
-<p>A symbol name is made of letters, digits, and underscores (<code>_</code>), and can&#39;t
-start with a digit. It can also start with a period, as in <code>.loop</code>, but a
-period elsewhere is not allowed. There is no limit on the length. Other
-characters, such as <code>$</code>, <code>@</code>, and <code>-</code>, are not allowed.</p>
+<p>A symbol name is made of letters, digits, underscores (<code>_</code>), and periods (<code>.</code>),
+as in <code>.loop</code> or <code>screen.width</code>. It can&#39;t start with a digit, even after a
+leading period. There is no limit on the length. Other characters, such as
+<code>$</code>, <code>?</code>, <code>@</code>, and <code>-</code>, are not allowed.</p>
 <pre><code>_start:         nop     ; =&gt; 00
 .loop:          nop     ; =&gt; 00
 name_2:         nop     ; =&gt; 00
+a.b:            nop     ; =&gt; 00
+screen.width:   nop     ; =&gt; 00
 long_name_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz: nop ; =&gt; 00</code></pre>
 <pre><code>9lives:         nop     ; Starts with a digit =&gt; error
 my-label:       nop     ; Hyphen =&gt; error
 price$:         nop     ; Dollar sign =&gt; error
-a.b:            nop     ; Period in the middle =&gt; error</code></pre>
+.5x:            nop     ; Digit after the period =&gt; error</code></pre>
 <h4 id="reserved-names">Reserved names</h4>
 <p>The names of the registers and flags can&#39;t be symbols: <code>a</code>, <code>b</code>, <code>c</code>, <code>d</code>,
 <code>e</code>, <code>f</code>, <code>h</code>, <code>l</code>, <code>i</code>, <code>r</code>, <code>ixh</code>, <code>ixl</code>, <code>iyh</code>, <code>iyl</code>, <code>af</code>, <code>bc</code>, <code>de</code>,
@@ -5368,7 +5370,7 @@ where they matter.</p>
 </tr>
 <tr>
 <td>Label characters: letters, digits, <code>$</code>, <code>.</code>, <code>?</code>, <code>@</code>, and <code>_</code>, up to 40 of them</td>
-<td>Change: only letters, digits, and <code>_</code> are allowed, and a <code>.</code> only at the start. There is no length limit. See <a href="#symbols">Symbols</a>.</td>
+<td>Change: only letters, digits, <code>_</code>, and <code>.</code> are allowed. There is no length limit. See <a href="#symbols">Symbols</a>.</td>
 </tr>
 <tr>
 <td><code>label::</code> makes a label public</td>
@@ -5401,7 +5403,7 @@ where they matter.</p>
 a?b:    nop             ; =&gt; error
 a@b:    nop             ; =&gt; error
 a$b:    nop             ; =&gt; error
-a.b:    nop             ; =&gt; error
+a.b:    nop             ; =&gt; 00
         ld a,17q        ; =&gt; error
         ld a,17o        ; =&gt; 3E 0F
         ld hl,'LH'      ; =&gt; 21 4C 48

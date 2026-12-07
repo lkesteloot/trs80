@@ -32,13 +32,15 @@ describe("tokenizer", () => {
         expect(tokenizer.isEndOfLine()).to.be.true;
     });
     it("identifiers with dots", () => {
-        const tokenizer = new AsmTokenizer("abc .abc . ab.cd");
+        const tokenizer = new AsmTokenizer("abc .abc . ab.cd x. .5");
         expect(tokenizer.found("abc")).to.be.true;
         expect(tokenizer.found(".abc")).to.be.true;
         expect(tokenizer.found(".")).to.be.false;
         tokenizer.tokenIndex += 1;
-        expect(tokenizer.found("ab")).to.be.true;
-        expect(tokenizer.found(".cd")).to.be.true;
+        expect(tokenizer.found("ab.cd")).to.be.true;
+        expect(tokenizer.found("x.")).to.be.true;
+        // A digit can't start a name, even after a period.
+        expect(tokenizer.found(".5")).to.be.false;
     });
     it("hex number in identifier", () => {
         // We used to mis-parse "CHKX" as the hex number "CH".

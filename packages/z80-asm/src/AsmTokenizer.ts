@@ -31,7 +31,8 @@ export enum PositionRequirement {
  * Regular expressions to match various token types.
  */
 const SYMBOL_RE = /^(?:<<|>>|<>|&&|==|!=|<=|>=|\|\||[-$~+*/^%!()&|?:,=<>#])/;
-const IDENTIFIER_RE = /^(?:af'|\.?[a-z_][a-z0-9_]*)/i;
+// A name can have a period anywhere, as in zmac, but can't start with a digit, even after one.
+const IDENTIFIER_RE = /^(?:af'|\.?[a-z_][a-z0-9_.]*)/i;
 
 /**
  * Tokens and token lists are immutable, so we can memoize the tokenized line.

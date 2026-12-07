@@ -187,7 +187,7 @@ where they matter.
 | Mnemonics as values, as in `mvi a,xra` or `dw ldir` | Works as is for Z80 mnemonics, with zmac's values. 8080 mnemonics, such as `xra`, aren't values: write the Z80 one (`xor`). See [Mnemonics as values](#mnemonics-as-values). |
 | A colon after labels is optional | Works as is. |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
-| Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: only letters, digits, and `_` are allowed, and a `.` only at the start. There is no length limit. See [Symbols](#symbols). |
+| Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: only letters, digits, `_`, and `.` are allowed. There is no length limit. See [Symbols](#symbols). |
 | `label::` makes a label public | Works as is. It only has a meaning inside a `#local` block here. See [Global symbols inside a scope](#global-symbols-inside-a-scope). |
 | A name such as `$FCB` is a hex constant unless defined as a label | Not supported: it's always a number. |
 | A trailing `'` on an identifier is ignored (as in `(hl')`) | Not supported. Remove the apostrophe. See [Alternate registers](#alternate-registers). |
@@ -202,7 +202,7 @@ where they matter.
 a?b:    nop             ; => error
 a@b:    nop             ; => error
 a$b:    nop             ; => error
-a.b:    nop             ; => error
+a.b:    nop             ; => 00
         ld a,17q        ; => error
         ld a,17o        ; => 3E 0F
         ld hl,'LH'      ; => 21 4C 48
