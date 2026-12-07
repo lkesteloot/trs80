@@ -2580,12 +2580,12 @@ fares in this assembler.</p>
 </tr>
 <tr>
 <td><code>in r,(c)</code> = <code>in r,(bc)</code></td>
-<td>For every <code>r</code></td>
+<td>Yes</td>
 <td><code>in b,(bc)</code></td>
 </tr>
 <tr>
 <td><code>out (c),r</code> = <code>out (bc),r</code></td>
-<td>For every <code>r</code></td>
+<td>Yes</td>
 <td><code>out (bc),b</code></td>
 </tr>
 <tr>
@@ -2646,34 +2646,40 @@ mean something else.</p>
     ld ixh,h        ; =&gt; error
     ld h,ixh        ; =&gt; error
     ld ixh,(ix+1)   ; =&gt; error</code></pre>
-<p>The assembler doesn&#39;t accept the other names that some assemblers use for these
-registers, such as <code>hx</code>, <code>xh</code>, or <code>ixu</code>.</p>
-<pre><code>    ld a,hx         ; =&gt; error
-    ld a,xh         ; =&gt; error
+<p>zmac&#39;s names for the halves also work: <code>hx</code> and <code>xh</code> for <code>ixh</code>, <code>lx</code> and
+<code>xl</code> for <code>ixl</code>, <code>hy</code> and <code>yh</code> for <code>iyh</code>, and <code>ly</code> and <code>yl</code> for <code>iyl</code>. Like the
+register names, they can&#39;t be used as symbols. Other assemblers&#39; names, such
+as <code>ixu</code>, aren&#39;t accepted.</p>
+<pre><code>    ld a,hx         ; =&gt; DD 7C
+    ld a,xh         ; =&gt; DD 7C
+    ld hy,ly        ; =&gt; FD 65
     ld a,ixu        ; =&gt; error</code></pre>
 <h4 id="shift-left-logical-sll">Shift left logical (SLL)</h4>
 <p><code>sll</code> is a shift left that sets bit 0, which the documented <code>sla</code> doesn&#39;t do.
-It&#39;s opcode <code>CB 30</code> through <code>CB 37</code>. The assembler spells it <code>sll</code> only; the
-other names that assemblers use, <code>sl1</code> and <code>sls</code>, aren&#39;t accepted.</p>
+It&#39;s opcode <code>CB 30</code> through <code>CB 37</code>. zmac&#39;s spelling, <code>sl1</code>, also works, in
+every form of <code>sll</code>. Another name that some assemblers use, <code>sls</code>, isn&#39;t
+accepted.</p>
 <pre><code>    sll b           ; =&gt; CB 30
     sll (hl)        ; =&gt; CB 36
     sll a           ; =&gt; CB 37
     sla b           ; =&gt; CB 20
     sll (ix+3)      ; =&gt; DD CB 03 36
     sll (iy-2)      ; =&gt; FD CB FE 36
-    sl1 b           ; =&gt; error
+    sl1 b           ; =&gt; CB 30
+    sl1 (ix+3)      ; =&gt; DD CB 03 36
     sls b           ; =&gt; error</code></pre>
 <h4 id="in-f-c-and-out-c-0">IN F,(C) and OUT (C),0</h4>
 <p>Opcode <code>ED 70</code> reads a port at the address in BC and sets the flags, but
-discards the byte. The assembler spells it <code>in (c)</code> or <code>in (bc)</code>. It doesn&#39;t
-accept <code>in f,(c)</code>.</p>
+discards the byte. The assembler spells it <code>in (c)</code> or <code>in (bc)</code>, and zmac&#39;s
+<code>in f,(c)</code> or <code>in f,(bc)</code>. The <code>f</code> doesn&#39;t mean the byte goes into F; only the
+flags change.</p>
 <p>Opcode <code>ED 71</code> writes a port, with a constant instead of a register. The
 assembler spells it <code>out (c),0</code> or <code>out (bc),0</code>.
 No other constant is accepted, and neither is <code>out (c),f</code>.</p>
 <pre><code>    in (c)          ; =&gt; ED 70
     in (bc)         ; =&gt; ED 70
-    in f,(c)        ; =&gt; error
-    in f,(bc)       ; =&gt; error
+    in f,(c)        ; =&gt; ED 70
+    in f,(bc)       ; =&gt; ED 70
     out (c),0       ; =&gt; ED 71
     out (bc),0      ; =&gt; ED 71
     out (c),1       ; =&gt; error
@@ -2816,7 +2822,7 @@ data doesn&#39;t list it.</p>
 <tr><td><code>in e,(c)</code></td><td><code>in e,(bc)</code></td></tr>
 <tr><td><code>in h,(c)</code></td><td><code>in h,(bc)</code></td></tr>
 <tr><td><code>in l,(c)</code></td><td><code>in l,(bc)</code></td></tr>
-<tr><td><code>in (c)</code></td><td><code>in (bc)</code></td></tr>
+<tr><td><code>in (c)</code></td><td><code>in (bc)</code> <code>in f,(c)</code> <code>in f,(bc)</code></td></tr>
 <tr><td><code>in a,(c)</code></td><td><code>in a,(bc)</code></td></tr>
 <tr><td><code>jp (ix)</code></td><td><code>jp ix</code></td></tr>
 <tr><td><code>jp po,nnnn</code></td><td><code>jp nv,nnnn</code></td></tr>
@@ -3345,7 +3351,7 @@ overflow or parity.</p>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to E.">in e,(c)</code></td><td><code>ED 58</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in e,(bc)</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to H.">in h,(c)</code></td><td><code>ED 60</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in h,(bc)</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to L.">in l,(c)</code></td><td><code>ED 68</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in l,(bc)</code></td></tr>
-<tr><td><code title="Inputs a byte from the port at the 16-bit address contained in the BC register pair and affects flags only.">in (c)</code></td><td><code>ED 70</code></td><td>12</td><td><code>-0P0++</code></td><td>Undocumented, Also <code>in (bc)</code></td></tr>
+<tr><td><code title="Inputs a byte from the port at the 16-bit address contained in the BC register pair and affects flags only.">in (c)</code></td><td><code>ED 70</code></td><td>12</td><td><code>-0P0++</code></td><td>Undocumented, Also <code>in (bc)</code>, <code>in f,(c)</code>, <code>in f,(bc)</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to A.">in a,(c)</code></td><td><code>ED 78</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in a,(bc)</code></td></tr>
 </tbody>
 </table>
@@ -5727,7 +5733,7 @@ size    equ 300
 </thead>
 <tbody><tr>
 <td><code>sl1 r</code></td>
-<td>Change to <code>sll r</code>. See <a href="#shift-left-logical-sll">Shift left logical (SLL)</a>.</td>
+<td>Works as is. See <a href="#shift-left-logical-sll">Shift left logical (SLL)</a>.</td>
 </tr>
 <tr>
 <td><code>in (c)</code> and <code>out (c),0</code></td>
@@ -5735,7 +5741,7 @@ size    equ 300
 </tr>
 <tr>
 <td><code>in f,(c)</code></td>
-<td>Change to <code>in (c)</code>.</td>
+<td>Works as is. See <a href="#in-f-c-and-out-c-0">IN F,(C) and OUT (C),0</a>.</td>
 </tr>
 <tr>
 <td><code>bit</code>, <code>set</code>, <code>res</code>, and shifts on <code>(ix+d)</code> with a register copy</td>
@@ -5747,7 +5753,7 @@ size    equ 300
 </tr>
 <tr>
 <td><code>xh</code>, <code>xl</code>, <code>yh</code>, <code>yl</code>, <code>hx</code>, <code>lx</code>, <code>hy</code>, <code>ly</code></td>
-<td>Change to <code>ixh</code>, <code>ixl</code>, <code>iyh</code>, and <code>iyl</code>. See <a href="#the-index-register-halves">The index register halves</a>.</td>
+<td>Works as is. A symbol with one of these names must be renamed. See <a href="#the-index-register-halves">The index register halves</a>.</td>
 </tr>
 <tr>
 <td><code>pfix</code> and <code>pfiy</code></td>
@@ -5782,15 +5788,15 @@ size    equ 300
 <td>Works as is.</td>
 </tr>
 </tbody></table>
-<pre><code>        sl1 b           ; =&gt; error
+<pre><code>        sl1 b           ; =&gt; CB 30
         sll b           ; =&gt; CB 30
         in (c)          ; =&gt; ED 70
-        in f,(c)        ; =&gt; error
+        in f,(c)        ; =&gt; ED 70
         out (c),0       ; =&gt; ED 71
         res 0,(ix+1),b  ; =&gt; DD CB 01 80
         ld a,ixh        ; =&gt; DD 7C
-        ld a,hx         ; =&gt; error
-        ld a,xh         ; =&gt; error
+        ld a,hx         ; =&gt; DD 7C
+        ld a,xh         ; =&gt; DD 7C
         pfix            ; =&gt; error
         db 0ddh         ; =&gt; DD
         add b           ; =&gt; 80

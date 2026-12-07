@@ -29047,6 +29047,70 @@ const variant_ED_70_pseudo = {
   }
 } as const satisfies OpcodeVariant;
 
+// in f,(c)
+const variant_ED_70_pseudo2 = {
+  "mnemonic": "in",
+  "params": [
+    "f",
+    "(c)"
+  ],
+  "tokens": [
+    "f",
+    ",",
+    "(",
+    "c",
+    ")"
+  ],
+  "opcodes": [
+    237,
+    112
+  ],
+  "isPseudo": true,
+  "clr": {
+    "opcodes": "ED70",
+    "undocumented": true,
+    "z180": false,
+    "flags": "-0P0++",
+    "byte_count": 2,
+    "with_jump_clock_count": 12,
+    "without_jump_clock_count": 12,
+    "description": "Inputs a byte from the port at the 16-bit address contained in the BC register pair and affects flags only.",
+    "instruction": "in (c)"
+  }
+} as const satisfies OpcodeVariant;
+
+// in f,(bc)
+const variant_ED_70_pseudo3 = {
+  "mnemonic": "in",
+  "params": [
+    "f",
+    "(bc)"
+  ],
+  "tokens": [
+    "f",
+    ",",
+    "(",
+    "bc",
+    ")"
+  ],
+  "opcodes": [
+    237,
+    112
+  ],
+  "isPseudo": true,
+  "clr": {
+    "opcodes": "ED70",
+    "undocumented": true,
+    "z180": false,
+    "flags": "-0P0++",
+    "byte_count": 2,
+    "with_jump_clock_count": 12,
+    "without_jump_clock_count": 12,
+    "description": "Inputs a byte from the port at the 16-bit address contained in the BC register pair and affects flags only.",
+    "instruction": "in (c)"
+  }
+} as const satisfies OpcodeVariant;
+
 // out (c),0
 const variant_ED_71 = {
   "mnemonic": "out",
@@ -53406,6 +53470,8 @@ export const mnemonicMap = new Map<string,OpcodeVariant[]>([
       variant_ED_68_pseudo, // in l,(bc)
       variant_ED_70, // in (c)
       variant_ED_70_pseudo, // in (bc)
+      variant_ED_70_pseudo2, // in f,(c)
+      variant_ED_70_pseudo3, // in f,(bc)
       variant_ED_78, // in a,(c)
       variant_ED_78_pseudo, // in a,(bc)
     ],

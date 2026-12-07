@@ -191,14 +191,27 @@ function parseClr(clr: ClrFile, mnemonicMap: Mnemonics) {
             });
         } else if ((mnemonic === "in" || mnemonic === "out") && params.indexOf("(c)") >= 0) {
             // BC is the full 16-bit port, so support that.
+            const bcParams = params.map(param => param === "(c)" ? "(bc)" : param);
+            // Only the port's "c", not a register operand ("in c,(c)").
+            const bcTokens = tokens.map((token, i) =>
+                token === "c" && tokens[i - 1] === "(" && tokens[i + 1] === ")" ? "bc" : token);
             mnemonicInfo.variants.push({
                 ...variant,
-                params: params.map(param => param === "(c)" ? "(bc)" : param),
-                // Only the port's "c", not a register operand ("in c,(c)").
-                tokens: tokens.map((token, i) =>
-                    token === "c" && tokens[i - 1] === "(" && tokens[i + 1] === ")" ? "bc" : token),
+                params: bcParams,
+                tokens: bcTokens,
                 isPseudo: true,
             });
+            if (mnemonic === "in" && params.length === 1) {
+                // zmac's "in f,(c)" for "in (c)", which sets the flags and discards the byte.
+                for (const [portParams, portTokens] of [[params, tokens], [bcParams, bcTokens]]) {
+                    mnemonicInfo.variants.push({
+                        ...variant,
+                        params: ["f", ...portParams],
+                        tokens: ["f", ",", ...portTokens],
+                        isPseudo: true,
+                    });
+                }
+            }
         } else if (MNEMONICS_OPTIONAL_PARENS.has(mnemonic) && tokens.indexOf("(") >= 0) {
             // Make the parentheses optional.
             mnemonicInfo.variants.push({
@@ -529,9 +542,27 @@ function checkEmptyClr(mnemonics: Mnemonics) {
     }
 }
 
+// The name given to each variant, so that it's the same every time it's asked for.
+const variantVariableNames = new Map<OpcodeVariant, string>();
+const usedVariantVariableNames = new Set<string>();
+
+/**
+ * The name of the variable that holds the variant, from its opcodes. Pseudo-variants with the
+ * same opcodes (such as "in (bc)" and "in f,(c)") get a number after the first one.
+ */
 function makeVariantVariableName(variant: OpcodeVariant): string {
-    return "variant_" + variant.opcodes.map(v => typeof(v) === "number" ? toHexByte(v) : v).join("_") +
-        (variant.isPseudo ? "_pseudo" : "");
+    let name = variantVariableNames.get(variant);
+    if (name === undefined) {
+        const baseName = "variant_" + variant.opcodes.map(v => typeof(v) === "number" ? toHexByte(v) : v).join("_") +
+            (variant.isPseudo ? "_pseudo" : "");
+        name = baseName;
+        for (let count = 2; usedVariantVariableNames.has(name); count++) {
+            name = baseName + count;
+        }
+        variantVariableNames.set(variant, name);
+        usedVariantVariableNames.add(name);
+    }
+    return name;
 }
 
 type CodeOpcodeMap = Map<number, OpcodeVariant | CodeOpcodeMap>;

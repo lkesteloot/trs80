@@ -13,6 +13,15 @@ const FLAGS = new Set([
     "v", "nv", // Aliases for pe and po.
 ]);
 
+/**
+ * zmac's short names for the halves of IX and IY, mapped to ours. Like the registers
+ * themselves, they can't be used as symbols.
+ */
+export const INDEX_HALF_ALIASES: ReadonlyMap<string, string> = new Map([
+    ["hx", "ixh"], ["xh", "ixh"], ["lx", "ixl"], ["xl", "ixl"],
+    ["hy", "iyh"], ["yh", "iyh"], ["ly", "iyl"], ["yl", "iyl"],
+]);
+
 // Requirement on where an identifier can be.
 export enum PositionRequirement {
     ANYWHERE, FIRST_COLUMN, NOT_FIRST_COLUMN,
@@ -605,7 +614,8 @@ export class AsmTokenizer {
         // Check if contents are acceptable.
         const originalSpelling = token.text;
         let identifier = originalSpelling.toLowerCase();
-        if (!allowRegister && (isWordReg(identifier) || isByteReg(identifier) || isFlag(identifier))) {
+        if (!allowRegister && (isWordReg(identifier) || isByteReg(identifier) || isFlag(identifier) ||
+            INDEX_HALF_ALIASES.has(identifier))) {
             // Register names can't be identifiers.
             return undefined;
         }

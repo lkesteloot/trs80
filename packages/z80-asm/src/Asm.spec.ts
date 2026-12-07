@@ -1350,3 +1350,28 @@ describe("in and out with (bc)", () => {
         expect(assembleOne("out (bc),bc").errors).to.have.length(1);
     });
 });
+
+describe("zmac's spellings", () => {
+    it("in f,(c)", () => {
+        expect(assembleOne("in f,(c)")).to.deep.equal({bytes: [0xED, 0x70], errors: []});
+        expect(assembleOne("in f,(bc)")).to.deep.equal({bytes: [0xED, 0x70], errors: []});
+    });
+    it("sl1", () => {
+        expect(assembleOne("sl1 b")).to.deep.equal({bytes: [0xCB, 0x30], errors: []});
+        expect(assembleOne("SL1 (ix+2),a")).to.deep.equal({bytes: [0xDD, 0xCB, 0x02, 0x37], errors: []});
+    });
+    it("halves of ix and iy", () => {
+        const pairs: [string, string][] = [
+            ["hx", "ixh"], ["xh", "ixh"], ["lx", "ixl"], ["xl", "ixl"],
+            ["hy", "iyh"], ["yh", "iyh"], ["ly", "iyl"], ["yl", "iyl"],
+        ];
+        for (const [alias, register] of pairs) {
+            expect(assembleOne("ld a," + alias)).to.deep.equal(assembleOne("ld a," + register.toUpperCase()));
+            expect(assembleOne("ld a," + alias).errors).to.deep.equal([]);
+        }
+        expect(assembleOne("ld HX,lx")).to.deep.equal({bytes: [0xDD, 0x65], errors: []});
+    });
+    it("halves of ix and iy aren't symbols", () => {
+        expect(assembleBytesAndErrors(["hx equ 5"]).errors).to.have.length(1);
+    });
+});

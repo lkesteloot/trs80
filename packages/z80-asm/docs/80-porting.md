@@ -434,12 +434,12 @@ size    equ 300
 
 | zmac feature | What to do here |
 | --- | --- |
-| `sl1 r` | Change to `sll r`. See [Shift left logical (SLL)](#shift-left-logical-sll). |
+| `sl1 r` | Works as is. See [Shift left logical (SLL)](#shift-left-logical-sll). |
 | `in (c)` and `out (c),0` | Works as is. |
-| `in f,(c)` | Change to `in (c)`. |
+| `in f,(c)` | Works as is. See [IN F,(C) and OUT (C),0](#in-f-c-and-out-c-0). |
 | `bit`, `set`, `res`, and shifts on `(ix+d)` with a register copy | Works as is. |
 | `ixh`, `ixl`, `iyh`, `iyl` | Works as is. |
-| `xh`, `xl`, `yh`, `yl`, `hx`, `lx`, `hy`, `ly` | Change to `ixh`, `ixl`, `iyh`, and `iyl`. See [The index register halves](#the-index-register-halves). |
+| `xh`, `xl`, `yh`, `yl`, `hx`, `lx`, `hy`, `ly` | Works as is. A symbol with one of these names must be renamed. See [The index register halves](#the-index-register-halves). |
 | `pfix` and `pfiy` | Change to `db 0ddh` and `db 0fdh`. |
 | `add b` for `add a,b`, and likewise `adc`, `sub`, `sbc`, `and`, `xor`, `or`, and `cp` | Works as is. |
 | `jp hl`, `jp ix`, `jp iy` | Works as is. |
@@ -450,15 +450,15 @@ size    equ 300
 | `rst 38h` and the other hex operands | Works as is. |
 
 ```asm
-        sl1 b           ; => error
+        sl1 b           ; => CB 30
         sll b           ; => CB 30
         in (c)          ; => ED 70
-        in f,(c)        ; => error
+        in f,(c)        ; => ED 70
         out (c),0       ; => ED 71
         res 0,(ix+1),b  ; => DD CB 01 80
         ld a,ixh        ; => DD 7C
-        ld a,hx         ; => error
-        ld a,xh         ; => error
+        ld a,hx         ; => DD 7C
+        ld a,xh         ; => DD 7C
         pfix            ; => error
         db 0ddh         ; => DD
         add b           ; => 80

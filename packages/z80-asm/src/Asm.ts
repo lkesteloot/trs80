@@ -1,7 +1,7 @@
 import {hi, KnownLabel, lo, toHexWord} from "z80-base";
 import {dirname, parse, resolve} from "./path.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
-import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer} from "./AsmTokenizer.js";
+import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES} from "./AsmTokenizer.js";
 
 // Title-definition pseudo instructions.
 const PSEUDO_TITLE = new Set([".title"]);
@@ -702,6 +702,18 @@ function addRstNumberAliases(rstTrie: AsmTrieNode | undefined): void {
     }
 }
 
+/**
+ * Makes the alias mean the same as the mnemonic, for another assembler's spelling of it.
+ */
+function addMnemonicAlias(treeMap: Map<string,AsmTrieNode>, alias: string, mnemonic: string): void {
+    const trie = treeMap.get(mnemonic);
+    if (trie === undefined) {
+        // Internal error.
+        throw new Error("no mnemonic " + mnemonic + " for alias " + alias);
+    }
+    treeMap.set(alias, trie);
+}
+
 // Root instruction trie node.
 let g_instructionTrie: AsmTrieNode | undefined;
 
@@ -716,6 +728,8 @@ export function getAsmInstructionTrie(): AsmTrieNode {
             treeMap.set(mnemonic, trie);
         }
         addRstNumberAliases(treeMap.get("rst"));
+        // zmac's name for the undocumented shift that puts a 1 into bit 0.
+        addMnemonicAlias(treeMap, "sl1", "sll");
         g_instructionTrie = new AsmTrieNode(undefined, treeMap, undefined, true);
         // g_instructionTrie.dump();
     }
@@ -2128,7 +2142,8 @@ class LineParser {
                     return;
                 }
             } else {
-                const subtrie = trie.tokens.get(token.text.toLowerCase());
+                const text = token.text.toLowerCase();
+                const subtrie = trie.tokens.get(INDEX_HALF_ALIASES.get(text) ?? text);
                 if (subtrie !== undefined) {
                     // Eat this token.
                     trie = subtrie;

@@ -370,8 +370,8 @@ fares in this assembler.
 | `ex (sp),hl` = `ex hl,(sp)` (and `ix`, `iy`) | Yes | `ex hl,(sp)` |
 | `in a,(n)` = `in a,n` | Yes | `in a,5` |
 | `out (n),a` = `out n,a` | Yes | `out 5,a` |
-| `in r,(c)` = `in r,(bc)` | For every `r` | `in b,(bc)` |
-| `out (c),r` = `out (bc),r` | For every `r` | `out (bc),b` |
+| `in r,(c)` = `in r,(bc)` | Yes | `in b,(bc)` |
+| `out (c),r` = `out (bc),r` | Yes | `out (bc),b` |
 | `rst 8` = `rst 1`, up to `rst 56` = `rst 7` | Yes | `rst 1` |
 
 ```asm
@@ -444,20 +444,24 @@ mean something else.
     ld ixh,(ix+1)   ; => error
 ```
 
-The assembler doesn't accept the other names that some assemblers use for these
-registers, such as `hx`, `xh`, or `ixu`.
+zmac's names for the halves also work: `hx` and `xh` for `ixh`, `lx` and
+`xl` for `ixl`, `hy` and `yh` for `iyh`, and `ly` and `yl` for `iyl`. Like the
+register names, they can't be used as symbols. Other assemblers' names, such
+as `ixu`, aren't accepted.
 
 ```asm
-    ld a,hx         ; => error
-    ld a,xh         ; => error
+    ld a,hx         ; => DD 7C
+    ld a,xh         ; => DD 7C
+    ld hy,ly        ; => FD 65
     ld a,ixu        ; => error
 ```
 
 #### Shift left logical (SLL)
 
 `sll` is a shift left that sets bit 0, which the documented `sla` doesn't do.
-It's opcode `CB 30` through `CB 37`. The assembler spells it `sll` only; the
-other names that assemblers use, `sl1` and `sls`, aren't accepted.
+It's opcode `CB 30` through `CB 37`. zmac's spelling, `sl1`, also works, in
+every form of `sll`. Another name that some assemblers use, `sls`, isn't
+accepted.
 
 ```asm
     sll b           ; => CB 30
@@ -466,15 +470,17 @@ other names that assemblers use, `sl1` and `sls`, aren't accepted.
     sla b           ; => CB 20
     sll (ix+3)      ; => DD CB 03 36
     sll (iy-2)      ; => FD CB FE 36
-    sl1 b           ; => error
+    sl1 b           ; => CB 30
+    sl1 (ix+3)      ; => DD CB 03 36
     sls b           ; => error
 ```
 
 #### IN F,(C) and OUT (C),0
 
 Opcode `ED 70` reads a port at the address in BC and sets the flags, but
-discards the byte. The assembler spells it `in (c)` or `in (bc)`. It doesn't
-accept `in f,(c)`.
+discards the byte. The assembler spells it `in (c)` or `in (bc)`, and zmac's
+`in f,(c)` or `in f,(bc)`. The `f` doesn't mean the byte goes into F; only the
+flags change.
 
 Opcode `ED 71` writes a port, with a constant instead of a register. The
 assembler spells it `out (c),0` or `out (bc),0`.
@@ -483,8 +489,8 @@ No other constant is accepted, and neither is `out (c),f`.
 ```asm
     in (c)          ; => ED 70
     in (bc)         ; => ED 70
-    in f,(c)        ; => error
-    in f,(bc)       ; => error
+    in f,(c)        ; => ED 70
+    in f,(bc)       ; => ED 70
     out (c),0       ; => ED 71
     out (bc),0      ; => ED 71
     out (c),1       ; => error
