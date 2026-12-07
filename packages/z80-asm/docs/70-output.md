@@ -330,6 +330,11 @@ expressions, directives, macros and conditionals, and files and scopes.
   a `#local` block you've left. See [Forward references](#forward-references),
   [END](#end), and [Local scopes](#local-scopes).
 
+`X's value doesn't settle between passes`
+: The assembler made 10 passes and the symbol's value still changed, as when a
+  `ds` depends on the address of a label after it. See [Forward
+  references](#forward-references).
+
 `label "X" not yet defined here`
 : A symbol has more than one definition with different values, and you used it
   above the first one. See [Redefining a symbol](#redefining-a-symbol).
@@ -370,22 +375,6 @@ offsets](#index-register-offsets).
 `length cannot be negative`
 : The operand of `defs` is below zero. See [DEFS](#defs).
 
-`changing entry point from 0xXXXX to 0xYYYY`
-: The operand of `end` gave a different value in the second pass than in the
-  first. This happens when the address depends on a symbol that has no value
-  yet in the first pass, such as one used in an `if` above and defined below
-  it. Define the symbols the `if` tests above the `if` (see [Forward
-  references](#forward-references)).
-
-```asm
-        if flag
-        nop                 ; => 00
-        endif
-start:  nop                 ; => 00
-flag    equ 1
-        end start           ; => error: changing entry point from 0x0000 to 0x0001
-```
-
 `error`
 : The [ERROR](#error) directive reports the rest of the line as the message.
 
@@ -398,6 +387,11 @@ flag    equ 1
 `else without if`, `endif without if`, `missing endif for if`
 : An `else` or `endif` with no open `if`, and an `if` that's never closed (the
   error is on the `if` line). See [Else branches](#else-branches).
+
+`if condition changed after the first pass; define its symbols above the if`
+: The condition uses a symbol that's defined below the `if`, with a value other
+  than 0. See [Forward references in
+  conditions](#forward-references-in-conditions).
 
 `endm outside of macro definition`
 : An `endm` with no open macro definition. After a macro definition that has an

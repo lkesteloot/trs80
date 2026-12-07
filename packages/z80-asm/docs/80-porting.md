@@ -646,13 +646,13 @@ for it) or its entry address from anywhere but `end`, put them in the source as
 `org` and `end label`. See [END](#end) and [Entry address and load
 address](#entry-address-and-load-address).
 
-#### Forward references in ORG, DS, and IF
+#### Forward references in IF
 
-The assembler gives no error when `org`, `ds`, `align`, or `if` uses a symbol
-that's defined below it, but labels then get the wrong addresses. Move every
-`equ` that these directives use to the top of the file. See [Forward
-references](#forward-references) and [Forward references in
-conditions](#forward-references-in-conditions).
+An `if` whose condition uses a symbol defined below it is an error, unless the
+symbol's value is 0. Move the `equ` lines that an `if` tests to the top of the
+file. See [Forward references in
+conditions](#forward-references-in-conditions). `org`, `ds`, and `align` can
+use a later symbol. See [Forward references](#forward-references).
 
 #### Values aren't range checked
 

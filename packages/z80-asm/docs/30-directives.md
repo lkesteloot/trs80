@@ -447,8 +447,8 @@ An address is required:
     org                 ; => error
 ```
 
-The address is read in the first pass, so a symbol in it has to be defined
-above the `org` (see [Forward references](#forward-references)). For how gaps
+The address can use a symbol defined below the `org` (see [Forward
+references](#forward-references)). For how gaps
 and the origin appear in the exported file, see [Gaps and several
 blocks](#gaps-and-several-blocks).
 
@@ -487,9 +487,8 @@ one writes bytes. With org 101h, the next boundary is 110h, 15 bytes away:
     align 16,0          ; => 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 ```
 
-The boundary is read in the first pass, so a symbol in it has to be defined
-above the `align` (see [Forward references](#forward-references)). It doesn't
-have to be a power of two:
+The boundary can use a symbol defined below the `align` (see [Forward
+references](#forward-references)). It doesn't have to be a power of two:
 
 ```asm
     org 7
@@ -535,8 +534,8 @@ The value is truncated:
     defs 1,'a'          ; => 61
 ```
 
-The count is read in the first pass, so a symbol in it has to be defined above
-the `defs` (see [Forward references](#forward-references)).
+The count can use a symbol defined below the `defs` (see [Forward
+references](#forward-references)).
 
 A count that's negative is an error, as is a missing count or value:
 

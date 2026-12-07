@@ -217,24 +217,30 @@ there:
 
 The assembler reads an `if` in the first pass, when a symbol defined later in
 the file still has the value 0 (see [Forward references](#forward-references)).
-The second pass uses the real value. If the two passes disagree about a
-condition, the number of bytes assembled changes between them, and a label after
-the condition has its final address only for lines after the label:
+The first pass also expands the macros and includes in the branch it takes, so
+the later passes must take the same branch. If a later pass gets a different
+value for the condition, that's an error, and the assembler keeps the first
+pass's branch:
 
 ```asm
-    jp end              ; => C3 03 00
-    if later
-    nop                 ; => 00
+    if later            ; => error: if condition changed after the first pass
+    nop                 ; => nothing
     endif
-end:
-    nop                 ; => 00
 later equ 1
 ```
 
-The `jp end` here is assembled with the address that `end` had in the first
-pass, 3, but the `nop` that the second pass includes moves `end` to 4. The
-assembler gives no error. Define the symbols that a condition tests before the
-condition, as in the earlier examples.
+A symbol that's defined as 0 below the `if` gives no error, since the first pass
+had the right value:
+
+```asm
+    if later
+    nop                 ; => nothing
+    endif
+later equ 0
+```
+
+Define the symbols that a condition tests above the condition, as in the earlier
+examples.
 
 ### Macros
 

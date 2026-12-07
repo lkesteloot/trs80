@@ -523,12 +523,12 @@ and remainder by zero give 0, as shown above.
 
 ### Forward references
 
-A symbol can be used before the line that defines it. The assembler makes two
-passes. In the first, it finds where each label is and what each constant is
-worth. In the second, it generates the bytes, now knowing every symbol. So
-instruction operands and data directives can use symbols defined anywhere
-later in the file, and a constant can be defined in terms of another one
-defined even later:
+A symbol can be used before the line that defines it. The assembler makes
+several passes. In the first, it finds where each label is and what each
+constant is worth. In the next, it generates the bytes, now knowing every
+symbol. So instruction operands and data directives can use symbols defined
+anywhere later in the file, and a constant can be defined in terms of another
+one defined even later:
 
 ```asm
         ld hl,table             ; => 21 08 00
@@ -540,8 +540,7 @@ table:  nop
 limit   equ 7
 ```
 
-A symbol that is never defined is an error in the second pass, on every line
-that uses it:
+A symbol that is never defined is an error, on every line that uses it:
 
 ```asm
         ld a,nothing            ; => error: unknown identifier
@@ -549,54 +548,50 @@ that uses it:
 ```
 
 In the first pass, a symbol that isn't defined yet has the value 0. That
-doesn't matter for an operand, since the second pass fixes it. It does matter
+doesn't matter for an operand, since the next pass fixes it. It does matter
 for the directives that decide how much space something takes or where the
-next line goes, because the first pass has to get those right. These read
-their value in the first pass:
+next line goes:
 
 * `org`, whose value is the address of the following lines.
 * `ds` (`defs`, `.block`, and others), whose value is a byte count.
 * `align`, whose value is the boundary.
-* `if` (and `cond`), whose value picks which lines are assembled.
 
-Define the symbols you give to those directives before the directive. Using
-a later definition gives a wrong value in the first pass, which can move
-every address after it, and any reference to a label made before that point
-keeps the first pass's address. There's no error. In this example, `target` is
-at 6, but the `jp` was assembled with the address that `target` had in the
-first pass, 3, because `cnt` was 0 then:
+When one of these uses a symbol defined below it, the first pass puts the labels
+after it at the wrong addresses, so the assembler makes more passes, until no
+symbol's value changes. That takes care of it. Here `cnt` is 0 in the first
+pass, so `target` is at 3, but in the next pass `ds` reserves 3 bytes, and
+`target` moves to 6. The pass after that assembles the `jp` with 6:
 
 ```asm
-        ds cnt
-        jp target               ; => C3 03 00
-target: nop
-cnt     equ 3
-```
-
-Moving the `equ` above the `ds` gives `C3 06 00`:
-
-```asm
-cnt     equ 3
         ds cnt
         jp target               ; => C3 06 00
 target: nop
+cnt     equ 3
 ```
 
-An `align` with a value that isn't defined yet is an error:
+The same goes for `align`:
 
 ```asm
-        align boundary          ; => error
-boundary equ 16
+        nop
+        align boundary          ; => nothing
+here:   jp here                 ; => C3 08 00
+boundary equ 8
 ```
 
-When the symbol is defined first, there's no problem:
+If the values never settle, as when a `ds` depends on the address of a label
+after it, the assembler gives up after 10 passes, with an error on the
+definition of each symbol that was still changing:
 
 ```asm
-count   equ 3
-        ds count                ; => nothing
-        ds count,0ffh           ; => FF FF FF
-        align 8                 ; => nothing
+        ds 2-t
+t:      nop                     ; => error: t's value doesn't settle between passes
 ```
+
+An `if` is different, because the first pass decides which lines are in the
+program: it expands the macros and includes in the branch it takes. So an `if`
+has to have the same value in every pass, and a condition that uses a symbol
+defined below it is an error unless the symbol's value is 0. See [Forward
+references in conditions](#forward-references-in-conditions).
 
 A variable (`defl` or `=`) that's defined more than once has the latest value at
 each point, and can't be used before its first definition if the value changes.

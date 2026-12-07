@@ -770,12 +770,12 @@ operands that allow only some values, such as <code>im</code> and <code>bit</cod
 that allow only some values</a>). Division
 and remainder by zero give 0, as shown above.</p>
 <h3 id="forward-references">Forward references</h3>
-<p>A symbol can be used before the line that defines it. The assembler makes two
-passes. In the first, it finds where each label is and what each constant is
-worth. In the second, it generates the bytes, now knowing every symbol. So
-instruction operands and data directives can use symbols defined anywhere
-later in the file, and a constant can be defined in terms of another one
-defined even later:</p>
+<p>A symbol can be used before the line that defines it. The assembler makes
+several passes. In the first, it finds where each label is and what each
+constant is worth. In the next, it generates the bytes, now knowing every
+symbol. So instruction operands and data directives can use symbols defined
+anywhere later in the file, and a constant can be defined in terms of another
+one defined even later:</p>
 <pre><code>        ld hl,table             ; =&gt; 21 08 00
         jp table                ; =&gt; C3 08 00
         db limit                ; =&gt; 07
@@ -783,44 +783,42 @@ total   equ limit+1             ; =&gt; nothing
         db total                ; =&gt; 08
 table:  nop
 limit   equ 7</code></pre>
-<p>A symbol that is never defined is an error in the second pass, on every line
-that uses it:</p>
+<p>A symbol that is never defined is an error, on every line that uses it:</p>
 <pre><code>        ld a,nothing            ; =&gt; error: unknown identifier
         db 5+nothing            ; =&gt; error: unknown identifier</code></pre>
 <p>In the first pass, a symbol that isn&#39;t defined yet has the value 0. That
-doesn&#39;t matter for an operand, since the second pass fixes it. It does matter
+doesn&#39;t matter for an operand, since the next pass fixes it. It does matter
 for the directives that decide how much space something takes or where the
-next line goes, because the first pass has to get those right. These read
-their value in the first pass:</p>
+next line goes:</p>
 <ul>
 <li><code>org</code>, whose value is the address of the following lines.</li>
 <li><code>ds</code> (<code>defs</code>, <code>.block</code>, and others), whose value is a byte count.</li>
 <li><code>align</code>, whose value is the boundary.</li>
-<li><code>if</code> (and <code>cond</code>), whose value picks which lines are assembled.</li>
 </ul>
-<p>Define the symbols you give to those directives before the directive. Using
-a later definition gives a wrong value in the first pass, which can move
-every address after it, and any reference to a label made before that point
-keeps the first pass&#39;s address. There&#39;s no error. In this example, <code>target</code> is
-at 6, but the <code>jp</code> was assembled with the address that <code>target</code> had in the
-first pass, 3, because <code>cnt</code> was 0 then:</p>
+<p>When one of these uses a symbol defined below it, the first pass puts the labels
+after it at the wrong addresses, so the assembler makes more passes, until no
+symbol&#39;s value changes. That takes care of it. Here <code>cnt</code> is 0 in the first
+pass, so <code>target</code> is at 3, but in the next pass <code>ds</code> reserves 3 bytes, and
+<code>target</code> moves to 6. The pass after that assembles the <code>jp</code> with 6:</p>
 <pre><code>        ds cnt
-        jp target               ; =&gt; C3 03 00
+        jp target               ; =&gt; C3 06 00
 target: nop
 cnt     equ 3</code></pre>
-<p>Moving the <code>equ</code> above the <code>ds</code> gives <code>C3 06 00</code>:</p>
-<pre><code>cnt     equ 3
-        ds cnt
-        jp target               ; =&gt; C3 06 00
-target: nop</code></pre>
-<p>An <code>align</code> with a value that isn&#39;t defined yet is an error:</p>
-<pre><code>        align boundary          ; =&gt; error
-boundary equ 16</code></pre>
-<p>When the symbol is defined first, there&#39;s no problem:</p>
-<pre><code>count   equ 3
-        ds count                ; =&gt; nothing
-        ds count,0ffh           ; =&gt; FF FF FF
-        align 8                 ; =&gt; nothing</code></pre>
+<p>The same goes for <code>align</code>:</p>
+<pre><code>        nop
+        align boundary          ; =&gt; nothing
+here:   jp here                 ; =&gt; C3 08 00
+boundary equ 8</code></pre>
+<p>If the values never settle, as when a <code>ds</code> depends on the address of a label
+after it, the assembler gives up after 10 passes, with an error on the
+definition of each symbol that was still changing:</p>
+<pre><code>        ds 2-t
+t:      nop                     ; =&gt; error: t's value doesn't settle between passes</code></pre>
+<p>An <code>if</code> is different, because the first pass decides which lines are in the
+program: it expands the macros and includes in the branch it takes. So an <code>if</code>
+has to have the same value in every pass, and a condition that uses a symbol
+defined below it is an error unless the symbol&#39;s value is 0. See <a href="#forward-references-in-conditions">Forward
+references in conditions</a>.</p>
 <p>A variable (<code>defl</code> or <code>=</code>) that&#39;s defined more than once has the latest value at
 each point, and can&#39;t be used before its first definition if the value changes.
 See <a href="#redefining-a-symbol">Redefining a symbol</a>. A label after an <code>end</code> directive isn&#39;t defined for the <code>end</code>
@@ -1144,8 +1142,8 @@ overlaps:</p>
     jp $                ; =&gt; C3 00 01</code></pre>
 <p>An address is required:</p>
 <pre><code>    org                 ; =&gt; error</code></pre>
-<p>The address is read in the first pass, so a symbol in it has to be defined
-above the <code>org</code> (see <a href="#forward-references">Forward references</a>). For how gaps
+<p>The address can use a symbol defined below the <code>org</code> (see <a href="#forward-references">Forward
+references</a>). For how gaps
 and the origin appear in the exported file, see <a href="#gaps-and-several-blocks">Gaps and several
 blocks</a>.</p>
 <h3 id="align">ALIGN</h3>
@@ -1169,9 +1167,8 @@ one writes bytes. With org 101h, the next boundary is 110h, 15 bytes away:</p>
     align 16            ; =&gt; nothing
     org 101h
     align 16,0          ; =&gt; 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</code></pre>
-<p>The boundary is read in the first pass, so a symbol in it has to be defined
-above the <code>align</code> (see <a href="#forward-references">Forward references</a>). It doesn&#39;t
-have to be a power of two:</p>
+<p>The boundary can use a symbol defined below the <code>align</code> (see <a href="#forward-references">Forward
+references</a>). It doesn&#39;t have to be a power of two:</p>
 <pre><code>    org 7
     align 3,0aah        ; =&gt; AA AA</code></pre>
 <p>A boundary of zero or less is an error:</p>
@@ -1196,8 +1193,8 @@ Without one, no bytes are written, and the address advances by <code>count</code
 <pre><code>    defs 2,300          ; =&gt; 2C 2C
     defs 1,-1           ; =&gt; FF
     defs 1,'a'          ; =&gt; 61</code></pre>
-<p>The count is read in the first pass, so a symbol in it has to be defined above
-the <code>defs</code> (see <a href="#forward-references">Forward references</a>).</p>
+<p>The count can use a symbol defined below the <code>defs</code> (see <a href="#forward-references">Forward
+references</a>).</p>
 <p>A count that&#39;s negative is an error, as is a missing count or value:</p>
 <pre><code>    defs -1             ; =&gt; error: length cannot be negative
     defs                ; =&gt; error
@@ -1507,20 +1504,22 @@ there:
 <h4 id="forward-references-in-conditions">Forward references in conditions</h4>
 <p>The assembler reads an <code>if</code> in the first pass, when a symbol defined later in
 the file still has the value 0 (see <a href="#forward-references">Forward references</a>).
-The second pass uses the real value. If the two passes disagree about a
-condition, the number of bytes assembled changes between them, and a label after
-the condition has its final address only for lines after the label:</p>
-<pre><code>    jp end              ; =&gt; C3 03 00
-    if later
-    nop                 ; =&gt; 00
+The first pass also expands the macros and includes in the branch it takes, so
+the later passes must take the same branch. If a later pass gets a different
+value for the condition, that&#39;s an error, and the assembler keeps the first
+pass&#39;s branch:</p>
+<pre><code>    if later            ; =&gt; error: if condition changed after the first pass
+    nop                 ; =&gt; nothing
     endif
-end:
-    nop                 ; =&gt; 00
 later equ 1</code></pre>
-<p>The <code>jp end</code> here is assembled with the address that <code>end</code> had in the first
-pass, 3, but the <code>nop</code> that the second pass includes moves <code>end</code> to 4. The
-assembler gives no error. Define the symbols that a condition tests before the
-condition, as in the earlier examples.</p>
+<p>A symbol that&#39;s defined as 0 below the <code>if</code> gives no error, since the first pass
+had the right value:</p>
+<pre><code>    if later
+    nop                 ; =&gt; nothing
+    endif
+later equ 0</code></pre>
+<p>Define the symbols that a condition tests above the condition, as in the earlier
+examples.</p>
 <h3 id="macros">Macros</h3>
 <p>A macro is a named piece of source text that you can use like an instruction.
 Defining it saves the lines of its body. Using it, with arguments, puts a copy
@@ -2436,7 +2435,7 @@ without an error, so <code>(ix+128)</code> assembles to the same byte as <code>(
 displacement is computed from the end of the instruction, and it must be
 between -128 and +127. With <code>jr</code> at address <code>$</code>, the target can be as low as
 <code>$-126</code> and as high as <code>$+129</code>. A target outside that range is an error that
-says by how many bytes it&#39;s too far, as in <code>destination is too far by 1 byte(s) for relative jump</code>. The check is made in the second pass, once all the
+says by how many bytes it&#39;s too far, as in <code>destination is too far by 1 byte(s) for relative jump</code>. The check is made in the last pass, once all the
 addresses are known, and the line gets a zero offset.</p>
 <pre><code>    org 1000h
     jr $            ; =&gt; 18 FE
@@ -4812,6 +4811,10 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 : A name is used but never defined, or is defined only below an <code>end</code>, or inside
   a <code>#local</code> block you&#39;ve left. See <a href="#forward-references">Forward references</a>,
   <a href="#end">END</a>, and <a href="#local-scopes">Local scopes</a>.</p>
+<p><code>X&#39;s value doesn&#39;t settle between passes</code>
+: The assembler made 10 passes and the symbol&#39;s value still changed, as when a
+  <code>ds</code> depends on the address of a label after it. See <a href="#forward-references">Forward
+  references</a>.</p>
 <p><code>label &quot;X&quot; not yet defined here</code>
 : A symbol has more than one definition with different values, and you used it
   above the first one. See <a href="#redefining-a-symbol">Redefining a symbol</a>.</p>
@@ -4841,18 +4844,6 @@ offsets</a>.</p>
 : The operand of <code>align</code> is zero or negative. See <a href="#align">ALIGN</a>.</p>
 <p><code>length cannot be negative</code>
 : The operand of <code>defs</code> is below zero. See <a href="#defs">DEFS</a>.</p>
-<p><code>changing entry point from 0xXXXX to 0xYYYY</code>
-: The operand of <code>end</code> gave a different value in the second pass than in the
-  first. This happens when the address depends on a symbol that has no value
-  yet in the first pass, such as one used in an <code>if</code> above and defined below
-  it. Define the symbols the <code>if</code> tests above the <code>if</code> (see <a href="#forward-references">Forward
-  references</a>).</p>
-<pre><code>        if flag
-        nop                 ; =&gt; 00
-        endif
-start:  nop                 ; =&gt; 00
-flag    equ 1
-        end start           ; =&gt; error: changing entry point from 0x0000 to 0x0001</code></pre>
 <p><code>error</code>
 : The <a href="#error">ERROR</a> directive reports the rest of the line as the message.</p>
 <p><code>must specify target</code>, <code>unknown target X</code>, <code>segment name expected</code>
@@ -4862,6 +4853,10 @@ flag    equ 1
 <p><code>else without if</code>, <code>endif without if</code>, <code>missing endif for if</code>
 : An <code>else</code> or <code>endif</code> with no open <code>if</code>, and an <code>if</code> that&#39;s never closed (the
   error is on the <code>if</code> line). See <a href="#else-branches">Else branches</a>.</p>
+<p><code>if condition changed after the first pass; define its symbols above the if</code>
+: The condition uses a symbol that&#39;s defined below the <code>if</code>, with a value other
+  than 0. See <a href="#forward-references-in-conditions">Forward references in
+  conditions</a>.</p>
 <p><code>endm outside of macro definition</code>
 : An <code>endm</code> with no open macro definition. After a macro definition that has an
   error, its body is assembled as ordinary lines and its <code>endm</code> reports this
@@ -6015,12 +6010,12 @@ address from a loader command (the Disk Assembler&#39;s loader has a <code>-P</c
 for it) or its entry address from anywhere but <code>end</code>, put them in the source as
 <code>org</code> and <code>end label</code>. See <a href="#end">END</a> and <a href="#entry-address-and-load-address">Entry address and load
 address</a>.</p>
-<h4 id="forward-references-in-org-ds-and-if">Forward references in ORG, DS, and IF</h4>
-<p>The assembler gives no error when <code>org</code>, <code>ds</code>, <code>align</code>, or <code>if</code> uses a symbol
-that&#39;s defined below it, but labels then get the wrong addresses. Move every
-<code>equ</code> that these directives use to the top of the file. See <a href="#forward-references">Forward
-references</a> and <a href="#forward-references-in-conditions">Forward references in
-conditions</a>.</p>
+<h4 id="forward-references-in-if">Forward references in IF</h4>
+<p>An <code>if</code> whose condition uses a symbol defined below it is an error, unless the
+symbol&#39;s value is 0. Move the <code>equ</code> lines that an <code>if</code> tests to the top of the
+file. See <a href="#forward-references-in-conditions">Forward references in
+conditions</a>. <code>org</code>, <code>ds</code>, and <code>align</code> can
+use a later symbol. See <a href="#forward-references">Forward references</a>.</p>
 <h4 id="values-aren-t-range-checked">Values aren&#39;t range checked</h4>
 <p>A value too big for a byte or a word is cut down without an error, and negative
 values wrap. An out-of-range value in the original is a mistake that only the port

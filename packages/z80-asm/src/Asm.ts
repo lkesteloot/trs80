@@ -223,8 +223,8 @@ export enum SymbolType {
  * A definition of a symbol, for checking the next definition against.
  */
 interface LastDefinition {
-    // The pass that made it.
-    pass: number;
+    // The pass that made it. Compared by identity, since several later passes may run.
+    pass: Pass;
     value: number;
     // Whether it was a variable (defl or =), which a later definition may change.
     isVariable: boolean;
@@ -266,6 +266,10 @@ const MAX_MACRO_DEPTH = 100;
 // Most lines that macros can expand to in all, to stop a macro that calls itself more than once,
 // which can grow exponentially before it reaches MAX_MACRO_DEPTH.
 const MAX_MACRO_LINES = 200_000;
+
+// Most passes in all, including the first, to stop symbol values that never settle (such as a
+// label whose address depends on a "ds" that depends on that label).
+const MAX_PASSES = 10;
 
 // Deepest that includes can nest. Includes in a loop are caught by name, but a loop that names
 // its files with different paths (such as "a/../x.asm") is caught only by this limit.
@@ -362,6 +366,9 @@ export class AssembledLine {
     public readonly symbolsReferenced: SymbolAppearance[] = [];
     // The next address, if it was explicitly specified.
     private specifiedNextAddress: number | undefined;
+    // The value of this line's "if" condition in the first pass, if it's an enabled "if" there.
+    // Later passes must take the same branch, since the first pass did the expansion work.
+    public firstPassCondition: boolean | undefined = undefined;
     // Line that this line was expanded from (say, a macro or include statement).
     public expandedFrom: AssembledLine | undefined;
     // Lines that this line expanded to, if any.
@@ -387,6 +394,13 @@ export class AssembledLine {
 
     set nextAddress(nextAddress: number) {
         this.specifiedNextAddress = nextAddress;
+    }
+
+    /**
+     * Forget any explicitly specified next address, so that a repeated pass starts fresh.
+     */
+    public clearNextAddress(): void {
+        this.specifiedNextAddress = undefined;
     }
 
     get nextAddress(): number {
@@ -750,6 +764,19 @@ export class Asm {
         }
     }
 
+    /**
+     * Returns the current value of every symbol in every scope.
+     */
+    private snapshotSymbolValues(): Map<SymbolInfo, number> {
+        const values = new Map<SymbolInfo, number>();
+        for (const scope of this.scopes) {
+            for (const symbol of scope.symbols.values()) {
+                values.set(symbol, symbol.value);
+            }
+        }
+        return values;
+    }
+
     public assembleFile(pathname: string): SourceFile | undefined {
         // Load the top-level file.
         const sourceFile = this.loadSourceFile(pathname, undefined);
@@ -761,11 +788,46 @@ export class Asm {
         this.assembledLines = sourceFile.assembledLines.slice();
 
         // FIRST PASS. Expand include files and macros, assemble instructions so that each
-        // label knows where it'll be.
+        // label knows where it'll be. Symbols that aren't defined yet read as 0.
         new Pass(this, 1).run();
 
-        // SECOND PASS. Patch up references and generate error messages for undefined symbols.
-        new Pass(this, 2).run();
+        // Pass 1 makes structural errors (includes, macros) that later passes don't repeat, and
+        // later passes only add value-dependent errors. Restore these before each later pass so
+        // that only the last pass's value-dependent errors survive. Later passes never insert
+        // lines, so the count doesn't change.
+        const firstPassErrors = this.assembledLines.map(line => line.error);
+
+        // LATER PASSES. Patch up references and generate error messages for undefined symbols.
+        // Repeat until no symbol's value changes during a pass, since then the forward references
+        // in that pass read final values. Usually that's pass 2, but an "org", "ds", or "align"
+        // that uses a symbol defined below it can move labels after it, which can change other
+        // symbols, and so on.
+        let previousValues = this.snapshotSymbolValues();
+        let changedSymbols: SymbolInfo[] = [];
+        for (let passNumber = 2; passNumber <= MAX_PASSES; passNumber++) {
+            for (let i = 0; i < this.assembledLines.length; i++) {
+                this.assembledLines[i].error = firstPassErrors[i];
+            }
+            new Pass(this, passNumber).run();
+            const values = this.snapshotSymbolValues();
+            changedSymbols = [];
+            for (const [symbol, value] of values) {
+                if (previousValues.get(symbol) !== value) {
+                    changedSymbols.push(symbol);
+                }
+            }
+            previousValues = values;
+            if (changedSymbols.length === 0) {
+                break;
+            }
+        }
+        // If we ran out of passes, flag the symbols that were still changing.
+        for (const symbol of changedSymbols) {
+            const line = symbol.definitions[0]?.assembledLine;
+            if (line !== undefined && line.error === undefined) {
+                line.error = symbol.originalSpelling + "'s value doesn't settle between passes";
+            }
+        }
 
         // Fix up line numbers in FileInfo structures.
         for (let lineNumber = 0; lineNumber < this.assembledLines.length; lineNumber++) {
@@ -984,6 +1046,9 @@ class Pass {
 
         let errorCount = 0;
 
+        // The entry point is set by "end", so start over each pass.
+        this.asm.entryPoint = undefined;
+
         // Assemble every line.
         this.listingLineNumber = 0;
         while (true) {
@@ -1150,6 +1215,8 @@ class LineParser {
 
     private assembleOrThrow(): void {
         this.assembledLine.insideInsert = false;
+        // Forget any next address from a previous pass, in case this line no longer sets one.
+        this.assembledLine.clearNextAddress();
 
         // See if we're #inserting.
         if (this.pass.inserting && !this.assembledLine.line.startsWith("#endinsert")) {
@@ -1242,8 +1309,21 @@ class LineParser {
             if (PSEUDO_IF.has(mnemonic)) {
                 if (enabledLine) {
                     // Parse the if expression normally.
-                    const value = this.readExpression();
-                    this.pass.conditionals.push(new Conditional(this.assembledLine, value !== 0));
+                    let condition = this.readExpression() !== 0;
+                    if (this.pass.passNumber === 1) {
+                        this.assembledLine.firstPassCondition = condition;
+                    } else if (this.assembledLine.firstPassCondition !== undefined &&
+                        condition !== this.assembledLine.firstPassCondition) {
+
+                        // Pass 1 expanded macros and includes along its branch, so we must take
+                        // the same one, even though the symbols have since moved.
+                        if (this.assembledLine.error === undefined) {
+                            this.assembledLine.error = "if condition changed after the first pass; " +
+                                "define its symbols above the if";
+                        }
+                        condition = this.assembledLine.firstPassCondition;
+                    }
+                    this.pass.conditionals.push(new Conditional(this.assembledLine, condition));
                 } else {
                     // We're disabled, don't parse the expression, it might refer
                     // to a symbol we skipped over. But keep track of this if in
@@ -1356,7 +1436,10 @@ class LineParser {
             } else if (PSEUDO_ALIGN.has(mnemonic)) {
                 const align = this.readExpression();
                 if (align <= 0) {
-                    this.assembledLine.error = "alignment value expected";
+                    // In pass 1 a forward reference reads as 0, so only complain later. Don't align.
+                    if (this.pass.passNumber > 1) {
+                        this.assembledLine.error = "alignment value expected";
+                    }
                 } else {
                     let fillChar: number | undefined;
                     if (this.tokenizer.found(",")) {
@@ -1380,7 +1463,10 @@ class LineParser {
                 if (length === undefined) {
                     this.assembledLine.error = "length value expected";
                 } else if (length < 0) {
-                    this.assembledLine.error = "length cannot be negative";
+                    // In pass 1 a forward reference reads as 0, so only complain later. Don't fill.
+                    if (this.pass.passNumber > 1) {
+                        this.assembledLine.error = "length cannot be negative";
+                    }
                 } else {
                     let fillChar: number | undefined;
                     if (this.tokenizer.found(",")) {
@@ -1532,16 +1618,6 @@ class LineParser {
                         return;
                     }
 
-                    // See if it's changed.
-                    if (this.pass.asm.entryPoint !== undefined && this.pass.asm.entryPoint !== value) {
-                        if (this.assembledLine.error === undefined) {
-                            this.assembledLine.error = "changing entry point from 0x" +
-                                toHexWord(this.pass.asm.entryPoint) + " to 0x" +
-                                toHexWord(value);
-                        }
-                        return;
-                    }
-
                     this.pass.asm.entryPoint = value;
                 }
 
@@ -1563,13 +1639,13 @@ class LineParser {
                 if (symbolInfo.definitions.length > 0 && symbolInfo.value !== labelValue) {
                     symbolInfo.changesValue = true;
                 }
-                // Only a variable may change value. Check in the last pass, when the values are
-                // final, and only against this pass's definitions, so that a predefined symbol
-                // may be redefined.
+                // Only a variable may change value. Check in the later passes (errors from all but
+                // the last are discarded, and in the last the values are final), and only against
+                // this pass's definitions, so that a predefined symbol may be redefined.
                 const last = symbolInfo.lastDefinition;
-                const changesConstant = this.pass.passNumber === 2 &&
+                const changesConstant = this.pass.passNumber > 1 &&
                     last !== undefined &&
-                    last.pass === this.pass.passNumber &&
+                    last.pass === this.pass &&
                     last.value !== labelValue &&
                     !(last.isVariable && labelIsVariable);
                 if (changesConstant && this.assembledLine.error === undefined) {
@@ -1591,7 +1667,7 @@ class LineParser {
             // fails and defines k as an address, so don't hold the next definition to it.
             if (this.assembledLine.error === undefined) {
                 symbolInfo.lastDefinition = {
-                    pass: this.pass.passNumber,
+                    pass: this.pass,
                     value: labelValue,
                     isVariable: labelIsVariable,
                 };

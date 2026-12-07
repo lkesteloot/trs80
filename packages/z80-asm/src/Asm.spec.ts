@@ -882,3 +882,120 @@ describe("macro limits", () => {
         expect(errors.has("macros expanded to more than 200000 lines")).to.be.true;
     });
 });
+
+/**
+ * Assemble the lines, and return the bytes of all lines and the distinct errors.
+ */
+function assembleBytesAndErrors(lines: string[]): {asm: Asm, bytes: number[], errors: string[]} {
+    const asm = assembleLines(lines);
+    return {
+        asm,
+        bytes: asm.assembledLines.flatMap(line => line.binary),
+        errors: asm.assembledLines.flatMap(line => line.error ?? []),
+    };
+}
+
+describe("forward references", () => {
+    it("ds with a later constant", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    ds cnt",
+            "    jp target",
+            "target: nop",
+            "cnt equ 3",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0xC3, 0x06, 0x00, 0x00]);
+    });
+    it("org with a later constant", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    org base",
+            "start: jp start",
+            "base equ 100h",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0xC3, 0x00, 0x01]);
+    });
+    it("align with a later value", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    nop",
+            "    align boundary",
+            "here: jp here",
+            "boundary equ 8",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0x00, 0xC3, 0x08, 0x00]);
+    });
+    it("ds with a later negative length", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    ds cnt",
+            "    nop",
+            "cnt equ -1",
+        ]);
+        expect(errors).to.deep.equal(["length cannot be negative"]);
+    });
+    it("align with a later zero value", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    align boundary",
+            "    nop",
+            "boundary equ 0",
+        ]);
+        expect(errors).to.deep.equal(["alignment value expected"]);
+    });
+    it("if with a later nonzero symbol", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    if later",
+            "    nop",
+            "    endif",
+            "later equ 1",
+        ]);
+        expect(errors).to.deep.equal(["if condition changed after the first pass; define its symbols above the if"]);
+    });
+    it("if with a later zero symbol", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    if later",
+            "    nop",
+            "    endif",
+            "later equ 0",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([]);
+    });
+    it("chain that needs several passes", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    ds first",
+            "    jp t",
+            "t:  nop",
+            "first equ second",
+            "second equ 2",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0xC3, 0x05, 0x00, 0x00]);
+    });
+    it("values that never settle", () => {
+        // Each pass moves t to where the previous pass's ds would have put it: 2, 0, 2, ...
+        const {errors} = assembleBytesAndErrors([
+            "    ds 2-t",
+            "t:  nop",
+        ]);
+        expect(errors).to.deep.equal(["t's value doesn't settle between passes"]);
+    });
+    it("entry point without a shift", () => {
+        const {asm, errors} = assembleBytesAndErrors([
+            "    nop",
+            "start: nop",
+            "    end start",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.getEntryPoint().entryPoint).to.equal(1);
+    });
+    it("entry point that moves between passes", () => {
+        const {asm, errors} = assembleBytesAndErrors([
+            "    ds cnt",
+            "start: nop",
+            "cnt equ 3",
+            "    end start",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(asm.getEntryPoint().entryPoint).to.equal(3);
+    });
+});

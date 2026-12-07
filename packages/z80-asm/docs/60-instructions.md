@@ -270,7 +270,7 @@ displacement is computed from the end of the instruction, and it must be
 between -128 and +127. With `jr` at address `$`, the target can be as low as
 `$-126` and as high as `$+129`. A target outside that range is an error that
 says by how many bytes it's too far, as in `destination is too far by 1
-byte(s) for relative jump`. The check is made in the second pass, once all the
+byte(s) for relative jump`. The check is made in the last pass, once all the
 addresses are known, and the line gets a zero offset.
 
 ```asm
