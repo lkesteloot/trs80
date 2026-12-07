@@ -1253,3 +1253,37 @@ describe("first column", () => {
         expect(bytes).to.deep.equal([0x76, 1, 0xC9, 7]);
     });
 });
+
+describe("set and aset", () => {
+    it("are defl with a label and one expression", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "k set 5",
+            "    db k",
+            "k SET k+1      ; comment, with a comma",
+            "    db k",
+            "j aset 7",
+            "    db j",
+            "j aset 8",
+            "    db j",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([5, 6, 7, 8]);
+    });
+    it("is the instruction otherwise", () => {
+        const {asm, bytes, errors} = assembleBytesAndErrors([
+            "    set 3,a",
+            "lab set 3,(ix+2)",
+            "    set 3,(iy+2),a",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0xCB, 0xDF, 0xDD, 0xCB, 0x02, 0xDE, 0xFD, 0xCB, 0x02, 0xDF]);
+        expect(asm.scopes[0].get("lab")?.value).to.equal(2);
+    });
+    it("can't redefine a constant", () => {
+        const {errors} = assembleBytesAndErrors([
+            "k equ 5",
+            "k set 6",
+        ]);
+        expect(errors).to.have.length(1);
+    });
+});

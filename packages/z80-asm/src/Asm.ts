@@ -31,15 +31,15 @@ const PSEUDO_DEF_WORDS = new Set(["defw", "dw", ".dw", ".word"]);
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z53.htm
 const PSEUDO_DEF_LONGS = new Set([".long"]);
 
-// Instruction to assign a value to a symbol. We don't support the "set" variant
-// because it clashes with the Z80 "set" instruction, and so requires extra
-// parsing logic.
+// Instruction to assign a value to a symbol. A "set" with a label and no comma in its
+// operands is also "defl" (as in zmac), but it isn't listed here, since it's usually
+// the Z80 instruction; see operandsHaveComma().
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z71.htm
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z72.htm
-const PSEUDO_EQU = new Set(["equ", ".equ", "defl", "="]);
+const PSEUDO_EQU = new Set(["equ", ".equ", "defl", "aset", "="]);
 
 // The ones in PSEUDO_EQU that define a variable, whose value may change.
-const PSEUDO_DEFL = new Set(["defl", "="]);
+const PSEUDO_DEFL = new Set(["defl", "aset", "="]);
 
 // Org-setting pseudo instructions.
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z50.htm
@@ -1336,6 +1336,10 @@ class LineParser {
         if (mnemonicInfo !== undefined) {
             mnemonic = mnemonicInfo.name;
             this.assembledLine.mnemonicColumn = mnemonicInfo.column;
+            const isSetDirective = mnemonic === "set" && labelInfo !== undefined && !this.operandsHaveComma();
+            if (isSetDirective) {
+                mnemonic = "defl";
+            }
         } else {
             // Special check for "=", which is the same as "defl".
             let currentColumn = this.tokenizer.getCurrentColumn();
@@ -2193,6 +2197,25 @@ class LineParser {
             lastIndex += 1;
         }
         return this.tokenizer.line.substring(tokens[firstOperandIndex].begin, tokens[lastIndex].end).trimEnd();
+    }
+
+    /**
+     * Whether the rest of the line, up to any comment, has a comma outside strings. That tells
+     * the Z80 "set" instruction, which always has one ("set 3,a"), from the "set" that means
+     * "defl" ("k set 5"). Doesn't move the tokenizer.
+     */
+    private operandsHaveComma(): boolean {
+        const tokens = this.tokenizer.tokens;
+        for (let i = this.tokenizer.tokenIndex; i < tokens.length; i++) {
+            const token = tokens[i];
+            if (token.tag === "comment") {
+                break;
+            }
+            if (token.tag === "symbol" && token.text === ",") {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

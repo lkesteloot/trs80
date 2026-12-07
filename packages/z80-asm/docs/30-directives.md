@@ -241,12 +241,15 @@ A string isn't accepted, even a short one other than a single character:
 label equ expression
 label .equ expression
 label defl expression
+label aset expression
+label set expression
 label = expression
 ```
 
 Gives `label` the value of `expression` instead of the current address. The
-directive produces no bytes. The spellings are `equ`, `.equ`, `defl`, and `=`,
-and they all behave the same. The label is required, and without one the line
+directive produces no bytes. The spellings are `equ`, `.equ`, `defl`, `aset`,
+`set`, and `=`, and they differ only in whether the symbol can be redefined
+(see [Redefining a symbol](#redefining-a-symbol)). The label is required, and without one the line
 is an error:
 
 ```asm
@@ -289,13 +292,14 @@ second equ 3            ; => nothing
 #### Redefining a symbol
 
 `equ` and `.equ` define a constant, which can be defined again only with the
-same value. `defl` and `=` define a variable, which can be given a new value.
+same value. `defl`, `aset`, `set`, and `=` define a variable, which can be given
+a new value.
 A label is a constant too, whose value is its address.
 
 | Directive | Used before its definition | Redefined, same value | Redefined, different value |
 |-----------|----------------------------|-----------------------|----------------------------|
 | `equ`     | Yes                        | Yes                   | No, an error               |
-| `defl`    | Yes                        | Yes                   | Yes                        |
+| `defl`, `aset`, `set` | Yes            | Yes                   | Yes                        |
 | `=`       | Yes                        | Yes                   | Yes                        |
 | A label   | Yes                        | Yes                   | No, an error               |
 
@@ -392,11 +396,17 @@ program can define its own symbol with one of their names.
 A label in a macro body is defined again by every call. See [Labels in
 macros](#labels-in-macros).
 
-The `set` spelling, which other assemblers use as a synonym for `defl`, isn't
-supported here, because `set` is a Z80 instruction:
+`set` is also the Z80 instruction that sets a bit, but the two are told apart
+by their operands, as zmac does. The directive has a label and one expression.
+The instruction always has a comma, between the bit number and the register,
+and a label before it is an ordinary label:
 
 ```asm
-k   set 5               ; => error
+k   set 5               ; => nothing
+k   set k+1             ; => nothing
+    ld a,k              ; => 3E 06
+    set 3,a             ; => CB DF
+here set 3,a            ; A label, then the instruction => CB DF
 ```
 
 ### ORG

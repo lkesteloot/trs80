@@ -96,7 +96,7 @@ the book doesn't mention is not listed here, even if M80 has it.
 | `DEFB`, `DEFW`, `DEFS`, `DEFM`, and their `DB`, `DW`, and `DS` short forms | Works as is. |
 | `DC` | Change to `db`. The book gives `DC` as a spelling of `DEFM`. Here `dc` is `defs`, and `dc "abc"` is an error. See [`dc` isn't a string directive](#dc-isn-t-a-string-directive). |
 | `EQU` and `DEFL` | Works as is. |
-| `SET` | Change to `defl` or `=`. `set` is a Z80 instruction here. |
+| `SET` | Works as is. A `set` with a label and one expression is `defl`, and one with a comma is the instruction. See [EQU](#equ). |
 | `ORG` | Works as is. |
 | `END` with an entry address | Works as is, if the label is above it. See [END](#end). |
 | `IF`, `ELSE`, `ENDIF` | Works as is. See [Conditionals](#conditionals). |
@@ -129,7 +129,7 @@ start:  db 1,2          ; => 01 02
         dc 2,0          ; Reserves, doesn't define text => 00 00
         dc "abc"        ; => error
         db "abc"        ; => 61 62 63
-k       set 5           ; => error
+k       set 5           ; => nothing
 k       defl 5          ; => nothing
 k       = 6             ; => nothing
         ld a,k          ; => 3E 06
@@ -236,7 +236,7 @@ a.b:    nop             ; => error
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
 | `equ` | Works as is. |
 | `defl` and `=` | Works as is. |
-| `set` and `aset` for `defl` | Change to `defl` or `=`. |
+| `set` and `aset` for `defl` | Works as is. See [EQU](#equ). |
 | `x += 1` and the other `op=` forms | Change to `x = x + 1`. |
 | `x++` and `x--` | Change to `x = x + 1` and `x = x - 1`. |
 | `min` and `max` directives | Change to the conditional operator: `x equ a<b?a:b`. |
@@ -278,8 +278,8 @@ ABC
 ```
 
 ```asm
-k       aset 5          ; => error
-k       set 5           ; => error
+k       aset 5          ; => nothing
+k       set 5           ; => nothing
 k       defl 5          ; => nothing
 k       = k+1           ; => nothing
         ld a,k          ; => 3E 06
@@ -502,7 +502,7 @@ works like `org`.
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
 | `org`, `.org`, `.loc` | Works as is. |
 | `defb`, `db`, `.db`, `.byte`, `defw`, `dw`, `.dw`, `.word`, `.long`, `defm`, `dm`, `.dm`, `.text`, `.ascii`, `.asciz`, `defs`, `ds`, `.ds`, `.block`, `.blkb`, `data`, `align`, `.align`, `equ`, `defl`, `=` | Works as is. |
-| `set` | Change to `defl` or `=`. |
+| `set` | Works as is, with a label and one expression. See [EQU](#equ). |
 | `macro`, `.macro`, `endm`, `.endm` | The spellings work. See [Macros](#macros) for how parameters are written here. |
 | `if`, `endif`, `end`, `.end` | `if`, `endif`, and `end` work as is. Change `.end` to `end`. |
 | `rept`, `.rept`, `dup`, `.dup`, `edup`, `.edup` | Not supported. |
