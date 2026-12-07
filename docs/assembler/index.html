@@ -1980,7 +1980,7 @@ never end. Includes can nest at most 64 deep.</p>
 <h4 id="libraries">Libraries</h4>
 <p><code>#include library &quot;directory&quot;</code> includes only the files of a directory that the
 program needs. It looks at the symbols that the program has used up to that
-point but hasn&#39;t defined, and for each one includes the file with that name.
+point but doesn&#39;t define, and for each one includes the file with that name.
 So you can keep a directory of routines, call them freely, and only the ones you
 call are assembled.</p>
 <p>These files are the library for the examples:</p>
@@ -2030,12 +2030,11 @@ before <code>clear.asm</code>, so <code>print</code> is at 7, after the two call
 the operating system&#39;s directory listing.</p>
 <p>A file is included when all of these hold:</p>
 <ul>
-<li>Its extension is <code>.s</code>, <code>.ass</code>, or <code>.asm</code>, in lower case. Files with other
+<li>Its extension is <code>.s</code>, <code>.ass</code>, or <code>.asm</code>, in any case. Files with other
 extensions are ignored.</li>
 <li>Its name without the extension is the name of a symbol that the program has
-used but not defined before the directive. Symbol names are converted to
-lower case, but file names aren&#39;t, so a library file&#39;s name has to be in lower
-case to match.</li>
+used above the directive and doesn&#39;t define. Like symbol names, file names
+are compared in any case.</li>
 </ul>
 <p>A symbol that the program defines above the directive isn&#39;t looked up in the
 library:</p>
@@ -2044,28 +2043,21 @@ library:</p>
     call print          ; =&gt; CD 00 00
     #include library &quot;lib&quot;</code></pre>
 <p>Names are compared without the extension, so two files with the same name and
-different extensions both get included when the symbol is used:</p>
-<pre><code>    call both           ; =&gt; CD 04 00
-    ret                 ; =&gt; C9
-    #include library &quot;lib&quot;</code></pre>
-<p>Here <code>both.asm</code> and <code>both.s</code> are both included, though the program uses only
-<code>both</code>. Files with the wrong extension, or in the wrong case, aren&#39;t:</p>
+different extensions are an error when the symbol is used, since either could be
+the one that&#39;s meant. Files with other extensions aren&#39;t included, and the
+case of the name and extension doesn&#39;t matter:</p>
+<pre><code>    call both           ; =&gt; error: unknown identifier
+    #include library &quot;lib&quot; ; =&gt; error: library has more than one file for &quot;both&quot;</code></pre>
 <pre><code>    call notes          ; =&gt; error: unknown identifier
-    call Capital        ; =&gt; error: unknown identifier
-    call shout          ; =&gt; error: unknown identifier
+    call Capital        ; =&gt; CD 09 00
+    call shout          ; =&gt; CD 0A 00
     #include library &quot;lib&quot;</code></pre>
-<p>The directive adds files once, at the point where it appears. It doesn&#39;t look at
-the files it includes, so a library file that needs another library file doesn&#39;t
-get it. Here <code>dep.s</code> is included, but its <code>call helper</code> finds nothing, so the
-error is on that line in <code>dep.s</code>:</p>
-<pre><code>    call dep            ; =&gt; CD 03 00
-    #include library &quot;lib&quot;</code></pre>
-<p>A second <code>#include library</code> line after the first does include it, because by then
-the first has brought in the <code>call helper</code>, whose symbol isn&#39;t defined yet. (Here
-<code>dep.s</code> is 4 bytes and <code>helper.asm</code> is 1, so <code>after</code> is at 6 + 4 + 1 = 11.)</p>
+<p>The files that the directive includes can use more of the library, and those
+files are included too, after them. Here <code>dep.s</code> calls <code>helper</code>, so
+<code>helper.asm</code> comes after it. (<code>dep.s</code> is 4 bytes and <code>helper.asm</code> is 1, so
+<code>after</code> is at 6 + 4 + 1 = 11.)</p>
 <pre><code>    call dep            ; =&gt; CD 06 00
     jp after            ; =&gt; C3 0B 00
-    #include library &quot;lib&quot;
     #include library &quot;lib&quot;
 after:</code></pre>
 <p>Symbols that the program uses after the directive aren&#39;t seen by it. A directory
@@ -2074,12 +2066,11 @@ that can&#39;t be read is an error, and so is a missing directory name:</p>
     call print          ; =&gt; error: unknown identifier
     #include library &quot;nowhere&quot; ; =&gt; error: can't read directory
     #include library           ; =&gt; error: missing library directory</code></pre>
-<p>A symbol that&#39;s used before the directive but defined after it is still included
-from the library, because it isn&#39;t defined yet when the directive is processed.
-Then it&#39;s defined twice, by the library file and below the directive:</p>
-<pre><code>    call early          ; =&gt; error: not yet defined here
+<p>A symbol that&#39;s used before the directive and defined in the first column of a
+line after it isn&#39;t looked up in the library either:</p>
+<pre><code>    call early          ; =&gt; CD 03 00
     #include library &quot;lib&quot;
-early:                  ; =&gt; error: early is already defined with a different value
+early:
     ret</code></pre>
 <p>The directory is relative to the directory of the file that has the
 <code>#include</code>, as for a regular include. In an included file, that&#39;s the included

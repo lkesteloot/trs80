@@ -1628,3 +1628,61 @@ describe("nested macro definitions", () => {
         expect(asm.macros.has("inner")).to.equal(false);
     });
 });
+
+describe("#include library", () => {
+    /**
+     * Assembles "/main.asm" with a library in "/lib", from a map of full paths to lines.
+     */
+    function assembleWithLibrary(files: Map<string, string[]>): {bytes: number[], errors: string[]} {
+        const asm = new Asm({
+            readBinaryFile(pathname: string): Uint8Array | undefined {
+                return undefined;
+            }, readDirectory(pathname: string): string[] | undefined {
+                const prefix = pathname.replace(/\/*$/, "/");
+                const names = [...files.keys()].filter(path => path.startsWith(prefix)).map(path => path.substring(prefix.length));
+                return names.length === 0 ? undefined : names;
+            }, readTextFile(pathname: string): string[] | undefined {
+                return files.get(pathname);
+            }
+        });
+        asm.assembleFile("/main.asm");
+        return {
+            bytes: asm.assembledLines.flatMap(line => line.binary),
+            errors: asm.assembledLines.flatMap(line => line.error ?? []),
+        };
+    }
+
+    it("follows a chain of library files", () => {
+        const {bytes, errors} = assembleWithLibrary(new Map([
+            ["/main.asm", ["    call first", "    #include library \"lib\""]],
+            ["/lib/first.asm", ["first: call second"]],
+            ["/lib/SECOND.S", ["second: call third"]],
+            ["/lib/third.Asm", ["third: ret"]],
+        ]));
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0xCD, 3, 0, 0xCD, 6, 0, 0xCD, 9, 0, 0xC9]);
+    });
+    it("includes a file once even if it doesn't define its name", () => {
+        const {errors} = assembleWithLibrary(new Map([
+            ["/main.asm", ["    call odd", "    #include library \"lib\""]],
+            ["/lib/odd.asm", ["    nop"]],
+        ]));
+        expect(errors).to.deep.equal(["unknown identifier \"odd\""]);
+    });
+    it("skips a symbol defined below", () => {
+        const {bytes, errors} = assembleWithLibrary(new Map([
+            ["/main.asm", ["    call later", "    #include library \"lib\"", "later: ret"]],
+            ["/lib/later.asm", ["later: nop"]],
+        ]));
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0xCD, 3, 0, 0xC9]);
+    });
+    it("rejects two files for one name", () => {
+        const {errors} = assembleWithLibrary(new Map([
+            ["/main.asm", ["    call both", "    #include library \"lib\""]],
+            ["/lib/both.asm", ["both: ret"]],
+            ["/lib/both.s", ["both: ret"]],
+        ]));
+        expect(errors).to.include("library has more than one file for \"both\": both.asm, both.s");
+    });
+});

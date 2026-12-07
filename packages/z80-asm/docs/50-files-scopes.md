@@ -103,7 +103,7 @@ never end. Includes can nest at most 64 deep.
 
 `#include library "directory"` includes only the files of a directory that the
 program needs. It looks at the symbols that the program has used up to that
-point but hasn't defined, and for each one includes the file with that name.
+point but doesn't define, and for each one includes the file with that name.
 So you can keep a directory of routines, call them freely, and only the ones you
 call are assembled.
 
@@ -197,12 +197,11 @@ the operating system's directory listing.
 
 A file is included when all of these hold:
 
-- Its extension is `.s`, `.ass`, or `.asm`, in lower case. Files with other
+- Its extension is `.s`, `.ass`, or `.asm`, in any case. Files with other
   extensions are ignored.
 - Its name without the extension is the name of a symbol that the program has
-  used but not defined before the directive. Symbol names are converted to
-  lower case, but file names aren't, so a library file's name has to be in lower
-  case to match.
+  used above the directive and doesn't define. Like symbol names, file names
+  are compared in any case.
 
 A symbol that the program defines above the directive isn't looked up in the
 library:
@@ -215,42 +214,30 @@ print:
 ```
 
 Names are compared without the extension, so two files with the same name and
-different extensions both get included when the symbol is used:
+different extensions are an error when the symbol is used, since either could be
+the one that's meant. Files with other extensions aren't included, and the
+case of the name and extension doesn't matter:
 
 ```asm
-    call both           ; => CD 04 00
-    ret                 ; => C9
-    #include library "lib"
+    call both           ; => error: unknown identifier
+    #include library "lib" ; => error: library has more than one file for "both"
 ```
-
-Here `both.asm` and `both.s` are both included, though the program uses only
-`both`. Files with the wrong extension, or in the wrong case, aren't:
 
 ```asm
     call notes          ; => error: unknown identifier
-    call Capital        ; => error: unknown identifier
-    call shout          ; => error: unknown identifier
+    call Capital        ; => CD 09 00
+    call shout          ; => CD 0A 00
     #include library "lib"
 ```
 
-The directive adds files once, at the point where it appears. It doesn't look at
-the files it includes, so a library file that needs another library file doesn't
-get it. Here `dep.s` is included, but its `call helper` finds nothing, so the
-error is on that line in `dep.s`:
-
-```asm
-    call dep            ; => CD 03 00
-    #include library "lib"
-```
-
-A second `#include library` line after the first does include it, because by then
-the first has brought in the `call helper`, whose symbol isn't defined yet. (Here
-`dep.s` is 4 bytes and `helper.asm` is 1, so `after` is at 6 + 4 + 1 = 11.)
+The files that the directive includes can use more of the library, and those
+files are included too, after them. Here `dep.s` calls `helper`, so
+`helper.asm` comes after it. (`dep.s` is 4 bytes and `helper.asm` is 1, so
+`after` is at 6 + 4 + 1 = 11.)
 
 ```asm
     call dep            ; => CD 06 00
     jp after            ; => C3 0B 00
-    #include library "lib"
     #include library "lib"
 after:
 ```
@@ -265,14 +252,13 @@ that can't be read is an error, and so is a missing directory name:
     #include library           ; => error: missing library directory
 ```
 
-A symbol that's used before the directive but defined after it is still included
-from the library, because it isn't defined yet when the directive is processed.
-Then it's defined twice, by the library file and below the directive:
+A symbol that's used before the directive and defined in the first column of a
+line after it isn't looked up in the library either:
 
 ```asm
-    call early          ; => error: not yet defined here
+    call early          ; => CD 03 00
     #include library "lib"
-early:                  ; => error: early is already defined with a different value
+early:
     ret
 ```
 

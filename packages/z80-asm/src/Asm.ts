@@ -1056,6 +1056,8 @@ class Pass {
     private listingLineNumber = 0;
     // Number of library files we included.
     public libraryIncludeCount = 0;
+    // Library files included so far, by full path, so that none is included twice.
+    public readonly libraryFiles = new Set<string>();
     // Whether we've seen an "end" directive.
     public sawEnd = false;
     // Stack of nested conditionals. The last entry is for the most nested if/else.
@@ -1652,6 +1654,84 @@ class LineParser {
     }
 
     /**
+     * Includes the files of a library directory that the program needs, in the first pass. A
+     * file is needed if its name (without the extension, and in any case) is a symbol that's
+     * used and not defined, either above or in the first column of a later line. After the
+     * files, the directive is repeated, to include the files that those files need.
+     *
+     * @param dir the library directory, relative to the directory of this line's file.
+     */
+    private includeLibrary(dir: string): void {
+        const fileInfo = this.assembledLine.fileInfo;
+        const libraryDir = resolve(dirname(fileInfo.pathname), dir);
+        const filenames = this.pass.asm.readDir(libraryDir);
+        if (filenames === undefined) {
+            this.assembledLine.error = "can't read directory \"" + libraryDir + "\"";
+            return;
+        }
+
+        // The library's files by symbol name, in the directory's order.
+        const filesByName = new Map<string, string[]>();
+        for (const filename of filenames) {
+            const parsedPath = parse(filename);
+            if (LIBRARY_EXTS.has(parsedPath.ext.toLowerCase())) {
+                const name = parsedPath.name.toLowerCase();
+                const files = filesByName.get(name) ?? [];
+                files.push(filename);
+                filesByName.set(name, files);
+            }
+        }
+
+        const includeLines: AssembledLine[] = [];
+        const definedBelow = this.firstColumnNamesBelow();
+        for (const [name, files] of filesByName) {
+            const symbol = this.pass.globals().get(name);
+            const needed = symbol !== undefined && symbol.definitions.length === 0 && !definedBelow.has(name);
+            if (!needed) {
+                continue;
+            }
+            if (files.length > 1) {
+                if (this.assembledLine.error === undefined) {
+                    this.assembledLine.error = "library has more than one file for \"" + name + "\": " +
+                        files.join(", ");
+                }
+                continue;
+            }
+            const libraryFile = resolve(libraryDir, files[0]);
+            if (this.pass.libraryFiles.has(libraryFile)) {
+                // Included already, but it didn't define the symbol.
+                continue;
+            }
+            this.pass.libraryFiles.add(libraryFile);
+            includeLines.push(new AssembledLine(fileInfo, undefined, "#include \"" + resolve(dir, files[0]) + "\""));
+            this.pass.libraryIncludeCount++;
+        }
+
+        if (includeLines.length > 0) {
+            // The files may use more of the library, so look again after them.
+            includeLines.push(new AssembledLine(fileInfo, undefined, "#include library \"" + dir + "\""));
+            this.pass.insertLines(includeLines);
+        }
+    }
+
+    /**
+     * The names, in lower case, that start lines after this one in the first column: the labels
+     * and constants that the program defines below this line, as far as the first pass has
+     * read files in.
+     */
+    private firstColumnNamesBelow(): Set<string> {
+        const names = new Set<string>();
+        const lines = this.pass.asm.assembledLines;
+        for (let i = this.assembledLine.listingLineNumber + 1; i < lines.length; i++) {
+            const name = new AsmTokenizer(lines[i].line).readIdentifier(false, PositionRequirement.FIRST_COLUMN)?.name;
+            if (name !== undefined) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
+    /**
      * Reads a macro definition, in the first pass: the header on this line, then the body
      * up to "endm". The body is consumed even if the header has an error, so that it isn't
      * assembled as code, which would give more errors; but then the macro isn't defined.
@@ -1990,28 +2070,7 @@ class LineParser {
                     if (dir === undefined) {
                         this.assembledLine.error = "missing library directory";
                     } else if (this.pass.passNumber === 1) {
-                        const libraryDir = resolve(dirname(this.assembledLine.fileInfo.pathname), dir);
-                        const filenames = this.pass.asm.readDir(libraryDir);
-                        if (filenames === undefined) {
-                            this.assembledLine.error = "can't read directory \"" + libraryDir + "\"";
-                            return;
-                        }
-                        const includeLines: AssembledLine[] = [];
-                        for (const filename of filenames) {
-                            let parsedPath = parse(filename);
-                            if (LIBRARY_EXTS.has(parsedPath.ext)) {
-                                const symbol = this.pass.globals().get(parsedPath.name);
-                                if (symbol !== undefined && symbol.definitions.length === 0) {
-                                    // Found used but undefined symbol that matches a file in the library.
-                                    const includePathname = resolve(dir, filename);
-                                    includeLines.push(
-                                        new AssembledLine(this.assembledLine.fileInfo, undefined,
-                                            "#include \"" + includePathname + "\""));
-                                    this.pass.libraryIncludeCount++;
-                                }
-                            }
-                        }
-                        this.pass.insertLines(includeLines);
+                        this.includeLibrary(dir);
                     }
                 } else if (token !== undefined) {
                     this.assembledLine.error = "unknown identifier " + token;
