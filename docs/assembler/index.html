@@ -1517,12 +1517,10 @@ skipped section isn&#39;t expanded:</p>
     defined_here        ; =&gt; nothing
     endif
     not_defined         ; =&gt; error: unknown mnemonic</code></pre>
-<p>The <code>#</code> directives, like <code>#include</code> and <code>#local</code>, are the exception: they aren&#39;t
-skipped, but give an error, because the skipped line isn&#39;t recognized as a
-directive. You can&#39;t use an <code>if</code> to include a file conditionally. (The <code>if</code> can
-go inside the included file instead.)</p>
+<p>The <code>#</code> directives, like <code>#include</code> and <code>#local</code>, are skipped too, so an <code>if</code>
+can include a file conditionally:</p>
 <pre><code>    if 0
-#include &quot;file.asm&quot;     ; =&gt; error: syntax error
+#include &quot;missing.asm&quot;  ; =&gt; nothing
     endif</code></pre>
 <h4 id="labels-on-conditional-lines">Labels on conditional lines</h4>
 <p>A label on the same line as <code>if</code>, <code>else</code>, or <code>endif</code> is the address of that

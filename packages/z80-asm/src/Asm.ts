@@ -1301,9 +1301,14 @@ class LineParser {
         // Whether the symbol we're defining is a variable (defl or =), which may change value.
         let labelIsVariable = false;
 
-        // Look for compiler directive.
-        if (enabledLine && this.tokenizer.found("#")) {
-            this.parseDirective();
+        // Look for compiler directive. In a skipped section, skip it like any other line.
+        const isDirective = this.tokenizer.found("#");
+        if (isDirective) {
+            if (enabledLine) {
+                this.parseDirective();
+            } else {
+                this.tokenizer.skipToEndOfLine();
+            }
             return;
         }
 

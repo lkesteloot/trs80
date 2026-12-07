@@ -1438,3 +1438,21 @@ describe("labels on conditional lines", () => {
         expect(asm.scopes[0].get("b3")).to.equal(undefined);
     });
 });
+
+describe("directives in a skipped section", () => {
+    it("are skipped like any other line", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    if 0",
+            "#include \"missing.asm\"",
+            "#local",
+            "    endif",
+            "    if 1",
+            "#local",
+            "    db 1",
+            "#endlocal",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1]);
+    });
+});

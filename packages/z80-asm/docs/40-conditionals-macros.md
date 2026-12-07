@@ -185,14 +185,12 @@ skipped section isn't expanded:
     not_defined         ; => error: unknown mnemonic
 ```
 
-The `#` directives, like `#include` and `#local`, are the exception: they aren't
-skipped, but give an error, because the skipped line isn't recognized as a
-directive. You can't use an `if` to include a file conditionally. (The `if` can
-go inside the included file instead.)
+The `#` directives, like `#include` and `#local`, are skipped too, so an `if`
+can include a file conditionally:
 
 ```asm
     if 0
-#include "file.asm"     ; => error: syntax error
+#include "missing.asm"  ; => nothing
     endif
 ```
 
