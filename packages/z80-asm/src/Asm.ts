@@ -1,4 +1,4 @@
-import {hi, KnownLabel, lo, toHexWord} from "z80-base";
+import {assertNever, hi, KnownLabel, lo, toHexWord} from "z80-base";
 import {basename, dirname, parse, resolve} from "./path.js";
 import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
@@ -88,6 +88,21 @@ const ENDINSERT_RE = /^\s*#\s*endinsert\b/i;
 
 // Type of target we can handle.
 type Target = "bin" | "rom";
+
+/**
+ * The byte that "align" fills with when it's given no fill value, as in zasm: $FF for a ROM,
+ * which is what an erased EPROM holds, and 0 otherwise.
+ */
+function targetDefaultFill(target: Target): number {
+    switch (target) {
+        case "bin":
+            return 0x00;
+        case "rom":
+            return 0xFF;
+        default:
+            return assertNever(target);
+    }
+}
 
 /**
  * Documentation about a set of (synonym) directives.
@@ -1629,22 +1644,18 @@ class LineParser {
                         this.assembledLine.error = "alignment value expected";
                     }
                 } else {
-                    let fillChar: number | undefined;
+                    // Unlike defs, align always writes bytes, as in zasm.
+                    let fillChar = targetDefaultFill(this.pass.target);
                     if (this.tokenizer.found(",")) {
                         fillChar = this.readExpression();
-                    }
-
-                    if (fillChar === undefined) {
-                        this.assembledLine.nextAddress = thisAddress + (align - thisAddress%align)%align;
-                    } else {
                         this.checkByte(fillChar);
                         fillChar = lo(fillChar);
+                    }
 
-                        let address = thisAddress;
-                        while ((address % align) !== 0) {
-                            this.assembledLine.binary.push(fillChar);
-                            address++;
-                        }
+                    let address = thisAddress;
+                    while ((address % align) !== 0) {
+                        this.assembledLine.binary.push(fillChar);
+                        address++;
                     }
                 }
             } else if (PSEUDO_FILL.has(mnemonic)) {

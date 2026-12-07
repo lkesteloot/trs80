@@ -481,12 +481,12 @@ instructions has the rest.
 zasm is Günter Woigk's assembler, which is where this assembler's `#target`,
 `#code`, `#local`, `#include`, and `#insert` come from. Its documentation is at
 https://k1.spdns.de/Develop/Projects/zasm/Documentation/. Only part of each
-directive was borrowed: `#target` is parsed and has no effect, and `#code`
-works like `org`.
+directive was borrowed: `#target` only chooses the default fill of `align`,
+and `#code` works like `org`.
 
 | zasm feature | What to do here |
 | --- | --- |
-| `#target bin` and `#target rom` | Works as is. The directive is checked and then ignored. See [#TARGET](#hash-target). |
+| `#target bin` and `#target rom` | Works for the default fill of `align`, which is FFh for `rom`. The output format is chosen at export time. See [#TARGET](#hash-target). |
 | `#target ram`, `sna`, `z80`, `tap`, and other targets | Not supported. Use `bin` or delete the line. The output format is chosen at export time. |
 | `#code name,start,size` | Works only partly. The start address acts as `org`, and the size and name are ignored. zasm puts every segment directly after the previous one, whatever its start address, so check the layout with several segments. See [#CODE](#hash-code). |
 | `#code` flags and `SPACE=` | Not supported: an error. |
@@ -503,8 +503,8 @@ works like `org`.
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
 | `org`, `.org`, `.loc` | Works as is. |
 | `defb`, `db`, `.db`, `.byte`, `defw`, `dw`, `.dw`, `.word`, `.long`, `defm`, `dm`, `.dm`, `.text`, `.ascii`, `.asciz`, `data`, `equ`, `defl`, `=` | Works as is. |
-| `defs`, `ds`, `.ds`, `.block`, `.blkb`, `align`, `.align` with a fill value | Works as is. |
-| `defs`, `ds`, `.ds`, `.block`, `.blkb`, `align`, `.align` without a fill value | zasm writes zeros ($FF for `#target rom`). Here no bytes are written, and the addresses are skipped: add the fill value, as in `ds n,0`. See [DEFS](#defs) and [ALIGN](#align). |
+| `defs`, `ds`, `.ds`, `.block`, `.blkb` with a fill value, and `align`, `.align` | Works as is. See [ALIGN](#align). |
+| `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | zasm writes zeros ($FF for `#target rom`). Here no bytes are written, and the addresses are skipped, as in zmac: add the fill value, as in `ds n,0`. See [DEFS](#defs). |
 | `set` | Works as is, with a label and one expression. See [EQU](#equ). |
 | `macro`, `.macro`, `endm`, `.endm` | The spellings work. See [Macros](#macros) for how parameters are written here. |
 | `if`, `endif`, `end`, `.end` | `if`, `endif`, and `end` work as is. Change `.end` to `end`. |

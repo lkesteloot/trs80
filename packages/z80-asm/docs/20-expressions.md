@@ -647,7 +647,7 @@ The same goes for `align`:
 
 ```asm
         nop
-        align boundary          ; => nothing
+        align boundary          ; => 00 00 00 00 00 00 00
 here:   jp here                 ; => C3 08 00
 boundary equ 8
 ```

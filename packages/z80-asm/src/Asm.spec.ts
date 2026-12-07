@@ -924,7 +924,7 @@ describe("forward references", () => {
             "boundary equ 8",
         ]);
         expect(errors).to.deep.equal([]);
-        expect(bytes).to.deep.equal([0x00, 0xC3, 0x08, 0x00]);
+        expect(bytes).to.deep.equal([0x00, 0, 0, 0, 0, 0, 0, 0, 0xC3, 0x08, 0x00]);
     });
     it("ds with a later negative length", () => {
         const {errors} = assembleBytesAndErrors([

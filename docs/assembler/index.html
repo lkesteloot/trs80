@@ -864,7 +864,7 @@ target: nop
 cnt     equ 3</code></pre>
 <p>The same goes for <code>align</code>:</p>
 <pre><code>        nop
-        align boundary          ; =&gt; nothing
+        align boundary          ; =&gt; 00 00 00 00 00 00 00
 here:   jp here                 ; =&gt; C3 08 00
 boundary equ 8</code></pre>
 <p>If the values never settle, as when a <code>ds</code> depends on the address of a label
@@ -1223,23 +1223,29 @@ blocks</a>.</p>
 <pre><code>align boundary[, fill]</code></pre>
 <p>Advances the address to the next multiple of <code>boundary</code>. If the address is
 already a multiple, nothing happens. The spellings are <code>align</code> and <code>.align</code>.</p>
-<p>Without a fill value, the skipped bytes aren&#39;t written: the address just moves
-(like <code>org</code>). With a fill value, each skipped byte is written with it, and
-the fill is truncated to eight bits.</p>
+<p>Each skipped byte is written with the fill value, truncated to eight bits.
+Without a fill value, <code>align</code> fills with zeros, or with FFh (what an erased
+EPROM holds) after <a href="#hash-target"><code>#target rom</code></a>, as zasm does. This differs
+from <a href="#defs">DEFS</a>, which writes no bytes without a fill value, as in zmac.</p>
 <pre><code>    org 100h
     nop                 ; =&gt; 00
-    align 4             ; =&gt; nothing
+    align 4             ; =&gt; 00 00 00
 a1: nop                 ; =&gt; 00
     align 4,0ffh        ; =&gt; FF FF FF
     align 4,0ffh        ; =&gt; nothing
     align 1,0ffh        ; =&gt; nothing</code></pre>
 <p>A line that&#39;s already aligned produces no bytes, filled or not.</p>
-<p>The two forms leave the program counter in the same place, but only the second
-one writes bytes. With org 101h, the next boundary is 110h, 15 bytes away:</p>
-<pre><code>    org 101h
+<p>With <code>#target rom</code>, the default fill is FFh. With org 101h, the next boundary
+is 110h, 15 bytes away:</p>
+<pre><code>#target rom
+    org 101h
+    align 16            ; =&gt; FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
     align 16            ; =&gt; nothing
     org 101h
     align 16,0          ; =&gt; 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</code></pre>
+<p>To skip addresses without writing bytes, use <code>org</code> or <code>defs</code> instead:</p>
+<pre><code>    org 101h
+    defs (16-$%16)%16   ; =&gt; nothing</code></pre>
 <p>The boundary can use a symbol defined below the <code>align</code> (see <a href="#forward-references">Forward
 references</a>). It doesn&#39;t have to be a power of two:</p>
 <pre><code>    org 7
@@ -1363,9 +1369,10 @@ later:</code></pre>
 <pre><code>#target bin
 #target rom</code></pre>
 <p>Borrowed from the zasm assembler, where it chooses the type of output file.
-Here the directive is accepted and checked, but it has no effect on the
-assembly or the output: the assembler records the choice and nothing reads it
-afterward. The name is <code>bin</code> or <code>rom</code>, in any case, written as a bare word.</p>
+Here its only effect is on <a href="#align">ALIGN</a> without a fill value, which fills
+with FFh after <code>#target rom</code> and with zeros otherwise, as zasm does. It doesn&#39;t
+change the output file, and it applies to the lines after it. The name is
+<code>bin</code> or <code>rom</code>, in any case, written as a bare word.</p>
 <pre><code>#target bin             ; =&gt; nothing
 #target rom             ; =&gt; nothing
     #target BIN         ; =&gt; nothing
@@ -5875,8 +5882,8 @@ instructions has the rest.</p>
 <p>zasm is Günter Woigk&#39;s assembler, which is where this assembler&#39;s <code>#target</code>,
 <code>#code</code>, <code>#local</code>, <code>#include</code>, and <code>#insert</code> come from. Its documentation is at
 <a href="https://k1.spdns.de/Develop/Projects/zasm/Documentation/">https://k1.spdns.de/Develop/Projects/zasm/Documentation/</a>. Only part of each
-directive was borrowed: <code>#target</code> is parsed and has no effect, and <code>#code</code>
-works like <code>org</code>.</p>
+directive was borrowed: <code>#target</code> only chooses the default fill of <code>align</code>,
+and <code>#code</code> works like <code>org</code>.</p>
 <table>
 <thead>
 <tr>
@@ -5886,7 +5893,7 @@ works like <code>org</code>.</p>
 </thead>
 <tbody><tr>
 <td><code>#target bin</code> and <code>#target rom</code></td>
-<td>Works as is. The directive is checked and then ignored. See <a href="#hash-target">#TARGET</a>.</td>
+<td>Works for the default fill of <code>align</code>, which is FFh for <code>rom</code>. The output format is chosen at export time. See <a href="#hash-target">#TARGET</a>.</td>
 </tr>
 <tr>
 <td><code>#target ram</code>, <code>sna</code>, <code>z80</code>, <code>tap</code>, and other targets</td>
@@ -5953,12 +5960,12 @@ works like <code>org</code>.</p>
 <td>Works as is.</td>
 </tr>
 <tr>
-<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code>, <code>align</code>, <code>.align</code> with a fill value</td>
-<td>Works as is.</td>
+<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code> with a fill value, and <code>align</code>, <code>.align</code></td>
+<td>Works as is. See <a href="#align">ALIGN</a>.</td>
 </tr>
 <tr>
-<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code>, <code>align</code>, <code>.align</code> without a fill value</td>
-<td>zasm writes zeros ($FF for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped: add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a> and <a href="#align">ALIGN</a>.</td>
+<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code> without a fill value</td>
+<td>zasm writes zeros ($FF for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped, as in zmac: add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a>.</td>
 </tr>
 <tr>
 <td><code>set</code></td>

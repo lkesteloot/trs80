@@ -477,14 +477,15 @@ align boundary[, fill]
 Advances the address to the next multiple of `boundary`. If the address is
 already a multiple, nothing happens. The spellings are `align` and `.align`.
 
-Without a fill value, the skipped bytes aren't written: the address just moves
-(like `org`). With a fill value, each skipped byte is written with it, and
-the fill is truncated to eight bits.
+Each skipped byte is written with the fill value, truncated to eight bits.
+Without a fill value, `align` fills with zeros, or with FFh (what an erased
+EPROM holds) after [`#target rom`](#hash-target), as zasm does. This differs
+from [DEFS](#defs), which writes no bytes without a fill value, as in zmac.
 
 ```asm
     org 100h
     nop                 ; => 00
-    align 4             ; => nothing
+    align 4             ; => 00 00 00
 a1: nop                 ; => 00
     align 4,0ffh        ; => FF FF FF
     align 4,0ffh        ; => nothing
@@ -493,14 +494,23 @@ a1: nop                 ; => 00
 
 A line that's already aligned produces no bytes, filled or not.
 
-The two forms leave the program counter in the same place, but only the second
-one writes bytes. With org 101h, the next boundary is 110h, 15 bytes away:
+With `#target rom`, the default fill is FFh. With org 101h, the next boundary
+is 110h, 15 bytes away:
 
 ```asm
+#target rom
     org 101h
+    align 16            ; => FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
     align 16            ; => nothing
     org 101h
     align 16,0          ; => 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+```
+
+To skip addresses without writing bytes, use `org` or `defs` instead:
+
+```asm
+    org 101h
+    defs (16-$%16)%16   ; => nothing
 ```
 
 The boundary can use a symbol defined below the `align` (see [Forward
@@ -729,9 +739,10 @@ Only the first `end` counts, since the lines after it, including a second
 ```
 
 Borrowed from the zasm assembler, where it chooses the type of output file.
-Here the directive is accepted and checked, but it has no effect on the
-assembly or the output: the assembler records the choice and nothing reads it
-afterward. The name is `bin` or `rom`, in any case, written as a bare word.
+Here its only effect is on [ALIGN](#align) without a fill value, which fills
+with FFh after `#target rom` and with zeros otherwise, as zasm does. It doesn't
+change the output file, and it applies to the lines after it. The name is
+`bin` or `rom`, in any case, written as a bare word.
 
 ```asm
 #target bin             ; => nothing
