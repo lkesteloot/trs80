@@ -377,7 +377,7 @@ size    equ 300
 | `#` before a macro parameter (MRAS) | Works as is: `#` is one of the allowed tags. |
 | `<...>` to group an argument that has commas | Works as is. See [Calling a macro](#calling-a-macro). |
 | `exitm`, `nul`, `rept`, `irp`, `irpc` | Not supported. |
-| C-style precedence, so `2+2*3` is 8 | Works as is. See [Operators](#operators). |
+| C-style precedence, so `2+2*3` is 8 and `3&1==1` is 1 | Works as is: the precedence is the same. See [Operators](#operators). |
 | `!`, `~`, `not`, and unary `-` and `+` | Works for all but `not`: write `~`. See [Unary operators](#unary-operators). |
 | `*`, `/`, `%`, `mod`, `+`, `-` | Works as is. |
 | `<<`, `>>`, `shl`, `shr` | Works as is. |
@@ -670,8 +670,8 @@ without an error:
 * An instruction operand that starts with `(` is a memory reference, so
   `ld a,(2+3)*4` is an error. Write `ld a,4*(2+3)`. See [Parentheses and
   indirection](#parentheses-and-indirection).
-* The comparison operators bind tighter than `&`, `^`, and `|`, as in C. See
-  [Operators](#operators).
+* The comparison operators bind tighter than `&`, `^`, and `|`, as in C and
+  zmac, but unlike many other assemblers. See [Operators](#operators).
 * A `$` followed by a hex digit is a number, so write `$ and`, not `$and`. See
   [Special symbols](#special-symbols).
 * A trailing apostrophe on an identifier isn't ignored. See [Alternate

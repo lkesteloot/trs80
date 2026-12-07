@@ -323,9 +323,10 @@ case-sensitive and need whitespace around them.
 | 11         | `\|\|`                             | Logical or                            |
 | 12 (lowest)| `? :`                              | Conditional: `cond ? then : else`     |
 
-The precedence is the same as in C, with one difference from many assemblers:
-the comparisons bind more tightly than `&`, `^`, and `|`, so `3 & 1 == 1` is
-`3 & (1 == 1)`, not `(3 & 1) == 1`. Use parentheses when you aren't sure.
+The precedence is the same as in C and in zmac. It differs from many other
+assemblers in one way: the comparisons bind more tightly than `&`, `^`, and
+`|`, so `3 & 1 == 1` is `3 & (1 == 1)`, not `(3 & 1) == 1`. Use parentheses
+when you aren't sure.
 
 Each of these examples relies on one rule of the table. The results are
 chosen so that a wrong precedence would give a different answer:

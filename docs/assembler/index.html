@@ -634,9 +634,10 @@ case-sensitive and need whitespace around them.</p>
 <td>Conditional: <code>cond ? then : else</code></td>
 </tr>
 </tbody></table>
-<p>The precedence is the same as in C, with one difference from many assemblers:
-the comparisons bind more tightly than <code>&amp;</code>, <code>^</code>, and <code>|</code>, so <code>3 &amp; 1 == 1</code> is
-<code>3 &amp; (1 == 1)</code>, not <code>(3 &amp; 1) == 1</code>. Use parentheses when you aren&#39;t sure.</p>
+<p>The precedence is the same as in C and in zmac. It differs from many other
+assemblers in one way: the comparisons bind more tightly than <code>&amp;</code>, <code>^</code>, and
+<code>|</code>, so <code>3 &amp; 1 == 1</code> is <code>3 &amp; (1 == 1)</code>, not <code>(3 &amp; 1) == 1</code>. Use parentheses
+when you aren&#39;t sure.</p>
 <p>Each of these examples relies on one rule of the table. The results are
 chosen so that a wrong precedence would give a different answer:</p>
 <pre><code>        db 2+3*4                ; Multiply before add =&gt; 0E
@@ -5679,8 +5680,8 @@ size    equ 300
 <td>Not supported.</td>
 </tr>
 <tr>
-<td>C-style precedence, so <code>2+2*3</code> is 8</td>
-<td>Works as is. See <a href="#operators">Operators</a>.</td>
+<td>C-style precedence, so <code>2+2*3</code> is 8 and <code>3&amp;1==1</code> is 1</td>
+<td>Works as is: the precedence is the same. See <a href="#operators">Operators</a>.</td>
 </tr>
 <tr>
 <td><code>!</code>, <code>~</code>, <code>not</code>, and unary <code>-</code> and <code>+</code></td>
@@ -6125,8 +6126,8 @@ without an error:</p>
 <li>An instruction operand that starts with <code>(</code> is a memory reference, so
 <code>ld a,(2+3)*4</code> is an error. Write <code>ld a,4*(2+3)</code>. See <a href="#parentheses-and-indirection">Parentheses and
 indirection</a>.</li>
-<li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C. See
-<a href="#operators">Operators</a>.</li>
+<li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C and
+zmac, but unlike many other assemblers. See <a href="#operators">Operators</a>.</li>
 <li>A <code>$</code> followed by a hex digit is a number, so write <code>$ and</code>, not <code>$and</code>. See
 <a href="#special-symbols">Special symbols</a>.</li>
 <li>A trailing apostrophe on an identifier isn&#39;t ignored. See <a href="#alternate-registers">Alternate
