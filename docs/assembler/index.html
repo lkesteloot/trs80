@@ -5438,8 +5438,8 @@ a.b:    nop             ; =&gt; error
 <td>Change to <code>.long</code>.</td>
 </tr>
 <tr>
-<td><code>defs</code>, <code>ds</code> (zmac fills with zeros)</td>
-<td>Works for the name. Here no bytes are written unless you give a fill: write <code>ds n,0</code>. See <a href="#defs">DEFS</a>.</td>
+<td><code>defs</code>, <code>ds</code></td>
+<td>Works as is: without a fill value, zmac and this assembler both skip the addresses and write no bytes, and with one they both write it. (zmac&#39;s <code>.cim</code> output has zeros in the gap, as <code>.bin</code> does here.) See <a href="#defs">DEFS</a>.</td>
 </tr>
 <tr>
 <td><code>block</code>, <code>rmem</code></td>
@@ -5949,8 +5949,16 @@ works like <code>org</code>.</p>
 <td>Works as is.</td>
 </tr>
 <tr>
-<td><code>defb</code>, <code>db</code>, <code>.db</code>, <code>.byte</code>, <code>defw</code>, <code>dw</code>, <code>.dw</code>, <code>.word</code>, <code>.long</code>, <code>defm</code>, <code>dm</code>, <code>.dm</code>, <code>.text</code>, <code>.ascii</code>, <code>.asciz</code>, <code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code>, <code>data</code>, <code>align</code>, <code>.align</code>, <code>equ</code>, <code>defl</code>, <code>=</code></td>
+<td><code>defb</code>, <code>db</code>, <code>.db</code>, <code>.byte</code>, <code>defw</code>, <code>dw</code>, <code>.dw</code>, <code>.word</code>, <code>.long</code>, <code>defm</code>, <code>dm</code>, <code>.dm</code>, <code>.text</code>, <code>.ascii</code>, <code>.asciz</code>, <code>data</code>, <code>equ</code>, <code>defl</code>, <code>=</code></td>
 <td>Works as is.</td>
+</tr>
+<tr>
+<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code>, <code>align</code>, <code>.align</code> with a fill value</td>
+<td>Works as is.</td>
+</tr>
+<tr>
+<td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code>, <code>align</code>, <code>.align</code> without a fill value</td>
+<td>zasm writes zeros ($FF for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped: add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a> and <a href="#align">ALIGN</a>.</td>
 </tr>
 <tr>
 <td><code>set</code></td>

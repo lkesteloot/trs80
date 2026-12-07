@@ -229,7 +229,7 @@ a.b:    nop             ; => error
 | `word` | Change to `.word` or `dw`. |
 | `def3` and `d3` (three bytes) | Not supported. Write `dw` for the low 16 bits, then `db` for the top byte. |
 | `defd` and `dword` (32 bits) | Change to `.long`. |
-| `defs`, `ds` (zmac fills with zeros) | Works for the name. Here no bytes are written unless you give a fill: write `ds n,0`. See [DEFS](#defs). |
+| `defs`, `ds` | Works as is: without a fill value, zmac and this assembler both skip the addresses and write no bytes, and with one they both write it. (zmac's `.cim` output has zeros in the gap, as `.bin` does here.) See [DEFS](#defs). |
 | `block`, `rmem` | Change to `.block` or `ds`. |
 | `dc 'str'` (high bit set on the last character) | Works as is. See [`dc` with a string](#dc-with-a-string). |
 | `dc count,value` | Works as is. |
@@ -502,7 +502,9 @@ works like `org`.
 | `#local`, `#endlocal` | Works as is. See [Local scopes](#local-scopes). |
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
 | `org`, `.org`, `.loc` | Works as is. |
-| `defb`, `db`, `.db`, `.byte`, `defw`, `dw`, `.dw`, `.word`, `.long`, `defm`, `dm`, `.dm`, `.text`, `.ascii`, `.asciz`, `defs`, `ds`, `.ds`, `.block`, `.blkb`, `data`, `align`, `.align`, `equ`, `defl`, `=` | Works as is. |
+| `defb`, `db`, `.db`, `.byte`, `defw`, `dw`, `.dw`, `.word`, `.long`, `defm`, `dm`, `.dm`, `.text`, `.ascii`, `.asciz`, `data`, `equ`, `defl`, `=` | Works as is. |
+| `defs`, `ds`, `.ds`, `.block`, `.blkb`, `align`, `.align` with a fill value | Works as is. |
+| `defs`, `ds`, `.ds`, `.block`, `.blkb`, `align`, `.align` without a fill value | zasm writes zeros ($FF for `#target rom`). Here no bytes are written, and the addresses are skipped: add the fill value, as in `ds n,0`. See [DEFS](#defs) and [ALIGN](#align). |
 | `set` | Works as is, with a label and one expression. See [EQU](#equ). |
 | `macro`, `.macro`, `endm`, `.endm` | The spellings work. See [Macros](#macros) for how parameters are written here. |
 | `if`, `endif`, `end`, `.end` | `if`, `endif`, and `end` work as is. Change `.end` to `end`. |
