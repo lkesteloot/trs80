@@ -772,6 +772,10 @@ export class UserInterface {
                         action: makeLink("https://lkesteloot.github.io/trs80/ide/"),
                     },
                     {
+                        text: "Assembler Documentation",
+                        action: makeLink("https://lkesteloot.github.io/trs80/assembler/"),
+                    },
+                    {
                         text: "Emulator Documentation",
                         action: makeLink("https://lkesteloot.github.io/trs80/emulator/"),
                     },

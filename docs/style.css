@@ -80,3 +80,71 @@ tt {
 a {
     color: var(--blue);
 }
+
+/* Inline code, like tt. */
+code {
+    font-size: 17pt;
+    padding: 0 0.3em;
+    color: var(--yellow);
+    background-color: var(--background-highlights);
+    border-radius: .3em;
+}
+
+pre code {
+    font-size: inherit;
+    padding: 0;
+    background: none;
+}
+
+h3 {
+    color: var(--cyan);
+    font-size: 20pt;
+    margin-top: 1.5em;
+}
+
+h4 {
+    color: var(--foreground-emphasized);
+    font-size: 16pt;
+    margin-top: 1.5em;
+}
+
+/* Wide layout, for pages with tables, like the assembler reference. */
+section.wide {
+    max-width: 50em;
+}
+
+table {
+    border-collapse: collapse;
+    font-size: 13pt;
+    margin: 1em 0;
+}
+
+th, td {
+    text-align: left;
+    padding: 0.1em 0.8em;
+    border-bottom: 1px solid var(--background-highlights);
+}
+
+th {
+    color: var(--foreground-emphasized);
+}
+
+table code {
+    font-size: inherit;
+    padding: 0 0.2em;
+    white-space: nowrap;
+}
+
+nav.toc ul {
+    list-style: none;
+    padding-left: 1em;
+    margin: 0;
+}
+
+nav.toc > ul {
+    padding-left: 0;
+}
+
+nav.toc > ul > li {
+    margin-top: 0.5em;
+}

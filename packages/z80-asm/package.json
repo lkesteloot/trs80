@@ -5,7 +5,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "generateDocs": "tsx tools/GenerateDocs.ts"
   },
   "keywords": [
     "z80",
@@ -15,7 +16,9 @@
   "repository": "https://github.com/lkesteloot/trs80.git",
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^24.13.4"
+    "@types/node": "^24.13.4",
+    "marked": "^18.4.0",
+    "tsx": "^4.23.15"
   },
   "dependencies": {
     "z80-base": "*",
