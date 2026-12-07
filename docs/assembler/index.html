@@ -1951,9 +1951,13 @@ the address of the next label:</p>
 after:</code></pre>
 <p>Here <code>twice.asm</code> has two <code>nop</code> instructions, so <code>after</code> is at 3 + 2 = 5.</p>
 <p>An error on a line of the included file is reported on that line of the included
-file. It isn&#39;t copied to the <code>#include</code> line, which looks fine:</p>
+file. The <code>#include</code> line also shows the first error in the file, with the file&#39;s
+name and the line number, so that you can find it from the including file:</p>
 <pre><code>    ld a,</code></pre>
-<pre><code>#include &quot;bad.asm&quot;      ; =&gt; nothing</code></pre>
+<pre><code>#include &quot;bad.asm&quot;      ; =&gt; error: bad.asm line 1: invalid operands for ld</code></pre>
+<p>When files are nested, every <code>#include</code> that the error came through shows it,
+with the name of the file that has the error. An error in a library file shows
+on the <code>#include library</code> line in the same way.</p>
 <p>The filename must be in quotes, and the file must exist. Anything after the
 filename is an error, but the file is included anyway:</p>
 <pre><code>#include &quot;missing.asm&quot;      ; =&gt; error: cannot read file ./missing.asm
@@ -4774,7 +4778,9 @@ usually zeros where the bad value was, so neither the IDE&#39;s exports nor the 
 will write a file when there&#39;s an error. Run in the IDE still runs the bytes
 it has.</p>
 <p>An error inside a macro expansion shows on the line that called the macro, as
-well as on the expanded line (see <a href="#errors-in-macros">Errors in macros</a>).</p>
+well as on the expanded line (see <a href="#errors-in-macros">Errors in macros</a>). An
+error in an included file shows on the <code>#include</code> line too, after the file&#39;s
+name and line number (see <a href="#including-files">Including files</a>).</p>
 <p>This section is a catalog: each entry has the message, what causes it, and a
 link to the section that explains it. Messages with a value in them are shown
 with a placeholder, such as <code>X</code> for a name. The groups are syntax, symbols and

@@ -1721,3 +1721,70 @@ describe("unclosed blocks", () => {
         ])).to.deep.equal(["1: missing #endinsert"]);
     });
 });
+
+describe("errors in included files", () => {
+    /**
+     * Assembles "/main.asm" from a map of full paths to lines, and returns the rolled-up error
+     * of each line of the main file, by zero-based line number.
+     */
+    function mainFileErrors(files: Map<string, string[]>): Map<number, string | undefined> {
+        const asm = new Asm({
+            readBinaryFile(pathname: string): Uint8Array | undefined {
+                return undefined;
+            }, readDirectory(pathname: string): string[] | undefined {
+                const prefix = pathname.replace(/\/*$/, "/");
+                const names = [...files.keys()].filter(path => path.startsWith(prefix)).map(path => path.substring(prefix.length));
+                return names.length === 0 ? undefined : names;
+            }, readTextFile(pathname: string): string[] | undefined {
+                return files.get(pathname);
+            }
+        });
+        const sourceFile = asm.assembleFile("/main.asm");
+        const errors = new Map<number, string | undefined>();
+        for (const line of sourceFile!.assembledLines) {
+            if (line.fileInfo === sourceFile!.fileInfo && line.lineNumber !== undefined) {
+                errors.set(line.lineNumber, line.rolledUpError);
+            }
+        }
+        return errors;
+    }
+
+    it("shows on the #include line", () => {
+        const errors = mainFileErrors(new Map([
+            ["/main.asm", ["    nop", "#include \"bad.asm\"", "    nop"]],
+            ["/bad.asm", ["    nop", "    ld a,", "    ld b,"]],
+        ]));
+        expect([...errors.values()]).to.deep.equal([
+            undefined, "bad.asm line 2: invalid operands for ld: a,", undefined]);
+    });
+    it("names the innermost file through nested includes", () => {
+        const errors = mainFileErrors(new Map([
+            ["/main.asm", ["#include \"inc/outer.asm\""]],
+            ["/inc/outer.asm", ["    nop", "#include \"inner.asm\""]],
+            ["/inc/inner.asm", ["    foo"]],
+        ]));
+        expect(errors.get(0)).to.equal("inner.asm line 1: unknown mnemonic \"foo\"");
+    });
+    it("uses the line of the macro call in the included file", () => {
+        const errors = mainFileErrors(new Map([
+            ["/main.asm", ["    macro bad", "    ld a,", "    endm", "#include \"calls.asm\""]],
+            ["/calls.asm", ["    nop", "    bad"]],
+        ]));
+        expect(errors.get(3)).to.equal("calls.asm line 2: invalid operands for ld: a,");
+    });
+    it("doesn't replace the #include line's own error", () => {
+        const errors = mainFileErrors(new Map([
+            ["/main.asm", ["#include \"bad.asm\" junk"]],
+            ["/bad.asm", ["    ld a,"]],
+        ]));
+        expect(errors.get(0)).to.contain("syntax error");
+    });
+    it("shows on the #include library line", () => {
+        const errors = mainFileErrors(new Map([
+            ["/main.asm", ["    call first", "    #include library \"lib\""]],
+            ["/lib/first.asm", ["first: call second"]],
+            ["/lib/second.asm", ["second: ld a,"]],
+        ]));
+        expect(errors.get(1)).to.equal("second.asm line 1: invalid operands for ld: a,");
+    });
+});

@@ -50,15 +50,20 @@ after:
 Here `twice.asm` has two `nop` instructions, so `after` is at 3 + 2 = 5.
 
 An error on a line of the included file is reported on that line of the included
-file. It isn't copied to the `#include` line, which looks fine:
+file. The `#include` line also shows the first error in the file, with the file's
+name and the line number, so that you can find it from the including file:
 
 ```asm file=bad.asm
     ld a,
 ```
 
 ```asm
-#include "bad.asm"      ; => nothing
+#include "bad.asm"      ; => error: bad.asm line 1: invalid operands for ld
 ```
+
+When files are nested, every `#include` that the error came through shows it,
+with the name of the file that has the error. An error in a library file shows
+on the `#include library` line in the same way.
 
 The filename must be in quotes, and the file must exist. Anything after the
 filename is an error, but the file is included anyway:

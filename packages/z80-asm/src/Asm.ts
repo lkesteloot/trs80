@@ -1,5 +1,5 @@
 import {hi, KnownLabel, lo, toHexWord} from "z80-base";
-import {dirname, parse, resolve} from "./path.js";
+import {basename, dirname, parse, resolve} from "./path.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
 import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES} from "./AsmTokenizer.js";
 
@@ -307,6 +307,8 @@ export class FileInfo {
     public readonly pathname: string;
     // File that included this file, or undefined if it's the top file.
     public readonly parentFileInfo: FileInfo | undefined;
+    // The #include line that included this file, or undefined if it's the top file.
+    public readonly includeLine: AssembledLine | undefined;
     // Depth of include, with 0 meaning top level.
     public readonly depth: number;
     // Line number in listing, inclusive.
@@ -318,9 +320,11 @@ export class FileInfo {
     // Lines in listing that correspond to this file.
     public readonly lineNumbers: number[] = [];
 
-    constructor(pathname: string, parentFileInfo: FileInfo | undefined) {
+    constructor(pathname: string, includeLine: AssembledLine | undefined) {
+        const parentFileInfo = includeLine?.fileInfo;
         this.pathname = pathname;
         this.parentFileInfo = parentFileInfo;
+        this.includeLine = includeLine;
         this.depth = parentFileInfo === undefined ? 0 : parentFileInfo.depth + 1;
 
         if (parentFileInfo !== undefined) {
@@ -361,6 +365,17 @@ class Conditional {
         this.line = line;
         this.value = value;
     }
+}
+
+/**
+ * The line that this line was expanded from, through any number of macro calls and library
+ * includes, or the line itself if it wasn't expanded from another.
+ */
+function expansionRoot(line: AssembledLine): AssembledLine {
+    while (line.expandedFrom !== undefined) {
+        line = line.expandedFrom;
+    }
+    return line;
 }
 
 /**
@@ -908,16 +923,28 @@ export class Asm {
             }
         }
 
-        // Roll up binary and errors for expanded lines (macros, includes).
+        // Roll up binary and errors for expanded lines (macros, library includes) to the line
+        // they were expanded from. An error in an included file also rolls up to each #include
+        // line that it came through, naming where it is, so that an including file shows it.
         for (const line of this.assembledLines) {
-            // Find root line. This will go from expanded macro line to the macro line.
-            let orig = line;
-            while (orig.expandedFrom !== undefined) {
-                orig = orig.expandedFrom;
-            }
+            const orig = expansionRoot(line);
             orig.rolledUpBinary.push(...line.binary);
             if (orig.rolledUpError === undefined) {
                 orig.rolledUpError = line.error;
+            }
+
+            if (line.error !== undefined) {
+                const where = basename(orig.fileInfo.pathname) +
+                    (orig.lineNumber === undefined ? "" : " line " + (orig.lineNumber + 1));
+                const message = where + ": " + line.error;
+                for (let fileInfo = orig.fileInfo; fileInfo.includeLine !== undefined;
+                     fileInfo = fileInfo.includeLine.fileInfo) {
+
+                    const includeRoot = expansionRoot(fileInfo.includeLine);
+                    if (includeRoot.rolledUpError === undefined) {
+                        includeRoot.rolledUpError = message;
+                    }
+                }
             }
         }
 
@@ -982,14 +1009,17 @@ export class Asm {
     /**
      * Load a source file as an array of AssembledLine objects, or undefined if the
      * file can't be loaded.
+     *
+     * @param pathname the file to load.
+     * @param includeLine the #include line that includes it, or undefined for the top file.
      */
-    public loadSourceFile(pathname: string, parentFileInfo: FileInfo | undefined): SourceFile | undefined {
+    public loadSourceFile(pathname: string, includeLine: AssembledLine | undefined): SourceFile | undefined {
         const lines = this.fileSystem.readTextFile(pathname);
         if (lines === undefined) {
             return undefined;
         }
 
-        const fileInfo = new FileInfo(pathname, parentFileInfo);
+        const fileInfo = new FileInfo(pathname, includeLine);
 
         // Converted to assembled lines.
         const assembledLines: AssembledLine[] = [];
@@ -1709,6 +1739,12 @@ class LineParser {
         if (includeLines.length > 0) {
             // The files may use more of the library, so look again after them.
             includeLines.push(new AssembledLine(fileInfo, undefined, "#include library \"" + dir + "\""));
+            // These lines aren't in the source, so their errors (and those of the files they
+            // include) roll up to this line.
+            for (const includeLine of includeLines) {
+                includeLine.expandedFrom = this.assembledLine;
+                this.assembledLine.expandedTo.push(includeLine);
+            }
             this.pass.insertLines(includeLines);
         }
     }
@@ -2086,7 +2122,7 @@ class LineParser {
                         } else if (fileInfo.depth >= MAX_INCLUDE_DEPTH) {
                             this.assembledLine.error = "includes nested more than " + MAX_INCLUDE_DEPTH + " deep";
                         } else {
-                            const sourceFile = this.pass.asm.loadSourceFile(includePathname, fileInfo);
+                            const sourceFile = this.pass.asm.loadSourceFile(includePathname, this.assembledLine);
                             if (sourceFile === undefined) {
                                 this.assembledLine.error = "cannot read file " + includePathname;
                             } else {

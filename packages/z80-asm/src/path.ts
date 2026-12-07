@@ -55,6 +55,15 @@ export function resolve(...paths: string[]): string {
     return resolvedPath;
 }
 
+// Replace the Node "path.basename()" function, without the suffix parameter.
+export function basename(path: string): string {
+    // Skip trailing slashes.
+    while (path.length > 1 && path.endsWith("/")) {
+        path = path.substring(0, path.length - 1);
+    }
+    return path.substring(path.lastIndexOf("/") + 1);
+}
+
 // Replace the Node "path.parse()" function, but only the "name" and "ext".
 export function parse(path: string): { name: string, ext: string } {
     // Find filename.

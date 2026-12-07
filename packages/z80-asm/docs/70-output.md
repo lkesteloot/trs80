@@ -255,7 +255,9 @@ will write a file when there's an error. Run in the IDE still runs the bytes
 it has.
 
 An error inside a macro expansion shows on the line that called the macro, as
-well as on the expanded line (see [Errors in macros](#errors-in-macros)).
+well as on the expanded line (see [Errors in macros](#errors-in-macros)). An
+error in an included file shows on the `#include` line too, after the file's
+name and line number (see [Including files](#including-files)).
 
 This section is a catalog: each entry has the message, what causes it, and a
 link to the section that explains it. Messages with a value in them are shown
