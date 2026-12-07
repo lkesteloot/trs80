@@ -1317,9 +1317,27 @@ describe("two-character constants", () => {
 
 describe("fill lengths", () => {
     it("reject a string, rather than reading it as a 16-bit length", () => {
-        expect(assembleOne("dc \"ab\"").errors).to.deep.equal([
-            "dc takes a length, not a string (use db for text)"]);
+        expect(assembleOne("ds \"ab\"").errors).to.deep.equal([
+            "ds takes a length, not a string (use db for text)"]);
         expect(assembleOne("ds 'AB',0").errors).to.have.length(1);
+        expect(assembleOne("dc 'AB',0").errors).to.deep.equal([
+            "dc takes one string, or a length and a value"]);
         expect(assembleOne("ds 'A',0").bytes).to.have.length(65);
+    });
+});
+
+describe("dc", () => {
+    it("stores one string with the high bit of its last character set", () => {
+        expect(assembleOne("dc \"abc\"")).to.deep.equal({bytes: [0x61, 0x62, 0xE3], errors: []});
+        expect(assembleOne("dc 'OK' ; comment")).to.deep.equal({bytes: [0x4F, 0xCB], errors: []});
+        expect(assembleOne("dc 'A'")).to.deep.equal({bytes: [0xC1], errors: []});
+    });
+    it("is still a fill with a number", () => {
+        expect(assembleOne("dc 2,5")).to.deep.equal({bytes: [5, 5], errors: []});
+        expect(assembleOne("dc 'A',0").bytes).to.have.length(65);
+    });
+    it("rejects an empty string and more than one", () => {
+        expect(assembleOne("dc \"\"").errors).to.deep.equal(["dc needs at least one character"]);
+        expect(assembleOne("dc \"ab\",\"cd\"").errors).to.have.length(1);
     });
 });

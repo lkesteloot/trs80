@@ -94,7 +94,7 @@ the book doesn't mention is not listed here, even if M80 has it.
 | --- | --- |
 | Label followed by a colon (the book says most labels have one, but not an `EQU`) | Works as is. |
 | `DEFB`, `DEFW`, `DEFS`, `DEFM`, and their `DB`, `DW`, and `DS` short forms | Works as is. |
-| `DC` | Change to `db`. The book gives `DC` as a spelling of `DEFM`. Here `dc` is `defs`, and `dc "abc"` is an error. See [`dc` isn't a string directive](#dc-isn-t-a-string-directive). |
+| `DC` | Works as is, for one string: the high bit of its last character is set, as in M80 and zmac. The book gives `DC` as a spelling of `DEFM`; if the original's strings don't have that bit set, change to `db`. See [`dc` with a string](#dc-with-a-string). |
 | `EQU` and `DEFL` | Works as is. |
 | `SET` | Works as is. A `set` with a label and one expression is `defl`, and one with a comma is the instruction. See [EQU](#equ). |
 | `ORG` | Works as is. |
@@ -127,7 +127,7 @@ start:  db 1,2          ; => 01 02
         ld a,2          ; => nothing
         endif
         dc 2,0          ; Reserves, doesn't define text => 00 00
-        dc "abc"        ; => error
+        dc "abc"        ; High bit on the last character => 61 62 E3
         db "abc"        ; => 61 62 63
 k       set 5           ; => nothing
 k       defl 5          ; => nothing
@@ -229,7 +229,7 @@ a.b:    nop             ; => error
 | `defd` and `dword` (32 bits) | Change to `.long`. |
 | `defs`, `ds` (zmac fills with zeros) | Works for the name. Here no bytes are written unless you give a fill: write `ds n,0`. See [DEFS](#defs). |
 | `block`, `rmem` | Change to `.block` or `ds`. |
-| `dc 'str'` (high bit set on the last character) | Not supported. Write `db "ab","c"+80h`. See [`dc` isn't a string directive](#dc-isn-t-a-string-directive). |
+| `dc 'str'` (high bit set on the last character) | Works as is. See [`dc` with a string](#dc-with-a-string). |
 | `dc count,value` | Works as is. |
 | `bytes` | Change to `dc` or `ds`. |
 | `incbin "file"` | Change to `#insert "file"`. See [Inserting binary files](#inserting-binary-files). |
@@ -270,7 +270,7 @@ ABC
         rmem 1          ; => error
         dc 2,5          ; Same as zmac's dc count,value => 05 05
         bytes 1,5       ; => error
-        dc "ab"         ; => error: use db for text
+        dc "ab"         ; => 61 E2
         db "ab","c"+80h ; => 61 62 E3
         incbin "data.bin"       ; => error
 #insert "data.bin"              ; => 41 42 43
@@ -621,14 +621,14 @@ structure](#line-structure).
 
 `defm`, `dm`, `.text`, and `.ascii` are `db` here. They don't set the high bit
 of the last character, and they don't add a terminator, so if the original
-relied on that, add it yourself. `dc` is a fill (`ds`), not a string. See
-[DEFB](#defb) and [`dc` isn't a string directive](#dc-isn-t-a-string-directive).
+relied on that, add it yourself. `dc` with one string does set the high bit of
+its last character. See [DEFB](#defb) and [`dc` with a string](#dc-with-a-string).
 
 ```asm
         db "hi",0       ; A terminator => 68 69 00
         db "h","i"+80h  ; A high bit => 68 E9
+        dc "hi"         ; The same => 68 E9
         defm "hi"+80h   ; => error
-        dc "hi"         ; => error
 ```
 
 Strings have no escape sequences, and a character above 255 is cut down to its

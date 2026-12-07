@@ -521,10 +521,12 @@ A boundary of zero or less is an error:
 
 ```asm-untested
 defs count[, value]
+dc "string"
 ```
 
 Reserves `count` bytes. The spellings are `defs`, `ds`, `.ds`, `.block`,
-`.blkb`, `data`, and `dc`.
+`.blkb`, `data`, and `dc`. `dc` with one string instead stores the string
+(see [`dc` with a string](#dc-with-a-string)).
 
 With a value, each byte is written with that value, truncated to eight bits.
 Without one, no bytes are written, and the address advances by `count`:
@@ -561,10 +563,10 @@ A count that's negative is an error, as is a missing count or value:
 ```
 
 A string of two or more characters is an error as a count, rather than a
-16-bit length. Other assemblers use `dc` for text, and here that's `db`:
+16-bit length:
 
 ```asm
-    dc "ab"             ; => error: dc takes a length, not a string (use db for text)
+    ds "ab"             ; => error: ds takes a length, not a string (use db for text)
     db "ab"             ; => 61 62
 ```
 
@@ -581,19 +583,32 @@ after:
     dw after            ; => 20 01
 ```
 
-#### `dc` isn't a string directive
+#### `dc` with a string
 
-`dc` here is another spelling of `defs`. It reserves `count` bytes of the fill
-value, so `dc 3,5` gives `05 05 05`. In some other assemblers (zmac, for
-example), `dc "abc"` defines the string with the high bit of its last
-character set. That form isn't supported:
+`dc` with one string, alone on the line, stores the string with the high bit
+of its last character set, as in zmac and M80. It's a common way to end a
+string in TRS-80 code, since the string needs no terminator. With numbers,
+`dc` is a fill like `defs`:
 
 ```asm
+    dc "abc"            ; => 61 62 E3
+    dc 'A'              ; => C1
     dc 3,5              ; => 05 05 05
-    dc "abc"            ; => error
 ```
 
-See [Porting old code](#porting-old-code) for how to convert it.
+It takes only one string, which can't be empty:
+
+```asm
+    dc "ab","cd"        ; => error: dc takes one string, or a length and a value
+    dc ""               ; => error: dc needs at least one character
+```
+
+To set the high bit of a different character, such as the first one, use `db`
+with `|80h` on that character:
+
+```asm
+    db 'E'|80h,"ND"     ; => C5 4E 44
+```
 
 ### MACRO
 

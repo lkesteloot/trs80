@@ -1513,11 +1513,17 @@ class LineParser {
                     }
                 }
             } else if (PSEUDO_FILL.has(mnemonic)) {
-                // A two-character string would be a 16-bit length, which is never what's meant.
-                // It's usually zmac's "dc", which is a string there.
                 const token = this.tokenizer.getCurrentValidToken();
-                if (token !== undefined && token.tag === "string" && token.value.length > 1) {
-                    this.assembledLine.error = mnemonic + " takes a length, not a string (use db for text)";
+                const firstIsString = token !== undefined && token.tag === "string";
+                if (mnemonic === "dc" && firstIsString && this.isLastOperand(this.tokenizer.tokenIndex)) {
+                    this.defineHighBitString(token.value);
+                    return;
+                }
+                if (firstIsString && token.value.length > 1) {
+                    // A two-character string would be a 16-bit length, which is never what's meant.
+                    this.assembledLine.error = mnemonic === "dc"
+                        ? "dc takes one string, or a length and a value"
+                        : mnemonic + " takes a length, not a string (use db for text)";
                     return;
                 }
                 const length = this.readExpression();
@@ -2204,6 +2210,32 @@ class LineParser {
             lastIndex += 1;
         }
         return this.tokenizer.line.substring(tokens[firstOperandIndex].begin, tokens[lastIndex].end).trimEnd();
+    }
+
+    /**
+     * Whether the token at the index is the last one on the line, not counting a comment.
+     */
+    private isLastOperand(tokenIndex: number): boolean {
+        const tokens = this.tokenizer.tokens;
+        return tokenIndex + 1 >= tokens.length || tokens[tokenIndex + 1].tag === "comment";
+    }
+
+    /**
+     * Stores the string, which is the current token, with the high bit of its last character
+     * set, as zmac's and M80's "dc" does. A common way to end a string in TRS-80 code.
+     */
+    private defineHighBitString(text: string): void {
+        this.tokenizer.tokenIndex += 1;
+        if (text.length === 0) {
+            this.assembledLine.error = "dc needs at least one character";
+            return;
+        }
+        for (let i = 0; i < text.length; i++) {
+            const ch = text.charCodeAt(i);
+            this.checkByte(ch);
+            const isLast = i === text.length - 1;
+            this.assembledLine.binary.push(lo(isLast ? ch | 0x80 : ch));
+        }
     }
 
     /**

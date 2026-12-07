@@ -1198,9 +1198,11 @@ references</a>). It doesn&#39;t have to be a power of two:</p>
 <pre><code>    align 0             ; =&gt; error: alignment value expected
     align -1            ; =&gt; error: alignment value expected</code></pre>
 <h3 id="defs">DEFS</h3>
-<pre><code>defs count[, value]</code></pre>
+<pre><code>defs count[, value]
+dc &quot;string&quot;</code></pre>
 <p>Reserves <code>count</code> bytes. The spellings are <code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>,
-<code>.blkb</code>, <code>data</code>, and <code>dc</code>.</p>
+<code>.blkb</code>, <code>data</code>, and <code>dc</code>. <code>dc</code> with one string instead stores the string
+(see <a href="#dc-with-a-string"><code>dc</code> with a string</a>).</p>
 <p>With a value, each byte is written with that value, truncated to eight bits.
 Without one, no bytes are written, and the address advances by <code>count</code>:</p>
 <pre><code>    defs 3,7            ; =&gt; 07 07 07
@@ -1223,8 +1225,8 @@ references</a>).</p>
     defs                ; =&gt; error
     defs 2,             ; =&gt; error</code></pre>
 <p>A string of two or more characters is an error as a count, rather than a
-16-bit length. Other assemblers use <code>dc</code> for text, and here that&#39;s <code>db</code>:</p>
-<pre><code>    dc &quot;ab&quot;             ; =&gt; error: dc takes a length, not a string (use db for text)
+16-bit length:</p>
+<pre><code>    ds &quot;ab&quot;             ; =&gt; error: ds takes a length, not a string (use db for text)
     db &quot;ab&quot;             ; =&gt; 61 62</code></pre>
 <p>The difference between writing the fill and not writing it matters when the
 bytes are later exported (see <a href="#gaps-and-several-blocks">Gaps and several blocks</a>).
@@ -1235,14 +1237,20 @@ buf1: defs 16
 buf2: defs 16,0
 after:
     dw after            ; =&gt; 20 01</code></pre>
-<h4 id="dc-isn-t-a-string-directive"><code>dc</code> isn&#39;t a string directive</h4>
-<p><code>dc</code> here is another spelling of <code>defs</code>. It reserves <code>count</code> bytes of the fill
-value, so <code>dc 3,5</code> gives <code>05 05 05</code>. In some other assemblers (zmac, for
-example), <code>dc &quot;abc&quot;</code> defines the string with the high bit of its last
-character set. That form isn&#39;t supported:</p>
-<pre><code>    dc 3,5              ; =&gt; 05 05 05
-    dc &quot;abc&quot;            ; =&gt; error</code></pre>
-<p>See <a href="#porting-old-code">Porting old code</a> for how to convert it.</p>
+<h4 id="dc-with-a-string"><code>dc</code> with a string</h4>
+<p><code>dc</code> with one string, alone on the line, stores the string with the high bit
+of its last character set, as in zmac and M80. It&#39;s a common way to end a
+string in TRS-80 code, since the string needs no terminator. With numbers,
+<code>dc</code> is a fill like <code>defs</code>:</p>
+<pre><code>    dc &quot;abc&quot;            ; =&gt; 61 62 E3
+    dc 'A'              ; =&gt; C1
+    dc 3,5              ; =&gt; 05 05 05</code></pre>
+<p>It takes only one string, which can&#39;t be empty:</p>
+<pre><code>    dc &quot;ab&quot;,&quot;cd&quot;        ; =&gt; error: dc takes one string, or a length and a value
+    dc &quot;&quot;               ; =&gt; error: dc needs at least one character</code></pre>
+<p>To set the high bit of a different character, such as the first one, use <code>db</code>
+with <code>|80h</code> on that character:</p>
+<pre><code>    db 'E'|80h,&quot;ND&quot;     ; =&gt; C5 4E 44</code></pre>
 <h3 id="macro">MACRO</h3>
 <pre><code>name macro [parameter[, parameter ...]]
     macro name [parameter[, parameter ...]]
@@ -4889,9 +4897,12 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 : The operand of <code>align</code> is zero or negative. See <a href="#align">ALIGN</a>.</p>
 <p><code>length cannot be negative</code>
 : The operand of <code>defs</code> is below zero. See <a href="#defs">DEFS</a>.</p>
-<p><code>X takes a length, not a string (use db for text)</code>
-: The first operand of <code>defs</code> or one of its spellings, such as <code>dc</code>, is a
-  string of two or more characters. See <a href="#defs">DEFS</a>.</p>
+<p><code>X takes a length, not a string (use db for text)</code>, <code>dc takes one string, or a length and a value</code>
+: The first operand of <code>defs</code> or one of its spellings is a string of two or
+  more characters. <code>dc</code> takes a string only when it&#39;s alone on the line. See
+  <a href="#defs">DEFS</a> and <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</p>
+<p><code>dc needs at least one character</code>
+: The string of <code>dc</code> is empty. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</p>
 <p><code>error</code>
 : The <a href="#error">ERROR</a> directive reports the rest of the line as the message.</p>
 <p><code>must specify target</code>, <code>unknown target X</code>, <code>segment name expected</code>
@@ -5127,7 +5138,7 @@ the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
 </tr>
 <tr>
 <td><code>DC</code></td>
-<td>Change to <code>db</code>. The book gives <code>DC</code> as a spelling of <code>DEFM</code>. Here <code>dc</code> is <code>defs</code>, and <code>dc &quot;abc&quot;</code> is an error. See <a href="#dc-isn-t-a-string-directive"><code>dc</code> isn&#39;t a string directive</a>.</td>
+<td>Works as is, for one string: the high bit of its last character is set, as in M80 and zmac. The book gives <code>DC</code> as a spelling of <code>DEFM</code>; if the original&#39;s strings don&#39;t have that bit set, change to <code>db</code>. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
 </tr>
 <tr>
 <td><code>EQU</code> and <code>DEFL</code></td>
@@ -5201,7 +5212,7 @@ start:  db 1,2          ; =&gt; 01 02
         ld a,2          ; =&gt; nothing
         endif
         dc 2,0          ; Reserves, doesn't define text =&gt; 00 00
-        dc &quot;abc&quot;        ; =&gt; error
+        dc &quot;abc&quot;        ; High bit on the last character =&gt; 61 62 E3
         db &quot;abc&quot;        ; =&gt; 61 62 63
 k       set 5           ; =&gt; nothing
 k       defl 5          ; =&gt; nothing
@@ -5378,7 +5389,7 @@ a.b:    nop             ; =&gt; error
 </tr>
 <tr>
 <td><code>dc &#39;str&#39;</code> (high bit set on the last character)</td>
-<td>Not supported. Write <code>db &quot;ab&quot;,&quot;c&quot;+80h</code>. See <a href="#dc-isn-t-a-string-directive"><code>dc</code> isn&#39;t a string directive</a>.</td>
+<td>Works as is. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
 </tr>
 <tr>
 <td><code>dc count,value</code></td>
@@ -5452,7 +5463,7 @@ a.b:    nop             ; =&gt; error
         rmem 1          ; =&gt; error
         dc 2,5          ; Same as zmac's dc count,value =&gt; 05 05
         bytes 1,5       ; =&gt; error
-        dc &quot;ab&quot;         ; =&gt; error: use db for text
+        dc &quot;ab&quot;         ; =&gt; 61 E2
         db &quot;ab&quot;,&quot;c&quot;+80h ; =&gt; 61 62 E3
         incbin &quot;data.bin&quot;       ; =&gt; error
 #insert &quot;data.bin&quot;              ; =&gt; 41 42 43</code></pre>
@@ -6040,12 +6051,12 @@ structure</a>.</p>
 <h4 id="defm-dc-and-strings">DEFM, DC, and strings</h4>
 <p><code>defm</code>, <code>dm</code>, <code>.text</code>, and <code>.ascii</code> are <code>db</code> here. They don&#39;t set the high bit
 of the last character, and they don&#39;t add a terminator, so if the original
-relied on that, add it yourself. <code>dc</code> is a fill (<code>ds</code>), not a string. See
-<a href="#defb">DEFB</a> and <a href="#dc-isn-t-a-string-directive"><code>dc</code> isn&#39;t a string directive</a>.</p>
+relied on that, add it yourself. <code>dc</code> with one string does set the high bit of
+its last character. See <a href="#defb">DEFB</a> and <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</p>
 <pre><code>        db &quot;hi&quot;,0       ; A terminator =&gt; 68 69 00
         db &quot;h&quot;,&quot;i&quot;+80h  ; A high bit =&gt; 68 E9
-        defm &quot;hi&quot;+80h   ; =&gt; error
-        dc &quot;hi&quot;         ; =&gt; error</code></pre>
+        dc &quot;hi&quot;         ; The same =&gt; 68 E9
+        defm &quot;hi&quot;+80h   ; =&gt; error</code></pre>
 <p>Strings have no escape sequences, and a character above 255 is cut down to its
 low eight bits without an error, so non-ASCII text from a modern editor changes
 silently. See <a href="#characters-and-strings">Characters and strings</a>.</p>

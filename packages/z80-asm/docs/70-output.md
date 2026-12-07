@@ -400,9 +400,13 @@ expressions, directives, macros and conditionals, and files and scopes.
 `length cannot be negative`
 : The operand of `defs` is below zero. See [DEFS](#defs).
 
-`X takes a length, not a string (use db for text)`
-: The first operand of `defs` or one of its spellings, such as `dc`, is a
-  string of two or more characters. See [DEFS](#defs).
+`X takes a length, not a string (use db for text)`, `dc takes one string, or a length and a value`
+: The first operand of `defs` or one of its spellings is a string of two or
+  more characters. `dc` takes a string only when it's alone on the line. See
+  [DEFS](#defs) and [`dc` with a string](#dc-with-a-string).
+
+`dc needs at least one character`
+: The string of `dc` is empty. See [`dc` with a string](#dc-with-a-string).
 
 `error`
 : The [ERROR](#error) directive reports the rest of the line as the message.
