@@ -4535,7 +4535,9 @@ overflow or parity.</p>
 <h3 id="exporting">Exporting</h3>
 <p>The IDE assembles your program as you type. The File &gt; Export menu turns the
 result into a file, and Run loads it straight into the emulator. Each export
-item downloads a file named after your program, plus the extension.</p>
+item downloads a file named after your program, plus the extension. The
+Export menu, and File &gt; Play Cassette Audio, refuse with a message when the
+program has an error or produced no bytes.</p>
 <table>
 <thead>
 <tr>
@@ -4630,10 +4632,9 @@ doesn&#39;t care where it starts doesn&#39;t need an <code>end</code>.</p>
         org 50h
         nop                 ; =&gt; 00</code></pre>
 <p>Here the entry address is 100h. If no line produced any bytes, there&#39;s no entry
-address. The IDE then does nothing for <code>.cmd</code>, <code>.cas</code>, and <code>.wav</code> exports, and
-for Run, without a message. <code>trs80-tool asm</code> warns when there&#39;s no <code>end</code>, and
-stops with &quot;No entry point specified&quot; when nothing assembled. <code>.bin</code> and <code>.hex</code>
-need no entry address.</p>
+address. The IDE&#39;s exports then refuse with a message, and Run does nothing.
+<code>trs80-tool asm</code> warns when there&#39;s no <code>end</code>, and stops with &quot;No entry point
+specified&quot; when nothing assembled.</p>
 <h4 id="cmd-files">CMD files</h4>
 <p>A <code>.cmd</code> file is a sequence of blocks, each with a type byte and a length. The
 IDE writes three kinds, in this order:</p>
@@ -4754,9 +4755,9 @@ inserts wait states, real code takes longer than the column says.</p>
 prints the line followed by <code>error: </code> and the message. The assembler keeps
 going after an error, so one mistake can produce several messages: fix the
 first one and assemble again. A line with an error can still contribute bytes,
-usually zeros where the bad value was. The IDE exports whatever it has even when
-there are errors, so check that there are none before you export. The tool
-refuses to write a file.</p>
+usually zeros where the bad value was, so neither the IDE&#39;s exports nor the tool
+will write a file when there&#39;s an error. Run in the IDE still runs the bytes
+it has.</p>
 <p>An error inside a macro expansion shows on the line that called the macro, as
 well as on the expanded line (see <a href="#errors-in-macros">Errors in macros</a>).</p>
 <p>This section is a catalog: each entry has the message, what causes it, and a
@@ -6078,11 +6079,6 @@ project that is made of several files has to be joined into one source, or
 assembled with <code>trs80-tool</code>. Include files from another assembler may also use
 <code>include</code> without the <code>#</code>, or <code>maclib</code>, <code>read</code>, or <code>import</code>, none of which are
 accepted here. See <a href="#paths">Paths</a>.</p>
-<h4 id="exporting-a-program-with-errors">Exporting a program with errors</h4>
-<p>The IDE lets you export while the source has errors, and the file has whatever
-bytes were produced, but <code>trs80-tool asm</code> refuses to write a file when the
-source has any error, so use it for a final check. See
-<a href="#exporting">Exporting</a> and <a href="#error-messages">Error messages</a>.</p>
 <h4 id="comparing-the-bytes">Comparing the bytes</h4>
 <p>A ported program that assembles may still differ from the original, because of
 the rules above. After you port it, compare its bytes with the original&#39;s.</p>

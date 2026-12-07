@@ -4,7 +4,9 @@
 
 The IDE assembles your program as you type. The File > Export menu turns the
 result into a file, and Run loads it straight into the emulator. Each export
-item downloads a file named after your program, plus the extension.
+item downloads a file named after your program, plus the extension. The
+Export menu, and File > Play Cassette Audio, refuse with a message when the
+program has an error or produced no bytes.
 
 | Menu item | File | Contents |
 |-----------|------|----------|
@@ -93,10 +95,9 @@ doesn't care where it starts doesn't need an `end`.
 ```
 
 Here the entry address is 100h. If no line produced any bytes, there's no entry
-address. The IDE then does nothing for `.cmd`, `.cas`, and `.wav` exports, and
-for Run, without a message. `trs80-tool asm` warns when there's no `end`, and
-stops with "No entry point specified" when nothing assembled. `.bin` and `.hex`
-need no entry address.
+address. The IDE's exports then refuse with a message, and Run does nothing.
+`trs80-tool asm` warns when there's no `end`, and stops with "No entry point
+specified" when nothing assembled.
 
 #### CMD files
 
@@ -250,9 +251,9 @@ When a line has an error, the IDE marks it and shows the message, and the tool
 prints the line followed by `error: ` and the message. The assembler keeps
 going after an error, so one mistake can produce several messages: fix the
 first one and assemble again. A line with an error can still contribute bytes,
-usually zeros where the bad value was. The IDE exports whatever it has even when
-there are errors, so check that there are none before you export. The tool
-refuses to write a file.
+usually zeros where the bad value was, so neither the IDE's exports nor the tool
+will write a file when there's an error. Run in the IDE still runs the bytes
+it has.
 
 An error inside a macro expansion shows on the line that called the macro, as
 well as on the expanded line (see [Errors in macros](#errors-in-macros)).

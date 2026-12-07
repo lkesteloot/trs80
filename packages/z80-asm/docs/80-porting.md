@@ -725,13 +725,6 @@ assembled with `trs80-tool`. Include files from another assembler may also use
 `include` without the `#`, or `maclib`, `read`, or `import`, none of which are
 accepted here. See [Paths](#paths).
 
-#### Exporting a program with errors
-
-The IDE lets you export while the source has errors, and the file has whatever
-bytes were produced, but `trs80-tool asm` refuses to write a file when the
-source has any error, so use it for a final check. See
-[Exporting](#exporting) and [Error messages](#error-messages).
-
 #### Comparing the bytes
 
 A ported program that assembles may still differ from the original, because of

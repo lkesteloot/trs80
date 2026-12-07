@@ -321,7 +321,10 @@ export class UserInterface {
                         menu: [
                             {
                                 text: "Diskette Program (.cmd)",
-                                action: () => {
+                                action: async () => {
+                                    if (!await this.checkCanExport(editor)) {
+                                        return;
+                                    }
                                     const binary = editor.makeCmdFile();
                                     if (binary !== undefined) {
                                         this.exportFile(binary, editor.getName(), "cmd");
@@ -330,7 +333,10 @@ export class UserInterface {
                             },
                             {
                                 text: "Cassette Program (.cas)",
-                                action: () => {
+                                action: async () => {
+                                    if (!await this.checkCanExport(editor)) {
+                                        return;
+                                    }
                                     let binary = editor.makeSystemFile();
                                     if (binary !== undefined) {
                                         // Convert to CAS.
@@ -341,28 +347,34 @@ export class UserInterface {
                             },
                             {
                                 text: "Raw Binary (.bin)",
-                                action: () => {
+                                action: async () => {
+                                    if (!await this.checkCanExport(editor)) {
+                                        return;
+                                    }
                                     const binary = editor.makeRawBinaryFile();
                                     this.exportFile(binary, editor.getName(), "bin");
                                 },
                             },
                             {
                                 text: "Intel HEX (.hex)",
-                                action: () => {
+                                action: async () => {
+                                    if (!await this.checkCanExport(editor)) {
+                                        return;
+                                    }
                                     const binary = editor.makeIntelHexFile();
                                     this.exportFile(binary, editor.getName(), "hex");
                                 },
                             },
                             {
                                 text: "Cassette Audio (.wav, low speed)",
-                                action: () => {
-                                    this.exportWav(editor, CassetteSpeed.LOW);
+                                action: async () => {
+                                    await this.exportWav(editor, CassetteSpeed.LOW);
                                 },
                             },
                             {
                                 text: "Cassette Audio (.wav, high speed)",
-                                action: () => {
-                                    this.exportWav(editor, CassetteSpeed.HIGH);
+                                action: async () => {
+                                    await this.exportWav(editor, CassetteSpeed.HIGH);
                                 },
                             },
                         ],
@@ -372,14 +384,14 @@ export class UserInterface {
                         menu: [
                             {
                                 text: "Low Speed",
-                                action: () => {
-                                    this.playWav(editor, CassetteSpeed.LOW);
+                                action: async () => {
+                                    await this.playWav(editor, CassetteSpeed.LOW);
                                 },
                             },
                             {
                                 text: "High Speed",
-                                action: () => {
-                                    this.playWav(editor, CassetteSpeed.HIGH);
+                                action: async () => {
+                                    await this.playWav(editor, CassetteSpeed.HIGH);
                                 },
                             },
                         ],
@@ -1095,7 +1107,10 @@ export class UserInterface {
     /**
      * Trigger download of a WAV file at the specified speed.
      */
-    private exportWav(editor: Editor, speed: CassetteSpeed) {
+    private async exportWav(editor: Editor, speed: CassetteSpeed): Promise<void> {
+        if (!await this.checkCanExport(editor)) {
+            return;
+        }
         let binary = editor.makeSystemFile();
         if (binary !== undefined) {
             // Convert to CAS.
@@ -1107,6 +1122,26 @@ export class UserInterface {
 
             this.exportFile(binary, editor.getName(), "wav");
         }
+    }
+
+    /**
+     * Whether the editor's program can be made into a file. If it can't, because it has errors or
+     * no bytes, tells the user why and returns false.
+     */
+    private async checkCanExport(editor: Editor): Promise<boolean> {
+        const results = editor.getAssemblyResults();
+        const errorCount = results.errorLines.length;
+        let message: string | undefined;
+        if (errorCount > 0) {
+            message = "Can't export: the program has " + errorCount + (errorCount === 1 ? " error." : " errors.");
+        } else if (!results.asm.assembledLines.some(line => line.binary.length > 0)) {
+            message = "Can't export: the program has no code.";
+        }
+        if (message !== undefined) {
+            await this.showDialogBox(message);
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -1149,7 +1184,10 @@ export class UserInterface {
     /**
      * Show dialog box for playing the WAV file at the specified speed.
      */
-    private playWav(editor: Editor, speed: CassetteSpeed) {
+    private async playWav(editor: Editor, speed: CassetteSpeed): Promise<void> {
+        if (!await this.checkCanExport(editor)) {
+            return;
+        }
         let binary = editor.makeSystemFile();
         if (binary === undefined) {
             return;
