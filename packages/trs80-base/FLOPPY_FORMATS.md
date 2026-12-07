@@ -1078,6 +1078,12 @@ same disk after 2.3B copied files to it and killed one (Ira, #58):
   2.3, never in entries 0-1, which stay empty although 2.3B has no BOOT/SYS or
   DIR/SYS to put there. Byte 0 is `10`, both password hashes `96 42`, no date.
   KILL zeroes the HIT byte, and the slot is reused.
+- **The sector count (bytes 20-21) counts only full sectors**, as on 1.3 and
+  2.7, not as on 2.3. 2.3B's DIR lists `SAMPLE/SRC` (count `41`, EOF `68`) as 66
+  records with EOF 104, and the file's only `1A` is at offset 16,743, so it's
+  16,744 bytes; read with 2.3's rule it would be 16,488 and end mid-line. The
+  same file on the RS 26-0310 system disk has the same count and EOF. So sizes
+  on a 2.3B disk use `Trsdos.lastSectorIsCounted`.
 
 ## Cylinders, sides, and allocation
 

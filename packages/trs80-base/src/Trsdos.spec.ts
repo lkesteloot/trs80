@@ -832,6 +832,23 @@ describe("TRSDOS 2.3B disks", () => {
         return disk;
     }
 
+    it("counts only full sectors in the sector count", () => {
+        // The test disk writes 2.3's form: 4 sectors, EOF 232. 2.3B reads that as 4 full sectors and 232 more bytes.
+        const trsdos = decodeTrsdos(make23BDisk(1000));
+        expect(trsdos?.nameAndVersion).to.equal("TRSDOS 2.3B");
+        const file = trsdos!.getDirEntries(false).find(d => d.getFilename("/") === "HELLO/TXT");
+        expect(file?.getSize()).to.equal(4*256 + 232);
+        // A file that ends on a sector boundary is the same either way.
+        expect(decodeTrsdos(make23BDisk(1024))!.getDirEntries(false)[0].getSize()).to.equal(1024);
+    });
+
+    it("leaves TRSDOS 2.3's sizes alone", () => {
+        const trsdos = decodeTrsdos(makeTrsdos23TestDisk([{name: "HELLO/TXT",
+            extents: [{lump: 1, granuleOffset: 0, granuleCount: 1}], size: 1000}]));
+        expect(trsdos?.nameAndVersion).to.not.equal("TRSDOS 2.3B");
+        expect(trsdos!.getDirEntries(false)[0].getSize()).to.equal(1000);
+    });
+
     /**
      * A data disk as 2.3B's FORMAT leaves it: no directory entries at all, not even BOOT/SYS and
      * DIR/SYS, so the HIT is all zeros. The patch, if given, then changes anything else.

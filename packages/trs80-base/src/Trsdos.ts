@@ -1749,6 +1749,10 @@ export class TrsdosDirEntry implements FloppyDirEntry {
     // system files, which have no directory entries.
     public readonly storedByte0: number | undefined;
     public readonly storedByte1: number | undefined;
+    // Whether the sector count includes the partial last sector, when the DOS differs from its layout's
+    // rule in getSize(): TRSDOS 2.3B has the 2.3 layout but counts only full sectors, as 1.3 and 2.7 do.
+    // Undefined to follow the layout.
+    public readonly lastSectorIsCounted: boolean | undefined;
 
     constructor(version: TrsdosVersion, flags: number, day: number, month: number, year: number | undefined,
                 hour: number | undefined, minute: number | undefined,
@@ -1759,7 +1763,8 @@ export class TrsdosDirEntry implements FloppyDirEntry {
                 nextDec: number | undefined,
                 extents: TrsdosExtent[],
                 storedByte0: number | undefined = undefined,
-                storedByte1: number | undefined = undefined) {
+                storedByte1: number | undefined = undefined,
+                lastSectorIsCounted: boolean | undefined = undefined) {
 
         this.version = version;
         this.flags = flags;
@@ -1779,6 +1784,7 @@ export class TrsdosDirEntry implements FloppyDirEntry {
         this.extents = extents;
         this.storedByte0 = storedByte0;
         this.storedByte1 = storedByte1;
+        this.lastSectorIsCounted = lastSectorIsCounted;
     }
 
     /**
@@ -1788,7 +1794,8 @@ export class TrsdosDirEntry implements FloppyDirEntry {
     public withRawFilename(rawFilename: string): TrsdosDirEntry {
         return new TrsdosDirEntry(this.version, this.flags, this.day, this.month, this.year,
             this.hour, this.minute, this.lastSectorSize, this.lrl, rawFilename, this.updatePassword, this.accessPassword,
-            this.sectorCount, this.prevDec, this.nextDec, this.extents, this.storedByte0, this.storedByte1);
+            this.sectorCount, this.prevDec, this.nextDec, this.extents, this.storedByte0, this.storedByte1,
+            this.lastSectorIsCounted);
     }
 
     /**
@@ -1798,7 +1805,8 @@ export class TrsdosDirEntry implements FloppyDirEntry {
     public withStoredByte0(storedByte0: number | undefined): TrsdosDirEntry {
         return new TrsdosDirEntry(this.version, this.flags, this.day, this.month, this.year,
             this.hour, this.minute, this.lastSectorSize, this.lrl, this.rawFilename, this.updatePassword, this.accessPassword,
-            this.sectorCount, this.prevDec, this.nextDec, this.extents, storedByte0, this.storedByte1);
+            this.sectorCount, this.prevDec, this.nextDec, this.extents, storedByte0, this.storedByte1,
+            this.lastSectorIsCounted);
     }
 
     /**
@@ -1910,12 +1918,12 @@ export class TrsdosDirEntry implements FloppyDirEntry {
         let lastSectorIsCounted: boolean;
         switch (this.version) {
             case TrsdosVersion.V2_3:
-                lastSectorIsCounted = true;
+                lastSectorIsCounted = this.lastSectorIsCounted ?? true;
                 break;
 
             case TrsdosVersion.V1_3:
             case TrsdosVersion.V2_7:
-                lastSectorIsCounted = false;
+                lastSectorIsCounted = this.lastSectorIsCounted ?? false;
                 break;
 
             default:
@@ -2054,9 +2062,12 @@ function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean,
  * @param hitHash the entry's HIT byte, or undefined if unknown. Used to tell a primary entry with
  * its extended-entry bit set from a real extended entry.
  * @param dateForm where the disk's entries keep the date and time (see {@link Trsdos.dateForm}).
+ * @param lastSectorIsCounted whether the sector count includes a partial last sector, or undefined to
+ * follow the layout (see {@link Trsdos.lastSectorIsCounted}).
  */
 export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, version: TrsdosVersion,
-                        hitHash: number | undefined, dateForm: TrsdosDateForm): TrsdosDirEntry | undefined | string {
+                        hitHash: number | undefined, dateForm: TrsdosDateForm,
+                        lastSectorIsCounted: boolean | undefined = undefined): TrsdosDirEntry | undefined | string {
 
     let flags = binary[0];
     if ((flags & 0x10) === 0) { // TODO merge with isActive().
@@ -2247,7 +2258,8 @@ export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, ver
     const nextDec = hasNextDecLink && binary[30] === 0xFE ? binary[31] : undefined;
 
     return new TrsdosDirEntry(version, flags, day, month, year, hour, minute, lastSectorSize, lrl, filename,
-        updatePassword, accessPassword, sectorCount, prevDec, nextDec, extents, binary[0], binary[1]);
+        updatePassword, accessPassword, sectorCount, prevDec, nextDec, extents, binary[0], binary[1],
+        lastSectorIsCounted);
 }
 
 /**
@@ -2731,6 +2743,13 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     public readonly dateForm: TrsdosDateForm;
     /**
+     * Whether a directory entry's sector count includes the partial last sector, when the DOS
+     * differs from its layout (see {@link TrsdosDirEntry.getSize}), or undefined to follow the
+     * layout. Only TRSDOS 2.3B differs. evaluate() runs before the DOS is named, so it uses the
+     * layout's rule, which is safe: on 2.3B that gives the smaller size, so no file looks short.
+     */
+    public readonly lastSectorIsCounted: boolean | undefined;
+    /**
      * The DOS that wrote the disk, such as LDOS 5.1.4 or NEWDOS/80 v2.0, or {@link UNKNOWN_DOS_NAME}
      * when the disk doesn't say. Only decoded for candidates that aren't disqualified, because it
      * reads the system files.
@@ -2807,6 +2826,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName) && !multidosPartition;
         this.dateForm = dateFormFor(ruleSetForDosName(this.dosName, this.version), this.hasTimeStamps,
             multidosPartition);
+        const isTrsdos23B = this.dosName.family === DosFamily.TRSDOS && this.dosName.versions.length > 0 &&
+            this.dosName.versions.every(version => version.is("2.3B"));
+        this.lastSectorIsCounted = isTrsdos23B ? false : undefined;
     }
 
     /**
@@ -3516,7 +3538,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                     const dirEntryBinary = dirSector.data.subarray(i * this.dirEntryLength, (i + 1) * this.dirEntryLength);
                     const hitIndex = this.dirEntryToHitNumber(sectorIndex, i);
                     const hitHash = typeof hitInfo === "string" ? undefined : hitInfo.hit[hitIndex];
-                    let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.dateForm);
+                    let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.dateForm,
+                        this.lastSectorIsCounted);
                     // console.log({side, sectorIndex, i, filename: dirEntry?.getFilename("/"), system: dirEntry?.isSystemFile()});
                     if (typeof dirEntry === "string") {
                         // TODO what to do with this error? Abort this method?
@@ -3713,7 +3736,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             default:
                 assertNever(this.version);
         }
-        const dirEntry = decodeDirEntry(copy, this.geometry, this.version, undefined, this.dateForm);
+        const dirEntry = decodeDirEntry(copy, this.geometry, this.version, undefined, this.dateForm,
+            this.lastSectorIsCounted);
         if (dirEntry === undefined || typeof dirEntry === "string") {
             return undefined;
         }
