@@ -2469,6 +2469,9 @@ fwd nop</code></pre>
 suffix, as the instruction table writes them: <code>rst 38</code> is the same as
 <code>rst 38h</code>. No valid <code>rst</code> has the decimal values 10, 18, 20, 28, 30, or 38, so
 the two readings never conflict. <code>rst 0</code> and <code>rst 8</code> mean the same either way.</p>
+<p>Like zmac, the assembler also takes the restart number, 1 to 7, for the
+addresses 8 to 38h: <code>rst 1</code> is <code>rst 8</code>, and <code>rst 7</code> is <code>rst 38h</code>. These don&#39;t
+conflict either, since every address is a multiple of 8.</p>
 <pre><code>    rst 0           ; =&gt; C7
     rst 8           ; =&gt; CF
     rst 10h         ; =&gt; D7
@@ -2482,7 +2485,9 @@ the two readings never conflict. <code>rst 0</code> and <code>rst 8</code> mean 
     rst 5+3         ; =&gt; CF
     rst 38          ; =&gt; FF
     rst 10          ; =&gt; D7
-    rst 7           ; =&gt; error: 7 is not a valid value for rst
+    rst 1           ; =&gt; CF
+    rst 7           ; =&gt; FF
+    rst 9           ; =&gt; error: 9 is not a valid value for rst
     rst 39h         ; =&gt; error: 57 is not a valid value for rst</code></pre>
 <h4 id="operands-that-allow-only-some-values">Operands that allow only some values</h4>
 <p>The operand of <code>im</code>, <code>bit</code>, <code>res</code>, and <code>set</code> has to be one of the values that
@@ -2552,7 +2557,7 @@ fares in this assembler.</p>
 </tr>
 <tr>
 <td><code>rst 8</code> = <code>rst 1</code>, up to <code>rst 56</code> = <code>rst 7</code></td>
-<td>No</td>
+<td>Yes</td>
 <td><code>rst 1</code></td>
 </tr>
 </tbody></table>
@@ -2564,8 +2569,8 @@ fares in this assembler.</p>
     out 5,a         ; =&gt; D3 05
     in b,(bc)       ; =&gt; ED 40
     out (bc),b      ; =&gt; ED 41
-    rst 1           ; =&gt; error
-    rst 7           ; =&gt; error</code></pre>
+    rst 1           ; =&gt; CF
+    rst 7           ; =&gt; FF</code></pre>
 <h3 id="undocumented-instructions">Undocumented instructions</h3>
 <p>The Z80 executes a number of instructions that Zilog never documented. The
 assembler accepts the ones below, and the instruction table marks them
@@ -5710,7 +5715,7 @@ size    equ 300
 </tr>
 <tr>
 <td><code>rst 1</code> through <code>rst 7</code></td>
-<td>Not supported. Write the address, <code>rst 8</code> through <code>rst 38h</code>. See <a href="#rst-operands">RST operands</a>.</td>
+<td>Works as is. See <a href="#rst-operands">RST operands</a>.</td>
 </tr>
 <tr>
 <td><code>rst 38h</code> and the other hex operands</td>
@@ -6108,9 +6113,8 @@ miss it, or listing control, which doesn&#39;t change the output: <a href="#loca
 tests</a>, <a href="#location-input-control-and-listing">other
 CPUs</a>, <a href="#zasm">zasm&#39;s source-level
 features</a>, <a href="#zasm">expression functions</a>, <a href="#data-and-symbols">assignment
-shorthand</a>, <a href="#undocumented-instructions-and-syntax-variants">undocumented-instruction
-spellings</a>, and <code>rst 1</code>
-through <code>rst 7</code>.</p>
+shorthand</a>, and <a href="#undocumented-instructions-and-syntax-variants">undocumented-instruction
+spellings</a>.</p>
 </section>
 </body>
 </html>

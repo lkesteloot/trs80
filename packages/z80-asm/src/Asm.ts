@@ -600,6 +600,29 @@ function makeTrieNodeFromVariants(variants: OpcodeVariant[], tokenIndex: number)
     return new AsmTrieNode(terminalVariant, tokens, expression, false);
 }
 
+/**
+ * Adds zmac's restart numbers to the "rst" trie node: "rst 1" through "rst 7" for "rst 8"
+ * through "rst 38h". They never collide with an address, since the addresses are multiples
+ * of 8. They go in after the addresses, so that an editor lists the addresses.
+ */
+function addRstNumberAliases(rstTrie: AsmTrieNode | undefined): void {
+    const expression = rstTrie?.expression;
+    if (!(expression instanceof Map)) {
+        // Internal error.
+        throw new Error("rst has no constant operands");
+    }
+    for (let restart = 1; restart < 8; restart++) {
+        const subtrieNode = expression.get(restart*8);
+        if (subtrieNode === undefined) {
+            // Internal error.
+            throw new Error("rst " + restart*8 + " is missing");
+        }
+        if (!expression.has(restart)) {
+            expression.set(restart, subtrieNode);
+        }
+    }
+}
+
 // Root instruction trie node.
 let g_instructionTrie: AsmTrieNode | undefined;
 
@@ -613,6 +636,7 @@ export function getAsmInstructionTrie(): AsmTrieNode {
             const trie = makeTrieNodeFromVariants(variants, 0);
             treeMap.set(mnemonic, trie);
         }
+        addRstNumberAliases(treeMap.get("rst"));
         g_instructionTrie = new AsmTrieNode(undefined, treeMap, undefined, true);
         // g_instructionTrie.dump();
     }

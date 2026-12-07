@@ -323,6 +323,10 @@ suffix, as the instruction table writes them: `rst 38` is the same as
 `rst 38h`. No valid `rst` has the decimal values 10, 18, 20, 28, 30, or 38, so
 the two readings never conflict. `rst 0` and `rst 8` mean the same either way.
 
+Like zmac, the assembler also takes the restart number, 1 to 7, for the
+addresses 8 to 38h: `rst 1` is `rst 8`, and `rst 7` is `rst 38h`. These don't
+conflict either, since every address is a multiple of 8.
+
 ```asm
     rst 0           ; => C7
     rst 8           ; => CF
@@ -337,7 +341,9 @@ the two readings never conflict. `rst 0` and `rst 8` mean the same either way.
     rst 5+3         ; => CF
     rst 38          ; => FF
     rst 10          ; => D7
-    rst 7           ; => error: 7 is not a valid value for rst
+    rst 1           ; => CF
+    rst 7           ; => FF
+    rst 9           ; => error: 9 is not a valid value for rst
     rst 39h         ; => error: 57 is not a valid value for rst
 ```
 
@@ -376,7 +382,7 @@ fares in this assembler.
 | `out (n),a` = `out n,a` | Yes | `out 5,a` |
 | `in r,(c)` = `in r,(bc)` | For every `r` except `c` | `in b,(bc)` |
 | `out (c),r` = `out (bc),r` | For every `r` except `c` | `out (bc),b` |
-| `rst 8` = `rst 1`, up to `rst 56` = `rst 7` | No | `rst 1` |
+| `rst 8` = `rst 1`, up to `rst 56` = `rst 7` | Yes | `rst 1` |
 
 ```asm
     add b           ; => 80
@@ -387,8 +393,8 @@ fares in this assembler.
     out 5,a         ; => D3 05
     in b,(bc)       ; => ED 40
     out (bc),b      ; => ED 41
-    rst 1           ; => error
-    rst 7           ; => error
+    rst 1           ; => CF
+    rst 7           ; => FF
 ```
 
 ### Undocumented instructions

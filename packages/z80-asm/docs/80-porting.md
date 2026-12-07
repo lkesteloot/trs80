@@ -447,7 +447,7 @@ size    equ 300
 | `ex hl,de` and `ex hl,(sp)` | Works as is. |
 | `in a,n` and `out n,a` | Works as is. |
 | `in r,(bc)` and `out (bc),r` | Works, except when `r` is `c`: write `in c,(c)` and `out (c),c`. |
-| `rst 1` through `rst 7` | Not supported. Write the address, `rst 8` through `rst 38h`. See [RST operands](#rst-operands). |
+| `rst 1` through `rst 7` | Works as is. See [RST operands](#rst-operands). |
 | `rst 38h` and the other hex operands | Works as is. |
 
 ```asm
@@ -789,6 +789,5 @@ miss it, or listing control, which doesn't change the output: [symbol
 tests](#location-input-control-and-listing), [other
 CPUs](#location-input-control-and-listing), [zasm's source-level
 features](#zasm), [expression functions](#zasm), [assignment
-shorthand](#data-and-symbols), [undocumented-instruction
-spellings](#undocumented-instructions-and-syntax-variants), and `rst 1`
-through `rst 7`.
+shorthand](#data-and-symbols), and [undocumented-instruction
+spellings](#undocumented-instructions-and-syntax-variants).
