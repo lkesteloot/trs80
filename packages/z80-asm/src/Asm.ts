@@ -350,6 +350,9 @@ class Conditional {
     // the "if" and "else" and its opposite between "else" and "endif".
     public value: boolean;
 
+    // Whether the "else" has been seen, since there may be only one.
+    public sawElse = false;
+
     constructor(line: AssembledLine, value: boolean) {
         this.line = line;
         this.value = value;
@@ -1399,6 +1402,12 @@ class LineParser {
                     this.assembledLine.error = "else without if";
                     return;
                 }
+                if (c.sawElse) {
+                    // A second else would flip the condition back, which is never what's meant.
+                    this.assembledLine.error = "second else for the same if";
+                    return;
+                }
+                c.sawElse = true;
                 c.value = !c.value;
                 this.ensureEndOfLine();
                 return;

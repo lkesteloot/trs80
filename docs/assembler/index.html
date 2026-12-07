@@ -1459,7 +1459,7 @@ giving it a value, with <code>equ</code>, and testing the value:</p>
 <p><code>else</code> switches the sense of the innermost open <code>if</code>, so that the lines after it
 are assembled only if the <code>if</code> was false. An <code>else</code> or <code>endif</code> with no open <code>if</code>
 is an error, and so is an <code>if</code> that&#39;s never closed. The error for a missing
-<code>endif</code> is reported on the <code>if</code> line:</p>
+<code>endif</code> is reported on the <code>if</code> line. An <code>if</code> can have only one <code>else</code>:</p>
 <pre><code>    if 0
     db 1                ; =&gt; nothing
     else
@@ -1468,15 +1468,13 @@ is an error, and so is an <code>if</code> that&#39;s never closed. The error for
     else                ; =&gt; error: else without if
     endif               ; =&gt; error: endif without if
     if 1                ; =&gt; error: missing endif for if</code></pre>
-<p>The assembler doesn&#39;t check that there&#39;s only one <code>else</code> in an <code>if</code>. Every
-<code>else</code> flips the condition again, so a second one switches back to the original
-sense:</p>
+<p>A second <code>else</code> is an error, and the lines after it stay in the <code>else</code> branch:</p>
 <pre><code>    if 1
     db 1                ; =&gt; 01
     else
     db 2                ; =&gt; nothing
-    else
-    db 3                ; =&gt; 03
+    else                ; =&gt; error: second else for the same if
+    db 3                ; =&gt; nothing
     endif</code></pre>
 <h4 id="nesting">Nesting</h4>
 <p>Conditionals nest. A nested <code>if</code> inside a skipped section is skipped whatever
@@ -4905,9 +4903,10 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 : A <a href="#hash-target">#TARGET</a> with no operand or with a target other than <code>bin</code> or
   <code>rom</code>, and a <a href="#hash-code">#CODE</a> with no segment name.</p>
 <h4 id="macro-and-conditional-errors">Macro and conditional errors</h4>
-<p><code>else without if</code>, <code>endif without if</code>, <code>missing endif for if</code>
-: An <code>else</code> or <code>endif</code> with no open <code>if</code>, and an <code>if</code> that&#39;s never closed (the
-  error is on the <code>if</code> line). See <a href="#else-branches">Else branches</a>.</p>
+<p><code>else without if</code>, <code>endif without if</code>, <code>missing endif for if</code>, <code>second else for the same if</code>
+: An <code>else</code> or <code>endif</code> with no open <code>if</code>, an <code>if</code> that&#39;s never closed (the
+  error is on the <code>if</code> line), and an <code>if</code> with two <code>else</code> lines. See <a href="#else-branches">Else
+  branches</a>.</p>
 <p><code>if condition changed after the first pass; define its symbols above the if</code>
 : The condition uses a symbol that&#39;s defined below the <code>if</code>, with a value other
   than 0. See <a href="#forward-references-in-conditions">Forward references in
@@ -6094,8 +6093,6 @@ registers</a>.</li>
 </ul>
 <h4 id="conditionals-macros-and-directives">Conditionals, macros, and directives</h4>
 <ul>
-<li>A second <code>else</code> in one <code>if</code> turns the lines back on, with no error. See <a href="#else-branches">Else
-branches</a>.</li>
 <li>An indented <code>#endinsert</code> is part of the text, so the insert doesn&#39;t end. Start
 it in the first column. See <a href="#inserting-text">Inserting text</a>.</li>
 <li>A macro named like an instruction replaces the instruction, and a macro that

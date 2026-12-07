@@ -105,7 +105,7 @@ giving it a value, with `equ`, and testing the value:
 `else` switches the sense of the innermost open `if`, so that the lines after it
 are assembled only if the `if` was false. An `else` or `endif` with no open `if`
 is an error, and so is an `if` that's never closed. The error for a missing
-`endif` is reported on the `if` line:
+`endif` is reported on the `if` line. An `if` can have only one `else`:
 
 ```asm
     if 0
@@ -118,17 +118,15 @@ is an error, and so is an `if` that's never closed. The error for a missing
     if 1                ; => error: missing endif for if
 ```
 
-The assembler doesn't check that there's only one `else` in an `if`. Every
-`else` flips the condition again, so a second one switches back to the original
-sense:
+A second `else` is an error, and the lines after it stay in the `else` branch:
 
 ```asm
     if 1
     db 1                ; => 01
     else
     db 2                ; => nothing
-    else
-    db 3                ; => 03
+    else                ; => error: second else for the same if
+    db 3                ; => nothing
     endif
 ```
 

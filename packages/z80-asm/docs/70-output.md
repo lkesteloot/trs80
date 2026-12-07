@@ -417,9 +417,10 @@ expressions, directives, macros and conditionals, and files and scopes.
 
 #### Macro and conditional errors
 
-`else without if`, `endif without if`, `missing endif for if`
-: An `else` or `endif` with no open `if`, and an `if` that's never closed (the
-  error is on the `if` line). See [Else branches](#else-branches).
+`else without if`, `endif without if`, `missing endif for if`, `second else for the same if`
+: An `else` or `endif` with no open `if`, an `if` that's never closed (the
+  error is on the `if` line), and an `if` with two `else` lines. See [Else
+  branches](#else-branches).
 
 `if condition changed after the first pass; define its symbols above the if`
 : The condition uses a symbol that's defined below the `if`, with a value other

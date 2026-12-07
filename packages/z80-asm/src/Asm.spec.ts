@@ -1375,3 +1375,35 @@ describe("zmac's spellings", () => {
         expect(assembleBytesAndErrors(["hx equ 5"]).errors).to.have.length(1);
     });
 });
+
+describe("conditionals", () => {
+    it("reject a second else", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    if 1",
+            "    db 1",
+            "    else",
+            "    db 2",
+            "    else",
+            "    db 3",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal(["second else for the same if"]);
+        expect(bytes).to.deep.equal([1]);
+    });
+    it("allow an else in each nested if", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    if 0",
+            "    if 1",
+            "    else",
+            "    endif",
+            "    else",
+            "    if 0",
+            "    else",
+            "    db 4",
+            "    endif",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([4]);
+    });
+});

@@ -680,8 +680,6 @@ without an error:
 
 #### Conditionals, macros, and directives
 
-* A second `else` in one `if` turns the lines back on, with no error. See [Else
-  branches](#else-branches).
 * An indented `#endinsert` is part of the text, so the insert doesn't end. Start
   it in the first column. See [Inserting text](#inserting-text).
 * A macro named like an instruction replaces the instruction, and a macro that
