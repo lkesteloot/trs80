@@ -2768,3 +2768,149 @@ describe("zmac compatibility additions", () => {
         expect(assembleOne("pfiy a").errors).to.have.length(1);
     });
 });
+
+/**
+ * Assemble the lines and return, for each line of the assembly (including expanded ones), whether
+ * it's listed, as "L" or "-".
+ */
+function listedFlags(lines: string[]): string {
+    const asm = assembleLines(lines);
+    return asm.assembledLines.map(line => line.listed ? "L" : "-").join("");
+}
+
+describe("list and nolist", () => {
+    it("controls which lines are listed", () => {
+        expect(listedFlags(["    nop", "    nolist", "    nop", "    nop", "    list", "    nop"])).to.equal("LL--LL");
+    });
+    it("accepts a leading dot", () => {
+        expect(listedFlags(["    .nolist", "    nop", "    .list", "    nop"])).to.equal("L-LL");
+    });
+    it("lists everything without them", () => {
+        expect(listedFlags(["    nop", "    nop"])).to.equal("LL");
+    });
+    it("starts on again each pass", () => {
+        // The forward reference forces more than one pass, and the lines are still listed after a nolist.
+        expect(listedFlags(["    nolist", "    jp later", "later: nop", "    list", "    nop"])).to.equal("L--LL");
+    });
+    it("lists a nolist when already off", () => {
+        expect(listedFlags(["    nolist", "    nolist", "    nop", "    list", "    list"])).to.equal("LL-LL");
+    });
+    it("takes an expression for list", () => {
+        expect(listedFlags(["    nolist", "    list 1", "    nop"])).to.equal("LLL");
+        expect(listedFlags(["    list -1", "    nop", "    list 1", "    nop"])).to.equal("L-LL");
+        expect(listedFlags(["    nolist", "    list 0", "    nop"])).to.equal("LL-");
+        expect(listedFlags(["    list 0", "    nop"])).to.equal("LL");
+        expect(listedFlags(["    list 1-2", "    nop"])).to.equal("L-");
+    });
+    it("reports a bad expression for list", () => {
+        expect(assembleOne("    list (").errors).to.have.length(1);
+        expect(assembleOne("    nolist 1").errors).to.have.length(1);
+    });
+    it("carries across an include", () => {
+        const files = new Map<string, string[]>([
+            ["main.asm", ["    nop", "    nolist", "#include \"other.asm\"", "    nop", "    list", "    nop"]],
+            ["other.asm", ["    nop", "    nop"]],
+        ]);
+        const asm = new Asm({
+            readBinaryFile(pathname: string): Uint8Array | undefined {
+                return undefined;
+            }, readDirectory(pathname: string): string[] | undefined {
+                return undefined;
+            }, readTextFile(pathname: string): string[] | undefined {
+                return files.get(pathname.replace(/.*\//, ""));
+            }
+        });
+        asm.assembleFile("main.asm");
+        expect(asm.assembledLines.flatMap(line => line.error ?? [])).to.deep.equal([]);
+        // main nop, nolist, the #include line, its two lines, nop (all off), list, nop.
+        expect(asm.assembledLines.map(line => line.listed ? "L" : "-").join("")).to.equal("LL----LL");
+    });
+    it("carries a change out of an include", () => {
+        const files = new Map<string, string[]>([
+            ["main.asm", ["#include \"other.asm\"", "    nop"]],
+            ["other.asm", ["    nolist"]],
+        ]);
+        const asm = new Asm({
+            readBinaryFile(pathname: string): Uint8Array | undefined {
+                return undefined;
+            }, readDirectory(pathname: string): string[] | undefined {
+                return undefined;
+            }, readTextFile(pathname: string): string[] | undefined {
+                return files.get(pathname.replace(/.*\//, ""));
+            }
+        });
+        asm.assembleFile("main.asm");
+        expect(asm.assembledLines.map(line => line.listed ? "L" : "-").join("")).to.equal("LL-");
+    });
+    it("carries across a macro expansion", () => {
+        const asm = assembleLines([
+            "    macro quiet",
+            "    nolist",
+            "    nop",
+            "    endm",
+            "    nop",
+            "    quiet",
+            "    nop",
+            "    list",
+        ]);
+        expect(asm.assembledLines.flatMap(line => line.error ?? [])).to.deep.equal([]);
+        const listed = asm.assembledLines.map(line => line.line.trim() + (line.listed ? "+" : "-"));
+        // The call line is listed (the state before it), its expanded lines and the line after are not.
+        expect(listed.slice(4)).to.deep.equal(["nop+", "quiet+", "nolist+", "nop-", "nop-", "list+"]);
+    });
+    it("does nothing in a false if", () => {
+        expect(listedFlags(["    if 0", "    nolist", "    endif", "    nop"])).to.equal("LLLL");
+        expect(listedFlags(["    nolist", "    if 0", "    list", "    endif", "    nop"])).to.equal("L----");
+    });
+    it("works in a true if", () => {
+        expect(listedFlags(["    if 1", "    nolist", "    endif", "    nop"])).to.equal("LL--");
+    });
+    it("defines a label on the line", () => {
+        const asm = assembleLines(["here: nolist", "    ld hl,here"]);
+        expect(asm.assembledLines.flatMap(line => line.error ?? [])).to.deep.equal([]);
+        expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([0x21, 0, 0]);
+    });
+});
+
+describe("directives accepted and ignored", () => {
+    const lines = [
+        "title", "title \"My program\"", "title My program", ".title 'x'", "title (", "subttl \"Part 2\"", "subttl",
+        "page", "page 5", "eject", ".eject", "space", "space 3", "space (",
+        "elist", "elist 1", "flist -1", "glist", "mlist 0", ".mlist",
+        "pragma", "pragma bds foo bar", "name", "name 'prog'", "name ('prog')", "name prog", "wsym", "wsym out.sym",
+    ];
+    for (const line of lines) {
+        it("ignores \"" + line + "\"", () => {
+            const {bytes, errors} = assembleBytesAndErrors(["    " + line, "    nop"]);
+            expect(errors).to.deep.equal([]);
+            expect(bytes).to.deep.equal([0]);
+        });
+    }
+    it("ignores a trailing comment", () => {
+        expect(assembleClean(["    title \"x\" ; hello", "    page ; new", "    nop"])).to.deep.equal([0]);
+    });
+    it("lets any of them have a label", () => {
+        for (const word of ["title", "subttl", "page", "eject", "space", "elist", "flist", "glist", "mlist",
+            "pragma", "name", "wsym"]) {
+
+            const asm = assembleLines(["here: " + word, "    ld hl,here"]);
+            expect(asm.assembledLines.flatMap(line => line.error ?? [])).to.deep.equal([]);
+            expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([0x21, 0, 0]);
+        }
+    });
+    it("lists them", () => {
+        expect(listedFlags(["    nolist", "    title x", "    page"])).to.equal("L--");
+    });
+    it("doesn't take them in a false if", () => {
+        expect(assembleClean(["    if 0", "    title \"unterminated", "    endif", "    nop"])).to.deep.equal([0]);
+    });
+});
+
+describe("rsym", () => {
+    it("is an error that says it's unsupported", () => {
+        const {errors} = assembleBytesAndErrors(["    rsym other.sym", "    nop"]);
+        expect(errors).to.have.length(1);
+        expect(errors[0]).to.contain("rsym isn't supported");
+        expect(assembleOne("    .rsym").errors[0]).to.contain("rsym isn't supported");
+    });
+});

@@ -61,6 +61,28 @@ source file without its extension.
 and bytes. `--model` (1, 3, or 4) chooses the machine whose ROM labels and
 `__MODEL__` constants the program sees; it doesn't change the output formats.
 
+The `list` and `nolist` directives control the listing: it leaves out every line
+after a `nolist` until the next `list`, and the two directives' own lines are
+shown. A line with an error is always shown, with its error. This keeps an
+included library out of the listing:
+
+```asm-untested
+    ld hl,msg
+    nolist
+#include "library.asm"
+    list
+    ret
+```
+
+With that source, the listing looks like this, with no lines of `library.asm`:
+
+```text
+5200: 21 08 52          ld hl,msg
+                        nolist
+                        list
+5203: C9                ret
+```
+
 Unlike the IDE, the tool refuses to write a file when the source has any error.
 For what it does when the source has no entry address, see [Entry address and
 load address](#entry-address-and-load-address). See the [trs80-tool

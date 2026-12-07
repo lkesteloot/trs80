@@ -59,7 +59,7 @@ own data, so they can&#39;t go out of date.</p>
 </ul></li>
 <li><a href="#directives">Directives</a>
 <ul>
-<li><a href="#.title">.TITLE</a></li>
+<li><a href="#title">TITLE</a></li>
 <li><a href="#error">ERROR</a></li>
 <li><a href="#defb">DEFB</a></li>
 <li><a href="#defw">DEFW</a></li>
@@ -79,6 +79,10 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#endif">ENDIF</a></li>
 <li><a href="#assert">ASSERT</a></li>
 <li><a href="#end">END</a></li>
+<li><a href="#list">LIST</a></li>
+<li><a href="#page">PAGE</a></li>
+<li><a href="#elist">ELIST</a></li>
+<li><a href="#pragma">PRAGMA</a></li>
 <li><a href="#hash-target">#TARGET</a></li>
 <li><a href="#hash-code">#CODE</a></li>
 <li><a href="#hash-include">#INCLUDE</a></li>
@@ -912,7 +916,11 @@ with the forms it accepts.</p>
 <table>
 <thead><tr><th>Directive</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><a href="#.title"><code>.title</code></a></td><td>Set the title of the program, as a string.</td></tr>
+<tr><td><a href="#title"><code>.title</code> <code>subttl</code> <code>title</code></a></td><td>Set the title or subtitle of a printed listing. Accepted and ignored.</td></tr>
+<tr><td><a href="#list"><code>list</code> <code>nolist</code></a></td><td>Turn the listing on or off.</td></tr>
+<tr><td><a href="#page"><code>eject</code> <code>page</code> <code>space</code></a></td><td>Page layout for a printed listing. Accepted and ignored.</td></tr>
+<tr><td><a href="#elist"><code>elist</code> <code>flist</code> <code>glist</code> <code>mlist</code></a></td><td>Choose which lines a printed listing shows. Accepted and ignored.</td></tr>
+<tr><td><a href="#pragma"><code>name</code> <code>pragma</code> <code>wsym</code></a></td><td>zmac directives for its other output files. Accepted and ignored.</td></tr>
 <tr><td><a href="#error"><code>error</code></a></td><td>Force an error.</td></tr>
 <tr><td><a href="#defb"><code>.ascii</code> <code>.asciz</code> <code>.byte</code> <code>.db</code> <code>.dm</code> <code>.text</code> <code>ascii</code> <code>byte</code> <code>db</code> <code>defb</code> <code>defm</code> <code>dm</code> <code>text</code></a></td><td>Define a sequence of bytes, text, or strings.</td></tr>
 <tr><td><a href="#defw"><code>.dw</code> <code>.word</code> <code>defw</code> <code>dw</code> <code>word</code></a></td><td>Define a sequence of 16-bit words.</td></tr>
@@ -955,17 +963,21 @@ that start with <code>#</code> can be indented or start in the first column.</p>
     .endif</code></pre>
 <p>In the synopses, square brackets mark an optional part, and <code>...</code> means that
 the previous operand can repeat, separated by commas.</p>
-<h3 id=".title">.TITLE</h3>
-<pre><code>.title &quot;string&quot;</code></pre>
-<p>Sets the title of the program. The operand is a string, in double or single
-quotes. The assembler reads and discards the title, so it has no effect on
-the output.</p>
-<pre><code>    .title &quot;My program&quot;     ; =&gt; nothing
+<h3 id="title">TITLE</h3>
+<pre><code>title [text]
+subttl [text]</code></pre>
+<p>Sets the title (or, for <code>subttl</code>, the subtitle) of each page of a printed
+listing. This assembler does nothing with it, since its listing has no pages:
+the directive is accepted because zmac and M80 programs have it. The text is
+the rest of the line, read as it is, so it can be in double or single quotes
+or have no quotes at all, and it can be empty. Both can also be written with a
+leading dot.</p>
+<pre><code>    title &quot;My program&quot;      ; =&gt; nothing
     .title 'Another one'    ; =&gt; nothing
+    title Unquoted text     ; =&gt; nothing
+    subttl &quot;Part two&quot;       ; =&gt; nothing
+    title                   ; =&gt; nothing
     nop                     ; =&gt; 00</code></pre>
-<p>The operand must be a string:</p>
-<pre><code>    .title Unquoted         ; =&gt; error</code></pre>
-<p>The directive is spelled only with the leading dot.</p>
 <h3 id="error">ERROR</h3>
 <pre><code>error text</code></pre>
 <p>Forces an assembly error on this line. The message is the rest of the line,
@@ -1493,6 +1505,78 @@ later:</code></pre>
 <code>end</code>, are ignored:</p>
 <pre><code>    end 1
     end 2               ; =&gt; nothing</code></pre>
+<h3 id="list">LIST</h3>
+<pre><code>list [expression]
+nolist</code></pre>
+<p>Turns the <a href="#assembling-with-trs80-tool">listing</a> on or off, which is useful for
+keeping a long library out of it. After <code>nolist</code>, the listing leaves out
+every line until a <code>list</code>. The <code>list</code> and <code>nolist</code> lines themselves are
+listed, so a reader can see where the listing stops and starts, and a line with
+an error is listed even when the listing is off. The setting carries into
+included files and macro expansions, and each assembly starts with the listing
+on.</p>
+<p>As in zmac, <code>list</code> can have an expression: a positive value turns the listing
+on, a negative value turns it off, and 0 leaves it as it was. Without one,
+<code>list</code> turns it on. (In zmac, <code>nolist</code> has no effect on the listing; here it
+turns it off.) The directives do nothing on a line that a false <code>if</code> skips.
+They don&#39;t change the bytes.</p>
+<pre><code>    list                    ; =&gt; nothing
+    nolist                  ; =&gt; nothing
+    nop                     ; =&gt; 00
+    list 1                  ; =&gt; nothing
+    list -1                 ; =&gt; nothing
+    list 0                  ; =&gt; nothing
+    .nolist                 ; =&gt; nothing
+    nolist 1                ; =&gt; error</code></pre>
+<h3 id="page">PAGE</h3>
+<pre><code>page [operands]
+eject [operands]
+space [count]</code></pre>
+<p>Page layout for a printed listing: <code>page</code> and <code>eject</code> start a new page, and
+<code>space</code> leaves blank lines. This assembler&#39;s listing has no pages, so they do
+nothing. They are accepted because zmac and M80 programs have them, and
+whatever follows them on the line is ignored.</p>
+<pre><code>    page                    ; =&gt; nothing
+    eject                   ; =&gt; nothing
+    space                   ; =&gt; nothing
+    space 3                 ; =&gt; nothing
+    nop                     ; =&gt; 00</code></pre>
+<h3 id="elist">ELIST</h3>
+<pre><code>elist [operands]
+flist [operands]
+glist [operands]
+mlist [operands]</code></pre>
+<p>zmac&#39;s options for which lines a printed listing shows: <code>elist</code> whether a line
+with an error is shown even when the listing is off, <code>flist</code> whether the lines
+in a skipped <code>if</code> are shown, <code>glist</code> whether the bytes of a line past the first
+row are shown, and <code>mlist</code> whether the lines that a macro expands to are shown.
+This assembler&#39;s listing doesn&#39;t have those options (it shows all of those
+lines and bytes, except the ones that <code>nolist</code> hides), so they do nothing. They are
+accepted because zmac programs have them, and whatever follows them on the line
+is ignored.</p>
+<pre><code>    elist                   ; =&gt; nothing
+    flist 1                 ; =&gt; nothing
+    glist -1                ; =&gt; nothing
+    mlist 0                 ; =&gt; nothing
+    nop                     ; =&gt; 00</code></pre>
+<h3 id="pragma">PRAGMA</h3>
+<pre><code>pragma text
+name text
+wsym filename</code></pre>
+<p>Directives for zmac&#39;s other output files, which this assembler doesn&#39;t write.
+<code>pragma</code> passes text to zmac&#39;s debugging files, <code>name</code> sets the module name in
+its relocatable output, and <code>wsym</code> writes its symbol table to a file. They do
+nothing here, and are accepted so that zmac programs assemble. The rest of the
+line is ignored, and can be quoted, in parentheses, or anything else.</p>
+<p>zmac&#39;s <code>rsym</code>, which reads such a symbol file, isn&#39;t supported, since every
+symbol it provided would then be undefined. It is an error, with a message that
+says so; <code>#include</code> the other program&#39;s <code>equ</code> lines instead.</p>
+<pre><code>    pragma bds anything     ; =&gt; nothing
+    name 'program'          ; =&gt; nothing
+    name ('program')        ; =&gt; nothing
+    wsym program.sym        ; =&gt; nothing
+    rsym program.sym        ; =&gt; error: rsym isn't supported
+    nop                     ; =&gt; 00</code></pre>
 <h3 id="hash-target">#TARGET</h3>
 <pre><code>#target bin
 #target rom</code></pre>
@@ -4977,6 +5061,20 @@ source file without its extension.</p>
 500 the default). <code>--listing</code> also writes a listing with each line&#39;s address
 and bytes. <code>--model</code> (1, 3, or 4) chooses the machine whose ROM labels and
 <code>__MODEL__</code> constants the program sees; it doesn&#39;t change the output formats.</p>
+<p>The <code>list</code> and <code>nolist</code> directives control the listing: it leaves out every line
+after a <code>nolist</code> until the next <code>list</code>, and the two directives&#39; own lines are
+shown. A line with an error is always shown, with its error. This keeps an
+included library out of the listing:</p>
+<pre><code>    ld hl,msg
+    nolist
+#include &quot;library.asm&quot;
+    list
+    ret</code></pre>
+<p>With that source, the listing looks like this, with no lines of <code>library.asm</code>:</p>
+<pre><code>5200: 21 08 52          ld hl,msg
+                        nolist
+                        list
+5203: C9                ret</code></pre>
 <p>Unlike the IDE, the tool refuses to write a file when the source has any error.
 For what it does when the source has no entry address, see <a href="#entry-address-and-load-address">Entry address and
 load address</a>. See the <a href="https://www.my-trs-80.com/trs80-tool/#asm">trs80-tool
@@ -5430,11 +5528,7 @@ the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
 <td>Not supported. Write the lines out, or call a macro several times.</td>
 </tr>
 <tr>
-<td><code>TITLE</code></td>
-<td>Change to <code>.title</code>, which does nothing. Or delete the line. See <a href="#.title">.TITLE</a>.</td>
-</tr>
-<tr>
-<td><code>SUBTTL</code>, <code>PAGE</code>, <code>.COMMENT</code>, and the listing and cross-reference controls</td>
+<td><code>.COMMENT</code>, and the cross-reference controls, such as <code>.CREF</code></td>
 <td>Not supported. Delete the lines, and use <code>;</code> for comments.</td>
 </tr>
 <tr>
@@ -5475,10 +5569,6 @@ tagged  macro char
         irp x,&lt;1,2&gt;     ; =&gt; error
         if nul 1        ; =&gt; error
         endif
-        title &quot;x&quot;       ; =&gt; error
-        .title &quot;x&quot;      ; =&gt; nothing
-        subttl &quot;x&quot;      ; =&gt; error
-        page            ; =&gt; error
         .comment !      ; =&gt; error
         entry start     ; =&gt; error
         ext print       ; =&gt; error
@@ -5609,16 +5699,8 @@ a.b:    nop             ; =&gt; 00
 <td>Not supported. A <code>jr</code> that is out of range is an error: change it to <code>jp</code>. See <a href="#relative-jump-range">Relative jump range</a>.</td>
 </tr>
 <tr>
-<td><code>pragma</code>, <code>name</code>, <code>rsym</code>, <code>wsym</code></td>
-<td>Not supported. Delete them.</td>
-</tr>
-<tr>
-<td><code>title</code></td>
-<td>Change to <code>.title</code>, or delete it.</td>
-</tr>
-<tr>
-<td><code>eject</code>, <code>nolist</code>, <code>elist</code>, <code>flist</code>, <code>glist</code>, <code>mlist</code>, <code>list</code>, <code>space</code></td>
-<td>Not supported. Delete them.</td>
+<td><code>rsym</code> (read the symbols of another program)</td>
+<td>Not supported. <code>#include</code> the other program&#39;s <code>equ</code> lines instead.</td>
 </tr>
 </tbody></table>
 <pre><code>        phase 8000h     ; =&gt; error
@@ -5633,13 +5715,7 @@ a.b:    nop             ; =&gt; 00
         z180            ; =&gt; error
         jperror 1       ; =&gt; error
         jrpromote 1     ; =&gt; error
-        pragma x        ; =&gt; error
-        name x          ; =&gt; error
-        title &quot;x&quot;       ; =&gt; error
-        eject           ; =&gt; error
-        nolist          ; =&gt; error
-        list            ; =&gt; error
-        space 1         ; =&gt; error</code></pre>
+        rsym x.sym      ; =&gt; error: rsym isn't supported</code></pre>
 <h4 id="cycle-counting-macros-and-expressions">Cycle counting, macros, and expressions</h4>
 <table>
 <thead>
@@ -5969,10 +6045,8 @@ control, and listing</a>.</li>
 <code>edup</code>. See <a href="#cycle-counting-macros-and-expressions">Cycle counting, macros, and
 expressions</a>.</li>
 </ul>
-<p>The rest are spelling, which the assembler rejects with an error so you can&#39;t
-miss it, or listing control, which doesn&#39;t change the output: <a href="#location-input-control-and-listing">symbol
-tests</a>, <a href="#location-input-control-and-listing">other
-CPUs</a>, <a href="#zasm">zasm&#39;s source-level
+<p>The rest are spelling or small features, which the assembler rejects with an
+error so you can&#39;t miss it: <a href="#location-input-control-and-listing">other CPUs</a>, <a href="#zasm">zasm&#39;s source-level
 features</a>, and <a href="#zasm">expression functions</a>.</p>
 </section>
 </body>

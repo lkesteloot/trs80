@@ -23,29 +23,28 @@ that start with `#` can be indented or start in the first column.
 In the synopses, square brackets mark an optional part, and `...` means that
 the previous operand can repeat, separated by commas.
 
-### .TITLE
+### TITLE
 
 ```asm-untested
-.title "string"
+title [text]
+subttl [text]
 ```
 
-Sets the title of the program. The operand is a string, in double or single
-quotes. The assembler reads and discards the title, so it has no effect on
-the output.
+Sets the title (or, for `subttl`, the subtitle) of each page of a printed
+listing. This assembler does nothing with it, since its listing has no pages:
+the directive is accepted because zmac and M80 programs have it. The text is
+the rest of the line, read as it is, so it can be in double or single quotes
+or have no quotes at all, and it can be empty. Both can also be written with a
+leading dot.
 
 ```asm
-    .title "My program"     ; => nothing
+    title "My program"      ; => nothing
     .title 'Another one'    ; => nothing
+    title Unquoted text     ; => nothing
+    subttl "Part two"       ; => nothing
+    title                   ; => nothing
     nop                     ; => 00
 ```
-
-The operand must be a string:
-
-```asm
-    .title Unquoted         ; => error
-```
-
-The directive is spelled only with the leading dot.
 
 ### ERROR
 
@@ -870,6 +869,112 @@ Only the first `end` counts, since the lines after it, including a second
 ```asm
     end 1
     end 2               ; => nothing
+```
+
+### LIST
+
+```asm-untested
+list [expression]
+nolist
+```
+
+Turns the [listing](#assembling-with-trs80-tool) on or off, which is useful for
+keeping a long library out of it. After `nolist`, the listing leaves out
+every line until a `list`. The `list` and `nolist` lines themselves are
+listed, so a reader can see where the listing stops and starts, and a line with
+an error is listed even when the listing is off. The setting carries into
+included files and macro expansions, and each assembly starts with the listing
+on.
+
+As in zmac, `list` can have an expression: a positive value turns the listing
+on, a negative value turns it off, and 0 leaves it as it was. Without one,
+`list` turns it on. (In zmac, `nolist` has no effect on the listing; here it
+turns it off.) The directives do nothing on a line that a false `if` skips.
+They don't change the bytes.
+
+```asm
+    list                    ; => nothing
+    nolist                  ; => nothing
+    nop                     ; => 00
+    list 1                  ; => nothing
+    list -1                 ; => nothing
+    list 0                  ; => nothing
+    .nolist                 ; => nothing
+    nolist 1                ; => error
+```
+
+### PAGE
+
+```asm-untested
+page [operands]
+eject [operands]
+space [count]
+```
+
+Page layout for a printed listing: `page` and `eject` start a new page, and
+`space` leaves blank lines. This assembler's listing has no pages, so they do
+nothing. They are accepted because zmac and M80 programs have them, and
+whatever follows them on the line is ignored.
+
+```asm
+    page                    ; => nothing
+    eject                   ; => nothing
+    space                   ; => nothing
+    space 3                 ; => nothing
+    nop                     ; => 00
+```
+
+### ELIST
+
+```asm-untested
+elist [operands]
+flist [operands]
+glist [operands]
+mlist [operands]
+```
+
+zmac's options for which lines a printed listing shows: `elist` whether a line
+with an error is shown even when the listing is off, `flist` whether the lines
+in a skipped `if` are shown, `glist` whether the bytes of a line past the first
+row are shown, and `mlist` whether the lines that a macro expands to are shown.
+This assembler's listing doesn't have those options (it shows all of those
+lines and bytes, except the ones that `nolist` hides), so they do nothing. They are
+accepted because zmac programs have them, and whatever follows them on the line
+is ignored.
+
+```asm
+    elist                   ; => nothing
+    flist 1                 ; => nothing
+    glist -1                ; => nothing
+    mlist 0                 ; => nothing
+    nop                     ; => 00
+```
+
+### PRAGMA
+
+```asm-untested
+pragma text
+name text
+wsym filename
+```
+
+Directives for zmac's other output files, which this assembler doesn't write.
+`pragma` passes text to zmac's debugging files, `name` sets the module name in
+its relocatable output, and `wsym` writes its symbol table to a file. They do
+nothing here, and are accepted so that zmac programs assemble. The rest of the
+line is ignored, and can be quoted, in parentheses, or anything else.
+
+zmac's `rsym`, which reads such a symbol file, isn't supported, since every
+symbol it provided would then be undefined. It is an error, with a message that
+says so; `#include` the other program's `equ` lines instead.
+
+```asm
+    pragma bds anything     ; => nothing
+    name 'program'          ; => nothing
+    name ('program')        ; => nothing
+    wsym program.sym        ; => nothing
+    rsym program.sym        ; => error: rsym isn't supported
+    nop                     ; => 00
 ```
 
 ### #TARGET

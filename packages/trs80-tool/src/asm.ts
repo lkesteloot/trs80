@@ -101,6 +101,10 @@ export function asm(srcPathname: string, outPathname: string, speed: CassetteSpe
         const lstLines: string[] = [];
 
         for (const line of asm.assembledLines) {
+            // Skip lines that "nolist" hides, but never an error.
+            if (!line.listed && line.error === undefined) {
+                continue;
+            }
             if (line.binary.length !== 0) {
                 // Show four bytes at a time.
                 let displayAddress = line.address;

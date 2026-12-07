@@ -4,8 +4,27 @@ import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
 import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES, reservedNameKind} from "./AsmTokenizer.js";
 
-// Title-definition pseudo instructions.
-const PSEUDO_TITLE = new Set([".title"]);
+// Page title and subtitle, which only matter to a printed listing. They read the rest of the line as
+// text, with optional quotes, and do nothing.
+const PSEUDO_TITLE = new Set(["title", ".title", "subttl"]);
+
+// Turn the listing on ("list") or off ("nolist").
+const PSEUDO_LIST = new Set(["list", "nolist"]);
+
+// The one in PSEUDO_LIST that turns the listing off.
+const PSEUDO_NOLIST = new Set(["nolist"]);
+
+// Page layout for a printed listing. They accept any operands and do nothing.
+const PSEUDO_PAGE = new Set(["page", "eject", "space"]);
+
+// Which kinds of lines a printed listing shows. They accept any operands and do nothing.
+const PSEUDO_LIST_OPTIONS = new Set(["elist", "flist", "glist", "mlist"]);
+
+// Directives for other tools, from zmac. They read the rest of the line as text and do nothing.
+const PSEUDO_IGNORED_TEXT = new Set(["pragma", "name", "wsym"]);
+
+// Read a symbol file written by another assembly. Not supported.
+const PSEUDO_RSYM = new Set(["rsym"]);
 
 // Force an error (for programmer errors).
 const PSEUDO_ERROR = new Set(["error"]);
@@ -109,7 +128,8 @@ const PSEUDO_INCBIN = new Set(["incbin"]);
 // Every directive spelled as a word, to catch one in the first column, where it would be a label,
 // and as a macro name.
 const PSEUDO_WORDS = new Set([
-    PSEUDO_TITLE, PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_DEF_THREES, PSEUDO_EQU,
+    PSEUDO_TITLE, PSEUDO_LIST, PSEUDO_PAGE, PSEUDO_LIST_OPTIONS, PSEUDO_IGNORED_TEXT, PSEUDO_RSYM,
+    PSEUDO_ERROR, PSEUDO_DEF_BYTES, PSEUDO_DEF_WORDS, PSEUDO_DEF_LONGS, PSEUDO_DEF_THREES, PSEUDO_EQU,
     PSEUDO_MINMAX, PSEUDO_PFIX, PSEUDO_ORG, PSEUDO_ALIGN, PSEUDO_FILL, PSEUDO_MACRO, PSEUDO_ENDM, PSEUDO_IF, PSEUDO_ELSE,
     PSEUDO_ENDIF, PSEUDO_IFDEF, PSEUDO_IFCMP, PSEUDO_ASSERT, PSEUDO_END, PSEUDO_INCLUDE, PSEUDO_IMPORT, PSEUDO_INCBIN,
 ].flatMap((set) => [...set]).filter((word) => word !== "="));
@@ -192,7 +212,23 @@ export function getAsmDirectiveDocs(): AsmDirectiveDoc[] {
     return [
         {
             directives: PSEUDO_TITLE,
-            description: "Set the title of the program, as a string.",
+            description: "Set the title or subtitle of a printed listing. Accepted and ignored.",
+        },
+        {
+            directives: PSEUDO_LIST,
+            description: "Turn the listing on or off.",
+        },
+        {
+            directives: PSEUDO_PAGE,
+            description: "Page layout for a printed listing. Accepted and ignored.",
+        },
+        {
+            directives: PSEUDO_LIST_OPTIONS,
+            description: "Choose which lines a printed listing shows. Accepted and ignored.",
+        },
+        {
+            directives: PSEUDO_IGNORED_TEXT,
+            description: "zmac directives for its other output files. Accepted and ignored.",
         },
         {
             directives: PSEUDO_ERROR,
@@ -544,6 +580,9 @@ export class AssembledLine {
     public readonly line: string;
     // Line number in the listing.
     public listingLineNumber = 0;
+    // Whether the listing includes this line, as set by the "list" and "nolist" directives. A
+    // line with an error should be shown whatever this says. Set by each pass.
+    public listed = true;
     // Address of this line.
     public address = 0;
     // Decoded opcodes and parameters:
@@ -1246,6 +1285,9 @@ class Pass {
     public target: Target = "bin";
     // Number (in listing) of line we're assembling.
     private listingLineNumber = 0;
+    // Whether lines are currently listed. "list" and "nolist" change it, and each pass starts with
+    // it on.
+    public listed = true;
     // Number of library files we included.
     public libraryIncludeCount = 0;
     // Library files included so far, by full path, so that none is included twice.
@@ -1287,6 +1329,7 @@ class Pass {
 
         // Assemble every line.
         this.listingLineNumber = 0;
+        this.listed = true;
         while (true) {
             const assembledLine = this.getNextLine();
             if (assembledLine === undefined) {
@@ -1338,6 +1381,7 @@ class Pass {
         const listingLineNumber = this.listingLineNumber++;
         const assembledLine = this.asm.assembledLines[listingLineNumber];
         assembledLine.listingLineNumber = listingLineNumber;
+        assembledLine.listed = this.listed;
         assembledLine.address = listingLineNumber === 0 ? 0 : this.asm.assembledLines[listingLineNumber - 1].nextAddress;
 
         return assembledLine;
@@ -1688,9 +1732,20 @@ class LineParser {
                 return;
             }
 
-            if (PSEUDO_TITLE.has(mnemonic)) {
-                // We don't do anything with this.
-                this.readString();
+            if (PSEUDO_TITLE.has(mnemonic) || PSEUDO_PAGE.has(mnemonic) || PSEUDO_LIST_OPTIONS.has(mnemonic) ||
+                PSEUDO_IGNORED_TEXT.has(mnemonic)) {
+
+                // We don't do anything with these. Whatever follows is read as-is, since zmac
+                // takes quotes, parentheses, or nothing, and a printed listing's options aren't ours.
+                this.readRawText = true;
+                this.tokenizer.readToEndOfLine();
+            } else if (PSEUDO_LIST.has(mnemonic)) {
+                this.parseList(mnemonic);
+            } else if (PSEUDO_RSYM.has(mnemonic)) {
+                this.assembledLine.error = "rsym isn't supported; #include the other program's equ lines instead";
+                this.readRawText = true;
+                this.tokenizer.readToEndOfLine();
+                return;
             } else if (PSEUDO_ASSERT.has(mnemonic)) {
                 const operandText = this.getOperandText(this.tokenizer.tokenIndex);
                 const value = this.readExpressionUpdateError();
@@ -1923,6 +1978,30 @@ class LineParser {
         // If we're defining a new symbol, record it.
         if (label !== undefined && labelValue !== undefined && originalSpelling !== undefined) {
             this.defineSymbol(label, originalSpelling, labelValue, labelIsGlobal, symbolType, labelIsVariable);
+        }
+    }
+
+    /**
+     * Handles "list" and "nolist". The line itself is always listed, so that a reader sees where
+     * the listing stops and starts. As in zmac, "list" takes an optional expression, where a positive
+     * value turns the listing on, a negative one turns it off, and 0 leaves it as it was. Unlike
+     * zmac, "nolist" always turns it off.
+     *
+     * @param mnemonic the directive, in lower case, in PSEUDO_LIST.
+     */
+    private parseList(mnemonic: string): void {
+        this.assembledLine.listed = true;
+        if (PSEUDO_NOLIST.has(mnemonic)) {
+            this.pass.listed = false;
+        } else if (this.tokenizer.isEndOfLine()) {
+            this.pass.listed = true;
+        } else {
+            const value = this.readExpressionUpdateError();
+            if (value > 0) {
+                this.pass.listed = true;
+            } else if (value < 0) {
+                this.pass.listed = false;
+            }
         }
     }
 

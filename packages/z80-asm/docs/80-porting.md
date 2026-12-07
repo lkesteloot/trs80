@@ -69,8 +69,7 @@ the book doesn't mention is not listed here, even if M80 has it.
 | `LOCAL` | Change: declare the labels as `?name` parameters, after the first ordinary one. See [Labels in macros](#labels-in-macros). |
 | `EXITM`, `NUL` | Not supported. Structure the macro with `if`, `else`, and `endif`. |
 | `REPT`, `IRP` | Not supported. Write the lines out, or call a macro several times. |
-| `TITLE` | Change to `.title`, which does nothing. Or delete the line. See [.TITLE](#.title). |
-| `SUBTTL`, `PAGE`, `.COMMENT`, and the listing and cross-reference controls | Not supported. Delete the lines, and use `;` for comments. |
+| `.COMMENT`, and the cross-reference controls, such as `.CREF` | Not supported. Delete the lines, and use `;` for comments. |
 | `ENTRY`, `EXT` | Not supported: this assembler makes one program and has no linker. Delete them and put the code in one file (see [The IDE has only one file](#the-ide-has-only-one-file)). |
 | `ASEG`, `CSEG`, `DSEG` | Not supported. Delete them and use `org`. |
 | Relocatable object modules, and the loader's `-P`, `-N`, and `-E` commands | Not supported. The output is at the addresses you give with `org`, and the entry address is the operand of `end`. |
@@ -102,10 +101,6 @@ tagged  macro char
         irp x,<1,2>     ; => error
         if nul 1        ; => error
         endif
-        title "x"       ; => error
-        .title "x"      ; => nothing
-        subttl "x"      ; => error
-        page            ; => error
         .comment !      ; => error
         entry start     ; => error
         ext print       ; => error
@@ -180,9 +175,7 @@ alias   equ hl          ; => error
 | `sett`, `tstate`, `setocf` | Not supported. |
 | `8080`, `z80`, `z180` | Not supported. The assembler takes only Z80 mnemonics, so 8080 source needs translating. |
 | `jperror`, `jrpromote` | Not supported. A `jr` that is out of range is an error: change it to `jp`. See [Relative jump range](#relative-jump-range). |
-| `pragma`, `name`, `rsym`, `wsym` | Not supported. Delete them. |
-| `title` | Change to `.title`, or delete it. |
-| `eject`, `nolist`, `elist`, `flist`, `glist`, `mlist`, `list`, `space` | Not supported. Delete them. |
+| `rsym` (read the symbols of another program) | Not supported. `#include` the other program's `equ` lines instead. |
 
 ```asm
         phase 8000h     ; => error
@@ -197,13 +190,7 @@ alias   equ hl          ; => error
         z180            ; => error
         jperror 1       ; => error
         jrpromote 1     ; => error
-        pragma x        ; => error
-        name x          ; => error
-        title "x"       ; => error
-        eject           ; => error
-        nolist          ; => error
-        list            ; => error
-        space 1         ; => error
+        rsym x.sym      ; => error: rsym isn't supported
 ```
 
 #### Cycle counting, macros, and expressions
@@ -489,8 +476,6 @@ hard ones:
   `edup`. See [Cycle counting, macros, and
   expressions](#cycle-counting-macros-and-expressions).
 
-The rest are spelling, which the assembler rejects with an error so you can't
-miss it, or listing control, which doesn't change the output: [symbol
-tests](#location-input-control-and-listing), [other
-CPUs](#location-input-control-and-listing), [zasm's source-level
+The rest are spelling or small features, which the assembler rejects with an
+error so you can't miss it: [other CPUs](#location-input-control-and-listing), [zasm's source-level
 features](#zasm), and [expression functions](#zasm).
