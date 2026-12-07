@@ -228,9 +228,10 @@ The rules, from the way the IDE computes them:
   the label is counted in the new total.
 - Lines without an instruction, such as `db`, comments, and blank lines, show
   nothing and don't change the total, unless they define a symbol.
-- Only the lines of the file you are editing are counted. An instruction that
-  comes from an `#include`d file or from a macro expansion isn't shown or added
-  in.
+- A macro call or an `#include` line counts everything it expands to. Its
+  number after the plus sign is the sum of those instructions' times, the
+  first with every branch taken and the second with none. A label inside the
+  macro or the included file doesn't restart the total.
 
 The numbers are the documented T-states of the Z80, whatever the machine. To
 get time, divide by the clock: the emulator uses about 1.77 MHz for a

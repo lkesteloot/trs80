@@ -1681,25 +1681,17 @@ export class Editor {
             lineMarker: (view: EditorView, line: BlockInfo) => {
                 const results = this.getAssemblyResults(view.state);
                 const lineNumber = view.state.doc.lineAt(line.from).number;
-                const assembledLine = results.sourceFile.assembledLines[lineNumber - 1];
-                if (assembledLine !== undefined && assembledLine.variant !== undefined) {
-                    const clr = assembledLine.variant.clr;
-                    if (clr !== undefined) {
-                        let text = "";
-                        const timing = results.timingMap.get(lineNumber);
-                        if (timing !== undefined) {
-                            text = timing.toString();
-                        }
-
-                        // Assume 3 digits max. Scarfman got as high as 500. Like the instruction
-                        // tables, show the time with the jump (or repeat) first.
-                        text = text.padEnd(4, " ") + "+";
-                        if (clr.with_jump_clock_count !== clr.without_jump_clock_count) {
-                            text += clr.with_jump_clock_count + "/";
-                        }
-                        text += clr.without_jump_clock_count.toString();
-                        return new InfoGutter(text);
+                const lineTiming = results.lineTimingMap.get(lineNumber);
+                const timing = results.timingMap.get(lineNumber);
+                if (lineTiming !== undefined && timing !== undefined) {
+                    // Assume 3 digits max. Scarfman got as high as 500. Like the instruction
+                    // tables, show the time with the jump (or repeat) first.
+                    let text = timing.toString().padEnd(4, " ") + "+";
+                    if (lineTiming.taken !== lineTiming.notTaken) {
+                        text += lineTiming.taken + "/";
                     }
+                    text += lineTiming.notTaken.toString();
+                    return new InfoGutter(text);
                 }
                 return null;
             },

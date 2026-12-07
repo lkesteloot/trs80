@@ -19,6 +19,16 @@ export interface AssemblyStats {
 }
 
 /**
+ * The T-states of a line of the edited file: its instruction, or everything it expands to.
+ */
+export interface LineTiming {
+    // With every jump taken and every repeat repeating.
+    taken: number;
+    // With no jump taken and no repeat repeating. The running total adds this one.
+    notTaken: number;
+}
+
+/**
  * Everything we know about the assembled code.
  */
 export class AssemblyResults {
@@ -33,6 +43,9 @@ export class AssemblyResults {
     public readonly errorLineNumbers: number[]; // 1-based.
     // Map from 1-based line number to timing (clocks since most recent loop).
     public readonly timingMap = new Map<number, number>();
+    // Map from 1-based line number to the line's own time, including what a macro call
+    // or #include expands to.
+    public readonly lineTimingMap = new Map<number, LineTiming>();
     // From 16-bit address to 1-based line number.
     public readonly addressToLineMap = new Map<number, number>();
     // From value to list of symbols with that value.
@@ -51,7 +64,6 @@ export class AssemblyResults {
         // Gather all errors.
         const errorLines: ErrorAssembledLine[] = [];
         const errorLineNumbers: number[] = []; // 1-based.
-        let timing = 0;
         for (const line of sourceFile.assembledLines) {
             if (line.lineNumber !== undefined) {
                 this.lineMap.set(line.lineNumber + 1, line);
@@ -70,17 +82,6 @@ export class AssemblyResults {
                 }
             }
 
-            // Restart timing if there's a label, assume it's a loop.
-            if (line.symbolsDefined.length > 0) {
-                timing = 0;
-            }
-            if (line.variant !== undefined && line.lineNumber !== undefined) {
-                const clocks = line.variant.clr?.without_jump_clock_count;
-                if (clocks !== undefined) {
-                    timing += clocks;
-                }
-                this.timingMap.set(line.lineNumber + 1, timing);
-            }
 
             // Append to list of all appearances.
             for (const ref of line.symbolsReferenced) {
@@ -117,6 +118,8 @@ export class AssemblyResults {
             }
         }
 
+        this.computeTiming();
+
         // Make symbol map.
         for (const symbol of asm.symbols) {
             let symbols = this.valueToSymbols.get(symbol.value);
@@ -129,6 +132,38 @@ export class AssemblyResults {
 
         this.errorLines = errorLines;
         this.errorLineNumbers = errorLineNumbers;
+    }
+
+    /**
+     * Fill the timing maps. Every instruction counts toward the line of the edited file that it
+     * comes from: itself, or the macro call or #include line that it was expanded from. The
+     * listing has the lines in order, with expanded and included lines right after the line
+     * they came from.
+     */
+    private computeTiming(): void {
+        const mainFileInfo = this.sourceFile.fileInfo;
+        let timing = 0;
+        let mainLine: AssembledLine | undefined = undefined;
+        for (const line of this.asm.assembledLines) {
+            const isMainLine = line.fileInfo === mainFileInfo && line.expandedFrom === undefined;
+            if (isMainLine) {
+                mainLine = line;
+                // Restart timing if there's a label, assume it's a loop.
+                if (line.symbolsDefined.length > 0) {
+                    timing = 0;
+                }
+            }
+            const clr = line.variant?.clr;
+            if (clr !== undefined && mainLine !== undefined && mainLine.lineNumber !== undefined) {
+                const lineNumber = mainLine.lineNumber + 1;
+                timing += clr.without_jump_clock_count;
+                this.timingMap.set(lineNumber, timing);
+                const lineTiming = this.lineTimingMap.get(lineNumber) ?? {taken: 0, notTaken: 0};
+                lineTiming.taken += clr.with_jump_clock_count;
+                lineTiming.notTaken += clr.without_jump_clock_count;
+                this.lineTimingMap.set(lineNumber, lineTiming);
+            }
+        }
     }
 
     // Whether the line containing pos sits between #insert/#endinsert markers.
