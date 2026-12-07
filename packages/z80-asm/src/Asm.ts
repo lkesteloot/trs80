@@ -1067,8 +1067,11 @@ class Pass {
     public labelCounter = 1;
     // Number of lines that macros have expanded to so far.
     public macroLineCount = 0;
-    // Whether between #insert (without filename) and #endinsert.
-    public inserting = false;
+    // The #insert line (without filename) that started the section we're in, if we're between it
+    // and its #endinsert.
+    public insertLine: AssembledLine | undefined = undefined;
+    // The #local lines of the scopes we're in, innermost last.
+    public readonly localLines: AssembledLine[] = [];
 
     constructor(asm: Asm, passNumber: number) {
         this.asm = asm;
@@ -1105,10 +1108,9 @@ class Pass {
         }
 
         // Make sure our #local and #endlocal are balanced.
-        if (this.currentScope !== this.asm.scopes[0]) {
-            const lines = this.asm.assembledLines;
-            if (lines.length > 0 && lines[lines.length - 1].error === undefined) {
-                lines[lines.length - 1].error = "missing #endlocal";
+        for (const line of this.localLines) {
+            if (line.error === undefined) {
+                line.error = "missing #endlocal";
             }
         }
 
@@ -1118,11 +1120,8 @@ class Pass {
         }
 
         // Make sure #insert and #endinsert are balanced.
-        if (this.inserting) {
-            const lines = this.asm.assembledLines;
-            if (lines.length > 0 && lines[lines.length - 1].error === undefined) {
-                lines[lines.length - 1].error = "missing #endinsert";
-            }
+        if (this.insertLine !== undefined && this.insertLine.error === undefined) {
+            this.insertLine.error = "missing #endinsert";
         }
 
         const after = Date.now();
@@ -1275,7 +1274,7 @@ class LineParser {
         this.assembledLine.clearNextAddress();
 
         // See if we're #inserting.
-        if (this.pass.inserting && !ENDINSERT_RE.test(this.assembledLine.line)) {
+        if (this.pass.insertLine !== undefined && !ENDINSERT_RE.test(this.assembledLine.line)) {
             this.assembledLine.insideInsert = true;
             // The line is text, not tokens, so its tokenizer errors don't apply.
             this.readRawText = true;
@@ -2102,6 +2101,7 @@ class LineParser {
 
             case "local":
                 this.pass.enterScope();
+                this.pass.localLines.push(this.assembledLine);
                 break;
 
             case "endlocal":
@@ -2132,13 +2132,14 @@ class LineParser {
                         }
                     }
                     this.pass.leaveScope();
+                    this.pass.localLines.pop();
                 }
                 break;
 
             case "insert": {
                 // If we're missing a filename, then it's the start of an insert section, which ends with #endinsert.
                 if (this.tokenizer.isEndOfLine()) {
-                    this.pass.inserting = true;
+                    this.pass.insertLine = this.assembledLine;
                     break;
                 }
 
@@ -2166,8 +2167,8 @@ class LineParser {
             }
 
             case "endinsert":
-                if (this.pass.inserting) {
-                    this.pass.inserting = false;
+                if (this.pass.insertLine !== undefined) {
+                    this.pass.insertLine = undefined;
                 } else {
                     this.assembledLine.error = "#endinsert without #insert";
                 }

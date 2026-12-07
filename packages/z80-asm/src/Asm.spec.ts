@@ -1686,3 +1686,38 @@ describe("#include library", () => {
         expect(errors).to.include("library has more than one file for \"both\": both.asm, both.s");
     });
 });
+
+/**
+ * Assemble the lines, and return each line that has an error as "line: error", with the
+ * line's zero-based index in the listing.
+ */
+function errorsByLine(lines: string[]): string[] {
+    const asm = assembleLines(lines);
+    return asm.assembledLines.flatMap((line, i) => line.error === undefined ? [] : [i + ": " + line.error]);
+}
+
+describe("unclosed blocks", () => {
+    it("#local is reported on its line", () => {
+        expect(errorsByLine([
+            "#local",
+            "#local",
+            "    nop",
+            "#endlocal",
+            "    nop",
+        ])).to.deep.equal(["0: missing #endlocal"]);
+    });
+    it("each open #local is reported", () => {
+        expect(errorsByLine([
+            "#local",
+            "#local",
+            "    nop",
+        ])).to.deep.equal(["0: missing #endlocal", "1: missing #endlocal"]);
+    });
+    it("#insert is reported on its line", () => {
+        expect(errorsByLine([
+            "    nop",
+            "#insert",
+            "text",
+        ])).to.deep.equal(["1: missing #endinsert"]);
+    });
+});

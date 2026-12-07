@@ -358,13 +358,13 @@ x
 ```
 
 The marker can have a comment after it. A `#endinsert` with no `#insert` is an
-error, and so is a section that's never closed, which is reported on the last
-line of the file:
+error, and so is a section that's never closed, which is reported on its
+`#insert` line:
 
 ```asm
 #endinsert              ; => error: #endinsert without #insert
-#insert
-text                    ; => error: missing #endinsert
+#insert                 ; => error: missing #endinsert
+text
 ```
 
 The text in the section can be anything, including lines that look like
@@ -509,12 +509,12 @@ after it:
 #### Unbalanced scopes
 
 An `#endlocal` with no `#local` is an error. So is a `#local` that's never closed,
-which is reported on the last line:
+which is reported on the `#local` line:
 
 ```asm
 #endlocal               ; => error: #endlocal without #local
-#local
-    nop                 ; => error: missing #endlocal
+#local                  ; => error: missing #endlocal
+    nop
 ```
 
 ### Paths

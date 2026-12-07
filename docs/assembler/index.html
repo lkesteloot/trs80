@@ -2128,11 +2128,11 @@ x
     #endinsert
     db $-start          ; =&gt; 02</code></pre>
 <p>The marker can have a comment after it. A <code>#endinsert</code> with no <code>#insert</code> is an
-error, and so is a section that&#39;s never closed, which is reported on the last
-line of the file:</p>
+error, and so is a section that&#39;s never closed, which is reported on its
+<code>#insert</code> line:</p>
 <pre><code>#endinsert              ; =&gt; error: #endinsert without #insert
-#insert
-text                    ; =&gt; error: missing #endinsert</code></pre>
+#insert                 ; =&gt; error: missing #endinsert
+text</code></pre>
 <p>The text in the section can be anything, including lines that look like
 directives, since it isn&#39;t looked at. In particular a <code>#include</code> in it isn&#39;t done:</p>
 <pre><code>start:
@@ -2228,10 +2228,10 @@ after it:</p>
     one                 ; =&gt; 01</code></pre>
 <h4 id="unbalanced-scopes">Unbalanced scopes</h4>
 <p>An <code>#endlocal</code> with no <code>#local</code> is an error. So is a <code>#local</code> that&#39;s never closed,
-which is reported on the last line:</p>
+which is reported on the <code>#local</code> line:</p>
 <pre><code>#endlocal               ; =&gt; error: #endlocal without #local
-#local
-    nop                 ; =&gt; error: missing #endlocal</code></pre>
+#local                  ; =&gt; error: missing #endlocal
+    nop</code></pre>
 <h3 id="paths">Paths</h3>
 <p>Every path in <code>#include</code> and <code>#insert</code>, and the directory in
 <code>#include library</code>, is relative to the directory of the file that has the
@@ -4951,8 +4951,7 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   scopes</a> and <a href="#inserting-text">Inserting text</a>.</p>
 <p><code>missing #endlocal</code>, <code>missing #endinsert</code>
 : A <code>#local</code> or an inline <code>#insert</code> is still open at the end of the program. The
-  message is on the last line of the program, not on the line that opened the
-  block.</p>
+  message is on the line that opened it.</p>
 <h4 id="cascading-errors">Cascading errors</h4>
 <p>One mistake usually gives one error. An <code>if</code> whose condition has an error is
 still opened, as false, so its <code>else</code> and <code>endif</code> don&#39;t give errors of their

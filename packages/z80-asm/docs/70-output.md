@@ -497,8 +497,7 @@ expressions, directives, macros and conditionals, and files and scopes.
 
 `missing #endlocal`, `missing #endinsert`
 : A `#local` or an inline `#insert` is still open at the end of the program. The
-  message is on the last line of the program, not on the line that opened the
-  block.
+  message is on the line that opened it.
 
 #### Cascading errors
 
