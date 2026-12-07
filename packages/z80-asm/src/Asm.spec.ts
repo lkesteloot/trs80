@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {Asm, FileSystem, SymbolType} from "./Asm.js";
 import {AsmTokenizer} from "./AsmTokenizer.js";
+import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {mnemonicMap, opcodeVariantToString } from "z80-inst";
 import {Disasm} from "z80-disasm";
 import {hi, lo} from "z80-base";
@@ -1804,5 +1805,61 @@ describe("messages for forms that don't exist", () => {
     });
     it("say an #insert filename is unterminated", () => {
         expect(assembleOne("#insert \"data.bin").errors).to.deep.equal(["string is missing end quote"]);
+    });
+});
+
+describe("mnemonics as values", () => {
+    /**
+     * The value that zmac gives the bytes of an instruction: the bytes in memory order, from
+     * the low byte up.
+     */
+    function bytesAsValue(bytes: number[]): number {
+        return bytes.reduceRight((value, byte) => value*256 + byte, 0);
+    }
+
+    // The form of each mnemonic that takes operands that its value is the opcode of.
+    const FORMS = new Map([
+        ["adc", "adc a,b"], ["add", "add a,b"], ["and", "and b"], ["bit", "bit 0,b"],
+        ["call", "call 0"], ["cp", "cp b"], ["dec", "dec b"], ["djnz", "djnz $+2"],
+        ["ex", "ex de,hl"], ["im", "im 0"], ["in", "in a,(0)"], ["inc", "inc b"],
+        ["jp", "jp 0"], ["jr", "jr $+2"], ["ld", "ld b,b"], ["or", "or b"],
+        ["out", "out (0),a"], ["pop", "pop bc"], ["push", "push bc"], ["res", "res 0,b"],
+        ["rl", "rl b"], ["rlc", "rlc b"], ["rr", "rr b"], ["rrc", "rrc b"], ["rst", "rst 0"],
+        ["sbc", "sbc a,b"], ["set", "set 0,b"], ["sl1", "sl1 b"], ["sla", "sla b"],
+        ["sll", "sll b"], ["sra", "sra b"], ["srl", "srl b"], ["sub", "sub b"], ["xor", "xor b"],
+    ]);
+
+    it("are the opcodes of the instructions", () => {
+        for (const [mnemonic, value] of MNEMONIC_VALUES) {
+            const form = FORMS.get(mnemonic) ?? mnemonic;
+            const {bytes, errors} = assembleOne(form);
+            expect(errors, form).to.deep.equal([]);
+            // Drop the operand bytes.
+            const opcodeLength = Math.max(1, Math.ceil(Math.log2(value + 1)/8));
+            expect(bytesAsValue(bytes.slice(0, opcodeLength)), form).to.equal(value);
+        }
+    });
+    it("cover every mnemonic", () => {
+        // Every mnemonic we assemble has a value, as in zmac.
+        for (const mnemonic of mnemonicMap.keys()) {
+            expect(MNEMONIC_VALUES.has(mnemonic), mnemonic).to.be.true;
+        }
+    });
+    it("are values in expressions", () => {
+        expect(assembleOne("dw ldir").bytes).to.deep.equal([0xED, 0xB0]);
+        expect(assembleOne("dw LdIr+1").bytes).to.deep.equal([0xEE, 0xB0]);
+        expect(assembleOne("ld a,ret").bytes).to.deep.equal([0x3E, 0xC9]);
+        expect(assembleOne("db and").bytes).to.deep.equal([0xA0]);
+    });
+    it("lose to a symbol with the same name", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    dw ldir",
+            "ldir equ 5",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([5, 0]);
+    });
+    it("don't include other names", () => {
+        expect(assembleOne("db xra").errors).to.deep.equal(["unknown identifier \"xra\""]);
     });
 });

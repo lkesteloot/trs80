@@ -184,7 +184,7 @@ where they matter.
 | Hex with `h`, `$`, or `0x`; binary with `b`; octal with `o`; decimal with `d` | Works as is. See [Numbers](#numbers). |
 | Octal with a `q` suffix | Change to `o`. |
 | Two-character strings, `'LH'` (the value is H times 256 plus L) | Works as is. See [Characters and strings](#characters-and-strings). |
-| Mnemonics as values, as in `mvi a,xra` or `dw ldir` | Not supported. Write the opcode value. |
+| Mnemonics as values, as in `mvi a,xra` or `dw ldir` | Works as is for Z80 mnemonics, with zmac's values. 8080 mnemonics, such as `xra`, aren't values: write the Z80 one (`xor`). See [Mnemonics as values](#mnemonics-as-values). |
 | A colon after labels is optional | Works as is. |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
 | Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: only letters, digits, and `_` are allowed, and a `.` only at the start. There is no length limit. See [Symbols](#symbols). |
@@ -206,7 +206,8 @@ a.b:    nop             ; => error
         ld a,17q        ; => error
         ld a,17o        ; => 3E 0F
         ld hl,'LH'      ; => 21 4C 48
-        dw ldir         ; => error
+        dw ldir         ; => ED B0
+        db xra          ; => error
         ld a,(hl')      ; => error
 * a comment             ; => error
         .if 1           ; => error

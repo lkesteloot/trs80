@@ -252,6 +252,53 @@ There are no other special symbols in expressions. The predefined names
 `__date__`, `__time__`, `__file__`, and `__line__` work only as arguments of
 byte-defining directives. See [Predefined strings](#predefined-strings).
 
+### Mnemonics as values
+
+A Z80 mnemonic in an expression stands for its opcode, as in zmac. Self-modifying
+code uses this to store an instruction, such as a `ret` that it writes over the
+start of a routine to turn it off. An instruction with no operands has its bytes
+as the value, low byte first, so `dw ldir` stores the same two bytes as `ldir`:
+
+```asm
+        dw ldir                 ; => ED B0
+        ld a,ret                ; => 3E C9
+        db nop                  ; => 00
+        ld (hl),ret             ; => 36 C9
+```
+
+A mnemonic that takes operands has the value of one of its forms, usually the
+one whose operand bits are zero: `ld` is 40h (`ld b,b`), `inc` is 04h
+(`inc b`), `push` is C5h (`push bc`), and `bit` is CB 40h (`bit 0,b`). The
+exceptions are `ex`, which is `ex de,hl`; `jp`, `jr`, and `call`, which are
+the unconditional forms; and `in` and `out`, which are the forms with a port
+number. These are zmac's values, so that code written for it gives the same
+bytes:
+
+```asm
+        db ld,inc,push          ; => 40 04 C5
+        dw bit                  ; => CB 40
+        db ex,jp,jr,call        ; => EB C3 18 CD
+        db in,out               ; => DB D3
+        ld a,xor|7              ; => 3E AF
+```
+
+A mnemonic is a value only where it isn't a symbol, so a label or constant with
+the same name wins. Mnemonics are reserved words in zmac, so this only matters
+for code written here. `and`, `or`, and `xor` are also operators, so they can be
+a value only where an operator can't go, as at the start of an expression:
+
+```asm
+ldir    equ 5
+        db ldir                 ; => 05
+        db and,or,xor           ; => A0 B0 A8
+```
+
+A mnemonic's value can be more than one byte, so it may not fit where a byte goes:
+
+```asm
+        ld a,ldir               ; => error: 45293 doesn't fit in a byte
+```
+
 ### Operators
 
 This table lists every operator, with the highest precedence first. Operators

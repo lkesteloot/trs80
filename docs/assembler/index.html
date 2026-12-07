@@ -52,6 +52,7 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#numbers">Numbers</a></li>
 <li><a href="#characters-and-strings">Characters and strings</a></li>
 <li><a href="#special-symbols">Special symbols</a></li>
+<li><a href="#mnemonics-as-values">Mnemonics as values</a></li>
 <li><a href="#operators">Operators</a></li>
 <li><a href="#arithmetic">Arithmetic</a></li>
 <li><a href="#forward-references">Forward references</a></li>
@@ -527,6 +528,36 @@ since <code>$a</code> is read as a number. Put a space after the <code>$</code>:
 <p>There are no other special symbols in expressions. The predefined names
 <code>__date__</code>, <code>__time__</code>, <code>__file__</code>, and <code>__line__</code> work only as arguments of
 byte-defining directives. See <a href="#predefined-strings">Predefined strings</a>.</p>
+<h3 id="mnemonics-as-values">Mnemonics as values</h3>
+<p>A Z80 mnemonic in an expression stands for its opcode, as in zmac. Self-modifying
+code uses this to store an instruction, such as a <code>ret</code> that it writes over the
+start of a routine to turn it off. An instruction with no operands has its bytes
+as the value, low byte first, so <code>dw ldir</code> stores the same two bytes as <code>ldir</code>:</p>
+<pre><code>        dw ldir                 ; =&gt; ED B0
+        ld a,ret                ; =&gt; 3E C9
+        db nop                  ; =&gt; 00
+        ld (hl),ret             ; =&gt; 36 C9</code></pre>
+<p>A mnemonic that takes operands has the value of one of its forms, usually the
+one whose operand bits are zero: <code>ld</code> is 40h (<code>ld b,b</code>), <code>inc</code> is 04h
+(<code>inc b</code>), <code>push</code> is C5h (<code>push bc</code>), and <code>bit</code> is CB 40h (<code>bit 0,b</code>). The
+exceptions are <code>ex</code>, which is <code>ex de,hl</code>; <code>jp</code>, <code>jr</code>, and <code>call</code>, which are
+the unconditional forms; and <code>in</code> and <code>out</code>, which are the forms with a port
+number. These are zmac&#39;s values, so that code written for it gives the same
+bytes:</p>
+<pre><code>        db ld,inc,push          ; =&gt; 40 04 C5
+        dw bit                  ; =&gt; CB 40
+        db ex,jp,jr,call        ; =&gt; EB C3 18 CD
+        db in,out               ; =&gt; DB D3
+        ld a,xor|7              ; =&gt; 3E AF</code></pre>
+<p>A mnemonic is a value only where it isn&#39;t a symbol, so a label or constant with
+the same name wins. Mnemonics are reserved words in zmac, so this only matters
+for code written here. <code>and</code>, <code>or</code>, and <code>xor</code> are also operators, so they can be
+a value only where an operator can&#39;t go, as at the start of an expression:</p>
+<pre><code>ldir    equ 5
+        db ldir                 ; =&gt; 05
+        db and,or,xor           ; =&gt; A0 B0 A8</code></pre>
+<p>A mnemonic&#39;s value can be more than one byte, so it may not fit where a byte goes:</p>
+<pre><code>        ld a,ldir               ; =&gt; error: 45293 doesn't fit in a byte</code></pre>
 <h3 id="operators">Operators</h3>
 <p>This table lists every operator, with the highest precedence first. Operators
 in the same row have the same precedence and are evaluated from left to
@@ -5293,7 +5324,7 @@ where they matter.</p>
 </tr>
 <tr>
 <td>Mnemonics as values, as in <code>mvi a,xra</code> or <code>dw ldir</code></td>
-<td>Not supported. Write the opcode value.</td>
+<td>Works as is for Z80 mnemonics, with zmac&#39;s values. 8080 mnemonics, such as <code>xra</code>, aren&#39;t values: write the Z80 one (<code>xor</code>). See <a href="#mnemonics-as-values">Mnemonics as values</a>.</td>
 </tr>
 <tr>
 <td>A colon after labels is optional</td>
@@ -5342,7 +5373,8 @@ a.b:    nop             ; =&gt; error
         ld a,17q        ; =&gt; error
         ld a,17o        ; =&gt; 3E 0F
         ld hl,'LH'      ; =&gt; 21 4C 48
-        dw ldir         ; =&gt; error
+        dw ldir         ; =&gt; ED B0
+        db xra          ; =&gt; error
         ld a,(hl')      ; =&gt; error
 * a comment             ; =&gt; error
         .if 1           ; =&gt; error

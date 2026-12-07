@@ -1,5 +1,6 @@
 import {hi, KnownLabel, lo, toHexWord} from "z80-base";
 import {basename, dirname, parse, resolve} from "./path.js";
+import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
 import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES} from "./AsmTokenizer.js";
 
@@ -3087,11 +3088,16 @@ class LineParser {
                     throw new Error("Identifier " + identifier + " was not defined in pass 1");
                 }
             }
+            // A mnemonic that isn't a symbol stands for its opcode, as in zmac.
+            const mnemonicValue = MNEMONIC_VALUES.get(identifier.toLowerCase());
             if (this.pass.passNumber === 1) {
                 const symbolAppearance = new SymbolAppearance(symbolInfo,
                     this.assembledLine, identifierColumn, symbolInfo.references.length);
                 symbolInfo.references.push(symbolAppearance);
             } else if (symbolInfo.definitions.length === 0) {
+                if (mnemonicValue !== undefined) {
+                    return mnemonicValue;
+                }
                 throw new Error("unknown identifier \"" + identifier + "\"");
             } else if (symbolInfo.definitions.length > 1 &&
                 symbolInfo.changesValue &&
@@ -3105,7 +3111,7 @@ class LineParser {
                 // scope's definition, if any, so that pass 1 sees predefined and earlier global
                 // symbols. Otherwise an "if" in a #local can pick a different branch here than
                 // in pass 2, and every label after it moves.
-                return this.pass.locals().parent?.get(identifier, true)?.value ?? 0;
+                return this.pass.locals().parent?.get(identifier, true)?.value ?? mnemonicValue ?? 0;
             }
             return symbolInfo.value;
         }
