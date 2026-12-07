@@ -853,7 +853,8 @@ no filename, the lines up to `#endinsert` are inserted as text instead. See
 #endinsert
 ```
 
-Ends the filename-less form of `#insert`. It must start in the first column.
+Ends the filename-less form of `#insert`. Like the other `#` directives, it can
+be indented.
 This directive has no entry in the assembler's list of directives (which the IDE
 uses for auto-complete), so it isn't in the table at the top of this chapter.
 See [Inserting text](#inserting-text).

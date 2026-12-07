@@ -1495,3 +1495,25 @@ describe("characters above 255", () => {
         expect(bytes).to.deep.equal([0x61, 0xAC, 10]);
     });
 });
+
+describe("#endinsert", () => {
+    it("can be indented and in any case", () => {
+        for (const marker of ["#endinsert", "    #endinsert", "\t#ENDINSERT ; done", "# endinsert"]) {
+            const {bytes, errors} = assembleBytesAndErrors([
+                "    #insert",
+                "x",
+                marker,
+                "    db 1",
+            ]);
+            expect(errors).to.deep.equal([]);
+            expect(bytes).to.deep.equal([0x78, 10, 1]);
+        }
+    });
+    it("isn't a longer name", () => {
+        const {errors} = assembleBytesAndErrors([
+            "#insert",
+            "#endinsertion",
+        ]);
+        expect(errors).to.deep.equal(["missing #endinsert"]);
+    });
+});

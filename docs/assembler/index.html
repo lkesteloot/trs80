@@ -1384,7 +1384,8 @@ no filename, the lines up to <code>#endinsert</code> are inserted as text instea
 <a href="#inserting-binary-files">Inserting binary files</a>.</p>
 <h3 id="hash-endinsert">#ENDINSERT</h3>
 <pre><code>#endinsert</code></pre>
-<p>Ends the filename-less form of <code>#insert</code>. It must start in the first column.
+<p>Ends the filename-less form of <code>#insert</code>. Like the other <code>#</code> directives, it can
+be indented.
 This directive has no entry in the assembler&#39;s list of directives (which the IDE
 uses for auto-complete), so it isn&#39;t in the table at the top of this chapter.
 See <a href="#inserting-text">Inserting text</a>.</p>
@@ -2131,18 +2132,14 @@ de
 
 #endinsert
     db $-start          ; =&gt; 08</code></pre>
-<p>The <code>#insert</code> line can be indented, but <code>#endinsert</code> must start in the first
-column, because that&#39;s the only place the assembler looks for it. An indented one
-is inserted as text, and the section continues. Here the text is <code>x</code> and its
-newline (2), the indented line of 14 characters and its newline (15), and <code>y</code> and
-its newline (2), which is 19, or 0x13, bytes:</p>
+<p>Both marker lines can be indented. Since any line that&#39;s <code>#endinsert</code> ends the
+section, the text can&#39;t include one. Here the text is <code>x</code> and its newline, 2
+bytes:</p>
 <pre><code>start:
-#insert
+    #insert
 x
     #endinsert
-y
-#endinsert
-    db $-start          ; =&gt; 13</code></pre>
+    db $-start          ; =&gt; 02</code></pre>
 <p>The marker can have a comment after it. A <code>#endinsert</code> with no <code>#insert</code> is an
 error, and so is a section that&#39;s never closed, which is reported on the last
 line of the file:</p>
@@ -6099,8 +6096,6 @@ registers</a>.</li>
 </ul>
 <h4 id="conditionals-macros-and-directives">Conditionals, macros, and directives</h4>
 <ul>
-<li>An indented <code>#endinsert</code> is part of the text, so the insert doesn&#39;t end. Start
-it in the first column. See <a href="#inserting-text">Inserting text</a>.</li>
 <li>A macro named like an instruction replaces the instruction, so a macro that
 uses the instruction in its body calls itself instead, until the calls nest
 too deep and it&#39;s an error. Use a different name. See <a href="#defining-a-macro">Defining a

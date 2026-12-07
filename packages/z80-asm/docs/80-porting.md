@@ -679,8 +679,6 @@ without an error:
 
 #### Conditionals, macros, and directives
 
-* An indented `#endinsert` is part of the text, so the insert doesn't end. Start
-  it in the first column. See [Inserting text](#inserting-text).
 * A macro named like an instruction replaces the instruction, so a macro that
   uses the instruction in its body calls itself instead, until the calls nest
   too deep and it's an error. Use a different name. See [Defining a

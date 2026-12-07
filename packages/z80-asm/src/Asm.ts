@@ -80,6 +80,10 @@ const LIBRARY_EXTS = new Set([".s", ".ass", ".asm"]);
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z65.htm#A
 const MACRO_TAGS = ["!", "#", "$", "%", "&", ".", ":", "?", "@", "\\", "^", "_", "|", "~"];
 
+// The line that ends a filename-less #insert. Like other directives, it can be indented, and
+// its name is case-insensitive.
+const ENDINSERT_RE = /^\s*#\s*endinsert\b/i;
+
 // Type of target we can handle.
 type Target = "bin" | "rom";
 
@@ -1266,7 +1270,7 @@ class LineParser {
         this.assembledLine.clearNextAddress();
 
         // See if we're #inserting.
-        if (this.pass.inserting && !this.assembledLine.line.startsWith("#endinsert")) {
+        if (this.pass.inserting && !ENDINSERT_RE.test(this.assembledLine.line)) {
             this.assembledLine.insideInsert = true;
             // The line is text, not tokens, so its tokenizer errors don't apply.
             this.readRawText = true;

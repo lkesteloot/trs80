@@ -359,20 +359,16 @@ de
     db $-start          ; => 08
 ```
 
-The `#insert` line can be indented, but `#endinsert` must start in the first
-column, because that's the only place the assembler looks for it. An indented one
-is inserted as text, and the section continues. Here the text is `x` and its
-newline (2), the indented line of 14 characters and its newline (15), and `y` and
-its newline (2), which is 19, or 0x13, bytes:
+Both marker lines can be indented. Since any line that's `#endinsert` ends the
+section, the text can't include one. Here the text is `x` and its newline, 2
+bytes:
 
 ```asm
 start:
-#insert
+    #insert
 x
     #endinsert
-y
-#endinsert
-    db $-start          ; => 13
+    db $-start          ; => 02
 ```
 
 The marker can have a comment after it. A `#endinsert` with no `#insert` is an
