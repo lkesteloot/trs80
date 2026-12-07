@@ -672,7 +672,6 @@ without an error:
   [Operators](#operators).
 * `&&` and `||` give one of their operands, not 0 or 1. See [Truth
   values](#truth-values).
-* A shift count is taken modulo 32. See [Arithmetic](#arithmetic).
 * A `$` followed by a hex digit is a number, so write `$ and`, not `$and`. See
   [Special symbols](#special-symbols).
 * A trailing apostrophe on an identifier isn't ignored. See [Alternate
