@@ -153,8 +153,9 @@ export function repl() {
             // Assemble instruction.
             z80.regs.pc = org;
             const fileSystem = {
+                // The typed line is the only file, so every other file is not found.
                 readTextFile(pathname: string): string[] | undefined {
-                    return [
+                    return pathname !== "" ? undefined : [
                         " .org " + org,
                         // Assembly can't be in first column.
                         " " + line

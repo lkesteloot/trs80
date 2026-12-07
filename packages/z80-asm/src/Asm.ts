@@ -242,6 +242,17 @@ export class SymbolInfo {
     }
 }
 
+// Deepest that includes can nest. Includes in a loop are caught by name, but a loop that names
+// its files with different paths (such as "a/../x.asm") is caught only by this limit.
+const MAX_INCLUDE_DEPTH = 64;
+
+/**
+ * Drop "./" components from a path, so that two spellings of the same file compare equal.
+ */
+function dropDotComponents(pathname: string): string {
+    return pathname.split("/").filter(part => part !== ".").join("/");
+}
+
 // Information about each file that was read. Note that we may have more than one of these
 // objects for one physical file if the file is included more than once.
 export class FileInfo {
@@ -267,6 +278,20 @@ export class FileInfo {
         if (parentFileInfo !== undefined) {
             parentFileInfo.childFiles.push(this);
         }
+    }
+
+    /**
+     * Whether this file or one of the files that included it has the given path, so that
+     * including it here would include it in itself.
+     */
+    public isWithin(pathname: string): boolean {
+        const normalized = dropDotComponents(pathname);
+        for (let fileInfo: FileInfo | undefined = this; fileInfo !== undefined; fileInfo = fileInfo.parentFileInfo) {
+            if (dropDotComponents(fileInfo.pathname) === normalized) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 
@@ -1657,13 +1682,20 @@ class LineParser {
                     if (filename === undefined) {
                         this.assembledLine.error = "missing included filename";
                     } else if (this.pass.passNumber === 1) {
-                        const includePathname = resolve(dirname(this.assembledLine.fileInfo.pathname), filename);
-                        const sourceFile = this.pass.asm.loadSourceFile(includePathname, this.assembledLine.fileInfo);
-                        if (sourceFile === undefined) {
-                            this.assembledLine.error = "cannot read file " + includePathname;
+                        const fileInfo = this.assembledLine.fileInfo;
+                        const includePathname = resolve(dirname(fileInfo.pathname), filename);
+                        if (fileInfo.isWithin(includePathname)) {
+                            this.assembledLine.error = includePathname + " includes itself";
+                        } else if (fileInfo.depth >= MAX_INCLUDE_DEPTH) {
+                            this.assembledLine.error = "includes nested more than " + MAX_INCLUDE_DEPTH + " deep";
                         } else {
-                            // Insert the included lines right in our listing.
-                            this.pass.insertLines(sourceFile.assembledLines);
+                            const sourceFile = this.pass.asm.loadSourceFile(includePathname, fileInfo);
+                            if (sourceFile === undefined) {
+                                this.assembledLine.error = "cannot read file " + includePathname;
+                            } else {
+                                // Insert the included lines right in our listing.
+                                this.pass.insertLines(sourceFile.assembledLines);
+                            }
                         }
                     }
                 }

@@ -1937,6 +1937,9 @@ doesn&#39;t change (as for a constant):</p>
 <pre><code>#include &quot;defs.asm&quot;
 #include &quot;defs.asm&quot;
     ld a,five           ; =&gt; 3E 05</code></pre>
+<p>A file can&#39;t include itself, directly or through other files, since that would
+never end. Includes can nest at most 64 deep.</p>
+<pre><code>#include &quot;example.asm&quot;  ; =&gt; error: ./example.asm includes itself</code></pre>
 <h4 id="libraries">Libraries</h4>
 <p><code>#include library &quot;directory&quot;</code> includes only the files of a directory that the
 program needs. It looks at the symbols that the program has used up to that
@@ -2225,13 +2228,11 @@ assemble as <code>src/game.asm</code> that says <code>#include &quot;sprites/x.a
 <code>src/sprites/x.asm</code>. A library directory is read with the ordinary directory
 listing, in whatever order the operating system returns it.</li>
 <li><strong>The IDE</strong> assembles the one program in its editor, as a file it calls
-<code>current.asm</code>, and has no other files. It answers every request for a text file
-with the program itself, and every request for a binary file or a directory
-with &quot;not found&quot;. So <code>#insert &quot;file&quot;</code> and <code>#include library &quot;dir&quot;</code> always give
-an error there. A plain <code>#include &quot;file&quot;</code> includes the program in itself, over
-and over, and the assembler never finishes, so don&#39;t use <code>#include</code> in the IDE.
-The filename-less <code>#insert</code>, which needs no file, works. To share code between
-programs, use <code>trs80-tool</code>.</li>
+<code>current.asm</code>, and has no other files. It answers every request for a file or
+a directory with &quot;not found&quot;, so <code>#include &quot;file&quot;</code>, <code>#insert &quot;file&quot;</code>, and
+<code>#include library &quot;dir&quot;</code> always give an error there. The filename-less
+<code>#insert</code>, which needs no file, works. To share code between programs, use
+<code>trs80-tool</code>.</li>
 </ul>
 <p>When the main file has no directory, as in the examples in this manual, the
 assembler treats its directory as <code>.</code>, so a relative path comes out as <code>./name</code>.

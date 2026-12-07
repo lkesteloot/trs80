@@ -186,13 +186,15 @@ const gBaseThemeConfig = new Compartment();
  * let the source test the model.
  */
 function assemble(code: string[], config: Config): AssemblyResults {
+    // The editor holds the only file, so every other file is not found.
+    const pathname = "current.asm";
     const asm = new Asm({
-        readBinaryFile(pathname: string): Uint8Array | undefined {
+        readBinaryFile(otherPathname: string): Uint8Array | undefined {
             return undefined;
-        }, readDirectory(pathname: string): string[] | undefined {
+        }, readDirectory(otherPathname: string): string[] | undefined {
             return undefined;
-        }, readTextFile(pathname: string): string[] | undefined {
-            return code;
+        }, readTextFile(otherPathname: string): string[] | undefined {
+            return otherPathname === pathname ? code : undefined;
         }
     });
     asm.addKnownLabels(Z80_KNOWN_LABELS);
@@ -205,7 +207,7 @@ function assemble(code: string[], config: Config): AssemblyResults {
         asm.addKnownLabels(TRS80_MODEL_III_KNOWN_LABELS);
         asm.addKnownLabels(TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS);
     }
-    const sourceFile = asm.assembleFile("current.asm");
+    const sourceFile = asm.assembleFile(pathname);
     if (sourceFile === undefined) {
         // Can't happen?
         throw new Error("got undefined sourceFile");

@@ -800,3 +800,38 @@ foo     macro #abc
         ], [0x3e, 0x05]);
     })
 });
+
+/**
+ * Assemble main.asm from the given files, and return the errors of every line, in listing order.
+ */
+function includeErrors(files: Map<string, string[]>): string[] {
+    const asm = new Asm({
+        readBinaryFile(pathname: string): Uint8Array | undefined {
+            return undefined;
+        }, readDirectory(pathname: string): string[] | undefined {
+            return undefined;
+        }, readTextFile(pathname: string): string[] | undefined {
+            // Look up by the last component, so that any path to a file finds it.
+            return files.get(pathname.replace(/.*\//, ""));
+        }
+    });
+    asm.assembleFile("main.asm");
+    return asm.assembledLines.flatMap(line => line.error === undefined ? [] : [line.error]);
+}
+
+describe("include", () => {
+    it("loop through another file", () => {
+        const errors = includeErrors(new Map([
+            ["main.asm", ["#include \"other.asm\""]],
+            ["other.asm", ["#include \"main.asm\""]],
+        ]));
+        expect(errors).to.deep.equal(["./main.asm includes itself"]);
+    });
+    it("loop with different paths", () => {
+        // Each path is new, so only the depth limit stops it.
+        const errors = includeErrors(new Map([
+            ["main.asm", ["#include \"sub/../main.asm\""]],
+        ]));
+        expect(errors).to.deep.equal(["includes nested more than 64 deep"]);
+    });
+});

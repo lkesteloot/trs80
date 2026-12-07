@@ -92,6 +92,13 @@ doesn't change (as for a constant):
     ld a,five           ; => 3E 05
 ```
 
+A file can't include itself, directly or through other files, since that would
+never end. Includes can nest at most 64 deep.
+
+```asm
+#include "example.asm"  ; => error: ./example.asm includes itself
+```
+
 #### Libraries
 
 `#include library "directory"` includes only the files of a directory that the
@@ -551,13 +558,11 @@ Here's how the two programs that use this assembler provide the files:
   `src/sprites/x.asm`. A library directory is read with the ordinary directory
   listing, in whatever order the operating system returns it.
 - **The IDE** assembles the one program in its editor, as a file it calls
-  `current.asm`, and has no other files. It answers every request for a text file
-  with the program itself, and every request for a binary file or a directory
-  with "not found". So `#insert "file"` and `#include library "dir"` always give
-  an error there. A plain `#include "file"` includes the program in itself, over
-  and over, and the assembler never finishes, so don't use `#include` in the IDE.
-  The filename-less `#insert`, which needs no file, works. To share code between
-  programs, use `trs80-tool`.
+  `current.asm`, and has no other files. It answers every request for a file or
+  a directory with "not found", so `#include "file"`, `#insert "file"`, and
+  `#include library "dir"` always give an error there. The filename-less
+  `#insert`, which needs no file, works. To share code between programs, use
+  `trs80-tool`.
 
 When the main file has no directory, as in the examples in this manual, the
 assembler treats its directory as `.`, so a relative path comes out as `./name`.
