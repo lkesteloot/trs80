@@ -224,11 +224,14 @@ a.b:            nop     ; Period in the middle =&gt; error</code></pre>
 <code>e</code>, <code>f</code>, <code>h</code>, <code>l</code>, <code>i</code>, <code>r</code>, <code>ixh</code>, <code>ixl</code>, <code>iyh</code>, <code>iyl</code>, <code>af</code>, <code>bc</code>, <code>de</code>,
 <code>hl</code>, <code>sp</code>, <code>ix</code>, <code>iy</code>, and <code>af&#39;</code> for the registers, and <code>z</code>, <code>nz</code>, <code>c</code>,
 <code>nc</code>, <code>po</code>, <code>pe</code>, <code>p</code>, <code>m</code>, <code>v</code>, and <code>nv</code> for the flags. Note that <code>v</code> and
-<code>nv</code> are aliases for <code>pe</code> and <code>po</code>. The error you get is only &quot;syntax
-error&quot;:</p>
-<pre><code>hl:     nop             ; =&gt; error
-m:      nop             ; =&gt; error
-v:      nop             ; =&gt; error</code></pre>
+<code>nv</code> are aliases for <code>pe</code> and <code>po</code>. zmac&#39;s names for the halves of the index
+registers, <code>xh</code>, <code>hx</code>, <code>xl</code>, <code>lx</code>, <code>yh</code>, <code>hy</code>, <code>yl</code>, and <code>ly</code>, are reserved
+too. Such a name can&#39;t be a label, a constant, or a macro name, in any case:</p>
+<pre><code>hl:     nop             ; =&gt; error: &quot;hl&quot; is a register, so it can't be a label
+M:      nop             ; =&gt; error: &quot;M&quot; is a flag, so it can't be a label
+v       equ 5           ; =&gt; error: &quot;v&quot; is a flag, so it can't be a label
+        macro b         ; =&gt; error: &quot;b&quot; is a register, so it can't be a macro name
+        endm</code></pre>
 <p>Names that merely start like a register are fine:</p>
 <pre><code>hlx:    nop             ; =&gt; 00
 m2:     nop             ; =&gt; 00</code></pre>
@@ -4903,6 +4906,9 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
 : The assembler made 10 passes and the symbol&#39;s value still changed, as when a
   <code>ds</code> depends on the address of a label after it. See <a href="#forward-references">Forward
   references</a>.</p>
+<p><code>&quot;X&quot; is a register, so it can&#39;t be a label</code>, <code>&quot;X&quot; is a flag, so it can&#39;t be a label</code>
+: A register or flag name, such as <code>hl</code> or <code>m</code>, in the first column, where a
+  label would be. See <a href="#reserved-names">Reserved names</a>.</p>
 <p><code>label &quot;X&quot; not yet defined here</code>
 : A symbol has more than one definition with different values, and you used it
   above the first one. See <a href="#redefining-a-symbol">Redefining a symbol</a>.</p>
@@ -4966,11 +4972,12 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   error, its body is assembled as ordinary lines and its <code>endm</code> reports this
   too (see <a href="#cascading-errors">Cascading errors</a>). See <a href="#defining-a-macro">Defining a
   macro</a>.</p>
-<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>&quot;X&quot; is an instruction, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a directive, so it can&#39;t be a macro name</code>, <code>macro has no endm</code>, <code>macros can&#39;t be defined inside macros</code>
+<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>&quot;X&quot; is an instruction, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a directive, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a register, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a flag, so it can&#39;t be a macro name</code>, <code>macro has no endm</code>, <code>macros can&#39;t be defined inside macros</code>
 : A <code>macro</code> with no name, a macro name defined twice (macro names ignore case),
-  a macro named after an instruction or a directive, a definition that runs to
-  the end of the file, and a <code>macro</code> line inside another macro&#39;s body. See
-  <a href="#defining-a-macro">Defining a macro</a> and <a href="#calling-a-macro">Calling a macro</a>.</p>
+  a macro named after an instruction, a directive, a register, or a flag, a
+  definition that runs to the end of the file, and a <code>macro</code> line inside
+  another macro&#39;s body. See <a href="#defining-a-macro">Defining a macro</a>, <a href="#calling-a-macro">Calling a
+  macro</a>, and <a href="#reserved-names">Reserved names</a>.</p>
 <p><code>Inconsistent tags in macro: A and B</code>, <code>expected macro parameter name</code>
 : The parameters of a macro use different tag characters, or an item in the
   parameter list isn&#39;t a name. See <a href="#parameters-and-tags">Parameters and tags</a>.</p>
@@ -6148,13 +6155,12 @@ a macro named like an instruction or a directive is an error: give it a
 different name, and call it where the instruction was. See <a href="#calling-a-macro">Calling a
 macro</a>.</li>
 <li>Names of registers and flags can&#39;t be macro names or labels, so a one-letter
-macro named <code>a</code>, <code>b</code>, or <code>m</code> can&#39;t be called. See <a href="#reserved-names">Reserved
+macro named <code>a</code>, <code>b</code>, or <code>m</code> is an error. See <a href="#reserved-names">Reserved
 names</a>.</li>
 </ul>
-<pre><code>        macro a x
+<pre><code>        macro a x       ; =&gt; error: &quot;a&quot; is a register, so it can't be a macro name
         nop
-        endm
-        a 1             ; =&gt; error</code></pre>
+        endm</code></pre>
 <h4 id="misleading-messages">Misleading messages</h4>
 <p>A number in another assembler&#39;s syntax may read as something else here, such as <code>%1010</code>, which isn&#39;t binary, so the message is
 about the operands and not the number. See <a href="#error-messages">Error messages</a>

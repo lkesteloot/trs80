@@ -363,6 +363,10 @@ expressions, directives, macros and conditionals, and files and scopes.
   `ds` depends on the address of a label after it. See [Forward
   references](#forward-references).
 
+`"X" is a register, so it can't be a label`, `"X" is a flag, so it can't be a label`
+: A register or flag name, such as `hl` or `m`, in the first column, where a
+  label would be. See [Reserved names](#reserved-names).
+
 `label "X" not yet defined here`
 : A symbol has more than one definition with different values, and you used it
   above the first one. See [Redefining a symbol](#redefining-a-symbol).
@@ -448,11 +452,12 @@ expressions, directives, macros and conditionals, and files and scopes.
   too (see [Cascading errors](#cascading-errors)). See [Defining a
   macro](#defining-a-macro).
 
-`must specify name of macro`, `macro "X" already defined`, `"X" is an instruction, so it can't be a macro name`, `"X" is a directive, so it can't be a macro name`, `macro has no endm`, `macros can't be defined inside macros`
+`must specify name of macro`, `macro "X" already defined`, `"X" is an instruction, so it can't be a macro name`, `"X" is a directive, so it can't be a macro name`, `"X" is a register, so it can't be a macro name`, `"X" is a flag, so it can't be a macro name`, `macro has no endm`, `macros can't be defined inside macros`
 : A `macro` with no name, a macro name defined twice (macro names ignore case),
-  a macro named after an instruction or a directive, a definition that runs to
-  the end of the file, and a `macro` line inside another macro's body. See
-  [Defining a macro](#defining-a-macro) and [Calling a macro](#calling-a-macro).
+  a macro named after an instruction, a directive, a register, or a flag, a
+  definition that runs to the end of the file, and a `macro` line inside
+  another macro's body. See [Defining a macro](#defining-a-macro), [Calling a
+  macro](#calling-a-macro), and [Reserved names](#reserved-names).
 
 `Inconsistent tags in macro: A and B`, `expected macro parameter name`
 : The parameters of a macro use different tag characters, or an item in the

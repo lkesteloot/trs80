@@ -2,7 +2,7 @@ import {hi, KnownLabel, lo, toHexWord} from "z80-base";
 import {basename, dirname, parse, resolve} from "./path.js";
 import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {isOpcodeTemplateOperand, mnemonicMap, OpcodeTemplateOperand, OpcodeVariant, opcodeVariantToString} from "z80-inst";
-import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES} from "./AsmTokenizer.js";
+import {isLegalIdentifierCharacter, parseDigit, PositionRequirement, AsmTokenizer, INDEX_HALF_ALIASES, reservedNameKind} from "./AsmTokenizer.js";
 
 // Title-definition pseudo instructions.
 const PSEUDO_TITLE = new Set([".title"]);
@@ -1394,6 +1394,29 @@ class LineParser {
         let originalSpelling: string | undefined;
         let labelIsGlobal = false;
         let labelInfo = this.tokenizer.readIdentifier(false, PositionRequirement.FIRST_COLUMN);
+        if (labelInfo === undefined) {
+            // A register or flag in the first column would be a label, but can't be one.
+            const labelIndex = this.tokenizer.tokenIndex;
+            const reservedLabel = this.tokenizer.readIdentifier(true, PositionRequirement.FIRST_COLUMN);
+            const kind = reservedLabel === undefined ? undefined : reservedNameKind(reservedLabel.name);
+            if (reservedLabel !== undefined && kind !== undefined) {
+                // Skip the colon or colons ("hl::").
+                if (this.tokenizer.found(":")) {
+                    this.tokenizer.found(":");
+                }
+                const nextWord = this.tokenizer.readIdentifier(true)?.name;
+                const startsMacro = nextWord !== undefined && PSEUDO_MACRO.has(nextWord);
+                this.tokenizer.tokenIndex = labelIndex;
+                if (startsMacro) {
+                    // Let the macro definition report it, so that it also skips the body.
+                    labelInfo = this.tokenizer.readIdentifier(true, PositionRequirement.FIRST_COLUMN);
+                } else {
+                    this.assembledLine.error = "\"" + reservedLabel.originalSpelling + "\" is a " + kind +
+                        ", so it can't be a label";
+                    return;
+                }
+            }
+        }
         if (labelInfo !== undefined) {
             label = labelInfo.name;
             originalSpelling = labelInfo.originalSpelling;
@@ -1815,7 +1838,11 @@ class LineParser {
             // Convert to lower case because all mnemonics are case-insensitive.
             name = name.toLowerCase();
             const isInstruction = getAsmInstructionTrie().tokens.has(name);
-            if (isInstruction || PSEUDO_WORDS.has(name)) {
+            const kind = reservedNameKind(name);
+            if (kind !== undefined) {
+                // It could be defined, but a call would read it as a register or flag.
+                this.assembledLine.error = "\"" + name + "\" is a " + kind + ", so it can't be a macro name";
+            } else if (isInstruction || PSEUDO_WORDS.has(name)) {
                 // A macro named after an instruction would replace it everywhere after, and one
                 // named after a directive could never be called.
                 this.assembledLine.error = "\"" + name + "\" is " +

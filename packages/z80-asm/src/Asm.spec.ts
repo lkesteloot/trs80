@@ -1908,3 +1908,30 @@ describe("parenthesized values in operands", () => {
         expect(assembleOne("ld a,(1+2").errors).to.deep.equal(["missing close parenthesis"]);
     });
 });
+
+describe("register and flag names", () => {
+    it("can't be labels", () => {
+        expect(assembleBytesAndErrors(["hl:: nop", "Nz equ 1", "xh = 2"]).errors).to.deep.equal([
+            "\"hl\" is a register, so it can't be a label",
+            "\"Nz\" is a flag, so it can't be a label",
+            "\"xh\" is a register, so it can't be a label",
+        ]);
+    });
+    it("can't be macro names, in either form", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro c",
+            "    endm",
+            "m: macro",
+            "    endm",
+            "    nop",
+        ]);
+        expect(errors).to.deep.equal([
+            "\"c\" is a register, so it can't be a macro name",
+            "\"m\" is a flag, so it can't be a macro name",
+        ]);
+        expect(bytes).to.deep.equal([0]);
+    });
+    it("can start longer names", () => {
+        expect(assembleBytesAndErrors(["hlx: nop", "m2 equ 1"]).errors).to.deep.equal([]);
+    });
+});

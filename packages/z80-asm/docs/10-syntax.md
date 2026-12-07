@@ -177,13 +177,16 @@ The names of the registers and flags can't be symbols: `a`, `b`, `c`, `d`,
 `e`, `f`, `h`, `l`, `i`, `r`, `ixh`, `ixl`, `iyh`, `iyl`, `af`, `bc`, `de`,
 `hl`, `sp`, `ix`, `iy`, and `af'` for the registers, and `z`, `nz`, `c`,
 `nc`, `po`, `pe`, `p`, `m`, `v`, and `nv` for the flags. Note that `v` and
-`nv` are aliases for `pe` and `po`. The error you get is only "syntax
-error":
+`nv` are aliases for `pe` and `po`. zmac's names for the halves of the index
+registers, `xh`, `hx`, `xl`, `lx`, `yh`, `hy`, `yl`, and `ly`, are reserved
+too. Such a name can't be a label, a constant, or a macro name, in any case:
 
 ```asm
-hl:     nop             ; => error
-m:      nop             ; => error
-v:      nop             ; => error
+hl:     nop             ; => error: "hl" is a register, so it can't be a label
+M:      nop             ; => error: "M" is a flag, so it can't be a label
+v       equ 5           ; => error: "v" is a flag, so it can't be a label
+        macro b         ; => error: "b" is a register, so it can't be a macro name
+        endm
 ```
 
 Names that merely start like a register are fine:

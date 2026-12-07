@@ -681,14 +681,13 @@ without an error:
   different name, and call it where the instruction was. See [Calling a
   macro](#calling-a-macro).
 * Names of registers and flags can't be macro names or labels, so a one-letter
-  macro named `a`, `b`, or `m` can't be called. See [Reserved
+  macro named `a`, `b`, or `m` is an error. See [Reserved
   names](#reserved-names).
 
 ```asm
-        macro a x
+        macro a x       ; => error: "a" is a register, so it can't be a macro name
         nop
         endm
-        a 1             ; => error
 ```
 
 #### Misleading messages

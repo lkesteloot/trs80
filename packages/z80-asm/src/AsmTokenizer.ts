@@ -64,6 +64,21 @@ function isFlag(s: string): boolean {
 }
 
 /**
+ * Whether the name, in any case, is a register ("hl", or zmac's "xh") or a flag ("nz"), which
+ * can't be a symbol or macro name, and which. A name that's both, like "c", is a register.
+ */
+export function reservedNameKind(name: string): "register" | "flag" | undefined {
+    const lowerName = name.toLowerCase();
+    if (isWordReg(lowerName) || isByteReg(lowerName) || INDEX_HALF_ALIASES.has(lowerName)) {
+        return "register";
+    }
+    if (isFlag(lowerName)) {
+        return "flag";
+    }
+    return undefined;
+}
+
+/**
  * Advances past whitespace, returning the position of the next non-whitespace character.
  * @param s the string being parsed
  * @param pos the current positions
@@ -614,8 +629,7 @@ export class AsmTokenizer {
         // Check if contents are acceptable.
         const originalSpelling = token.text;
         let identifier = originalSpelling.toLowerCase();
-        if (!allowRegister && (isWordReg(identifier) || isByteReg(identifier) || isFlag(identifier) ||
-            INDEX_HALF_ALIASES.has(identifier))) {
+        if (!allowRegister && reservedNameKind(identifier) !== undefined) {
             // Register names can't be identifiers.
             return undefined;
         }
