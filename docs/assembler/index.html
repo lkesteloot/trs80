@@ -1735,8 +1735,9 @@ at all:</p>
     macro tag_bs \x     ; =&gt; error: expected macro parameter name
     ld a,\x             ; =&gt; error: invalid character &quot;\&quot;
     endm                ; =&gt; error: endm outside of macro definition</code></pre>
-<p>Only the first parameter can choose the tag. The other parameters use it, with or
-without the tag character repeated. A different tag on a later parameter is an
+<p>Only the first ordinary parameter (not a <code>?</code> label parameter, described in
+<a href="#labels-in-macros">Labels in macros</a>) can choose the tag. The other parameters
+use it, with or without the tag character repeated. A different tag on a later parameter is an
 error:</p>
 <pre><code>    macro same #a, b, #c
     db #a,#b,#c
@@ -1874,7 +1875,7 @@ over:
 front of its name isn&#39;t an argument. Each time the macro is expanded, every use
 of <code>?name</code> in the body is replaced with a new, unique label, and the same one
 within the expansion. These parameters don&#39;t count towards the number of
-arguments, and they must come after the first (non-label) parameter:</p>
+arguments, and they can come anywhere in the list:</p>
 <pre><code>    macro wait #count, ?top
     ld b,#count
 ?top:
@@ -1882,21 +1883,20 @@ arguments, and they must come after the first (non-label) parameter:</p>
     endm
     wait 5              ; =&gt; 06 05 10 FE
     wait 9              ; =&gt; 06 09 10 FE</code></pre>
-<p>The macro can have more than one. A <code>?</code> on the first parameter doesn&#39;t work,
-though: it&#39;s read as part of choosing the tag, and the parameter becomes an
-ordinary one, so the macro wants an argument for it. Write at least one
-ordinary parameter first:</p>
+<p>The macro can have more than one, and one can come first. The first ordinary
+parameter still chooses the tag:</p>
 <pre><code>    macro both #n, ?a, ?b
     jp ?b
 ?a: nop
 ?b: ld a,#n
     endm
     both 1              ; =&gt; C3 04 00 00 3E 01
-    macro first_is_label ?top
+    macro first_is_label ?top, #n
 ?top:
-    jr ?top
+    djnz ?top
+    db #n
     endm
-    first_is_label      ; =&gt; error: macro missing &quot;top&quot; argument</code></pre>
+    first_is_label 7    ; =&gt; 10 FE 07</code></pre>
 <p>The generated labels are named <code>tmp1</code>, <code>tmp2</code>, and so on, counting from the start
 of the assembly. They&#39;re ordinary labels, so avoid defining your own labels with
 those names. A <code>?name</code> in the body that isn&#39;t one of the macro&#39;s label

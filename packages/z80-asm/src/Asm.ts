@@ -1645,18 +1645,21 @@ class LineParser {
                     const params: string[] = [];
                     const labels: string[] = [];
                     if (!this.tokenizer.isEndOfLine()) {
-                        // See if the first parameter specifies a tag. It's okay to not have one.
-                        let thisTag = this.tokenizer.foundAnyOf(MACRO_TAGS) ?? tag;
-                        if (thisTag !== "?") {
-                            // We reserve ? for labels.
-                            tag = thisTag;
-                        }
-
+                        // The first ordinary parameter may choose the tag; it's okay to not have one.
+                        // The others use it, with or without writing it. "?" is reserved for labels,
+                        // which may come anywhere, even first.
+                        let tagChosen = false;
                         do {
-                            thisTag = this.tokenizer.foundAnyOf(MACRO_TAGS) ?? tag;
-                            if (thisTag !== "?" && thisTag !== tag) {
-                                this.assembledLine.error = "Inconsistent tags in macro: " + tag + " and " + thisTag;
-                                return;
+                            const paramTag = this.tokenizer.foundAnyOf(MACRO_TAGS);
+                            if (paramTag !== "?") {
+                                const thisTag = paramTag ?? tag;
+                                if (!tagChosen) {
+                                    tag = thisTag;
+                                    tagChosen = true;
+                                } else if (thisTag !== tag) {
+                                    this.assembledLine.error = "Inconsistent tags in macro: " + tag + " and " + thisTag;
+                                    return;
+                                }
                             }
 
                             const param = this.tokenizer.readIdentifier(true)?.name;
@@ -1665,7 +1668,7 @@ class LineParser {
                                 return;
                             }
 
-                            if (thisTag === "?") {
+                            if (paramTag === "?") {
                                 labels.push(param);
                             } else {
                                 params.push(param);

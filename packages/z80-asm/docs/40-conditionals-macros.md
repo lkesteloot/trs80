@@ -477,8 +477,9 @@ at all:
     endm                ; => error: endm outside of macro definition
 ```
 
-Only the first parameter can choose the tag. The other parameters use it, with or
-without the tag character repeated. A different tag on a later parameter is an
+Only the first ordinary parameter (not a `?` label parameter, described in
+[Labels in macros](#labels-in-macros)) can choose the tag. The other parameters
+use it, with or without the tag character repeated. A different tag on a later parameter is an
 error:
 
 ```asm
@@ -684,7 +685,7 @@ To avoid this, give the macro its own unique labels. A parameter with a `?` in
 front of its name isn't an argument. Each time the macro is expanded, every use
 of `?name` in the body is replaced with a new, unique label, and the same one
 within the expansion. These parameters don't count towards the number of
-arguments, and they must come after the first (non-label) parameter:
+arguments, and they can come anywhere in the list:
 
 ```asm
     macro wait #count, ?top
@@ -696,10 +697,8 @@ arguments, and they must come after the first (non-label) parameter:
     wait 9              ; => 06 09 10 FE
 ```
 
-The macro can have more than one. A `?` on the first parameter doesn't work,
-though: it's read as part of choosing the tag, and the parameter becomes an
-ordinary one, so the macro wants an argument for it. Write at least one
-ordinary parameter first:
+The macro can have more than one, and one can come first. The first ordinary
+parameter still chooses the tag:
 
 ```asm
     macro both #n, ?a, ?b
@@ -708,11 +707,12 @@ ordinary parameter first:
 ?b: ld a,#n
     endm
     both 1              ; => C3 04 00 00 3E 01
-    macro first_is_label ?top
+    macro first_is_label ?top, #n
 ?top:
-    jr ?top
+    djnz ?top
+    db #n
     endm
-    first_is_label      ; => error: macro missing "top" argument
+    first_is_label 7    ; => 10 FE 07
 ```
 
 The generated labels are named `tmp1`, `tmp2`, and so on, counting from the start

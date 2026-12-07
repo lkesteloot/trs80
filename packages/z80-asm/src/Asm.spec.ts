@@ -1531,3 +1531,28 @@ describe("macro parameters", () => {
         expect(bytes).to.deep.equal([5, 5, 5, 0x18, 0xFB]);
     });
 });
+
+describe("macro label parameters", () => {
+    it("can come first", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro spin ?top",
+            "?top: jr ?top",
+            "    endm",
+            "    spin",
+            "    macro spin2 ?top, #n, ?out",
+            "?top: djnz ?top",
+            "?out: db #n",
+            "    endm",
+            "    spin2 7",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([0x18, 0xFE, 0x10, 0xFE, 7]);
+    });
+    it("don't choose the tag", () => {
+        const {errors} = assembleBytesAndErrors([
+            "    macro mixed ?top, a, #b",
+            "    endm",
+        ]);
+        expect(errors[0]).to.equal("Inconsistent tags in macro: \\ and #");
+    });
+});
