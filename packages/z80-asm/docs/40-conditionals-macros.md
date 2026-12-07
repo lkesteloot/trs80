@@ -78,12 +78,13 @@ one:
     endif
 ```
 
-An `if` with no expression is an error. Because no condition was started, the
-matching `endif` is an error too:
+An `if` with no expression is an error. It's still opened, as false, so that its
+`else` and `endif` don't give more errors:
 
 ```asm
     if                  ; => error: syntax error
-    endif               ; => error: endif without if
+    db 1                ; => nothing
+    endif
 ```
 
 Anything after the expression is an error:
@@ -301,8 +302,12 @@ is an error:
     endm
     macro early         ; => error: already defined
     nop
-    endm                ; => error: endm outside of macro definition
+    endm
 ```
+
+The second definition's body is skipped, so it gives no more errors. The same is
+true of a definition whose first line has any other error (see [Errors in
+macros](#errors-in-macros)).
 
 A definition with no `endm` ends at the end of the file, with an error on the
 `macro` line:
@@ -316,6 +321,7 @@ A `macro` with no name is an error, and so is an `endm` with no `macro`:
 
 ```asm
     macro               ; => error: must specify name of macro
+    endm
     endm                ; => error: endm outside of macro definition
 ```
 
@@ -470,11 +476,11 @@ at all:
     endm
     tag_dot 5           ; => error: unknown identifier
     macro tag_at @x     ; => error: expected macro parameter name
-    ld a,@x             ; => error: invalid character "@"
-    endm                ; => error: endm outside of macro definition
+    ld a,@x
+    endm
     macro tag_bs \x     ; => error: expected macro parameter name
-    ld a,\x             ; => error: invalid character "\"
-    endm                ; => error: endm outside of macro definition
+    ld a,\x
+    endm
 ```
 
 Only the first ordinary parameter (not a `?` label parameter, described in
@@ -488,7 +494,7 @@ error:
     endm
     same 1,2,3          ; => 01 02 03
     macro mixed a, #b   ; => error: Inconsistent tags
-    endm                ; => error: endm outside of macro definition
+    endm
 ```
 
 The substitution looks at the body line by line for the tag character followed by
@@ -551,6 +557,7 @@ an error:
 ```asm
     macro bad a b       ; => error: syntax error
     endm
+    bad 1,2             ; => error: unknown mnemonic
 ```
 
 #### Calling a macro
@@ -744,6 +751,18 @@ doesn't mention the macro:
 
 A wrong number of arguments, and a bad argument syntax, are reported on the call
 line itself, as in the examples above.
+
+An error in the definition's first line, such as a bad parameter list, is
+reported on that line. The body is still read up to `endm`, so it isn't
+assembled as code, but the macro isn't defined, so a call to it is an unknown
+mnemonic:
+
+```asm
+    macro bad_tags a, #b    ; => error: Inconsistent tags
+    ld a,#b
+    endm
+    bad_tags 1,2            ; => error: unknown mnemonic
+```
 
 A macro can call another macro, or itself, but calls can nest at most 100 deep,
 and all the calls together can expand to at most 200,000 lines. That stops a

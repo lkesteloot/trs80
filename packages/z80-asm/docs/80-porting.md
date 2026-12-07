@@ -153,6 +153,7 @@ tagged  macro char
         rept 3          ; => error
         irp x,<1,2>     ; => error
         if nul 1        ; => error
+        endif
         title "x"       ; => error
         .title "x"      ; => nothing
         subttl "x"      ; => error

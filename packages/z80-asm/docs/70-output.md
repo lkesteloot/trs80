@@ -502,18 +502,22 @@ expressions, directives, macros and conditionals, and files and scopes.
 
 #### Cascading errors
 
-An error in an `if` line's condition leaves the `if` unopened, so the matching
-`endif` reports `endif without if` as well. Fix the first error and the second
-goes away:
+One mistake usually gives one error. An `if` whose condition has an error is
+still opened, as false, so its `else` and `endif` don't give errors of their
+own:
 
 ```asm
         if nope             ; => error: unknown identifier "nope"
-        endif               ; => error: endif without if
+        db 1                ; => nothing
+        else
+        db 2                ; => 02
+        endif
 ```
 
-A macro definition with an error is not defined, so calls to it give
-`unknown mnemonic`, and its body and `endm` produce the errors shown in
-[Macros](#macros).
+A macro definition whose first line has an error still has its body read up to
+`endm`, so the body isn't assembled as code. The macro isn't defined, though, so
+each call to it gives `unknown mnemonic`. See [Errors in
+macros](#errors-in-macros).
 
 #### Internal errors
 

@@ -1450,10 +1450,11 @@ one:
     if one
     db 2                ; =&gt; 02
     endif</code></pre>
-<p>An <code>if</code> with no expression is an error. Because no condition was started, the
-matching <code>endif</code> is an error too:</p>
+<p>An <code>if</code> with no expression is an error. It&#39;s still opened, as false, so that its
+<code>else</code> and <code>endif</code> don&#39;t give more errors:</p>
 <pre><code>    if                  ; =&gt; error: syntax error
-    endif               ; =&gt; error: endif without if</code></pre>
+    db 1                ; =&gt; nothing
+    endif</code></pre>
 <p>Anything after the expression is an error:</p>
 <pre><code>    if 1 junk           ; =&gt; error: syntax error
     endif</code></pre>
@@ -1603,13 +1604,17 @@ is an error:</p>
     endm
     macro early         ; =&gt; error: already defined
     nop
-    endm                ; =&gt; error: endm outside of macro definition</code></pre>
+    endm</code></pre>
+<p>The second definition&#39;s body is skipped, so it gives no more errors. The same is
+true of a definition whose first line has any other error (see <a href="#errors-in-macros">Errors in
+macros</a>).</p>
 <p>A definition with no <code>endm</code> ends at the end of the file, with an error on the
 <code>macro</code> line:</p>
 <pre><code>    macro oops          ; =&gt; error: macro has no endm
     nop</code></pre>
 <p>A <code>macro</code> with no name is an error, and so is an <code>endm</code> with no <code>macro</code>:</p>
 <pre><code>    macro               ; =&gt; error: must specify name of macro
+    endm
     endm                ; =&gt; error: endm outside of macro definition</code></pre>
 <p>The body is everything between the <code>macro</code> line and the first line that has
 <code>endm</code> as its first word, taken as plain text. It isn&#39;t checked until the macro
@@ -1730,11 +1735,11 @@ at all:</p>
     endm
     tag_dot 5           ; =&gt; error: unknown identifier
     macro tag_at @x     ; =&gt; error: expected macro parameter name
-    ld a,@x             ; =&gt; error: invalid character &quot;@&quot;
-    endm                ; =&gt; error: endm outside of macro definition
+    ld a,@x
+    endm
     macro tag_bs \x     ; =&gt; error: expected macro parameter name
-    ld a,\x             ; =&gt; error: invalid character &quot;\&quot;
-    endm                ; =&gt; error: endm outside of macro definition</code></pre>
+    ld a,\x
+    endm</code></pre>
 <p>Only the first ordinary parameter (not a <code>?</code> label parameter, described in
 <a href="#labels-in-macros">Labels in macros</a>) can choose the tag. The other parameters
 use it, with or without the tag character repeated. A different tag on a later parameter is an
@@ -1744,7 +1749,7 @@ error:</p>
     endm
     same 1,2,3          ; =&gt; 01 02 03
     macro mixed a, #b   ; =&gt; error: Inconsistent tags
-    endm                ; =&gt; error: endm outside of macro definition</code></pre>
+    endm</code></pre>
 <p>The substitution looks at the body line by line for the tag character followed by
 a parameter name, and replaces it with the argument text. It&#39;s a text
 substitution, so it happens everywhere on the line: in strings and in comments
@@ -1786,7 +1791,8 @@ declared as <code>Value</code> is replaced by <code>\value</code>, <code>\Value<
 <p>The parameters in the definition are separated by commas, and anything else is
 an error:</p>
 <pre><code>    macro bad a b       ; =&gt; error: syntax error
-    endm</code></pre>
+    endm
+    bad 1,2             ; =&gt; error: unknown mnemonic</code></pre>
 <h4 id="calling-a-macro">Calling a macro</h4>
 <p>The call is the macro&#39;s name where an instruction would be, followed by
 arguments separated by commas. A macro with the name of an instruction replaces
@@ -1917,6 +1923,14 @@ doesn&#39;t mention the macro:</p>
     badload 1           ; =&gt; error: invalid operands for ld: b,</code></pre>
 <p>A wrong number of arguments, and a bad argument syntax, are reported on the call
 line itself, as in the examples above.</p>
+<p>An error in the definition&#39;s first line, such as a bad parameter list, is
+reported on that line. The body is still read up to <code>endm</code>, so it isn&#39;t
+assembled as code, but the macro isn&#39;t defined, so a call to it is an unknown
+mnemonic:</p>
+<pre><code>    macro bad_tags a, #b    ; =&gt; error: Inconsistent tags
+    ld a,#b
+    endm
+    bad_tags 1,2            ; =&gt; error: unknown mnemonic</code></pre>
 <p>A macro can call another macro, or itself, but calls can nest at most 100 deep,
 and all the calls together can expand to at most 200,000 lines. That stops a
 macro that calls itself forever, as this one does through the instruction it&#39;s
@@ -4961,14 +4975,18 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   message is on the last line of the program, not on the line that opened the
   block.</p>
 <h4 id="cascading-errors">Cascading errors</h4>
-<p>An error in an <code>if</code> line&#39;s condition leaves the <code>if</code> unopened, so the matching
-<code>endif</code> reports <code>endif without if</code> as well. Fix the first error and the second
-goes away:</p>
+<p>One mistake usually gives one error. An <code>if</code> whose condition has an error is
+still opened, as false, so its <code>else</code> and <code>endif</code> don&#39;t give errors of their
+own:</p>
 <pre><code>        if nope             ; =&gt; error: unknown identifier &quot;nope&quot;
-        endif               ; =&gt; error: endif without if</code></pre>
-<p>A macro definition with an error is not defined, so calls to it give
-<code>unknown mnemonic</code>, and its body and <code>endm</code> produce the errors shown in
-<a href="#macros">Macros</a>.</p>
+        db 1                ; =&gt; nothing
+        else
+        db 2                ; =&gt; 02
+        endif</code></pre>
+<p>A macro definition whose first line has an error still has its body read up to
+<code>endm</code>, so the body isn&#39;t assembled as code. The macro isn&#39;t defined, though, so
+each call to it gives <code>unknown mnemonic</code>. See <a href="#errors-in-macros">Errors in
+macros</a>.</p>
 <h4 id="internal-errors">Internal errors</h4>
 <p>A few messages report a situation that shouldn&#39;t occur, such as
 <code>Identifier X was not defined in pass 1</code>, <code>did not find arg</code>, or <code>multiple expressions for arg</code>. They point to a problem inside the assembler, not in your program.</p>
@@ -5231,6 +5249,7 @@ tagged  macro char
         rept 3          ; =&gt; error
         irp x,&lt;1,2&gt;     ; =&gt; error
         if nul 1        ; =&gt; error
+        endif
         title &quot;x&quot;       ; =&gt; error
         .title &quot;x&quot;      ; =&gt; nothing
         subttl &quot;x&quot;      ; =&gt; error

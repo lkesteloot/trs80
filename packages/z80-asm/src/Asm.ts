@@ -388,6 +388,9 @@ export class AssembledLine {
     public readonly symbolsReferenced: SymbolAppearance[] = [];
     // The next address, if it was explicitly specified.
     private specifiedNextAddress: number | undefined;
+    // For a macro definition's first line, the listing line number after the definition's
+    // "endm", where later passes continue. Set in the first pass, even if the header has an error.
+    public macroEndListingLineNumber: number | undefined = undefined;
     // The value of this line's "if" condition in the first pass, if it's an enabled "if" there.
     // Later passes must take the same branch, since the first pass did the expansion work.
     public firstPassCondition: boolean | undefined = undefined;
@@ -1378,8 +1381,9 @@ class LineParser {
             // affected by whether this line is enabled.
             if (PSEUDO_IF.has(mnemonic)) {
                 if (enabledLine) {
-                    // Parse the if expression normally.
-                    let condition = this.readExpression() !== 0;
+                    // Parse the if expression normally. If it has an error, open the if anyway (as
+                    // false), so that its else and endif don't give more errors.
+                    let condition = this.readExpressionUpdateError() !== 0;
                     if (this.pass.passNumber === 1) {
                         this.assembledLine.firstPassCondition = condition;
                     } else if (this.assembledLine.firstPassCondition !== undefined &&
@@ -1600,120 +1604,21 @@ class LineParser {
                 // Macro definition. Its parameters can have tags that aren't valid tokens
                 // (such as "@x"), and its own messages say more about them.
                 this.readRawText = true;
-                let name: string | undefined;
-                let tag: string;
-                if (label !== undefined) {
-                    name = label;
-                    label = undefined;
-                    tag = "&";
-                } else {
-                    name = this.tokenizer.readIdentifier(true)?.name;
-                    if (name === undefined) {
-                        this.assembledLine.error = "must specify name of macro";
-                        return;
-                    }
-                    tag = "\\";
-                }
-
-                // Convert to lower case because all mnemonics are case-insensitive.
-                name = name.toLowerCase();
-                const macro = this.pass.asm.macros.get(name);
+                const macroLabel = label;
+                // The label is the macro's name, not a symbol.
+                label = undefined;
 
                 if (this.pass.passNumber > 1) {
-                    if (macro === undefined) {
-                        // The macro definition is missing. There must have been an error in it
-                        // in a previous pass.
-                        return;
+                    // The first pass read the definition, so skip it, whether or not it had an error.
+                    const endListingLineNumber = this.assembledLine.macroEndListingLineNumber;
+                    if (endListingLineNumber !== undefined) {
+                        this.pass.setListingLineNumber(endListingLineNumber);
                     }
-                    // Skip macro definition.
-                    if (macro.macroListingLineNumber === this.assembledLine.listingLineNumber) {
-                        this.pass.setListingLineNumber(macro.endmListingLineNumber + 1);
-                    } else {
-                        // Can't skip, this isn't the right definition. The macro must have been
-                        // defined multiple times in pass 1. Let this keep going and generate
-                        // errors in the body of the macro.
-                    }
-                    return;
-                } else {
-                    // Can't redefine macro.
-                    if (macro !== undefined) {
-                        this.assembledLine.error = "macro \"" + name + "\" already defined";
-                        return;
-                    }
-
-                    // Parse parameters.
-                    const params: string[] = [];
-                    const labels: string[] = [];
-                    if (!this.tokenizer.isEndOfLine()) {
-                        // The first ordinary parameter may choose the tag; it's okay to not have one.
-                        // The others use it, with or without writing it. "?" is reserved for labels,
-                        // which may come anywhere, even first.
-                        let tagChosen = false;
-                        do {
-                            const paramTag = this.tokenizer.foundAnyOf(MACRO_TAGS);
-                            if (paramTag !== "?") {
-                                const thisTag = paramTag ?? tag;
-                                if (!tagChosen) {
-                                    tag = thisTag;
-                                    tagChosen = true;
-                                } else if (thisTag !== tag) {
-                                    this.assembledLine.error = "Inconsistent tags in macro: " + tag + " and " + thisTag;
-                                    return;
-                                }
-                            }
-
-                            const param = this.tokenizer.readIdentifier(true)?.name;
-                            if (param === undefined) {
-                                this.assembledLine.error = "expected macro parameter name";
-                                return;
-                            }
-
-                            if (paramTag === "?") {
-                                labels.push(param);
-                            } else {
-                                params.push(param);
-                            }
-                        } while (this.tokenizer.found(","));
-
-                        // Make sure there's no extra junk.
-                        this.ensureEndOfLine();
-                    }
-
-                    // Eat rest of macro.
-                    const macroListingLineNumber = this.assembledLine.listingLineNumber;
-                    let endmListingLineNumber: number | undefined = undefined;
-                    const lines: string[] = [];
-
-                    while (true) {
-                        const assembledLine = this.pass.getNextLine();
-                        if (assembledLine === undefined) {
-                            this.assembledLine.error = "macro has no endm";
-                            return;
-                        }
-
-                        const lineParser = new LineParser(this.pass, assembledLine);
-                        // TODO check to make sure macro doesn't contain a # directive, unless the tag is
-                        // # and the directive is one of the param names.
-                        const token = lineParser.tokenizer.readIdentifier(false)?.name;
-                        if (token !== undefined && PSEUDO_ENDM.has(token)) {
-                            endmListingLineNumber = assembledLine.listingLineNumber;
-                            break;
-                        }
-
-                        lines.push(assembledLine.line);
-                    }
-
-                    if (endmListingLineNumber === undefined) {
-                        // Can't happen.
-                        throw new Error("endmListingLineNumber is undefined");
-                    }
-
-                    this.pass.asm.macros.set(name, new Macro(name, tag, params, labels,
-                        macroListingLineNumber, endmListingLineNumber, lines));
-
-                    // Don't want to parse any more of the original macro line.
                     return;
                 }
+
+                this.defineMacro(macroLabel);
+                return;
             } else if (PSEUDO_ENDM.has(mnemonic)) {
                 this.assembledLine.error = "endm outside of macro definition";
                 return;
@@ -1744,6 +1649,130 @@ class LineParser {
         if (label !== undefined && labelValue !== undefined && originalSpelling !== undefined) {
             this.defineSymbol(label, originalSpelling, labelValue, labelIsGlobal, symbolType, labelIsVariable);
         }
+    }
+
+    /**
+     * Reads a macro definition, in the first pass: the header on this line, then the body
+     * up to "endm". The body is consumed even if the header has an error, so that it isn't
+     * assembled as code, which would give more errors; but then the macro isn't defined.
+     *
+     * @param label the label on the line, which is the macro's name if there is one.
+     */
+    private defineMacro(label: string | undefined): void {
+        let name: string | undefined;
+        let tag: string;
+        if (label !== undefined) {
+            name = label;
+            tag = "&";
+        } else {
+            name = this.tokenizer.readIdentifier(true)?.name;
+            tag = "\\";
+        }
+        const params: string[] = [];
+        const labels: string[] = [];
+
+        if (name === undefined) {
+            this.assembledLine.error = "must specify name of macro";
+        } else {
+            // Convert to lower case because all mnemonics are case-insensitive.
+            name = name.toLowerCase();
+            if (this.pass.asm.macros.has(name)) {
+                this.assembledLine.error = "macro \"" + name + "\" already defined";
+            } else {
+                const parsedTag = this.readMacroParameters(tag, params, labels);
+                if (parsedTag !== undefined) {
+                    tag = parsedTag;
+                    // Make sure there's no extra junk.
+                    this.ensureEndOfLine();
+                }
+            }
+        }
+
+        // Eat rest of macro.
+        const macroListingLineNumber = this.assembledLine.listingLineNumber;
+        let endmListingLineNumber: number | undefined = undefined;
+        const lines: string[] = [];
+        while (true) {
+            const assembledLine = this.pass.getNextLine();
+            if (assembledLine === undefined) {
+                break;
+            }
+
+            const lineParser = new LineParser(this.pass, assembledLine);
+            // TODO check to make sure macro doesn't contain a # directive, unless the tag is
+            // # and the directive is one of the param names.
+            const token = lineParser.tokenizer.readIdentifier(false)?.name;
+            if (token !== undefined && PSEUDO_ENDM.has(token)) {
+                endmListingLineNumber = assembledLine.listingLineNumber;
+                break;
+            }
+
+            lines.push(assembledLine.line);
+        }
+        // Lines inserted later in this pass (by includes and macro calls) all come after this point,
+        // so the listing line number stays valid in later passes.
+        this.assembledLine.macroEndListingLineNumber = endmListingLineNumber === undefined
+            ? this.pass.asm.assembledLines.length
+            : endmListingLineNumber + 1;
+
+        if (endmListingLineNumber === undefined) {
+            if (this.assembledLine.error === undefined) {
+                this.assembledLine.error = "macro has no endm";
+            }
+            return;
+        }
+
+        if (name !== undefined && this.assembledLine.error === undefined) {
+            this.pass.asm.macros.set(name, new Macro(name, tag, params, labels,
+                macroListingLineNumber, endmListingLineNumber, lines));
+        }
+    }
+
+    /**
+     * Reads the parameters of a macro definition's header, if any, into the arrays.
+     *
+     * @param defaultTag the tag to use if the parameters don't choose one.
+     * @param params where to put the ordinary parameters' names.
+     * @param labels where to put the label ("?") parameters' names.
+     * @return the tag, or undefined if there's an error, which is set on the line.
+     */
+    private readMacroParameters(defaultTag: string, params: string[], labels: string[]): string | undefined {
+        let tag = defaultTag;
+        if (this.tokenizer.isEndOfLine()) {
+            return tag;
+        }
+
+        // The first ordinary parameter may choose the tag; it's okay to not have one.
+        // The others use it, with or without writing it. "?" is reserved for labels,
+        // which may come anywhere, even first.
+        let tagChosen = false;
+        do {
+            const paramTag = this.tokenizer.foundAnyOf(MACRO_TAGS);
+            if (paramTag !== "?") {
+                const thisTag = paramTag ?? tag;
+                if (!tagChosen) {
+                    tag = thisTag;
+                    tagChosen = true;
+                } else if (thisTag !== tag) {
+                    this.assembledLine.error = "Inconsistent tags in macro: " + tag + " and " + thisTag;
+                    return undefined;
+                }
+            }
+
+            const param = this.tokenizer.readIdentifier(true)?.name;
+            if (param === undefined) {
+                this.assembledLine.error = "expected macro parameter name";
+                return undefined;
+            }
+
+            if (paramTag === "?") {
+                labels.push(param);
+            } else {
+                params.push(param);
+            }
+        } while (this.tokenizer.found(","));
+
+        return tag;
     }
 
     /**

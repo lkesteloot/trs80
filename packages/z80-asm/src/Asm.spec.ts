@@ -1553,6 +1553,45 @@ describe("macro label parameters", () => {
             "    macro mixed ?top, a, #b",
             "    endm",
         ]);
-        expect(errors[0]).to.equal("Inconsistent tags in macro: \\ and #");
+        expect(errors).to.deep.equal(["Inconsistent tags in macro: \\ and #"]);
+    });
+});
+
+describe("one error per mistake", () => {
+    it("a bad macro header still consumes its body", () => {
+        for (const header of ["    macro bad a b", "    macro bad &a, #b", "    macro bad @x", "    macro",
+                              "    macro early"]) {
+            const {asm, bytes, errors} = assembleBytesAndErrors([
+                "    macro early",
+                "    endm",
+                header,
+                "    db 1",
+                "    jp later",
+                "    endm",
+                "later: db 2",
+            ]);
+            expect(errors, header).to.have.length(1);
+            expect(bytes, header).to.deep.equal([2]);
+            expect(asm.macros.has("bad"), header).to.equal(false);
+        }
+    });
+    it("a bad macro header with no endm reports only the header", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro bad a b",
+            "    db 1",
+        ]);
+        expect(errors).to.deep.equal(["syntax error (\"b\")"]);
+        expect(bytes).to.deep.equal([]);
+    });
+    it("an if with a bad condition is still opened", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    if nope",
+            "    db 1",
+            "    else",
+            "    db 2",
+            "    endif",
+        ]);
+        expect(errors).to.deep.equal(["unknown identifier \"nope\""]);
+        expect(bytes).to.deep.equal([2]);
     });
 });
