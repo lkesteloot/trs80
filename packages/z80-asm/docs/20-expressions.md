@@ -189,11 +189,13 @@ A string that has no closing quote is an error:
 
 A character's value is its Unicode code unit, so characters up to 255 are their
 Latin-1 codes. Strings aren't converted to UTF-8 or to the TRS-80's character
-set. A single character above 255 doesn't fit in a byte:
+set. A character above 255 doesn't fit in a byte, whether it's alone or in a
+longer string:
 
 ```asm
         db "é"                  ; => E9
         db "€"                  ; => error: 8364 doesn't fit in a byte
+        db "5 €"                ; => error: 8364 doesn't fit in a byte
 ```
 
 ### Special symbols

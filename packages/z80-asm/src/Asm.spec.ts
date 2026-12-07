@@ -1477,3 +1477,21 @@ describe("shifts", () => {
         expect(assembleOne("db 1>>-2").errors).to.deep.equal(["shift count -2 is negative"]);
     });
 });
+
+describe("characters above 255", () => {
+    it("are an error in a string", () => {
+        const {bytes, errors} = assembleOne("db \"a€\"");
+        expect(errors).to.deep.equal(["8364 doesn't fit in a byte (-128 to 255)"]);
+        expect(bytes).to.deep.equal([0x61, 0xAC]);
+        expect(assembleOne("db \"é\"")).to.deep.equal({bytes: [0xE9], errors: []});
+    });
+    it("are an error in #insert text", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "#insert",
+            "a€",
+            "#endinsert",
+        ]);
+        expect(errors).to.deep.equal(["8364 doesn't fit in a byte (-128 to 255)"]);
+        expect(bytes).to.deep.equal([0x61, 0xAC, 10]);
+    });
+});

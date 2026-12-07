@@ -95,7 +95,7 @@ noted below: `defb`, `db`, `.db`, `.byte`, `defm`, `dm`, `.dm`, `.text`,
     .byte 3             ; => 03
 ```
 
-An expression is truncated to its low eight bits without an error (see
+An expression has to fit in a byte, -128 to 255 (see
 [Arithmetic](#arithmetic)). A string is written as described in [Characters and
 strings](#characters-and-strings): there are no escape sequences, and a
 one-character string is a number. Strings and numbers mix freely, in any

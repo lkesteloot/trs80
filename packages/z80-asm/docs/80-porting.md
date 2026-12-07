@@ -631,9 +631,9 @@ its last character. See [DEFB](#defb) and [`dc` with a string](#dc-with-a-string
         defm "hi"+80h   ; => error
 ```
 
-Strings have no escape sequences, and a character above 255 is cut down to its
-low eight bits without an error, so non-ASCII text from a modern editor changes
-silently. See [Characters and strings](#characters-and-strings).
+Strings have no escape sequences, and a character above 255, such as non-ASCII
+text from a modern editor, is an error. See [Characters and
+strings](#characters-and-strings).
 
 #### END and entry addresses
 

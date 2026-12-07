@@ -402,9 +402,9 @@ The IDE uses the section's boundaries to show its contents as plain data instead
 of source, and to turn off auto-complete inside it. The assembled lines in the
 section have `insideInsert` set, and the two marker lines don't.
 
-Each character becomes a value equal to its character code. A character with a
-code above 255, such as the euro sign, isn't truncated to a byte, so keep the text
-to ASCII.
+Each character becomes a byte equal to its character code. A character with a
+code above 255, such as the euro sign, doesn't fit in a byte, so it's an error
+on its line.
 
 ### Local scopes
 

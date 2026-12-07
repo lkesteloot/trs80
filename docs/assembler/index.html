@@ -486,9 +486,11 @@ two-character string is a string, too:</p>
 <pre><code>        db &quot;abc                 ; =&gt; error</code></pre>
 <p>A character&#39;s value is its Unicode code unit, so characters up to 255 are their
 Latin-1 codes. Strings aren&#39;t converted to UTF-8 or to the TRS-80&#39;s character
-set. A single character above 255 doesn&#39;t fit in a byte:</p>
+set. A character above 255 doesn&#39;t fit in a byte, whether it&#39;s alone or in a
+longer string:</p>
 <pre><code>        db &quot;é&quot;                  ; =&gt; E9
-        db &quot;€&quot;                  ; =&gt; error: 8364 doesn't fit in a byte</code></pre>
+        db &quot;€&quot;                  ; =&gt; error: 8364 doesn't fit in a byte
+        db &quot;5 €&quot;                ; =&gt; error: 8364 doesn't fit in a byte</code></pre>
 <h3 id="special-symbols">Special symbols</h3>
 <p>The dollar sign <code>$</code> stands for the address of the current line, the address
 where the line&#39;s first byte goes. It is not the address of the byte being
@@ -911,7 +913,7 @@ noted below: <code>defb</code>, <code>db</code>, <code>.db</code>, <code>.byte</
     db 1                ; =&gt; 01
     .db 2               ; =&gt; 02
     .byte 3             ; =&gt; 03</code></pre>
-<p>An expression is truncated to its low eight bits without an error (see
+<p>An expression has to fit in a byte, -128 to 255 (see
 <a href="#arithmetic">Arithmetic</a>). A string is written as described in <a href="#characters-and-strings">Characters and
 strings</a>: there are no escape sequences, and a
 one-character string is a number. Strings and numbers mix freely, in any
@@ -2158,9 +2160,9 @@ directives, since it isn&#39;t looked at. In particular a <code>#include</code> 
 <p>The IDE uses the section&#39;s boundaries to show its contents as plain data instead
 of source, and to turn off auto-complete inside it. The assembled lines in the
 section have <code>insideInsert</code> set, and the two marker lines don&#39;t.</p>
-<p>Each character becomes a value equal to its character code. A character with a
-code above 255, such as the euro sign, isn&#39;t truncated to a byte, so keep the text
-to ASCII.</p>
+<p>Each character becomes a byte equal to its character code. A character with a
+code above 255, such as the euro sign, doesn&#39;t fit in a byte, so it&#39;s an error
+on its line.</p>
 <h3 id="local-scopes">Local scopes</h3>
 <p>A symbol is global unless it&#39;s in a local scope, which starts at <code>#local</code> and
 ends at the matching <code>#endlocal</code>. Labels and constants defined between them can
@@ -6058,9 +6060,9 @@ its last character. See <a href="#defb">DEFB</a> and <a href="#dc-with-a-string"
         db &quot;h&quot;,&quot;i&quot;+80h  ; A high bit =&gt; 68 E9
         dc &quot;hi&quot;         ; The same =&gt; 68 E9
         defm &quot;hi&quot;+80h   ; =&gt; error</code></pre>
-<p>Strings have no escape sequences, and a character above 255 is cut down to its
-low eight bits without an error, so non-ASCII text from a modern editor changes
-silently. See <a href="#characters-and-strings">Characters and strings</a>.</p>
+<p>Strings have no escape sequences, and a character above 255, such as non-ASCII
+text from a modern editor, is an error. See <a href="#characters-and-strings">Characters and
+strings</a>.</p>
 <h4 id="end-and-entry-addresses">END and entry addresses</h4>
 <p>The entry address is the operand of <code>end</code>, and the label has to be defined
 above the <code>end</code>. With no operand, it&#39;s the first byte that the source

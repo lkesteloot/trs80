@@ -1268,11 +1268,10 @@ class LineParser {
         // See if we're #inserting.
         if (this.pass.inserting && !this.assembledLine.line.startsWith("#endinsert")) {
             this.assembledLine.insideInsert = true;
+            // The line is text, not tokens, so its tokenizer errors don't apply.
+            this.readRawText = true;
             this.assembledLine.binary.length = 0;
-            const s = this.assembledLine.line;
-            for (let i = 0; i < s.length; i++) {
-                this.assembledLine.binary.push(s.charCodeAt(i));
-            }
+            this.pushCharacters(this.assembledLine.line);
             // Newline:
             this.assembledLine.binary.push(10);
             return;
@@ -1473,9 +1472,7 @@ class LineParser {
                         }
                     }
                     if (s !== undefined) {
-                        for (let i = 0; i < s.length; i++) {
-                            this.assembledLine.binary.push(s.charCodeAt(i));
-                        }
+                        this.pushCharacters(s);
                     }
                     if (!this.tokenizer.found(',')) {
                         break;
@@ -2700,6 +2697,18 @@ class LineParser {
         if (this.pass.passNumber > 1 && (value < min || value > max) && this.assembledLine.error === undefined) {
             this.assembledLine.error = value + " doesn't fit in " + description +
                 " (" + min + " to " + max + ")";
+        }
+    }
+
+    /**
+     * Stores each character of the text as a byte, its character code. A code above 255
+     * (such as the euro sign's) doesn't fit, so it's an error.
+     */
+    private pushCharacters(text: string): void {
+        for (let i = 0; i < text.length; i++) {
+            const ch = text.charCodeAt(i);
+            this.checkByte(ch);
+            this.assembledLine.binary.push(lo(ch));
         }
     }
 
