@@ -1341,3 +1341,12 @@ describe("dc", () => {
         expect(assembleOne("dc \"ab\",\"cd\"").errors).to.have.length(1);
     });
 });
+
+describe("in and out with (bc)", () => {
+    it("work for the C register", () => {
+        expect(assembleOne("in c,(bc)")).to.deep.equal({bytes: [0xED, 0x48], errors: []});
+        expect(assembleOne("out (bc),c")).to.deep.equal({bytes: [0xED, 0x49], errors: []});
+        expect(assembleOne("in bc,(bc)").errors).to.have.length(1);
+        expect(assembleOne("out (bc),bc").errors).to.have.length(1);
+    });
+});

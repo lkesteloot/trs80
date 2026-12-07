@@ -445,7 +445,7 @@ size    equ 300
 | `jp hl`, `jp ix`, `jp iy` | Works as is. |
 | `ex hl,de` and `ex hl,(sp)` | Works as is. |
 | `in a,n` and `out n,a` | Works as is. |
-| `in r,(bc)` and `out (bc),r` | Works, except when `r` is `c`: write `in c,(c)` and `out (c),c`. |
+| `in r,(bc)` and `out (bc),r` | Works as is. |
 | `rst 1` through `rst 7` | Works as is. See [RST operands](#rst-operands). |
 | `rst 38h` and the other hex operands | Works as is. |
 
@@ -465,8 +465,8 @@ size    equ 300
         jp hl           ; => E9
         ex hl,de        ; => EB
         in b,(bc)       ; => ED 40
-        in c,(bc)       ; => error
-        out (bc),c      ; => error
+        in c,(bc)       ; => ED 48
+        out (bc),c      ; => ED 49
         in c,(c)        ; => ED 48
         out (c),c       ; => ED 49
 ```

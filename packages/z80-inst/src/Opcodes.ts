@@ -27919,7 +27919,7 @@ const variant_ED_48 = {
   }
 } as const satisfies OpcodeVariant;
 
-// in bc,(bc)
+// in c,(bc)
 const variant_ED_48_pseudo = {
   "mnemonic": "in",
   "params": [
@@ -27927,7 +27927,7 @@ const variant_ED_48_pseudo = {
     "(bc)"
   ],
   "tokens": [
-    "bc",
+    "c",
     ",",
     "(",
     "bc",
@@ -27983,7 +27983,7 @@ const variant_ED_49 = {
   }
 } as const satisfies OpcodeVariant;
 
-// out (bc),bc
+// out (bc),c
 const variant_ED_49_pseudo = {
   "mnemonic": "out",
   "params": [
@@ -27995,7 +27995,7 @@ const variant_ED_49_pseudo = {
     "bc",
     ")",
     ",",
-    "bc"
+    "c"
   ],
   "opcodes": [
     237,
@@ -53395,7 +53395,7 @@ export const mnemonicMap = new Map<string,OpcodeVariant[]>([
       variant_ED_40, // in b,(c)
       variant_ED_40_pseudo, // in b,(bc)
       variant_ED_48, // in c,(c)
-      variant_ED_48_pseudo, // in bc,(bc)
+      variant_ED_48_pseudo, // in c,(bc)
       variant_ED_50, // in d,(c)
       variant_ED_50_pseudo, // in d,(bc)
       variant_ED_58, // in e,(c)
@@ -53779,7 +53779,7 @@ export const mnemonicMap = new Map<string,OpcodeVariant[]>([
       variant_ED_41, // out (c),b
       variant_ED_41_pseudo, // out (bc),b
       variant_ED_49, // out (c),c
-      variant_ED_49_pseudo, // out (bc),bc
+      variant_ED_49_pseudo, // out (bc),c
       variant_ED_51, // out (c),d
       variant_ED_51_pseudo, // out (bc),d
       variant_ED_59, // out (c),e

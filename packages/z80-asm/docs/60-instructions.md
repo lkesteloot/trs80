@@ -162,22 +162,12 @@ written `(bc)`, since BC holds the port address.
     out (bc),a      ; => ED 79
     out (c),b       ; => ED 41
     out (bc),b      ; => ED 41
-    in a,c          ; => error
-```
-
-The register `c` is a special case. As the table of accepted spellings below
-shows, `in c,(c)` and `out (c),c` are the only forms for the C register, and
-the spellings with `(bc)` are `in bc,(bc)` and `out (bc),bc`. The spellings
-with `c` as the register and `(bc)` as the port are errors.
-
-```asm
     in c,(c)        ; => ED 48
-    in bc,(bc)      ; => ED 48
+    in c,(bc)       ; => ED 48
     out (c),c       ; => ED 49
-    out (bc),bc     ; => ED 49
-    in c,(bc)       ; => error
-    out (bc),c      ; => error
-    out (c),bc      ; => error
+    out (bc),c      ; => ED 49
+    in a,c          ; => error
+    in bc,(c)       ; => error
 ```
 
 #### Condition names
@@ -380,8 +370,8 @@ fares in this assembler.
 | `ex (sp),hl` = `ex hl,(sp)` (and `ix`, `iy`) | Yes | `ex hl,(sp)` |
 | `in a,(n)` = `in a,n` | Yes | `in a,5` |
 | `out (n),a` = `out n,a` | Yes | `out 5,a` |
-| `in r,(c)` = `in r,(bc)` | For every `r` except `c` | `in b,(bc)` |
-| `out (c),r` = `out (bc),r` | For every `r` except `c` | `out (bc),b` |
+| `in r,(c)` = `in r,(bc)` | For every `r` | `in b,(bc)` |
+| `out (c),r` = `out (bc),r` | For every `r` | `out (bc),b` |
 | `rst 8` = `rst 1`, up to `rst 56` = `rst 7` | Yes | `rst 1` |
 
 ```asm
@@ -589,11 +579,6 @@ data doesn't list it.
     bit 0,(ix)      ; => DD CB 00 46
     set 1,(iy)      ; => FD CB 00 CE
 ```
-
-The table has two spellings that look unlike the others: `in bc,(bc)` for
-`in c,(c)`, and `out (bc),bc` for `out (c),c`. They're the only `(bc)` spellings
-that the assembler has for the C register (see [Input and
-output](#input-and-output)).
 
 <!-- generated: accepted-spellings -->
 

@@ -194,7 +194,9 @@ function parseClr(clr: ClrFile, mnemonicMap: Mnemonics) {
             mnemonicInfo.variants.push({
                 ...variant,
                 params: params.map(param => param === "(c)" ? "(bc)" : param),
-                tokens: tokens.map(token => token === "c" ? "bc" : token),
+                // Only the port's "c", not a register operand ("in c,(c)").
+                tokens: tokens.map((token, i) =>
+                    token === "c" && tokens[i - 1] === "(" && tokens[i + 1] === ")" ? "bc" : token),
                 isPseudo: true,
             });
         } else if (MNEMONICS_OPTIONAL_PARENS.has(mnemonic) && tokens.indexOf("(") >= 0) {

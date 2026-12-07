@@ -2396,18 +2396,12 @@ written <code>(bc)</code>, since BC holds the port address.</p>
     out (bc),a      ; =&gt; ED 79
     out (c),b       ; =&gt; ED 41
     out (bc),b      ; =&gt; ED 41
-    in a,c          ; =&gt; error</code></pre>
-<p>The register <code>c</code> is a special case. As the table of accepted spellings below
-shows, <code>in c,(c)</code> and <code>out (c),c</code> are the only forms for the C register, and
-the spellings with <code>(bc)</code> are <code>in bc,(bc)</code> and <code>out (bc),bc</code>. The spellings
-with <code>c</code> as the register and <code>(bc)</code> as the port are errors.</p>
-<pre><code>    in c,(c)        ; =&gt; ED 48
-    in bc,(bc)      ; =&gt; ED 48
+    in c,(c)        ; =&gt; ED 48
+    in c,(bc)       ; =&gt; ED 48
     out (c),c       ; =&gt; ED 49
-    out (bc),bc     ; =&gt; ED 49
-    in c,(bc)       ; =&gt; error
-    out (bc),c      ; =&gt; error
-    out (c),bc      ; =&gt; error</code></pre>
+    out (bc),c      ; =&gt; ED 49
+    in a,c          ; =&gt; error
+    in bc,(c)       ; =&gt; error</code></pre>
 <h4 id="condition-names">Condition names</h4>
 <p><code>jp</code>, <code>call</code>, and <code>ret</code> accept the conditions <code>nz</code>, <code>z</code>, <code>nc</code>, <code>c</code>, <code>po</code>,
 <code>pe</code>, <code>p</code>, and <code>m</code>. The assembler also accepts <code>nv</code> for <code>po</code> and <code>v</code> for <code>pe</code>.
@@ -2586,12 +2580,12 @@ fares in this assembler.</p>
 </tr>
 <tr>
 <td><code>in r,(c)</code> = <code>in r,(bc)</code></td>
-<td>For every <code>r</code> except <code>c</code></td>
+<td>For every <code>r</code></td>
 <td><code>in b,(bc)</code></td>
 </tr>
 <tr>
 <td><code>out (c),r</code> = <code>out (bc),r</code></td>
-<td>For every <code>r</code> except <code>c</code></td>
+<td>For every <code>r</code></td>
 <td><code>out (bc),b</code></td>
 </tr>
 <tr>
@@ -2745,10 +2739,6 @@ data doesn&#39;t list it.</p>
     add a,(ix)      ; =&gt; DD 86 00
     bit 0,(ix)      ; =&gt; DD CB 00 46
     set 1,(iy)      ; =&gt; FD CB 00 CE</code></pre>
-<p>The table has two spellings that look unlike the others: <code>in bc,(bc)</code> for
-<code>in c,(c)</code>, and <code>out (bc),bc</code> for <code>out (c),c</code>. They&#39;re the only <code>(bc)</code> spellings
-that the assembler has for the C register (see <a href="#input-and-output">Input and
-output</a>).</p>
 <table>
 <thead><tr><th>Zilog form</th><th>Accepted spelling</th></tr></thead>
 <tbody>
@@ -2821,7 +2811,7 @@ output</a>).</p>
 <tr><td><code>ex (sp),iy</code></td><td><code>ex iy,(sp)</code></td></tr>
 <tr><td><code>in a,(nn)</code></td><td><code>in a,nn</code></td></tr>
 <tr><td><code>in b,(c)</code></td><td><code>in b,(bc)</code></td></tr>
-<tr><td><code>in c,(c)</code></td><td><code>in bc,(bc)</code></td></tr>
+<tr><td><code>in c,(c)</code></td><td><code>in c,(bc)</code></td></tr>
 <tr><td><code>in d,(c)</code></td><td><code>in d,(bc)</code></td></tr>
 <tr><td><code>in e,(c)</code></td><td><code>in e,(bc)</code></td></tr>
 <tr><td><code>in h,(c)</code></td><td><code>in h,(bc)</code></td></tr>
@@ -2850,7 +2840,7 @@ output</a>).</p>
 <tr><td><code>or (iy+dd)</code></td><td><code>or a,(iy+dd)</code></td></tr>
 <tr><td><code>out (nn),a</code></td><td><code>out nn,a</code></td></tr>
 <tr><td><code>out (c),b</code></td><td><code>out (bc),b</code></td></tr>
-<tr><td><code>out (c),c</code></td><td><code>out (bc),bc</code></td></tr>
+<tr><td><code>out (c),c</code></td><td><code>out (bc),c</code></td></tr>
 <tr><td><code>out (c),d</code></td><td><code>out (bc),d</code></td></tr>
 <tr><td><code>out (c),e</code></td><td><code>out (bc),e</code></td></tr>
 <tr><td><code>out (c),h</code></td><td><code>out (bc),h</code></td></tr>
@@ -3350,7 +3340,7 @@ overflow or parity.</p>
 <tbody>
 <tr><td><code title="A byte from the port whose address is formed by A in the high bits and nn in the low bits is written to A.">in a,(nn)</code></td><td><code>DB nn</code></td><td>11</td><td><code>------</code></td><td>Also <code>in a,nn</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to B.">in b,(c)</code></td><td><code>ED 40</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in b,(bc)</code></td></tr>
-<tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to C.">in c,(c)</code></td><td><code>ED 48</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in bc,(bc)</code></td></tr>
+<tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to C.">in c,(c)</code></td><td><code>ED 48</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in c,(bc)</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to D.">in d,(c)</code></td><td><code>ED 50</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in d,(bc)</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to E.">in e,(c)</code></td><td><code>ED 58</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in e,(bc)</code></td></tr>
 <tr><td><code title="A byte from the port at the 16-bit address contained in the BC register pair is written to H.">in h,(c)</code></td><td><code>ED 60</code></td><td>12</td><td><code>-0P0++</code></td><td>Also <code>in h,(bc)</code></td></tr>
@@ -3723,7 +3713,7 @@ overflow or parity.</p>
 <tbody>
 <tr><td><code title="The value of A is written to the port whose address is formed by A in the high bits and nn in the low bits.">out (nn),a</code></td><td><code>D3 nn</code></td><td>11</td><td><code>------</code></td><td>Also <code>out nn,a</code></td></tr>
 <tr><td><code title="The value of B is written to the port at the 16-bit address contained in the BC register pair.">out (c),b</code></td><td><code>ED 41</code></td><td>12</td><td><code>------</code></td><td>Also <code>out (bc),b</code></td></tr>
-<tr><td><code title="The value of C is written to the port at the 16-bit address contained in the BC register pair.">out (c),c</code></td><td><code>ED 49</code></td><td>12</td><td><code>------</code></td><td>Also <code>out (bc),bc</code></td></tr>
+<tr><td><code title="The value of C is written to the port at the 16-bit address contained in the BC register pair.">out (c),c</code></td><td><code>ED 49</code></td><td>12</td><td><code>------</code></td><td>Also <code>out (bc),c</code></td></tr>
 <tr><td><code title="The value of D is written to the port at the 16-bit address contained in the BC register pair.">out (c),d</code></td><td><code>ED 51</code></td><td>12</td><td><code>------</code></td><td>Also <code>out (bc),d</code></td></tr>
 <tr><td><code title="The value of E is written to the port at the 16-bit address contained in the BC register pair.">out (c),e</code></td><td><code>ED 59</code></td><td>12</td><td><code>------</code></td><td>Also <code>out (bc),e</code></td></tr>
 <tr><td><code title="The value of H is written to the port at the 16-bit address contained in the BC register pair.">out (c),h</code></td><td><code>ED 61</code></td><td>12</td><td><code>------</code></td><td>Also <code>out (bc),h</code></td></tr>
@@ -5781,7 +5771,7 @@ size    equ 300
 </tr>
 <tr>
 <td><code>in r,(bc)</code> and <code>out (bc),r</code></td>
-<td>Works, except when <code>r</code> is <code>c</code>: write <code>in c,(c)</code> and <code>out (c),c</code>.</td>
+<td>Works as is.</td>
 </tr>
 <tr>
 <td><code>rst 1</code> through <code>rst 7</code></td>
@@ -5807,8 +5797,8 @@ size    equ 300
         jp hl           ; =&gt; E9
         ex hl,de        ; =&gt; EB
         in b,(bc)       ; =&gt; ED 40
-        in c,(bc)       ; =&gt; error
-        out (bc),c      ; =&gt; error
+        in c,(bc)       ; =&gt; ED 48
+        out (bc),c      ; =&gt; ED 49
         in c,(c)        ; =&gt; ED 48
         out (c),c       ; =&gt; ED 49</code></pre>
 <p>The <a href="#the-zmac-syntax-variants">zmac syntax variants</a> table in the chapter on
