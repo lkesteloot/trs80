@@ -382,7 +382,7 @@ stacked:
 
 #### Truth values
 
-The comparison operators and `!` give 1 for true and 0 for false. Anywhere a
+The comparison operators, `!`, `&&`, and `||` give 1 for true and 0 for false. Anywhere a
 condition is tested (`!`, `&&`, `||`, `?:`, and the `if` directive), any
 value other than 0 counts as true, whatever its sign or size.
 
@@ -405,18 +405,20 @@ value other than 0 counts as true, whatever its sign or size.
 ```
 
 The equals sign works as a comparison here, so `=` and `==` are the same. The
-logical operators `&&` and `||` don't reduce their result to 0 or 1. For
-`&&`, the result is 0 if the left side is 0, and otherwise the value of the
-right side. For `||`, it's the left side if that isn't 0, and otherwise the
-right side. Both sides are always evaluated.
+logical operators work as in C: `&&` is 1 if both sides aren't 0, and `||` is
+1 if either side isn't 0. Unlike C, and like zmac, both sides are always
+evaluated, so an error on the right side is reported even when the left side
+already decides the answer:
 
 ```asm
-        db 1&&2                 ; => 02
+        db 1&&2                 ; => 01
         db 3&&0                 ; => 00
         db 0&&5                 ; => 00
-        db 0||5                 ; => 05
-        db 2||5                 ; => 02
+        db 0||5                 ; => 01
+        db 2||5                 ; => 01
         db 0||0                 ; => 00
+        db -1&&-1               ; => 01
+        db 0&&nowhere           ; => error: unknown identifier "nowhere"
 ```
 
 The conditional `a ? b : c` is `b` if `a` isn't 0, else `c`:

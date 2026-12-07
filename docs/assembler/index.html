@@ -678,7 +678,7 @@ stacked:</p>
         db +5                   ; =&gt; 05
         db ~-1                  ; =&gt; 00</code></pre>
 <h4 id="truth-values">Truth values</h4>
-<p>The comparison operators and <code>!</code> give 1 for true and 0 for false. Anywhere a
+<p>The comparison operators, <code>!</code>, <code>&amp;&amp;</code>, and <code>||</code> give 1 for true and 0 for false. Anywhere a
 condition is tested (<code>!</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>?:</code>, and the <code>if</code> directive), any
 value other than 0 counts as true, whatever its sign or size.</p>
 <pre><code>        db 2==2                 ; =&gt; 01
@@ -697,16 +697,18 @@ value other than 0 counts as true, whatever its sign or size.</p>
         db 2 ge 2               ; =&gt; 01
         db 'a'&gt;'A'              ; =&gt; 01</code></pre>
 <p>The equals sign works as a comparison here, so <code>=</code> and <code>==</code> are the same. The
-logical operators <code>&amp;&amp;</code> and <code>||</code> don&#39;t reduce their result to 0 or 1. For
-<code>&amp;&amp;</code>, the result is 0 if the left side is 0, and otherwise the value of the
-right side. For <code>||</code>, it&#39;s the left side if that isn&#39;t 0, and otherwise the
-right side. Both sides are always evaluated.</p>
-<pre><code>        db 1&amp;&amp;2                 ; =&gt; 02
+logical operators work as in C: <code>&amp;&amp;</code> is 1 if both sides aren&#39;t 0, and <code>||</code> is
+1 if either side isn&#39;t 0. Unlike C, and like zmac, both sides are always
+evaluated, so an error on the right side is reported even when the left side
+already decides the answer:</p>
+<pre><code>        db 1&amp;&amp;2                 ; =&gt; 01
         db 3&amp;&amp;0                 ; =&gt; 00
         db 0&amp;&amp;5                 ; =&gt; 00
-        db 0||5                 ; =&gt; 05
-        db 2||5                 ; =&gt; 02
-        db 0||0                 ; =&gt; 00</code></pre>
+        db 0||5                 ; =&gt; 01
+        db 2||5                 ; =&gt; 01
+        db 0||0                 ; =&gt; 00
+        db -1&amp;&amp;-1               ; =&gt; 01
+        db 0&amp;&amp;nowhere           ; =&gt; error: unknown identifier &quot;nowhere&quot;</code></pre>
 <p>The conditional <code>a ? b : c</code> is <code>b</code> if <code>a</code> isn&#39;t 0, else <code>c</code>:</p>
 <pre><code>        db 1?10:20              ; =&gt; 0A
         db 0?10:20              ; =&gt; 14
@@ -5706,7 +5708,7 @@ size    equ 300
 </tr>
 <tr>
 <td><code>&amp;&amp;</code>, <code>||</code>, <code>?:</code></td>
-<td>Works, but <code>&amp;&amp;</code> and <code>||</code> don&#39;t give exactly 0 or 1. See <a href="#truth-values">Truth values</a>.</td>
+<td>Works as is. See <a href="#truth-values">Truth values</a>.</td>
 </tr>
 <tr>
 <td><code>low</code>, <code>high</code></td>
@@ -5763,7 +5765,7 @@ size    equ 300
         ld a,[1+2]      ; =&gt; error
         ld a,1 .and. 3  ; =&gt; error
         ld a,1==1       ; =&gt; 3E 01
-        ld a,1&amp;&amp;2       ; Not reduced to 1 =&gt; 3E 02</code></pre>
+        ld a,1&amp;&amp;2       ; =&gt; 3E 01</code></pre>
 <h4 id="undocumented-instructions-and-syntax-variants">Undocumented instructions and syntax variants</h4>
 <table>
 <thead>
@@ -6125,8 +6127,6 @@ without an error:</p>
 indirection</a>.</li>
 <li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C. See
 <a href="#operators">Operators</a>.</li>
-<li><code>&amp;&amp;</code> and <code>||</code> give one of their operands, not 0 or 1. See <a href="#truth-values">Truth
-values</a>.</li>
 <li>A <code>$</code> followed by a hex digit is a number, so write <code>$ and</code>, not <code>$and</code>. See
 <a href="#special-symbols">Special symbols</a>.</li>
 <li>A trailing apostrophe on an identifier isn&#39;t ignored. See <a href="#alternate-registers">Alternate

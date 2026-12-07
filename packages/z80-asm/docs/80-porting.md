@@ -384,7 +384,7 @@ size    equ 300
 | `<`, `>`, `<=`, `>=`, `lt`, `gt`, `le`, `ge` | Works as is. |
 | `==`, `=`, `!=`, `<>`, `eq`, `ne` | Works as is. |
 | `&`, `^`, `\|`, `and`, `xor`, `or` | Works as is. |
-| `&&`, `\|\|`, `?:` | Works, but `&&` and `\|\|` don't give exactly 0 or 1. See [Truth values](#truth-values). |
+| `&&`, `\|\|`, `?:` | Works as is. See [Truth values](#truth-values). |
 | `low`, `high` | Works as is, and `lo` and `hi` are accepted too. |
 | `[` and `]` for grouping | Change to `(` and `)`. |
 | MRAS dot operators, such as `.and.` | Change to `and`. |
@@ -429,7 +429,7 @@ size    equ 300
         ld a,[1+2]      ; => error
         ld a,1 .and. 3  ; => error
         ld a,1==1       ; => 3E 01
-        ld a,1&&2       ; Not reduced to 1 => 3E 02
+        ld a,1&&2       ; => 3E 01
 ```
 
 #### Undocumented instructions and syntax variants
@@ -672,8 +672,6 @@ without an error:
   indirection](#parentheses-and-indirection).
 * The comparison operators bind tighter than `&`, `^`, and `|`, as in C. See
   [Operators](#operators).
-* `&&` and `||` give one of their operands, not 0 or 1. See [Truth
-  values](#truth-values).
 * A `$` followed by a hex digit is a number, so write `$ and`, not `$and`. See
   [Special symbols](#special-symbols).
 * A trailing apostrophe on an identifier isn't ignored. See [Alternate

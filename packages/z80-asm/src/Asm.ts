@@ -2675,23 +2675,31 @@ class LineParser {
         return condition;
     }
 
+    /**
+     * Read "a || b || ...", which is 1 if any operand isn't 0, else 0, as in C and zmac. Every
+     * operand is read and checked, as in zmac, even when the value is already known.
+     */
     private readLogicalOr(): number {
         let value = this.readLogicalAnd();
 
         while (this.tokenizer.foundAnyOf(['||'])) {
             const subValue = this.readLogicalAnd();
-            value ||= subValue;
+            value = value !== 0 || subValue !== 0 ? 1 : 0;
         }
 
         return value;
     }
 
+    /**
+     * Read "a && b && ...", which is 1 if no operand is 0, else 0, as in C and zmac. Every
+     * operand is read and checked, as in zmac, even when the value is already known.
+     */
     private readLogicalAnd(): number {
         let value = this.readBitwiseOr();
 
         while (this.tokenizer.foundAnyOf(['&&'])) {
             const subValue = this.readBitwiseOr();
-            value &&= subValue;
+            value = value !== 0 && subValue !== 0 ? 1 : 0;
         }
 
         return value;
