@@ -334,8 +334,9 @@ flag    = 5             ; => nothing
 
 #### Parentheses and memory references
 
-In an instruction operand, a `(` at the start of the operand always begins
-a memory reference, never a parenthesized subexpression. See [Parentheses and
+In an instruction operand, parentheses around the whole operand make it a
+memory reference. If the operand goes on after the matching `)`, as in
+`(2+3)*4`, the parentheses only group. See [Parentheses and
 indirection](#parentheses-and-indirection).
 
 #### Operator words as symbols

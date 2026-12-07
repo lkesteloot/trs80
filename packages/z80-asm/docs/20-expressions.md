@@ -518,10 +518,10 @@ Square brackets aren't supported:
         db (1+2                 ; => error: missing close parenthesis
 ```
 
-In an instruction operand, a leading `(` means something else: it makes the
-operand a memory reference. See [Parentheses and
+In an instruction operand, parentheses around the whole operand mean something
+else: they make the operand a memory reference. See [Parentheses and
 indirection](#parentheses-and-indirection). Directives such as `db` and `dw`
-don't have this problem.
+don't have memory references.
 
 ### Arithmetic
 

@@ -49,24 +49,30 @@ the operand is a value.
     ld hl,(5)       ; => 2A 05 00
 ```
 
-Because the assembler decides what an operand is from its first token, an
-operand that starts with a parenthesis is read as indirect, and it has to end
-with the matching `)`. So `ld a,(1+2)` loads from address 3, and
-`ld a,(2+3)*4` is an error, not a multiplication. To use the expression as a
-value, reorder it so that it doesn't start with a parenthesis, or put
-something in front of it. To use it as an address, wrap the whole expression
-in an extra pair of parentheses. The same rule applies to index registers:
-`(ix+1)` is `ix` with a displacement, and an expression after the closing
-parenthesis is an error.
+An operand is indirect when the whole operand is in parentheses: it starts with
+`(` and ends at the matching `)`. So `ld a,(1+2)` loads from address 3. When
+the operand goes on after the matching `)`, as in `ld a,(2+3)*4`, the
+parentheses only group part of an expression, and the operand is a value, if
+the instruction takes one there. To use such an expression as an address, wrap
+the whole of it in another pair of parentheses.
 
 ```asm
     ld a,(1+2)      ; => 3A 03 00
+    ld a,(2+3)*4    ; => 3E 14
+    ld a,(1)+(2)    ; => 3E 03
     ld a,((2+3)*4)  ; => 3A 14 00
-    ld a,4*(2+3)    ; => 3E 14
-    ld a,+(1+2)*3   ; => 3E 09
-    ld a,0+(1+2)*3  ; => 3E 09
-    ld a,(2+3)*4    ; => error
-    ld a,(1)+2      ; => error
+    ld hl,(4000h)+1 ; => 21 01 40
+    cp (1+2)*3      ; => FE 09
+    jp (5)+1        ; => C3 06 00
+```
+
+An instruction that has no form taking a value there still needs a memory
+reference, so an operand that goes on after its `)` is an error. The same is
+true of an index register: `(ix+1)` is `ix` with a displacement, and an
+expression after it is an error.
+
+```asm
+    ld (5)+1,a      ; => error
     ld a,(ix+1)*2   ; => error
 ```
 

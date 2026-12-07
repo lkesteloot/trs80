@@ -320,8 +320,9 @@ and <code>eq</code> (see <a href="#truth-values">Truth values</a>):</p>
         ld a,flag == 5  ; =&gt; 3E 01
         ld a,flag eq 4  ; =&gt; 3E 00</code></pre>
 <h4 id="parentheses-and-memory-references">Parentheses and memory references</h4>
-<p>In an instruction operand, a <code>(</code> at the start of the operand always begins
-a memory reference, never a parenthesized subexpression. See <a href="#parentheses-and-indirection">Parentheses and
+<p>In an instruction operand, parentheses around the whole operand make it a
+memory reference. If the operand goes on after the matching <code>)</code>, as in
+<code>(2+3)*4</code>, the parentheses only group. See <a href="#parentheses-and-indirection">Parentheses and
 indirection</a>.</p>
 <h4 id="operator-words-as-symbols">Operator words as symbols</h4>
 <p>The words <code>and</code>, <code>or</code>, <code>xor</code>, <code>mod</code>, <code>shl</code>, <code>shr</code>, <code>eq</code>, <code>ne</code>, <code>lt</code>, <code>le</code>,
@@ -767,10 +768,10 @@ an error:</p>
 <p>Square brackets aren&#39;t supported:</p>
 <pre><code>        db [1+2]*3              ; =&gt; error
         db (1+2                 ; =&gt; error: missing close parenthesis</code></pre>
-<p>In an instruction operand, a leading <code>(</code> means something else: it makes the
-operand a memory reference. See <a href="#parentheses-and-indirection">Parentheses and
+<p>In an instruction operand, parentheses around the whole operand mean something
+else: they make the operand a memory reference. See <a href="#parentheses-and-indirection">Parentheses and
 indirection</a>. Directives such as <code>db</code> and <code>dw</code>
-don&#39;t have this problem.</p>
+don&#39;t have memory references.</p>
 <h3 id="arithmetic">Arithmetic</h3>
 <p>Expression values are signed numbers with more than 16 bits. The results of
 <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, and <code>%</code> can be as big as a 53-bit integer. The bitwise
@@ -2333,22 +2334,24 @@ the operand is a value.</p>
     ld a,(5)        ; =&gt; 3A 05 00
     ld hl,5         ; =&gt; 21 05 00
     ld hl,(5)       ; =&gt; 2A 05 00</code></pre>
-<p>Because the assembler decides what an operand is from its first token, an
-operand that starts with a parenthesis is read as indirect, and it has to end
-with the matching <code>)</code>. So <code>ld a,(1+2)</code> loads from address 3, and
-<code>ld a,(2+3)*4</code> is an error, not a multiplication. To use the expression as a
-value, reorder it so that it doesn&#39;t start with a parenthesis, or put
-something in front of it. To use it as an address, wrap the whole expression
-in an extra pair of parentheses. The same rule applies to index registers:
-<code>(ix+1)</code> is <code>ix</code> with a displacement, and an expression after the closing
-parenthesis is an error.</p>
+<p>An operand is indirect when the whole operand is in parentheses: it starts with
+<code>(</code> and ends at the matching <code>)</code>. So <code>ld a,(1+2)</code> loads from address 3. When
+the operand goes on after the matching <code>)</code>, as in <code>ld a,(2+3)*4</code>, the
+parentheses only group part of an expression, and the operand is a value, if
+the instruction takes one there. To use such an expression as an address, wrap
+the whole of it in another pair of parentheses.</p>
 <pre><code>    ld a,(1+2)      ; =&gt; 3A 03 00
+    ld a,(2+3)*4    ; =&gt; 3E 14
+    ld a,(1)+(2)    ; =&gt; 3E 03
     ld a,((2+3)*4)  ; =&gt; 3A 14 00
-    ld a,4*(2+3)    ; =&gt; 3E 14
-    ld a,+(1+2)*3   ; =&gt; 3E 09
-    ld a,0+(1+2)*3  ; =&gt; 3E 09
-    ld a,(2+3)*4    ; =&gt; error
-    ld a,(1)+2      ; =&gt; error
+    ld hl,(4000h)+1 ; =&gt; 21 01 40
+    cp (1+2)*3      ; =&gt; FE 09
+    jp (5)+1        ; =&gt; C3 06 00</code></pre>
+<p>An instruction that has no form taking a value there still needs a memory
+reference, so an operand that goes on after its <code>)</code> is an error. The same is
+true of an index register: <code>(ix+1)</code> is <code>ix</code> with a displacement, and an
+expression after it is an error.</p>
+<pre><code>    ld (5)+1,a      ; =&gt; error
     ld a,(ix+1)*2   ; =&gt; error</code></pre>
 <p>Directives such as <code>db</code> and <code>dw</code> aren&#39;t instructions, so they don&#39;t have this
 problem. See <a href="#parentheses">Parentheses</a> for grouping in expressions.</p>
@@ -6123,9 +6126,6 @@ offsets</a>.</p>
 <p>A few expression rules differ from other assemblers, and they change a result
 without an error:</p>
 <ul>
-<li>An instruction operand that starts with <code>(</code> is a memory reference, so
-<code>ld a,(2+3)*4</code> is an error. Write <code>ld a,4*(2+3)</code>. See <a href="#parentheses-and-indirection">Parentheses and
-indirection</a>.</li>
 <li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C and
 zmac, but unlike many other assemblers. See <a href="#operators">Operators</a>.</li>
 <li>A <code>$</code> followed by a hex digit is a number, so write <code>$ and</code>, not <code>$and</code>. See

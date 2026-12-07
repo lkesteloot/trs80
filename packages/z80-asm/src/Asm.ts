@@ -2391,7 +2391,13 @@ class LineParser {
                 }
             } else {
                 const text = token.text.toLowerCase();
-                const subtrie = trie.tokens.get(INDEX_HALF_ALIASES.get(text) ?? text);
+                // An operand like "(2+3)*4" is a value, not a memory reference, if the
+                // instruction takes a value here.
+                const isParenthesizedValue = text === "(" && trie.expression !== undefined &&
+                    this.parenthesisContinuesOperand(token.tag);
+                const subtrie = isParenthesizedValue
+                    ? undefined
+                    : trie.tokens.get(INDEX_HALF_ALIASES.get(text) ?? text);
                 if (subtrie !== undefined) {
                     // Eat this token.
                     trie = subtrie;
@@ -2474,6 +2480,37 @@ class LineParser {
             lastIndex += 1;
         }
         return this.tokenizer.line.substring(tokens[firstOperandIndex].begin, tokens[lastIndex].end).trimEnd();
+    }
+
+    /**
+     * Whether the operand that starts with the current token, an open parenthesis, goes on
+     * after its matching close parenthesis, as in "(2+3)*4", rather than ending there (at the
+     * end of the line or at a comma), as a memory reference like "(hl)" or "(5)" does. False
+     * if the parenthesis isn't matched, so that the memory reference reports it.
+     *
+     * @param tag the tag of the current token, so that a "(" in a string isn't counted.
+     */
+    private parenthesisContinuesOperand(tag: string): boolean {
+        if (tag !== "symbol") {
+            return false;
+        }
+        const tokens = this.tokenizer.tokens;
+        let depth = 0;
+        for (let i = this.tokenizer.tokenIndex; i < tokens.length; i++) {
+            const token = tokens[i];
+            if (token.tag === "symbol" && token.text === "(") {
+                depth += 1;
+            } else if (token.tag === "symbol" && token.text === ")") {
+                depth -= 1;
+                if (depth === 0) {
+                    const next = tokens[i + 1];
+                    const endsOperand = next === undefined || next.tag === "comment" ||
+                        (next.tag === "symbol" && next.text === ",");
+                    return !endsOperand;
+                }
+            }
+        }
+        return false;
     }
 
     /**

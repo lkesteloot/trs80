@@ -667,9 +667,6 @@ offsets](#index-register-offsets).
 A few expression rules differ from other assemblers, and they change a result
 without an error:
 
-* An instruction operand that starts with `(` is a memory reference, so
-  `ld a,(2+3)*4` is an error. Write `ld a,4*(2+3)`. See [Parentheses and
-  indirection](#parentheses-and-indirection).
 * The comparison operators bind tighter than `&`, `^`, and `|`, as in C and
   zmac, but unlike many other assemblers. See [Operators](#operators).
 * A `$` followed by a hex digit is a number, so write `$ and`, not `$and`. See

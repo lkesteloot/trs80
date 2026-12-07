@@ -1888,3 +1888,23 @@ describe("macro names", () => {
         ]);
     });
 });
+
+describe("parenthesized values in operands", () => {
+    it("are values when the operand goes on after the parenthesis", () => {
+        expect(assembleOne("ld a,(2+3)*4").bytes).to.deep.equal([0x3E, 20]);
+        expect(assembleOne("ld a,(2+3) * 4 ; comment").bytes).to.deep.equal([0x3E, 20]);
+        expect(assembleOne("ld hl,(4000h)+1").bytes).to.deep.equal([0x21, 0x01, 0x40]);
+        expect(assembleOne("bit (1+1)*2,a").bytes).to.deep.equal([0xCB, 0x67]);
+    });
+    it("are memory references when the parenthesis ends the operand", () => {
+        expect(assembleOne("ld a,(5)").bytes).to.deep.equal([0x3A, 5, 0]);
+        expect(assembleOne("ld a,(5) ; comment").bytes).to.deep.equal([0x3A, 5, 0]);
+        expect(assembleOne("ex (sp),hl").bytes).to.deep.equal([0xE3]);
+        expect(assembleOne("ld (ix+(2)),a").bytes).to.deep.equal([0xDD, 0x77, 2]);
+        expect(assembleOne("ld a,((2+3)*4)").bytes).to.deep.equal([0x3A, 20, 0]);
+    });
+    it("need a form that takes a value", () => {
+        expect(assembleOne("ld (5)+1,a").errors).to.deep.equal(["invalid operands for ld: (5)+1,a"]);
+        expect(assembleOne("ld a,(1+2").errors).to.deep.equal(["missing close parenthesis"]);
+    });
+});
