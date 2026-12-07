@@ -1679,13 +1679,10 @@ load_both2 macro first, second
 tag must be one of these characters:</p>
 <pre><code>!  #  $  %  &amp;  .  :  ?  @  \  ^  _  |  ~</code></pre>
 <p>The character <code>?</code> has a special meaning (see <a href="#labels-in-macros">Labels in
-macros</a>). Of the others, you can write <code>!</code>, <code>#</code>, <code>$</code>, <code>%</code>,
-<code>&amp;</code>, <code>:</code>, <code>^</code>, <code>|</code>, and <code>~</code> directly before the parameter name. A <code>_</code> works if
-you separate it from the name with a space (<code>macro m _ x</code>), because otherwise
-<code>_x</code> is read as one name. The characters <code>.</code>, <code>@</code>, and <code>\</code> can&#39;t be written as
-a tag: the tokenizer doesn&#39;t hand them to the macro definition as one. (The <code>\</code>
-is still the default tag when the name comes after <code>macro</code>.) These examples show
-the tags that work. Each is a different macro, so each has its own name:</p>
+macros</a>). You can write any of the others directly before the
+parameter name, except <code>_</code>, which has to be separated from the name with a
+space (<code>macro m _ x</code>), because otherwise <code>_x</code> is read as one name. These
+examples show each tag. Each is a different macro, so each has its own name:</p>
 <pre><code>    macro tag_bang !x
     ld a,!x
     endm
@@ -1716,6 +1713,15 @@ the tags that work. Each is a different macro, so each has its own name:</p>
     macro tag_underscore _ x
     ld a,_x
     endm
+    macro tag_dot .x
+    ld a,.x
+    endm
+    macro tag_at @x
+    ld a,@x
+    endm
+    macro tag_bs \x
+    ld a,\x
+    endm
     tag_bang 1          ; =&gt; 3E 01
     tag_hash 2          ; =&gt; 3E 02
     tag_dollar 3        ; =&gt; 3E 03
@@ -1725,21 +1731,10 @@ the tags that work. Each is a different macro, so each has its own name:</p>
     tag_caret 7         ; =&gt; 3E 07
     tag_bar 8           ; =&gt; 3E 08
     tag_tilde 9         ; =&gt; 3E 09
-    tag_underscore 10   ; =&gt; 3E 0A</code></pre>
-<p>Here&#39;s what happens with the characters that can&#39;t be written as a tag. With
-<code>.</code>, the name that&#39;s read includes the period, so <code>.x</code> becomes a parameter that&#39;s
-replaced only after the default tag. With <code>@</code> and <code>\</code>, there&#39;s no parameter name
-at all:</p>
-<pre><code>    macro tag_dot .x    ; defines a parameter named &quot;.x&quot;, tagged with \
-    ld a,.x             ; not replaced
-    endm
-    tag_dot 5           ; =&gt; error: unknown identifier
-    macro tag_at @x     ; =&gt; error: expected macro parameter name
-    ld a,@x
-    endm
-    macro tag_bs \x     ; =&gt; error: expected macro parameter name
-    ld a,\x
-    endm</code></pre>
+    tag_underscore 10   ; =&gt; 3E 0A
+    tag_dot 11          ; =&gt; 3E 0B
+    tag_at 12           ; =&gt; 3E 0C
+    tag_bs 13           ; =&gt; 3E 0D</code></pre>
 <p>Only the first ordinary parameter (not a <code>?</code> label parameter, described in
 <a href="#labels-in-macros">Labels in macros</a>) can choose the tag. The other parameters
 use it, with or without the tag character repeated. A different tag on a later parameter is an
@@ -6116,18 +6111,13 @@ macro</a>.</li>
 <li>Names of registers and flags can&#39;t be macro names or labels, so a one-letter
 macro named <code>a</code>, <code>b</code>, or <code>m</code> can&#39;t be called. See <a href="#reserved-names">Reserved
 names</a>.</li>
-<li>A macro&#39;s <code>\</code> tag can&#39;t be written explicitly: <code>macro foo \x</code> is an error, and
-a bare <code>macro foo x</code> has the <code>\</code> tag already. See <a href="#parameters-and-tags">Parameters and
-tags</a>.</li>
 </ul>
 <pre><code>        macro a x
         nop
         endm
         a 1             ; =&gt; error</code></pre>
 <h4 id="misleading-messages">Misleading messages</h4>
-<p>One bad <code>if</code> or <code>macro</code> line causes more errors on the lines after it, so fix
-the first error first. A number in another assembler&#39;s syntax may read as
-something else here, such as <code>%1010</code>, which isn&#39;t binary, so the message is
+<p>A number in another assembler&#39;s syntax may read as something else here, such as <code>%1010</code>, which isn&#39;t binary, so the message is
 about the operands and not the number. See <a href="#error-messages">Error messages</a>
 and <a href="#numbers">Numbers</a>.</p>
 <pre><code>        ld a,%1010      ; =&gt; error: invalid operands for ld: a,%1010

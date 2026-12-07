@@ -1559,7 +1559,7 @@ describe("macro label parameters", () => {
 
 describe("one error per mistake", () => {
     it("a bad macro header still consumes its body", () => {
-        for (const header of ["    macro bad a b", "    macro bad &a, #b", "    macro bad @x", "    macro",
+        for (const header of ["    macro bad a b", "    macro bad &a, #b", "    macro bad 5", "    macro",
                               "    macro early"]) {
             const {asm, bytes, errors} = assembleBytesAndErrors([
                 "    macro early",
@@ -1593,5 +1593,20 @@ describe("one error per mistake", () => {
         ]);
         expect(errors).to.deep.equal(["unknown identifier \"nope\""]);
         expect(bytes).to.deep.equal([2]);
+    });
+});
+
+describe("macro tags", () => {
+    it("can be any of the tag characters, written before the name", () => {
+        for (const tag of ["!", "#", "$", "%", "&", ".", ":", "@", "\\", "^", "|", "~"]) {
+            const {bytes, errors} = assembleBytesAndErrors([
+                "    macro mac " + tag + "x, " + tag + "y",
+                "    db " + tag + "x," + tag + "y",
+                "    endm",
+                "    mac 1,2",
+            ]);
+            expect(errors, tag).to.deep.equal([]);
+            expect(bytes, tag).to.deep.equal([1, 2]);
+        }
     });
 });

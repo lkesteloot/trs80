@@ -687,9 +687,6 @@ without an error:
 * Names of registers and flags can't be macro names or labels, so a one-letter
   macro named `a`, `b`, or `m` can't be called. See [Reserved
   names](#reserved-names).
-* A macro's `\` tag can't be written explicitly: `macro foo \x` is an error, and
-  a bare `macro foo x` has the `\` tag already. See [Parameters and
-  tags](#parameters-and-tags).
 
 ```asm
         macro a x
@@ -700,9 +697,7 @@ without an error:
 
 #### Misleading messages
 
-One bad `if` or `macro` line causes more errors on the lines after it, so fix
-the first error first. A number in another assembler's syntax may read as
-something else here, such as `%1010`, which isn't binary, so the message is
+A number in another assembler's syntax may read as something else here, such as `%1010`, which isn't binary, so the message is
 about the operands and not the number. See [Error messages](#error-messages)
 and [Numbers](#numbers).
 

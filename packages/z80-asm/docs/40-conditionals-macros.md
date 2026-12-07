@@ -414,13 +414,10 @@ tag must be one of these characters:
 ```
 
 The character `?` has a special meaning (see [Labels in
-macros](#labels-in-macros)). Of the others, you can write `!`, `#`, `$`, `%`,
-`&`, `:`, `^`, `|`, and `~` directly before the parameter name. A `_` works if
-you separate it from the name with a space (`macro m _ x`), because otherwise
-`_x` is read as one name. The characters `.`, `@`, and `\` can't be written as
-a tag: the tokenizer doesn't hand them to the macro definition as one. (The `\`
-is still the default tag when the name comes after `macro`.) These examples show
-the tags that work. Each is a different macro, so each has its own name:
+macros](#labels-in-macros)). You can write any of the others directly before the
+parameter name, except `_`, which has to be separated from the name with a
+space (`macro m _ x`), because otherwise `_x` is read as one name. These
+examples show each tag. Each is a different macro, so each has its own name:
 
 ```asm
     macro tag_bang !x
@@ -453,6 +450,15 @@ the tags that work. Each is a different macro, so each has its own name:
     macro tag_underscore _ x
     ld a,_x
     endm
+    macro tag_dot .x
+    ld a,.x
+    endm
+    macro tag_at @x
+    ld a,@x
+    endm
+    macro tag_bs \x
+    ld a,\x
+    endm
     tag_bang 1          ; => 3E 01
     tag_hash 2          ; => 3E 02
     tag_dollar 3        ; => 3E 03
@@ -463,24 +469,9 @@ the tags that work. Each is a different macro, so each has its own name:
     tag_bar 8           ; => 3E 08
     tag_tilde 9         ; => 3E 09
     tag_underscore 10   ; => 3E 0A
-```
-
-Here's what happens with the characters that can't be written as a tag. With
-`.`, the name that's read includes the period, so `.x` becomes a parameter that's
-replaced only after the default tag. With `@` and `\`, there's no parameter name
-at all:
-
-```asm
-    macro tag_dot .x    ; defines a parameter named ".x", tagged with \
-    ld a,.x             ; not replaced
-    endm
-    tag_dot 5           ; => error: unknown identifier
-    macro tag_at @x     ; => error: expected macro parameter name
-    ld a,@x
-    endm
-    macro tag_bs \x     ; => error: expected macro parameter name
-    ld a,\x
-    endm
+    tag_dot 11          ; => 3E 0B
+    tag_at 12           ; => 3E 0C
+    tag_bs 13           ; => 3E 0D
 ```
 
 Only the first ordinary parameter (not a `?` label parameter, described in

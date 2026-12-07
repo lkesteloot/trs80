@@ -1729,6 +1729,22 @@ class LineParser {
     }
 
     /**
+     * Reads a macro parameter's tag character, if there is one. "@" and "\\" aren't valid
+     * characters elsewhere, so they're error tokens, but here they're tags. (A "." tag is
+     * read as part of the name, and split off by the caller.)
+     *
+     * @return the tag, or undefined if the parameter doesn't start with one.
+     */
+    private readMacroTag(): string | undefined {
+        const token = this.tokenizer.getCurrentToken();
+        if (token !== undefined && token.tag === "error" && (token.text === "@" || token.text === "\\")) {
+            this.tokenizer.tokenIndex += 1;
+            return token.text;
+        }
+        return this.tokenizer.foundAnyOf(MACRO_TAGS);
+    }
+
+    /**
      * Reads the parameters of a macro definition's header, if any, into the arrays.
      *
      * @param defaultTag the tag to use if the parameters don't choose one.
@@ -1747,7 +1763,18 @@ class LineParser {
         // which may come anywhere, even first.
         let tagChosen = false;
         do {
-            const paramTag = this.tokenizer.foundAnyOf(MACRO_TAGS);
+            let paramTag = this.readMacroTag();
+            let param = this.tokenizer.readIdentifier(true)?.name;
+            if (param === undefined) {
+                this.assembledLine.error = "expected macro parameter name";
+                return undefined;
+            }
+            if (paramTag === undefined && param.length > 1 && param.startsWith(".")) {
+                // A name can start with a period, so ".x" is read as one name. Here it's the tag.
+                paramTag = ".";
+                param = param.substring(1);
+            }
+
             if (paramTag !== "?") {
                 const thisTag = paramTag ?? tag;
                 if (!tagChosen) {
@@ -1757,12 +1784,6 @@ class LineParser {
                     this.assembledLine.error = "Inconsistent tags in macro: " + tag + " and " + thisTag;
                     return undefined;
                 }
-            }
-
-            const param = this.tokenizer.readIdentifier(true)?.name;
-            if (param === undefined) {
-                this.assembledLine.error = "expected macro parameter name";
-                return undefined;
             }
 
             if (paramTag === "?") {
