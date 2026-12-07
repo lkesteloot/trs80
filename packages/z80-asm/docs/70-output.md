@@ -437,10 +437,10 @@ expressions, directives, macros and conditionals, and files and scopes.
   too (see [Cascading errors](#cascading-errors)). See [Defining a
   macro](#defining-a-macro).
 
-`must specify name of macro`, `macro "X" already defined`, `macro has no endm`
+`must specify name of macro`, `macro "X" already defined`, `macro has no endm`, `macros can't be defined inside macros`
 : A `macro` with no name, a macro name defined twice (macro names ignore case),
-  and a definition that runs to the end of the file. See [Defining a
-  macro](#defining-a-macro).
+  a definition that runs to the end of the file, and a `macro` line inside
+  another macro's body. See [Defining a macro](#defining-a-macro).
 
 `Inconsistent tags in macro: A and B`, `expected macro parameter name`
 : The parameters of a macro use different tag characters, or an item in the

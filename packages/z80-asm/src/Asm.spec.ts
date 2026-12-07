@@ -1610,3 +1610,21 @@ describe("macro tags", () => {
         }
     });
 });
+
+describe("nested macro definitions", () => {
+    it("are an error on the inner macro line", () => {
+        const {asm, bytes, errors} = assembleBytesAndErrors([
+            "    macro outer",
+            "inner macro",
+            "    db 1",
+            "    endm",
+            "    db 2",
+            "    endm",
+            "    db 3",
+        ]);
+        expect(errors).to.deep.equal(["macros can't be defined inside macros"]);
+        expect(bytes).to.deep.equal([3]);
+        expect(asm.macros.has("outer")).to.equal(false);
+        expect(asm.macros.has("inner")).to.equal(false);
+    });
+});

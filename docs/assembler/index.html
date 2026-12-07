@@ -1616,26 +1616,19 @@ macros</a>).</p>
 <pre><code>    macro               ; =&gt; error: must specify name of macro
     endm
     endm                ; =&gt; error: endm outside of macro definition</code></pre>
-<p>The body is everything between the <code>macro</code> line and the first line that has
-<code>endm</code> as its first word, taken as plain text. It isn&#39;t checked until the macro
-is called, so it can contain errors and refer to symbols that aren&#39;t defined yet.
-That also means definitions can&#39;t nest. The first <code>endm</code> ends the outer
-macro, and the second is an error:</p>
+<p>The body is everything between the <code>macro</code> line and its <code>endm</code>, taken as plain
+text. It isn&#39;t checked until the macro is called, so it can contain errors and
+refer to symbols that aren&#39;t defined yet.</p>
+<p>A macro can&#39;t be defined inside another one. The inner <code>macro</code> line is an
+error, and the outer macro isn&#39;t defined, so a call to it is an unknown
+mnemonic. The inner <code>endm</code> doesn&#39;t end the outer definition, so the outer <code>endm</code>
+isn&#39;t an error:</p>
 <pre><code>    macro outer
-    macro inner
+    macro inner         ; =&gt; error: macros can't be defined inside macros
     nop
     endm
-    endm                ; =&gt; error: endm outside of macro definition</code></pre>
-<p>Calling <code>outer</code> expands to <code>macro inner</code> and <code>nop</code>, which starts a new
-definition of <code>inner</code> inside the expansion. That definition has no <code>endm</code> in the
-expansion, so it keeps reading the lines after the call, up to the next <code>endm</code>
-(or the end of the file, which is an error reported on the call):</p>
-<pre><code>    macro outer
-    macro inner
-    nop
     endm
-    endm                ; =&gt; error: endm outside of macro definition
-    outer               ; =&gt; error: macro has no endm</code></pre>
+    outer               ; =&gt; error: unknown mnemonic</code></pre>
 <p>A macro can call other macros, as long as they&#39;re defined before the call to the
 outer one. This isn&#39;t the same as nesting the definitions:</p>
 <pre><code>    macro inner
@@ -4923,10 +4916,10 @@ expressions, directives, macros and conditionals, and files and scopes.</p>
   error, its body is assembled as ordinary lines and its <code>endm</code> reports this
   too (see <a href="#cascading-errors">Cascading errors</a>). See <a href="#defining-a-macro">Defining a
   macro</a>.</p>
-<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>macro has no endm</code>
+<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>macro has no endm</code>, <code>macros can&#39;t be defined inside macros</code>
 : A <code>macro</code> with no name, a macro name defined twice (macro names ignore case),
-  and a definition that runs to the end of the file. See <a href="#defining-a-macro">Defining a
-  macro</a>.</p>
+  a definition that runs to the end of the file, and a <code>macro</code> line inside
+  another macro&#39;s body. See <a href="#defining-a-macro">Defining a macro</a>.</p>
 <p><code>Inconsistent tags in macro: A and B</code>, <code>expected macro parameter name</code>
 : The parameters of a macro use different tag characters, or an item in the
   parameter list isn&#39;t a name. See <a href="#parameters-and-tags">Parameters and tags</a>.</p>

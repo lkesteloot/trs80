@@ -1688,10 +1688,12 @@ class LineParser {
             }
         }
 
-        // Eat rest of macro.
+        // Eat rest of macro. A definition inside it is an error, but its endm must not end this one.
         const macroListingLineNumber = this.assembledLine.listingLineNumber;
         let endmListingLineNumber: number | undefined = undefined;
         const lines: string[] = [];
+        let nestedDepth = 0;
+        let hasNestedDefinition = false;
         while (true) {
             const assembledLine = this.pass.getNextLine();
             if (assembledLine === undefined) {
@@ -1703,8 +1705,23 @@ class LineParser {
             // # and the directive is one of the param names.
             const token = lineParser.tokenizer.readIdentifier(false)?.name;
             if (token !== undefined && PSEUDO_ENDM.has(token)) {
-                endmListingLineNumber = assembledLine.listingLineNumber;
-                break;
+                if (nestedDepth === 0) {
+                    endmListingLineNumber = assembledLine.listingLineNumber;
+                    break;
+                }
+                nestedDepth -= 1;
+            } else {
+                // Either "macro name" or "name macro".
+                const secondToken = lineParser.tokenizer.readIdentifier(false)?.name;
+                const startsDefinition = (token !== undefined && PSEUDO_MACRO.has(token)) ||
+                    (secondToken !== undefined && PSEUDO_MACRO.has(secondToken));
+                if (startsDefinition) {
+                    nestedDepth += 1;
+                    hasNestedDefinition = true;
+                    if (assembledLine.error === undefined) {
+                        assembledLine.error = "macros can't be defined inside macros";
+                    }
+                }
             }
 
             lines.push(assembledLine.line);
@@ -1722,7 +1739,7 @@ class LineParser {
             return;
         }
 
-        if (name !== undefined && this.assembledLine.error === undefined) {
+        if (name !== undefined && this.assembledLine.error === undefined && !hasNestedDefinition) {
             this.pass.asm.macros.set(name, new Macro(name, tag, params, labels,
                 macroListingLineNumber, endmListingLineNumber, lines));
         }

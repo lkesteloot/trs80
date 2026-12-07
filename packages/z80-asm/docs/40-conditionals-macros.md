@@ -325,32 +325,22 @@ A `macro` with no name is an error, and so is an `endm` with no `macro`:
     endm                ; => error: endm outside of macro definition
 ```
 
-The body is everything between the `macro` line and the first line that has
-`endm` as its first word, taken as plain text. It isn't checked until the macro
-is called, so it can contain errors and refer to symbols that aren't defined yet.
-That also means definitions can't nest. The first `endm` ends the outer
-macro, and the second is an error:
+The body is everything between the `macro` line and its `endm`, taken as plain
+text. It isn't checked until the macro is called, so it can contain errors and
+refer to symbols that aren't defined yet.
+
+A macro can't be defined inside another one. The inner `macro` line is an
+error, and the outer macro isn't defined, so a call to it is an unknown
+mnemonic. The inner `endm` doesn't end the outer definition, so the outer `endm`
+isn't an error:
 
 ```asm
     macro outer
-    macro inner
+    macro inner         ; => error: macros can't be defined inside macros
     nop
     endm
-    endm                ; => error: endm outside of macro definition
-```
-
-Calling `outer` expands to `macro inner` and `nop`, which starts a new
-definition of `inner` inside the expansion. That definition has no `endm` in the
-expansion, so it keeps reading the lines after the call, up to the next `endm`
-(or the end of the file, which is an error reported on the call):
-
-```asm
-    macro outer
-    macro inner
-    nop
     endm
-    endm                ; => error: endm outside of macro definition
-    outer               ; => error: macro has no endm
+    outer               ; => error: unknown mnemonic
 ```
 
 A macro can call other macros, as long as they're defined before the call to the
