@@ -144,7 +144,8 @@ const STEP_RATE_TO_MS = new Map<number, number>([
 //     d = select data address mark (writes only, 0 for reads):
 //         0=FB (normal), 1=F8 (deleted)
 // On the WD1771 they're ccccbeaa, where
-//     b = 1 for IBM sector sizes (128 to 1024 bytes); 0 for non-IBM ones, which we don't support
+//     b = 1 for IBM sector sizes (128 to 1024 bytes); 0 for non-IBM ones (16 times the ID's length
+//         byte; see readNonIbmSector())
 //     aa = select data address mark (writes only, 00 for reads): 00=FB, 01=FA, 10=F9, 11=F8
 const COMMAND_READ = 0x80; // Single sector.
 const COMMAND_READM = 0x90; // Multiple sectors.
@@ -1237,12 +1238,15 @@ export class FloppyDiskController {
         TRS80_EMULATOR_LOGGER.trace("FDC: reading track " + drive.physicalTrack +
             ", side " + this.side + ", sector " + this.sector);
 
-        const sectorData = drive.floppyDisk?.readSector(this.getHeadPosition(drive));
+        let sectorData = drive.floppyDisk?.readSector(this.getHeadPosition(drive));
         if (sectorData === undefined || !this.canSee(sectorData) || !this.idMatches(sectorData)) {
             TRS80_EMULATOR_LOGGER.trace(`FDC: Didn't find sector ${this.sector} with track ${this.track} ` +
                 `on physical track ${drive.physicalTrack}`);
             this.endWithError(STATUS_NOT_FOUND, NOT_FOUND_DELAY);
             return;
+        }
+        if (this.getChipFor(sectorData) === FdcChip.WD1771 && (this.currentCommand & MASK_B) === 0) {
+            sectorData = readNonIbmSector(sectorData);
         }
 
         let newStatus = getRecordTypeStatus(this.getChipFor(sectorData), sectorData.getDataAddressMark());
@@ -1713,6 +1717,31 @@ export class FloppyDiskController {
             TRS80_EMULATOR_LOGGER.warn(message);
         }
     }
+}
+
+/**
+ * The sector as the WD1771 reads it in its non-IBM form, when a READ command's b bit is clear: 16 bytes
+ * times the ID field's length byte (0 meaning 4096), with the CRC checked over that many bytes. VTOS 3.0
+ * reads its mini-sectors on cylinder 0 this way: their IDs give length 1, so 16 bytes, and the one that
+ * holds the disk's key has a good CRC after its 16 bytes. The image keeps each of them as a 256-byte
+ * sector, overlapping the next, whose CRC is wrong. The length byte comes from the image where it keeps
+ * it (DMK and HFE), otherwise from the sector size. A sector that the image has fewer bytes of than the
+ * read needs (with its CRC) is read whole, as before.
+ */
+function readNonIbmSector(sectorData: SectorData): SectorData {
+    const lengthByte = sectorData.sizeCode ?? Math.round(Math.log2(sectorData.data.length/128));
+    const length = lengthByte === 0 ? 4096 : 16*lengthByte;
+    if (length + 2 > sectorData.data.length) {
+        return sectorData;
+    }
+    const data = sectorData.data.slice(0, length);
+    const written = (sectorData.data[length] << 8) | sectorData.data[length + 1];
+    const shortened = new SectorData(data, sectorData.sectorPosition, sectorData.density);
+    shortened.deleted = sectorData.deleted;
+    shortened.dataAddressMark = sectorData.dataAddressMark;
+    shortened.sizeCode = sectorData.sizeCode;
+    shortened.crcError = crcOf(data, crcOf([sectorData.getDataAddressMark()])) !== written;
+    return shortened;
 }
 
 /**

@@ -56,6 +56,7 @@ const VERIFY = 0x04;
 const BUSY = 0x01;
 const TRACK_ZERO = 0x04;
 const NOT_FOUND = 0x10;
+const CRC_ERROR = 0x08;
 const SEEK_ERROR = 0x10;
 const DELETED = 0x20;
 const RECORD_TYPE = 0x60;
@@ -76,6 +77,7 @@ const FORMAT_FILL = 0xE5;
 
 // DMK header flag, and track header pointer bit.
 const DMK_SINGLE_SIDED = 0x10;
+const DMK_SINGLE_DENSITY_SINGLE_BYTES = 0x40;
 const DMK_POINTER_DOUBLE_DENSITY = 0x8000;
 
 /**
@@ -279,6 +281,37 @@ function makeDmk(trackCount = 2, sectorCount = 18, trackLength = 0x1900): Floppy
         binary.set(bytes, trackOffset + 128);
     }
 
+    return decode(binary, "test.dmk");
+}
+
+/**
+ * A single-sided, single-density DMK disk with one track holding VTOS 3.0's kind of mini-sectors: IDs 125 and 127
+ * with length byte 1, each followed by 16 bytes, of which 125's have a good CRC and 127's a bad one, and then
+ * enough of the track for a 256-byte read.
+ */
+function makeMiniSectorDmk(): FloppyDisk {
+    const trackLength = 0x0E00;
+    const binary = new Uint8Array(16 + trackLength);
+    binary[1] = 1;
+    binary[2] = lo(trackLength);
+    binary[3] = hi(trackLength);
+    binary[4] = DMK_SINGLE_SIDED | DMK_SINGLE_DENSITY_SINGLE_BYTES;
+    const bytes: number[] = [];
+    const pointers: number[] = [];
+    for (const [sector, goodCrc] of [[0x7D, true], [0x7F, false]] as const) {
+        bytes.push(...new Array(6).fill(0x00));
+        pointers.push(128 + bytes.length);
+        const idField = [ID_ADDRESS_MARK, 0, 0, sector, 1];
+        bytes.push(...idField, ...crcBytes(idField), ...new Array(11).fill(0xFF), ...new Array(6).fill(0x00));
+        const dataField = [DATA_ADDRESS_MARK, ...new Array(16).fill(sector)];
+        const crc = crcBytes(dataField);
+        bytes.push(...dataField, crc[0], goodCrc ? crc[1] : crc[1] ^ 0xFF, ...new Array(300).fill(0xFF));
+    }
+    for (let i = 0; i < pointers.length; i++) {
+        binary[16 + i*2] = lo(pointers[i]);
+        binary[16 + i*2 + 1] = hi(pointers[i]);
+    }
+    binary.set(bytes, 16 + 128);
     return decode(binary, "test.dmk");
 }
 
@@ -728,6 +761,23 @@ describe("WD1771 and WD1791", () => {
         expect(setup.read(READ | WD1791_COMPARE_SIDE | WD1791_SIDE_1)).to.eql([]);
         expect(setup.status() & NOT_FOUND).to.equal(NOT_FOUND);
         expect(setup.read(READ | WD1791_COMPARE_SIDE)[0]).to.equal(2);
+    });
+    it("reads the WD1771's non-IBM sector sizes", () => {
+        const setup = new Setup(makeMiniSectorDmk(), SELECT_DRIVE_0, FdcChip.WD1771);
+        // Length byte 1: 16 bytes, with the CRC checked over them.
+        setup.fdc.writeSector(0x7D);
+        expect(setup.read(READ)).to.eql(new Array(16).fill(0x7D));
+        expect(setup.status() & CRC_ERROR).to.equal(0);
+        setup.fdc.writeSector(0x7F);
+        expect(setup.read(READ)).to.eql(new Array(16).fill(0x7F));
+        expect(setup.status() & CRC_ERROR).to.equal(CRC_ERROR);
+        // The IBM size of length byte 1 is 256 bytes, which run into the next field.
+        setup.fdc.writeSector(0x7D);
+        expect(setup.read(READ | WD1771_IBM_SIZES).length).to.equal(256);
+        expect(setup.status() & CRC_ERROR).to.equal(CRC_ERROR);
+        // The WD1791 has no non-IBM sizes.
+        setup.fdc.setChip(FdcChip.WD1791);
+        expect(setup.read(READ).length).to.equal(256);
     });
     it("doesn't compare sides on the WD1771", () => {
         const setup = new Setup(makeJv1(), SELECT_DRIVE_0, FdcChip.WD1771);
