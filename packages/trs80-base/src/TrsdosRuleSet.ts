@@ -474,8 +474,11 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             // Percom's DoubleDOS 4.20 to 4.24: TRSDOS 2.x's directory on 10-sector lumps counted from cylinder 1.
             return TrsdosRuleSet.TRSDOS_2;
 
-        case DosFamily.UNKNOWN:
         case DosFamily.VTOS:
+            // VTOS 4.0, 4.0.1, and 4.0.2, LDOS 5's predecessor, keep LDOS 5's directory. VTOS 3.0 has no rules.
+            return version.major() === 4 ? TrsdosRuleSet.LDOS_5 : undefined;
+
+        case DosFamily.UNKNOWN:
         case DosFamily.DOSPLUS_II:
         case DosFamily.NEWDOS_86:
         case DosFamily.NEWDOS_90:

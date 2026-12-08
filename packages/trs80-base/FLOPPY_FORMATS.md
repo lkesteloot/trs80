@@ -1295,6 +1295,7 @@ granules per track and (where extents or the GAT prove it) allocation sides:
 | LDOS 5.x, TRSDOS 6.x, LS-DOS 6.3, DOSPLUS IV | 0x50-0x53, 0x60-0x63 | all fields right on all 71 (see below) |
 | TRSDOS 2.1-2.3 | 0x21, even on 2.3; 2.3B writes 0 | both 0 |
 | VTOS 3.0 | 0x30 | both 0 |
+| VTOS 4.0 | 0x40 | LDOS's form: 0xCC right on the 40- and 42-cylinder 4.0.2 disks, 0 on a 4.0.1 disk imaged with 40; 0xCD's granules right on all ten, bit 5 clear on all (none allocates two sides), bit 7 set on the 4.0.1 disks |
 | DOSPLUS 3.x, 4.0 | version | 0xCC right; 0xCD usually 0, sometimes 0x01 or 0x20 |
 | NEWDOS/80 | 0x80, 0x82; 0x21 from 1.0 with DoubleZap 1.10 in single density | usually 0; 0x3F and 0x23 on the eleven Infocom disks |
 | MultiDOS 1.x | 0x10, 0x17, 0 | both 0x28 |
@@ -3253,6 +3254,32 @@ OPERATING SYSTEM - 4.0/a"), and checked by booting it on a Model III (December 2
 - Under the DOS, FREE agreed with our free count before and after its own COPY and KILL, and its BASIC ran a
   program the writer had tokenized. A COPY with no drive numbers on its names never returned in the emulator,
   presumably looking for the hard disk.
+
+### Writing VTOS 4.0
+
+VTOS 4.0, 4.0.1, and 4.0.2 (Randolph Cook, 1980), LDOS 5's predecessor, are written under LDOS 5's rules
+(`TrsdosRuleSet.LDOS_5`). VTOS 3.0 isn't. Measured on Ira's eight VTOS 4 disks and checked under VTOS 4.0 on a
+Model I (December 2026):
+
+- **Layout.** Single density, 10 sectors of 256 bytes, the directory on cylinder 17, 5 sectors per granule, GAT
+  0xCB = 0x40, the disk's name and date at 0xD0 and 0xD8, the master password's hash at 0xCE, and the AUTO command
+  at 0xE0 (the disks' "CHAIN = MAKE (BACKUP)"), all where LDOS 5 has them. FORMAT also writes the lone good sector
+  124 on cylinder 0, which the copy-protection check reports as not protection.
+- **Sides.** GAT bytes 0xCC and 0xCD are in the form LDOS inherited (see "GAT bytes 0xCB-0xCD"), so as on LDOS 5,
+  0xCD's two-sided bit settles whether the DOS uses an image's second side. It's clear on every VTOS 4 disk, and
+  none allocates two sides, so the bit is trusted by its form rather than by a two-sided disk. The one two-sided
+  image, 4.0.2 Set 1, has a separate disk on side 1, with its own directory on cylinder 17.
+- **Entries.** All 241 in-use entries have system files only in the 16 slots LDOS 5 keeps (DECs 0-7 and
+  0x20-0x27; SYS6-SYS10 at 0x20-0x24) and no user file there. Bytes 1 and 2 are `00 00`, `10 00`, `50 00`, or
+  an LDOS date (month in byte 1's low nibble, day and year in byte 2); VTOS's own COPY, with no date set, writes
+  `50 00` as the writer does, and its `DIR (A)` shows a date the writer stored (`--date`) and marks files with bit
+  6 of byte 1 set with "+". Its KILL clears byte 0 and leaves the rest, as the writer's does.
+- **Under the DOS.** On a data disk from VTOS's own FORMAT, the writer added thirteen files (one dated), killed one,
+  and renamed one; VTOS listed them with the right sizes, LIST read the text file, FREE agreed with our count
+  before and after its own COPY and KILL, its PATCH fixed up a TRSDOS 2.3 BASIC/CMD that the writer had copied
+  there, and that BASIC ran a program the writer had tokenized. Copies of the 4.0, 4.0.1, and 4.0.2 system disks
+  with files added still booted and read them, and an AUTO command and disk name set with `label` were used at
+  the next boot. VTOS rounds FREE's figure to whole K: 27 granules (33.75 K) show as "34 K".
 
 ### Writing RAPIDOS
 
