@@ -317,7 +317,7 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
 - [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for VTOS 3.0 and 4.0,
-      UltraDOS, DoubleDOS, DOSPLUS II, SuperDOS, DOS500, or RAPIDOS, and nothing writes CP/M, RS-DOS, Model II
+      UltraDOS, DOSPLUS II, SuperDOS, DOS500, or RAPIDOS, and nothing writes CP/M, RS-DOS, Model II
       TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal files. **Decided** (December 2026, #30, #58): not until
       someone asks for a particular one. What Ira's notes add, for whoever picks one up (unverified unless the
       DOS's own section of FLOPPY_FORMATS.md says so):

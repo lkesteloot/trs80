@@ -1107,6 +1107,32 @@ disk (`trsdosCountsLastSector()`), so what it writes reads back at the same
 size, and it leaves GAT bytes 0xC0-0xCF alone. Creating and formatting 2.3B
 disks isn't supported yet, since we have no template for one.
 
+### Writing DoubleDOS
+
+Percom DoubleDOS 4.2, 4.23 and 4.24 (Model I, double density) are written under TRSDOS 2.x's rules
+(`TrsdosRuleSet.TRSDOS_2`); `ruleSetForVersion()` maps the family, whatever versions the name lists. Measured
+on Ira's 14 disks and on data disks made by each release's own FORMAT (`DOUBLE FORMAT :1`), and checked by
+booting DoubleDOS 4.2, 4.23 and 4.24 (December 2026):
+
+- **Layout.** Cylinder 0 is single density with sectors 0-9; every other cylinder is double density with
+  sectors 0-17. A lump is 10 sectors (two granules of 5), counted from cylinder 1 sector 0 and running across
+  cylinder ends, so lump *n* starts at sector 10*n* of the data area. The directory is lump 17: cylinder 10,
+  sectors 8-17, GAT first. GAT 0xCB is 0x21, 0xCC the lump count and 0xCD the cylinder count: `21 3D 23` on the
+  35-cylinder disks (61 lumps), `21 46 28` on 40 and `21 88 4D` on the two formatted for 77 (one disk, a
+  40-cylinder 4.2 data disk, has `21 05 42`). This is the one DOS whose lumps aren't cylinders and that
+  isn't NEWDOS/80's or MultiDOS's, so `unsupportedLayoutMessage()` lets its family past the lump check; the
+  writer's allocation already follows the decoded lump map.
+- **Entries** are TRSDOS 2.x's: bytes 1 and 2 zero, no dates, blank passwords `96 42 96 42`, and a sector count
+  that includes a partial last sector. The system files are DIR/SYS in DEC 0x00 (there is no BOOT/SYS entry),
+  SYS0-SYS5 in entry 0 of directory sectors 2-7 and SYS6-SYS7 in entry 1 of sectors 0 and 1, all inside the slots
+  TRSDOS 2.x's rules reserve. DoubleDOS's own COPY and BASIC SAVE put new files in entries 2-7 (15 of 15 in
+  the tests).
+- **KILL** under DoubleDOS clears byte 0 and the HIT byte and leaves the rest of the entry; the writer zeroes the
+  whole entry, as TRSDOS 2.x does, and reuses a slot that DoubleDOS killed.
+- **FORMAT** asks for a name, a date and the cylinder count (default 40). It leaves DIR/SYS as the only entry,
+  every lump but the directory's free (120 granules on 35 cylinders), and fills the data sectors with `E5`
+  (4.2 and 4.23) or `6D B6` (4.24).
+
 ## Cylinders, sides, and allocation
 
 A cylinder is one head position, holding one track per side. The address mark

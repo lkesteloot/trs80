@@ -324,6 +324,13 @@ describe("unsupportedLayoutMessage", () => {
         expect(unsupportedLayoutMessage(trsdos, undefined)).to.contain("lumps");
     });
 
+    it("accepts DoubleDOS's lumps, which aren't cylinders", () => {
+        // DoubleDOS counts 10-sector lumps across 18-sector cylinders, and is written under TRSDOS 2.x's rules.
+        const trsdos = withName(reinterpret(decode(), TrsdosVersion.V2_3, 4, 4), makeDosName(DosFamily.DOUBLEDOS, "4.24"));
+        expect(trsdos.lumpsAreCylinders).to.equal(false);
+        expect(unsupportedLayoutMessage(trsdos, TrsdosRuleSet.TRSDOS_2)).to.be.undefined;
+    });
+
     it("leaves a NEWDOS/80 disk to the NEWDOS/80 checks", () => {
         // This disk's GAT isn't NEWDOS/80's, so it's refused, but not for its lumps.
         const trsdos = reinterpret(decode(), TrsdosVersion.V2_3, 4, 4);

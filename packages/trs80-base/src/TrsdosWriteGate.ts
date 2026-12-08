@@ -17,7 +17,7 @@ import {
     analyzeFloppyTail, describeTailKeepReason, findNonBlankTailCylinder, TailKeepReason,
 } from "./FloppyTail.js";
 import {readPdriveTable} from "./Pdrive.js";
-import {type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
+import {DosFamily, type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
 import {
     checkTrsdos,
     type TrsdosCheckResult,
@@ -374,7 +374,7 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
             `MultiDOS's rules (--dos ${trsdosRuleSetCliName(multidosRuleSet)}), not under ` +
             `--dos ${trsdosRuleSetCliName(ruleSet)}.`;
     }
-    if (!trsdos.lumpsAreCylinders) {
+    if (!trsdos.lumpsAreCylinders && trsdos.dosName.family !== DosFamily.DOUBLEDOS) {
         return "This disk allocates space in lumps that aren't whole cylinders (as NEWDOS/80 does), " +
             "and writing that layout isn't supported yet.";
     }

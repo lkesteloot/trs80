@@ -460,6 +460,10 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             // programs). A disk that names no version is handled in ruleSetForFirstCandidate().
             return version.major() === 1 ? TrsdosRuleSet.DOSPLUS_IV : undefined;
 
+        case DosFamily.DOUBLEDOS:
+            // Percom's DoubleDOS 4.20 to 4.24: TRSDOS 2.x's directory on 10-sector lumps counted from cylinder 1.
+            return TrsdosRuleSet.TRSDOS_2;
+
         case DosFamily.UNKNOWN:
         case DosFamily.VTOS:
         case DosFamily.DOSPLUS_II:
@@ -467,7 +471,6 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.NEWDOS_90:
         case DosFamily.G_DOS:
         case DosFamily.H_DOS:
-        case DosFamily.DOUBLEDOS:
         case DosFamily.MULTIDOS_II:
         case DosFamily.Z_DOS:
         case DosFamily.ULTRADOS:

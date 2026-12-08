@@ -102,6 +102,12 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     // A MultiDOS of no known release could be any of the three.
     [makeDosName(DosFamily.MULTIDOS), undefined],
     [{...makeDosName(DosFamily.MULTIDOS, "2.00"), or: makeDosName(DosFamily.MULTIDOS, "2.10")}, undefined],
+    // Percom DoubleDOS: its banners, its system boot sector and its FORMAT's two stubs.
+    [makeDosName(DosFamily.DOUBLEDOS, "4.2"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.DOUBLEDOS, "4.23"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.DOUBLEDOS, "4.24"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23", "4.24"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.MULTIDOS_II), undefined],
     [makeDosName(DosFamily.VTOS, "4.0"), undefined],
     [makeDosName(DosFamily.SUPER_UTILITY_PLUS, "3.1"), undefined],
