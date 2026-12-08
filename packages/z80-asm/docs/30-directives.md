@@ -748,7 +748,8 @@ Makes it an error if the expression is 0. See [Assertions](#assertions).
 end [entry]
 ```
 
-Stops the assembly. All lines after it are ignored. The optional operand is an expression (usually a label) that gives
+Stops the assembly. All lines after it are ignored. (In [EDTASM mode](#edtasm-mode), an
+`end` in an included file only ends that file, as in zmac.) The optional operand is an expression (usually a label) that gives
 the program's entry address. See [Entry address and load
 address](#entry-address-and-load-address) for how the IDE and `trs80-tool` use
 it, and what happens without one.
@@ -781,6 +782,10 @@ on, a negative value turns it off, and 0 leaves it as it was. Without one,
 `list` turns it on. The directives do nothing on a line that a false `if` skips.
 They don't change the bytes.
 
+As in MRAS and zmac's `--mras` mode, `*list on` and `*list off`, in the first
+column, turn the listing on and off. In [EDTASM mode](#edtasm-mode), so do
+`list on` and `list off`.
+
 ```asm
     list                    ; => nothing
     nolist                  ; => nothing
@@ -790,6 +795,9 @@ They don't change the bytes.
     list 0                  ; => nothing
     .nolist                 ; => nothing
     nolist 1                ; => error
+*list on                    ; => nothing
+*LIST OFF                   ; => nothing
+*list maybe                 ; => error: list takes on or off
 ```
 
 ### PAGE
@@ -802,7 +810,16 @@ space [count]
 
 Page layout for a printed listing: `page` and `eject` start a new page, and
 `space` leaves blank lines. This assembler's listing has no pages, so they do
-nothing.
+nothing. They can also be written with a `*` in the first column, as TRS-80
+assemblers wrote them, and so can `title` and `subttl`; so can `*mod`, which
+does nothing outside [EDTASM mode](#edtasm-mode). Any other word after a `*` is
+an error, since `*` doesn't start a comment.
+
+```asm
+*EJECT                      ; => nothing
+*MOD                        ; => nothing
+*FOO                        ; => error
+```
 
 ### ELIST
 
@@ -894,7 +911,8 @@ maclib name
 Assembles the lines of another file at this point, as if they were pasted
 here. The quotes are optional. `include`, `read`, `*include`, and `*get` (the last
 two only in the first column) are other spellings, and `maclib name` includes
-`name.lib`. The `library` form includes the files of a directory that define symbols
+`name.lib`. A file that isn't found is also looked for by its TRS-80 name, so
+`*get DEFS/ASM` can include `defs.asm` (see [Including files](#including-files)). The `library` form includes the files of a directory that define symbols
 the program has used but hasn't defined. The path is relative to the file that
 has the directive. See [Including files](#including-files) for libraries and
 nesting, and [Paths](#paths).

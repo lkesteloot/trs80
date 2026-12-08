@@ -30,7 +30,8 @@ function exampleFileSystem(example: AsmExample): FileSystem {
             return lines === undefined ? undefined : new TextEncoder().encode(lines.join("\n"));
         },
         readDirectory(pathname: string): string[] | undefined {
-            const prefix = normalizePath(pathname).replace(/\/?$/, "/");
+            const dir = normalizePath(pathname);
+            const prefix = dir === "." ? "" : dir.replace(/\/?$/, "/");
             const names = [...files.keys()].filter(name => name.startsWith(prefix)).map(name => name.substring(prefix.length));
             return names.length > 0 ? names : undefined;
         },
@@ -48,7 +49,7 @@ function hex(bytes: number[]): string {
  * Assemble the example and check its expectations.
  */
 function runExample(example: AsmExample): void {
-    const asm = new Asm(exampleFileSystem(example));
+    const asm = new Asm(exampleFileSystem(example), {edtasm: example.edtasm});
     const sourceFile = asm.assembleFile("example.asm");
     expect(sourceFile, "example.asm not found").to.not.be.undefined;
 

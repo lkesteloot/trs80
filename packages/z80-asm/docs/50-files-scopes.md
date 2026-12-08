@@ -59,6 +59,19 @@ here:   include "defs.asm"
     ld hl,here          ; => 21 00 00
 ```
 
+TRS-80 programs name files as `NAME/EXT`, and EDTASM's relatives add `/ASM`
+to a name with no extension. If a file isn't found by the name as written, it's
+looked for by that name's TRS-80 form: `NAME/EXT` becomes `NAME.EXT` (with one
+slash and an extension of up to three letters), `.ASM` is added to a name with
+no extension, a drive number such as `:1` is dropped, and the case of the name
+doesn't matter. So `*GET DEFS/ASM` and `*GET DEFS:1` both include `defs.asm`:
+
+```asm
+*GET DEFS/ASM
+*GET DEFS:1
+    ld a,five           ; => 3E 05
+```
+
 An included file can include other files. The path in an `#include` is relative
 to the directory of the file that has it, so a file in `inc/` that says
 `#include "inner.asm"` gets `inc/inner.asm`, not the `inner.asm` next to the main

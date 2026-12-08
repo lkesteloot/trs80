@@ -67,10 +67,27 @@ export function sourceLines(binary: Uint8Array): { lines: string[], error: strin
 }
 
 /**
- * Create an assembler for the given model, with the predefined labels and constants for that model.
+ * Whether the file was saved by EDTASM, with its numbered lines, so that it should be assembled in
+ * EDTASM mode. False if it can't be read.
  */
-function createAsm(modelType: ModelType): Asm {
-    const asm = new Asm(new FileSystemImpl());
+function isEdtasmFile(pathname: string): boolean {
+    let binary: Uint8Array;
+    try {
+        binary = fs.readFileSync(pathname);
+    } catch (e) {
+        return false;
+    }
+    return decodeEdtasmFile(binary) !== undefined;
+}
+
+/**
+ * Create an assembler for the given model, with the predefined labels and constants for that model.
+ *
+ * @param modelType the target model.
+ * @param edtasm whether to read the source as EDTASM's.
+ */
+function createAsm(modelType: ModelType, edtasm: boolean): Asm {
+    const asm = new Asm(new FileSystemImpl(), {edtasm});
     asm.addKnownLabels(Z80_KNOWN_LABELS);
     for (const {name, value} of modelTypeAsmConstants(modelType)) {
         asm.addConstant(name, value);
@@ -94,17 +111,21 @@ function createAsm(modelType: ModelType): Asm {
 
 /**
  * Handle the "asm" command.
+ *
+ * @param edtasm whether to read the source as EDTASM's. It's also read that way if the file was saved by
+ * EDTASM.
  */
 export function asm(srcPathname: string, outPathname: string, speed: CassetteSpeed, lstPathname: string | undefined,
-                    modelType: ModelType): void {
+                    modelType: ModelType, edtasm: boolean): void {
     const { name } = path.parse(srcPathname);
+    edtasm ||= isEdtasmFile(srcPathname);
 
     if (TIME_ASM) {
         for (let round = 0; round < 3; round++) {
             const COUNT = 100;
             const before = Date.now();
             for (let i = 0; i < COUNT; i++) {
-                const asm = createAsm(modelType);
+                const asm = createAsm(modelType, edtasm);
                 const sourceFile = asm.assembleFile(srcPathname);
             }
             const after = Date.now();
@@ -113,7 +134,7 @@ export function asm(srcPathname: string, outPathname: string, speed: CassetteSpe
     }
 
     // Assemble program.
-    const asm = createAsm(modelType);
+    const asm = createAsm(modelType, edtasm);
     const sourceFile = asm.assembleFile(srcPathname);
     if (sourceFile === undefined) {
         console.log("Cannot read file " + srcPathname);

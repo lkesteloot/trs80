@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {Asm, FileSystem, SymbolType} from "./Asm.js";
+import {Asm, AsmOptions, FileSystem, SymbolType, trs80Filename} from "./Asm.js";
 import {AsmTokenizer} from "./AsmTokenizer.js";
 import {MNEMONIC_VALUES} from "./MnemonicValues.js";
 import {mnemonicMap, opcodeVariantToString } from "z80-inst";
@@ -1100,9 +1100,12 @@ describe("incbin", () => {
 
 /**
  * Assemble the lines as a file, and return the assembler.
+ *
+ * @param lines the file's lines.
+ * @param options the assembler's options.
  */
-function assembleLines(lines: string[]): Asm {
-    const asm = new Asm(linesToFileSystem(lines));
+function assembleLines(lines: string[], options: AsmOptions = {}): Asm {
+    const asm = new Asm(linesToFileSystem(lines), options);
     asm.assembleFile("unused.asm");
     return asm;
 }
@@ -1139,8 +1142,10 @@ describe("macro limits", () => {
 /**
  * Assemble the lines, and return the bytes of all lines and the distinct errors.
  */
-function assembleBytesAndErrors(lines: string[]): {asm: Asm, bytes: number[], errors: string[]} {
-    const asm = assembleLines(lines);
+function assembleBytesAndErrors(lines: string[], options: AsmOptions = {}):
+    {asm: Asm, bytes: number[], errors: string[]} {
+
+    const asm = assembleLines(lines, options);
     return {
         asm,
         bytes: asm.assembledLines.flatMap(line => line.binary),
@@ -1428,8 +1433,8 @@ describe("error messages", () => {
         expect(errorsFor("dw 18o")).to.deep.equal(["found O at end of non-octal number: 18o"]);
         expect(errorsFor("db \"abc")).to.deep.equal(["string is missing end quote"]);
         expect(errorsFor("ld a,\"abc")).to.deep.equal(["string is missing end quote"]);
-        expect(errorsFor("db 5 @")).to.deep.equal(["invalid character \"@\""]);
-        expect(errorsFor("ld a,5 @")).to.deep.equal(["invalid character \"@\""]);
+        expect(errorsFor("db 5 {")).to.deep.equal(["invalid character \"{\""]);
+        expect(errorsFor("ld a,5 {")).to.deep.equal(["invalid character \"{\""]);
     });
     it("operands that tokenize fine but don't parse", () => {
         // "0" and "x" are separate valid tokens, and % isn't binary here.
@@ -2497,11 +2502,16 @@ describe("$ followed by a word", () => {
         expect(assembleOne("ld hl,$abc").bytes).to.deep.equal([0x21, 0xBC, 0x0A]);
         expect(assembleOne("ld hl,$12h").bytes).to.deep.equal([0x21, 0x12, 0x00]);
     });
-    it("is an error otherwise", () => {
+    it("is an error if it's an operator word", () => {
         const message = (word: string) => "\"" + word + "\" isn't a hex number; for the address, put a space after the $";
         expect(assembleOne("ld hl,$and 0ffh").errors).to.deep.equal([message("$and")]);
         expect(assembleOne("ld hl,$or 1").errors).to.deep.equal([message("$or")]);
-        expect(assembleOne("ld hl,$abz").errors).to.deep.equal([message("$abz")]);
+        expect(assembleOne("ld hl,$SHL 1").errors).to.deep.equal([message("$SHL")]);
+    });
+    it("is a name otherwise", () => {
+        expect(assembleOne("ld hl,$abz").errors).to.deep.equal(["unknown identifier \"$abz\""]);
+        expect(assembleClean(["$HIMEM equ 4049h", "    ld hl,($HIMEM)"])).to.deep.equal([0x2A, 0x49, 0x40]);
+        expect(assembleClean(["$12xy equ 5", "    ld a,$12xy"])).to.deep.equal([0x3E, 5]);
     });
     it("is the address when followed by a space or an operator", () => {
         expect(assembleOne("ld hl,$ or 1").bytes).to.deep.equal([0x21, 0x01, 0x00]);
@@ -2773,8 +2783,8 @@ describe("zmac compatibility additions", () => {
  * Assemble the lines and return, for each line of the assembly (including expanded ones), whether
  * it's listed, as "L" or "-".
  */
-function listedFlags(lines: string[]): string {
-    const asm = assembleLines(lines);
+function listedFlags(lines: string[], options: AsmOptions = {}): string {
+    const asm = assembleLines(lines, options);
     return asm.assembledLines.map(line => line.listed ? "L" : "-").join("");
 }
 
@@ -2912,5 +2922,243 @@ describe("rsym", () => {
         expect(errors).to.have.length(1);
         expect(errors[0]).to.contain("rsym isn't supported");
         expect(assembleOne("    .rsym").errors[0]).to.contain("rsym isn't supported");
+    });
+});
+
+const EDTASM: AsmOptions = {edtasm: true};
+
+/**
+ * Assemble the lines, with or without EDTASM mode, and return the bytes and errors.
+ */
+function assembleEdtasm(lines: string[], edtasm = true): {bytes: number[], errors: string[]} {
+    const {bytes, errors} = assembleBytesAndErrors(lines, {edtasm});
+    return {bytes, errors};
+}
+
+/**
+ * Assemble "main.asm" from the files, which can include each other, with a directory listing so
+ * that a name can be found in any case. Returns the bytes and errors.
+ *
+ * @param files the files' lines, by pathname.
+ * @param options the assembler's options.
+ */
+function assembleFilesWithListing(files: Record<string, string[]>, options: AsmOptions = {}):
+    {bytes: number[], errors: string[]} {
+
+    const asm = new Asm({
+        readBinaryFile(pathname: string): Uint8Array | undefined {
+            return undefined;
+        }, readDirectory(pathname: string): string[] | undefined {
+            const dir = normalize(pathname);
+            const prefix = dir === "" || dir === "." ? "" : dir + "/";
+            return Object.keys(files).filter(name => name.startsWith(prefix))
+                .map(name => name.substring(prefix.length)).filter(name => !name.includes("/"));
+        }, readTextFile(pathname: string): string[] | undefined {
+            return files[normalize(pathname)];
+        }
+    }, options);
+    asm.assembleFile("main.asm");
+    return {
+        bytes: asm.assembledLines.flatMap(line => line.binary),
+        errors: asm.assembledLines.flatMap(line => line.error === undefined ? [] : [line.error]),
+    };
+}
+
+describe("TRS-80 filenames in includes", () => {
+    it("converts NAME/EXT and adds .ASM", () => {
+        expect(trs80Filename("MACROS/ASM")).to.equal("MACROS.ASM");
+        expect(trs80Filename("EQUATES")).to.equal("EQUATES.ASM");
+        expect(trs80Filename("equates")).to.equal("equates.asm");
+        expect(trs80Filename("EQUATES:1")).to.equal("EQUATES.ASM");
+        expect(trs80Filename("DEFS/EQU:0")).to.equal("DEFS.EQU");
+        expect(trs80Filename("x.asm")).to.equal("x.asm");
+        // Two slashes, or a long extension, is a host path.
+        expect(trs80Filename("a/b/c.asm")).to.equal("a/b/c.asm");
+        expect(trs80Filename("lib/util.asm")).to.equal("lib/util.asm");
+    });
+    it("finds NAME/EXT as NAME.EXT", () => {
+        const {bytes, errors} = assembleFilesWithListing({
+            "main.asm": ["*GET LIB/ASM", "    db 2"], "LIB.ASM": ["    db 1"]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+    it("adds .ASM", () => {
+        const {bytes, errors} = assembleFilesWithListing({
+            "main.asm": ["*GET EQUATES:1", "    db 2"], "EQUATES.ASM": ["    db 1"]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+    it("matches in any case", () => {
+        const {bytes, errors} = assembleFilesWithListing({
+            "main.asm": ["*GET LIB/ASM", "    include Other.Asm"], "lib.asm": ["    db 1"], "OTHER.ASM": ["    db 2"]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+    it("prefers the name as written", () => {
+        const {bytes, errors} = assembleFilesWithListing({
+            "main.asm": ["*GET LIB/X"], "LIB/X": ["    db 1"], "LIB.X": ["    db 2"]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1]);
+    });
+    it("reports the name as written when none is found", () => {
+        expect(assembleFilesWithListing({"main.asm": ["*GET NOPE/ASM"]}).errors)
+            .to.deep.equal(["cannot read file ./NOPE/ASM"]);
+    });
+    it("finds an included file that includes itself", () => {
+        expect(assembleFilesWithListing({"main.asm": ["*GET LIB"], "LIB.ASM": ["*GET LIB"]}).errors)
+            .to.deep.equal(["./LIB.ASM includes itself"]);
+    });
+    it("lets import skip a file included by its TRS-80 name", () => {
+        const {bytes, errors} = assembleFilesWithListing({
+            "main.asm": ["*GET LIB", "    import LIB.ASM"], "LIB.ASM": ["    db 1"]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1]);
+    });
+});
+
+describe("* directives", () => {
+    it("turn the listing on and off", () => {
+        expect(listedFlags(["    nop", "*LIST OFF", "    nop", "*list on", "    nop"])).to.equal("LL-LL");
+        expect(listedFlags(["*LIST OFF ; quiet", "    nop", "*LIST", "    nop"])).to.equal("L-LL");
+    });
+    it("need on or off after *list", () => {
+        expect(assembleEdtasm(["*LIST MAYBE"], false).errors).to.deep.equal(["list takes on or off"]);
+    });
+    it("ignore the listing's page and title directives, and *mod", () => {
+        for (const edtasm of [false, true]) {
+            expect(assembleEdtasm(["*EJECT", "*PAGE", "*TITLE Hello there", "*MOD", "    nop"], edtasm))
+                .to.deep.equal({bytes: [0], errors: []});
+        }
+    });
+    it("are an error otherwise", () => {
+        expect(assembleEdtasm(["*SEARCH LIB"], false).errors).to.deep.equal(
+            ["unknown \"*\" directive; a comment starts with \";\""]);
+        expect(assembleEdtasm(["**** banner ****"], false).errors).to.have.length(1);
+    });
+    it("are skipped in a false if", () => {
+        expect(assembleEdtasm(["    if 0", "*NOPE", "*GET MISSING", "    endif", "    nop"], false))
+            .to.deep.equal({bytes: [0], errors: []});
+    });
+});
+
+describe("TRS-80 names", () => {
+    it("can have an @ anywhere", () => {
+        expect(assembleClean(["@KEY equ 49h", "a@b equ 2", "    call @KEY", "    ld a,a@b"]))
+            .to.deep.equal([0xCD, 0x49, 0x00, 0x3E, 2]);
+    });
+    it("can have a $ after the first character", () => {
+        expect(assembleClean(["KFLAG$ equ 449fh", "    ld a,(KFLAG$)"])).to.deep.equal([0x3A, 0x9F, 0x44]);
+    });
+    it("can be high and low when nothing follows", () => {
+        expect(assembleClean(["    ld hl,high", "    ld a,(low)", "high: nop", "low: nop"]))
+            .to.deep.equal([0x21, 6, 0, 0x3A, 7, 0, 0, 0]);
+        // An operand after it makes it the operator.
+        expect(assembleClean(["    ld a,high 1234h"])).to.deep.equal([0x3E, 0x12]);
+    });
+    it("don't change macro tags", () => {
+        const {bytes, errors} = assembleBytesAndErrors([
+            "    macro mac @x, @y",
+            "    db @x,@y",
+            "    endm",
+            "    mac 1,2",
+        ]);
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
+});
+
+describe("EDTASM mode", () => {
+    /**
+     * Expect the line to assemble to the bytes in EDTASM mode, and to the other bytes (or an
+     * error, if undefined) without it.
+     */
+    function expectModes(lines: string[], edtasmBytes: number[], plainBytes: number[] | undefined): void {
+        expect(assembleEdtasm(lines), "EDTASM").to.deep.equal({bytes: edtasmBytes, errors: []});
+        const plain = assembleEdtasm(lines, false);
+        if (plainBytes === undefined) {
+            expect(plain.errors, "plain").to.not.deep.equal([]);
+        } else {
+            expect(plain, "plain").to.deep.equal({bytes: plainBytes, errors: []});
+        }
+    }
+
+    it("takes an index offset of 128 to 255 as its signed byte", () => {
+        expectModes(["    ld a,(ix+0c0h)"], [0xDD, 0x7E, 0xC0], undefined);
+        expectModes(["    ld (iy+255),0"], [0xFD, 0x36, 0xFF, 0x00], undefined);
+        expect(assembleEdtasm(["    ld a,(ix+256)"]).errors).to.deep.equal(["index offset 256 is out of range (-128 to 127)"]);
+        expect(assembleEdtasm(["    ld a,(ix-129)"]).errors).to.have.length(1);
+    });
+    it("allows ? in names", () => {
+        expectModes(["FD?C equ 0e4h", "    in a,(FD?C)"], [0xDB, 0xE4], undefined);
+        // With spaces, ? is still the ternary operator.
+        expectModes(["    db 1 ? 2 : 3"], [2], [2]);
+    });
+    it("reads $BEEF as a name", () => {
+        expectModes(["$BEEF equ 5", "    ld hl,$BEEF"], [0x21, 5, 0], undefined);
+        expectModes(["    ld hl,$+1"], [0x21, 1, 0], [0x21, 1, 0]);
+        expect(assembleEdtasm(["    ld hl,$BEEF"], false).bytes).to.deep.equal([0x21, 0xEF, 0xBE]);
+    });
+    it("evaluates strictly left to right", () => {
+        expectModes(["    db 2+3*4"], [20], [14]);
+        expectModes(["    db 10-2-3"], [5], [5]);
+        expectModes(["    db 1+6/2"], [3], [4]);
+        expectModes(["    db -1+3"], [2], [2]);
+        expectModes(["    db 2*(1+2)"], [6], [6]);
+    });
+    it("reads < as a shift", () => {
+        expectModes(["    db 1<3"], [8], [1]);
+        expectModes(["    dw 1234h<-8"], [0x12, 0x00], [0, 0]);
+        expectModes(["    db 3+1<2"], [16], [0]);
+    });
+    it("reads ! as bitwise or", () => {
+        expectModes(["    db 1!2"], [3], undefined);
+    });
+    it("recognizes MRAS's operators, even in names", () => {
+        expectModes(["    db 6 .and. 3"], [2], undefined);
+        expectModes(["    db 6.AND.3, 5.or.2, 6.xor.3, 1.shl.3, 16.shr.2, 7.mod.4"], [2, 7, 5, 8, 4, 3], undefined);
+        expectModes(["x equ 4", "y equ 1", "    db x.or.y"], [5], undefined);
+        expectModes(["    db .not.1+1, .low.1234h, .high.1234h"], [0xFF, 0x34, 0x12], undefined);
+        expectModes(["    db $.and.0"], [0], undefined);
+    });
+    it("gives -1 for true", () => {
+        expectModes(["    dw 1==1, 1 eq 2, 1 <> 2, 2 gt 1"], [0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF],
+            [1, 0, 0, 0, 1, 0, 1, 0]);
+        expectModes(["    dw 2.gt.1, 1.lt.2, 1.ge.2"], [0xFF, 0xFF, 0xFF, 0xFF, 0, 0], undefined);
+        expectModes(["    dw 1+1=2, 1 && 2, 0 || 3"], [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], [1, 0, 1, 0, 1, 0]);
+    });
+    it("gives the word operators and = lower precedence", () => {
+        expectModes(["    db 1+1=2"], [0xFF], [1]);
+        expectModes(["    db 3 and 1+1"], [2], [2]);
+        expectModes(["    db 1 or 2<1"], [5], [1]);
+    });
+    it("applies ~ to the rest of the chain, and -, low, and high to one operand", () => {
+        expectModes(["    db ~1+1"], [0xFD], [0xFF]);
+        expectModes(["    db high 1234h+1"], [0x13], [0x13]);
+        expectModes(["    db -2*3+1"], [0xFB], [0xFB]);
+        expectModes(["    db low 1234h*2"], [0x68], [0x68]);
+    });
+    it("reads hi and lo as names", () => {
+        expectModes(["hi equ 1000h", "offset equ 10h", "    ld bc,hi-offset+1"], [0x01, 0xF1, 0x0F], [0x01, 0x00, 0x01]);
+    });
+    it("takes on and off for list", () => {
+        expect(listedFlags(["    list off", "    nop", "    list on", "    nop"], EDTASM)).to.equal("L-LL");
+        expect(assembleEdtasm(["    list off"], false).errors).to.have.length(1);
+    });
+    it("gives ? in a name a letter after *mod", () => {
+        // Before the first *mod, it's a "?"; after each, it's the module's letter, as in MRAS.
+        expect(assembleEdtasm(["X?Y equ 3", "    db X?Y", "*MOD", "L?1 equ 1", "    db L?1",
+            "*MOD", "L?1 equ 2", "    db L?1, LA1, LB1"])).to.deep.equal({bytes: [3, 1, 2, 1, 2], errors: []});
+    });
+    it("ends only an included file at its end", () => {
+        const files = {"main.asm": ["*GET LIB", "    db 2", "    end"], "LIB.ASM": ["    db 1", "    end", "    db 9"]};
+        expect(assembleFilesWithListing(files, EDTASM)).to.deep.equal({bytes: [1, 2], errors: []});
+        expect(assembleFilesWithListing(files)).to.deep.equal({bytes: [1], errors: []});
+    });
+    it("splits MRAS operators out of names in the tokenizer", () => {
+        const tokens = (line: string, edtasm: boolean) => new AsmTokenizer(line, edtasm).tokens.map(token => token.text);
+        expect(tokens("a.or.b", true)).to.deep.equal(["a", ".or.", "b"]);
+        expect(tokens("a.or.b", false)).to.deep.equal(["a.or.b"]);
+        expect(tokens("FD?C+$BEEF", true)).to.deep.equal(["FD?C", "+", "$BEEF"]);
+        expect(tokens("'a.or.b'", true)).to.deep.equal(["'a.or.b'"]);
     });
 });

@@ -33,21 +33,84 @@ complete reference. EDTASM has only a handful of directives (`ORG`, `END`,
 `EQU`, `DEFL`, `DEFB`, `DEFW`, `DEFM`, and `DEFS`), and they all work here
 unchanged.
 
+`trs80-tool asm` reads a source file that EDTASM saved, with its line
+numbers, and assembles it in [EDTASM mode](#edtasm-mode), which takes care of
+most of this table. The IDE doesn't have EDTASM mode.
+
 | EDTASM feature | What to do here |
 | --- | --- |
-| Line numbers at the start of each source line (listings show five digits) | Change: delete them. See [Line numbers](#line-numbers). |
-| `<` in expressions, which Barden says shifts | Assembles differently: here `<` is "less than". Change to `shl` or `shr`. |
+| Line numbers at the start of each source line (listings show five digits) | Change: delete them, or assemble the file that EDTASM saved with `trs80-tool asm`, which skips them. See [Line numbers](#line-numbers). |
+| `<` in expressions, which Barden says shifts | Assembles differently, except in EDTASM mode: here `<` is "less than". Change to `shl` or `shr`. |
+| `*GET NAME/EXT` and `*LIST ON` or `OFF`, in the first column | Works as it is: `*GET` finds `NAME.EXT`, or `NAME.ASM` for a name with no extension. See [Including files](#including-files). |
+| Names with `@` or `$`, such as `@KEY` and `KFLAG$` | Works as it is. See [Symbols](#symbols). |
 | Assembling with the `A` command and its `/NO`, `/WE`, and `/LP` switches, with the object file written to cassette | Not needed: the IDE assembles as you type. Use File > Export > Cassette Program (.cas) or Diskette Program (.cmd). See [Exporting](#exporting). |
 
-If your source has `1<3` and it meant "shift 1 left 3 times", the line
-assembles without an error but loads 1, not 8. The EDTASM book doesn't say how EDTASM orders its operators, so
-parenthesize any expression that mixes several and compare the bytes (see
+Without EDTASM mode, if your source has `1<3` and it meant "shift 1 left 3
+times", the line assembles without an error but loads 1, not 8. The EDTASM
+book doesn't say how EDTASM orders its operators, so parenthesize any
+expression that mixes several and compare the bytes (see
 [Operators](#operators)).
 
 ```asm
         ld a,1<3        ; The comparison => 3E 01
         ld a,1 shl 3    ; The shift => 3E 08
 ```
+
+#### EDTASM mode
+
+`trs80-tool asm --edtasm` reads the source as EDTASM's relatives wrote it,
+following zmac's `--mras` mode, which zmac describes as compatibility with
+MRAS and EDAS, Misosys's assemblers for the TRS-80. It's on without the option
+for a file that EDTASM saved. Several of its rules give different bytes from
+the same text without it:
+
+* Expressions are evaluated strictly left to right, so `2+3*4` is 20. The
+  exceptions are the word operators `and`, `or`, and `xor`, `=`, `&&`, `||`,
+  and `?:`, which keep their usual lower precedence, and `~` and `not`, which
+  apply to everything after them up to one of those.
+* `<` shifts left, or right if the count is negative, as in `TABLE<-8`.
+* `!` is a bitwise or.
+* MRAS's operators, `.AND.`, `.OR.`, `.XOR.`, `.NOT.`, `.MOD.`, `.SHL.`,
+  `.SHR.`, `.EQ.`, `.NE.`, `.LT.`, `.LE.`, `.GT.`, `.GE.`, `.LOW.`, and
+  `.HIGH.`, are operators even with no spaces around them, as in `A.OR.B`.
+* A comparison or logical operator gives -1 for true, not 1.
+* A name can have a `?` after the first character, as in `FD?C`. With spaces
+  around it, `?` is still the [conditional operator](#operators).
+* `$BEEF` is a name, not a hex number, since EDTASM writes hex as `0BEEFH`. A
+  lone `$` is still the current address.
+* An index offset from 128 to 255 is the signed byte it's written as, so
+  `(IX+0C0H)` is `(IX-64)`.
+* `hi` and `lo` are names, not operators, since zmac doesn't have them.
+  `high` and `low` are still operators.
+* `list` takes `on` or `off`.
+* After each `*MOD`, a `?` in a name stands for a letter: `A` after the first,
+  then `B`, and so on, so that each module can have its own `LOOP?`.
+* An `end` in an included file ends only that file.
+
+```asm edtasm
+        db 2+3*4        ; Left to right => 14
+        db 1<3          ; Shift left => 08
+        dw 1234h<-8     ; Shift right => 12 00
+        db 5!2          ; Bitwise or => 07
+        db 6.AND.3      ; => 02
+        dw 1=1          ; True is -1 => FF FF
+        db ~1+1         ; Not of 1+1 => FD
+FD?C    equ 0E4H        ; => nothing
+        in a,(FD?C)     ; => DB E4
+        db 1 ? 2 : 3    ; => 02
+$BEEF   equ 5           ; => nothing
+        ld hl,$BEEF     ; A name, not hex => 21 05 00
+        ld a,(ix+0C0H)  ; => DD 7E C0
+hi      equ 1000h       ; => nothing
+        ld hl,hi+1      ; A name => 21 01 10
+        list off        ; => nothing
+        list on         ; => nothing
+*MOD                    ; => nothing
+LOOP?   djnz LOOP?      ; LOOPA => 10 FE
+```
+
+EDTASM mode doesn't have MRAS's macros, its `COM` directive, or relocatable
+output.
 
 Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.
@@ -126,15 +189,15 @@ variants](#the-zmac-syntax-variants) table in the chapter on instructions.
 | --- | --- |
 | 8080 mnemonics as values, as in `mvi a,xra` | Change to the Z80 mnemonic, `xor`. Z80 mnemonics have zmac's values. See [Mnemonics as values](#mnemonics-as-values). |
 | Labels can be indented | Change: labels must start in column 1, and mnemonics must be indented. See [Line structure](#line-structure). |
-| Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: only letters, digits, `_`, and `.` are allowed. There is no length limit. See [Symbols](#symbols). |
-| A name such as `$FCB` is a hex constant unless defined as a label | Not supported: it's always a number. |
+| Label characters: letters, digits, `$`, `.`, `?`, `@`, and `_`, up to 40 of them | Change: `?` isn't allowed, except in [EDTASM mode](#edtasm-mode), and a name can start with `$` only if the rest isn't a hex number. There is no length limit. See [Symbols](#symbols). |
+| A name such as `$FCB` is a hex constant unless defined as a label | Not supported: it's always a number, except in EDTASM mode, where it's always a name. |
 | A trailing `'` on an identifier is ignored (as in `(hl')`) | Not supported. Remove the apostrophe. See [Alternate registers](#alternate-registers). |
 
 ```asm
     indented: nop       ; => error
 a?b:    nop             ; => error
-a@b:    nop             ; => error
-a$b:    nop             ; => error
+a@b:    nop             ; => 00
+a$b:    nop             ; => 00
 a.b:    nop             ; => 00
         db xra          ; => error
         ld a,(hl')      ; => error
@@ -192,7 +255,7 @@ alias   equ hl          ; => error
 | Local labels in a macro, written with `?` | Change: declare them as `?name` parameters after an ordinary parameter. See [Labels in macros](#labels-in-macros). |
 | `local` (the M80 form) | Change to `?name` parameters. |
 | `exitm`, `nul`, `rept`, `irp`, `irpc` | Not supported. |
-| MRAS dot operators, such as `.and.` | Change to `and`. |
+| MRAS dot operators, such as `.and.` | Change to `and`, or use [EDTASM mode](#edtasm-mode), which follows zmac's `--mras` mode. |
 
 ```asm
         macro put value
@@ -318,7 +381,7 @@ they bite. Each one is short, and links to the section that explains it.
 Listings from EDTASM and the Disk Assembler have a line number at the start of
 each line (and source files saved by those editors have them in front of each
 line). Remove them before pasting the source, along with any address and byte
-columns. A number in front of a line makes the line an error, since it's taken
+columns. (`trs80-tool asm` skips the line numbers in a file that EDTASM saved.) A number in front of a line makes the line an error, since it's taken
 for a label and a label can't start with a digit.
 
 ```asm
@@ -375,7 +438,7 @@ use a later symbol. See [Forward references](#forward-references).
 
 Some assemblers accept an index offset written as an unsigned byte, such as
 `(ix+0ffh)` for `(ix-1)`. Here that's an error, since the offset has to be from
--128 to 127. Write the negative offset. See [Index register
+-128 to 127, except in [EDTASM mode](#edtasm-mode). Write the negative offset. See [Index register
 offsets](#index-register-offsets).
 
 #### Expression rules

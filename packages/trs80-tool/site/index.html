@@ -716,7 +716,10 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 
             <p>The source can be plain text, with lines ending as on any computer, including the
             TRS-80’s carriage return. It can also be a file saved by EDTASM, with its numbered lines;
-            the assembler ignores the line numbers.</p>
+            the assembler ignores the line numbers, and reads the file in EDTASM mode (see
+            <code>--edtasm</code>). An included file (with <code>*GET</code>) is found by its
+            TRS-80 name too, so <code>*GET MACROS/ASM</code> includes <code>MACROS.ASM</code>, and
+            <code>*GET EQUATES</code> includes <code>EQUATES.ASM</code>, in any case.</p>
 
             <table class="flags">
                 <tr>
@@ -731,6 +734,19 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <tr>
                     <td><code>--model MODEL</code></td>
                     <td>The target model: 1, 3 (the default), or 4.</td>
+                </tr>
+                <tr>
+                    <td><code>--edtasm</code></td>
+                    <td>Read the source as EDTASM and its relatives (such as EDAS) wrote it, as
+                        zmac’s <code>--mras</code> mode does: expressions are evaluated strictly left
+                        to right, <code>&lt;</code> shifts, <code>!</code> is a bitwise or,
+                        <code>.AND.</code> and MRAS’s other dotted operators work even without
+                        spaces around them, comparisons give −1 for true, a name can have a
+                        <code>?</code>, <code>$BEEF</code> is a name rather than a hex number, an
+                        index offset of 128 to 255 is its signed byte, as in <code>(IX+0FFH)</code>,
+                        and <code>LIST</code> takes <code>ON</code> or <code>OFF</code>. Without this
+                        option, the same source may assemble to different bytes without an error.
+                        It’s the default for a file saved by EDTASM.</td>
                 </tr>
             </table>
 

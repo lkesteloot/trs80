@@ -173,6 +173,39 @@ const LIBRARY_EXTS = new Set([".s", ".ass", ".asm"]);
 // https://k1.spdns.de/Develop/Projects/zasm/Documentation/z65.htm#A
 const MACRO_TAGS = ["!", "#", "$", "%", "&", ".", ":", "?", "@", "\\", "^", "_", "|", "~"];
 
+/**
+ * An operator of EDTASM mode's strictly left-to-right expressions. "shift" is EDTASM's "<",
+ * which shifts left, or right if the count is negative.
+ */
+type EdtasmOperator = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>" | "shift" |
+    "==" | "!=" | "<" | "<=" | ">" | ">=";
+
+/**
+ * EDTASM mode's binary operators, by how they're written, in lower case. As in zmac's --mras mode,
+ * they all have the same precedence, above the unary "~" and "not" and the word operators "and",
+ * "or", "xor", and "=" (which have the usual precedence), and are evaluated left to right. "!" is
+ * bitwise or. ("gt" is here, though zmac leaves it with the usual precedence, unlike "lt".)
+ */
+const EDTASM_BINARY_OPERATORS: ReadonlyMap<string, EdtasmOperator> = new Map<string, EdtasmOperator>([
+    ["+", "+"], ["-", "-"], ["*", "*"], ["/", "/"],
+    ["%", "%"], ["mod", "%"], [".mod.", "%"],
+    ["&", "&"], [".and.", "&"],
+    ["|", "|"], ["!", "|"], [".or.", "|"],
+    ["^", "^"], [".xor.", "^"],
+    ["<<", "<<"], ["shl", "<<"], [".shl.", "<<"],
+    [">>", ">>"], ["shr", ">>"], [".shr.", ">>"],
+    ["<", "shift"],
+    ["==", "=="], ["eq", "=="], [".eq.", "=="],
+    ["!=", "!="], ["<>", "!="], ["ne", "!="], [".ne.", "!="],
+    ["lt", "<"], [".lt.", "<"],
+    ["<=", "<="], ["le", "<="], [".le.", "<="],
+    [">", ">"], ["gt", ">"], [".gt.", ">"],
+    [">=", ">="], ["ge", ">="], [".ge.", ">="],
+]);
+
+// Unary operators that are words, which a name can also be.
+const WORD_UNARY_OPERATORS = new Set(["not", "low", "lo", "high", "hi", ".not.", ".low.", ".high."]);
+
 // The line that ends a filename-less #insert. Like other directives, it can be indented, and
 // its name is case-insensitive.
 const ENDINSERT_RE = /^\s*#\s*endinsert\b/i;
@@ -193,6 +226,43 @@ function targetDefaultFill(target: Target): number {
         default:
             return assertNever(target);
     }
+}
+
+/**
+ * The name of the module after this one, for MRAS's "*mod", as zmac counts them: "A", "B", and so
+ * on to "Y", then "AA". In EDTASM mode, a "?" in a name stands for it.
+ *
+ * @param moduleName the current module's name, or undefined before the first "*mod".
+ */
+function nextModuleName(moduleName: string | undefined): string {
+    const chars = (moduleName ?? "").padStart(4, "@").split("");
+    for (let i = chars.length - 1; i >= 0; i--) {
+        const next = String.fromCharCode(chars[i].charCodeAt(0) + 1);
+        if (next < "Z") {
+            chars[i] = next;
+            break;
+        }
+        chars[i] = "A";
+    }
+    return chars.join("").replace(/^@+/, "");
+}
+
+/**
+ * The host form of a TRS-80 filename, as an MRAS-style "*get" names a file and zmac's --mras mode
+ * reads it: "NAME/EXT" becomes "NAME.EXT" (if there's one slash and the extension is three
+ * characters or fewer), a name with no extension gets ".ASM" (".asm" if it's in lower case), and a
+ * drive number (":1") is dropped. Returns the filename unchanged if none of these apply.
+ */
+export function trs80Filename(filename: string): string {
+    let name = filename.replace(/:\d$/, "");
+    const slash = name.indexOf("/");
+    if (slash !== -1 && name.indexOf("/", slash + 1) === -1 && name.length - slash - 1 <= 3) {
+        name = name.substring(0, slash) + "." + name.substring(slash + 1);
+    }
+    if (!basename(name).includes(".")) {
+        name += name === name.toLowerCase() ? ".asm" : ".ASM";
+    }
+    return name;
 }
 
 /**
@@ -956,11 +1026,28 @@ export function getAsmInstructionTrie(): AsmTrieNode {
 }
 
 /**
+ * Options for the assembler.
+ */
+export interface AsmOptions {
+    /**
+     * Whether to read the source as EDTASM's (and its descendants', like EDAS), following zmac's
+     * --mras mode: expressions are evaluated strictly left to right, "<" shifts, "!" is bitwise
+     * or, MRAS's operators like ".and." are recognized even inside names, logical operators
+     * give -1 for true, a name can have a "?", "$BEEF" is a name (hex is written 0BEEFH), an
+     * index offset of 128 to 255 is its signed byte, "list" takes "on" or "off", "*mod" makes
+     * a "?" in a name stand for a new letter, and "end" in an included file only ends that file.
+     */
+    edtasm?: boolean | undefined;
+}
+
+/**
  * Assembler.
  */
 export class Asm {
     // Interface for fetching a file's lines.
     public readonly fileSystem: FileSystem;
+    // Whether to read the source as EDTASM's. See AsmOptions.
+    public readonly edtasm: boolean;
     // Index 0 is global scope, then one scope for each #local.
     public readonly scopes: Scope[] = [new Scope(undefined)];
     // All assembled lines.
@@ -978,8 +1065,9 @@ export class Asm {
     // All symbols, sorted by value.
     public readonly symbols: SymbolInfo[] = [];
 
-    constructor(fileSystem: FileSystem) {
+    constructor(fileSystem: FileSystem, options: AsmOptions = {}) {
         this.fileSystem = fileSystem;
+        this.edtasm = options.edtasm ?? false;
     }
 
     /**
@@ -1294,6 +1382,8 @@ class Pass {
     public readonly libraryFiles = new Set<string>();
     // Whether we've seen an "end" directive.
     public sawEnd = false;
+    // In EDTASM mode, the included file whose "end" we've seen, whose remaining lines are ignored.
+    public endedFile: FileInfo | undefined = undefined;
     // Stack of nested conditionals. The last entry is for the most nested if/else.
     // The code is assembled if no element in this array is false.
     public readonly conditionals: Conditional[] = [];
@@ -1306,6 +1396,9 @@ class Pass {
     public insertLine: AssembledLine | undefined = undefined;
     // The #local lines of the scopes we're in, innermost last.
     public readonly localLines: AssembledLine[] = [];
+    // In EDTASM mode, what a "?" in a name stands for: nothing until the first "*mod", then
+    // "a", "b", and so on, as in MRAS.
+    public moduleName: string | undefined = undefined;
 
     constructor(asm: Asm, passNumber: number) {
         this.asm = asm;
@@ -1476,11 +1569,16 @@ class LineParser {
     // or has its own messages for bad tokens (a macro definition), so that a bad token on the line
     // isn't the cause of its error.
     private readRawText = false;
+    // Whether to read the line as EDTASM source. See AsmOptions.
+    private readonly edtasm: boolean;
 
     constructor(pass: Pass, assembledLine: AssembledLine) {
         this.pass = pass;
         this.assembledLine = assembledLine;
-        this.tokenizer = new AsmTokenizer(assembledLine.line);
+        this.edtasm = pass.asm.edtasm;
+        this.tokenizer = new AsmTokenizer(assembledLine.line, this.edtasm);
+        // Names are in lower case.
+        this.tokenizer.questionMarkReplacement = pass.moduleName?.toLowerCase();
     }
 
     public assemble(): void {
@@ -1531,6 +1629,13 @@ class LineParser {
             // Ignore all lines after "end".
             return;
         }
+        if (this.pass.endedFile !== undefined) {
+            if (this.assembledLine.fileInfo === this.pass.endedFile) {
+                // Ignore the rest of an included file after its "end".
+                return;
+            }
+            this.pass.endedFile = undefined;
+        }
 
         // See if this line is disabled by an if/else.
         const enabledLine = this.pass.isEnabled();
@@ -1555,19 +1660,13 @@ class LineParser {
             return;
         }
 
-        // Look for "*include" and "*get" in the first column. Anything else starting with "*" is
-        // left for the label and mnemonic code to reject.
+        // Look for MRAS's directives, like "*get" and "*list", in the first column.
         const firstToken = this.tokenizer.tokens[0];
-        const secondToken = this.tokenizer.tokens[1];
-        const isMrasInclude = firstToken !== undefined && secondToken !== undefined &&
-            firstToken.text === "*" && firstToken.begin === 0 && firstToken.error === undefined &&
-            secondToken.tag === "identifier" && secondToken.begin === 1 &&
-            PSEUDO_INCLUDE.has("*" + secondToken.text.toLowerCase());
-        if (isMrasInclude) {
+        const isStarLine = firstToken !== undefined && firstToken.text === "*" && firstToken.begin === 0 &&
+            firstToken.error === undefined;
+        if (isStarLine) {
             if (enabledLine) {
-                this.tokenizer.tokenIndex = 2;
-                this.parseFileWord("include");
-                this.ensureEndOfLine();
+                this.parseStarDirective();
             } else {
                 this.tokenizer.skipToEndOfLine();
             }
@@ -1966,7 +2065,13 @@ class LineParser {
                     this.pass.asm.entryPoint = this.readExpression();
                 }
 
-                this.pass.sawEnd = true;
+                // In EDTASM mode, as in zmac, an "end" in an included file only ends that file.
+                const isIncludedFile = this.assembledLine.fileInfo.includeLine !== undefined;
+                if (this.edtasm && isIncludedFile) {
+                    this.pass.endedFile = this.assembledLine.fileInfo;
+                } else {
+                    this.pass.sawEnd = true;
+                }
             } else {
                 this.processOpCode(mnemonic);
             }
@@ -1991,7 +2096,9 @@ class LineParser {
      */
     private parseList(mnemonic: string): void {
         this.assembledLine.listed = true;
-        if (PSEUDO_NOLIST.has(mnemonic)) {
+        if (this.edtasm && !PSEUDO_NOLIST.has(mnemonic) && (this.tokenizer.matches("on") || this.tokenizer.matches("off"))) {
+            this.parseListOnOff();
+        } else if (PSEUDO_NOLIST.has(mnemonic)) {
             this.pass.listed = false;
         } else if (this.tokenizer.isEndOfLine()) {
             this.pass.listed = true;
@@ -2003,6 +2110,54 @@ class LineParser {
                 this.pass.listed = false;
             }
         }
+    }
+
+    /**
+     * Handles a line that starts with "*" in the first column, as MRAS and its relatives (like
+     * EDTASM and EDAS) write some directives, and as zmac's --mras mode reads them: "*get" and
+     * "*include" include a file, "*list" takes "on" or "off", and "*mod" starts a module, which in
+     * EDTASM mode gives a "?" in a name a new letter to stand for. The listing's page and title
+     * directives, like "*eject", are ignored, as they are without the "*". Anything else is an
+     * error, since a "*" doesn't start a comment.
+     */
+    private parseStarDirective(): void {
+        const wordToken = this.tokenizer.tokens[1];
+        const word = wordToken !== undefined && wordToken.tag === "identifier" && wordToken.begin === 1
+            ? wordToken.text.toLowerCase()
+            : undefined;
+        this.tokenizer.tokenIndex = 2;
+        if (word !== undefined && PSEUDO_INCLUDE.has("*" + word)) {
+            this.parseFileWord("include");
+            this.ensureEndOfLine();
+        } else if (word === "list") {
+            this.parseListOnOff();
+        } else if (word === "mod") {
+            this.pass.moduleName = nextModuleName(this.pass.moduleName);
+            this.ensureEndOfLine();
+        } else if (word !== undefined && (PSEUDO_PAGE.has(word) || PSEUDO_TITLE.has(word))) {
+            this.readRawText = true;
+            this.tokenizer.skipToEndOfLine();
+        } else {
+            this.assembledLine.error = "unknown \"*\" directive; a comment starts with \";\"";
+            this.readRawText = true;
+        }
+    }
+
+    /**
+     * Reads "on" or "off" after "*list" (or after "list", in EDTASM mode), as in MRAS, and turns the
+     * listing on or off. With neither, it's turned on.
+     */
+    private parseListOnOff(): void {
+        this.assembledLine.listed = true;
+        if (this.tokenizer.found("on") || this.tokenizer.isEndOfLine()) {
+            this.pass.listed = true;
+        } else if (this.tokenizer.found("off")) {
+            this.pass.listed = false;
+        } else {
+            this.assembledLine.error = "list takes on or off";
+            return;
+        }
+        this.ensureEndOfLine();
     }
 
     /**
@@ -2081,7 +2236,8 @@ class LineParser {
         const names = new Set<string>();
         const lines = this.pass.asm.assembledLines;
         for (let i = this.assembledLine.listingLineNumber + 1; i < lines.length; i++) {
-            const name = new AsmTokenizer(lines[i].line).readIdentifier(false, PositionRequirement.FIRST_COLUMN)?.name;
+            const name = new AsmTokenizer(lines[i].line, this.edtasm)
+                .readIdentifier(false, PositionRequirement.FIRST_COLUMN)?.name;
             if (name !== undefined) {
                 names.add(name);
             }
@@ -2194,15 +2350,16 @@ class LineParser {
     }
 
     /**
-     * Reads a macro parameter's tag character, if there is one. "@" and "\\" aren't valid
-     * characters elsewhere, so they're error tokens, but here they're tags. (A "." tag is
-     * read as part of the name, and split off by the caller.)
+     * Reads a macro parameter's tag character, if there is one. "\\" isn't valid elsewhere, so
+     * it's an error token, and "@" alone is a name, but here they're tags. (A "." or "@" tag
+     * followed by a name is read as part of the name, and split off by the caller.)
      *
      * @return the tag, or undefined if the parameter doesn't start with one.
      */
     private readMacroTag(): string | undefined {
         const token = this.tokenizer.getCurrentToken();
-        if (token !== undefined && token.tag === "error" && (token.text === "@" || token.text === "\\")) {
+        if (token !== undefined && (token.tag === "error" || token.tag === "identifier") &&
+            (token.text === "@" || token.text === "\\")) {
             this.tokenizer.tokenIndex += 1;
             return token.text;
         }
@@ -2232,7 +2389,7 @@ class LineParser {
             let param: string | undefined;
             const token = this.tokenizer.getCurrentToken();
             const dollarParam = token === undefined ? null : /^\$([a-z_][a-z0-9_]*)$/i.exec(token.text);
-            if (dollarParam !== null && (token?.tag === "error" || token?.tag === "number")) {
+            if (dollarParam !== null && (token?.tag === "identifier" || token?.tag === "number")) {
                 // A "$" tag and its name, like "$x" or "$ab", are read as one word, since that's
                 // how a hex number starts.
                 this.tokenizer.tokenIndex += 1;
@@ -2246,9 +2403,9 @@ class LineParser {
                 this.assembledLine.error = "expected macro parameter name";
                 return undefined;
             }
-            if (paramTag === undefined && param.length > 1 && param.startsWith(".")) {
-                // A name can start with a period, so ".x" is read as one name. Here it's the tag.
-                paramTag = ".";
+            if (paramTag === undefined && param.length > 1 && (param.startsWith(".") || param.startsWith("@"))) {
+                // A name can start with a period or "@", so ".x" is read as one name. Here it's the tag.
+                paramTag = param[0];
                 param = param.substring(1);
             }
 
@@ -2507,26 +2664,56 @@ class LineParser {
             return;
         }
         const fileInfo = this.assembledLine.fileInfo;
-        const includePathname = resolve(dirname(fileInfo.pathname), filename);
-        if (fileInfo.isWithin(includePathname)) {
-            this.assembledLine.error = includePathname + " includes itself";
-        } else if (fileInfo.depth >= MAX_INCLUDE_DEPTH) {
+        if (fileInfo.depth >= MAX_INCLUDE_DEPTH) {
             this.assembledLine.error = "includes nested more than " + MAX_INCLUDE_DEPTH + " deep";
-        } else {
+            return;
+        }
+        for (const includePathname of this.includePathnames(filename)) {
+            if (fileInfo.isWithin(includePathname)) {
+                this.assembledLine.error = includePathname + " includes itself";
+                return;
+            }
             const sourceFile = this.pass.asm.loadSourceFile(includePathname, this.assembledLine);
-            if (sourceFile === undefined) {
-                this.assembledLine.error = "cannot read file " + includePathname;
-            } else {
+            if (sourceFile !== undefined) {
                 this.pass.asm.broughtInFiles.add(normalize(includePathname));
                 // Insert the included lines right in our listing.
                 this.pass.insertLines(sourceFile.assembledLines);
+                return;
             }
         }
+        this.assembledLine.error = "cannot read file " + resolve(dirname(fileInfo.pathname), filename);
+    }
+
+    /**
+     * The pathnames that an included filename may name, best first: the name as written, then, for
+     * a TRS-80 program's "*get", its host form (see trs80Filename()), then for each of those a file
+     * in the same directory whose name differs only in case.
+     *
+     * @param filename the filename as written, relative to the directory of this line's file.
+     */
+    private includePathnames(filename: string): string[] {
+        const dir = dirname(this.assembledLine.fileInfo.pathname);
+        const pathnames = [resolve(dir, filename)];
+        const hostFilename = trs80Filename(filename);
+        if (hostFilename !== filename) {
+            pathnames.push(resolve(dir, hostFilename));
+        }
+        for (const pathname of pathnames.slice()) {
+            const name = basename(pathname).toLowerCase();
+            const fileDir = dirname(pathname);
+            for (const entry of this.pass.asm.readDir(fileDir) ?? []) {
+                if (entry.toLowerCase() === name) {
+                    pathnames.push(resolve(fileDir, entry));
+                }
+            }
+        }
+        return [...new Set(pathnames)];
     }
 
     /**
      * Includes a source file like includeFile(), unless it has already been brought in by any
-     * include, in which case it does nothing. Files are compared by their resolved paths.
+     * include, in which case it does nothing. Files are compared by their resolved paths, in any
+     * of the forms that includeFile() tries.
      *
      * @param filename the filename as written, relative to the directory of this line's file.
      */
@@ -2534,8 +2721,8 @@ class LineParser {
         if (this.pass.passNumber !== 1) {
             return;
         }
-        const pathname = resolve(dirname(this.assembledLine.fileInfo.pathname), filename);
-        const alreadyBroughtIn = this.pass.asm.broughtInFiles.has(normalize(pathname));
+        const alreadyBroughtIn = this.includePathnames(filename)
+            .some(pathname => this.pass.asm.broughtInFiles.has(normalize(pathname)));
         if (!alreadyBroughtIn) {
             this.includeFile(filename);
         }
@@ -2812,7 +2999,9 @@ class LineParser {
                                     break;
 
                                 case "dd":
-                                    this.checkIndexOffset(value);
+                                    // EDTASM takes an offset of 128 to 255 as its signed byte.
+                                    this.checkIndexOffset(this.edtasm && value >= 128 && value <= 255
+                                        ? value - 256 : value);
                                     this.assembledLine.binary.push(lo(value));
                                     break;
 
@@ -3252,39 +3441,42 @@ class LineParser {
     }
 
     /**
-     * Read "a || b || ...", which is 1 if any operand isn't 0, else 0, as in C and zmac. Every
-     * operand is read and checked, as in zmac, even when the value is already known.
+     * Read "a || b || ...", which is 1 (-1 in EDTASM mode) if any operand isn't 0, else 0, as in C
+     * and zmac. Every operand is read and checked, as in zmac, even when the value is already known.
      */
     private readLogicalOr(): number {
         let value = this.readLogicalAnd();
 
         while (this.tokenizer.foundAnyOf(['||'])) {
             const subValue = this.readLogicalAnd();
-            value = value !== 0 || subValue !== 0 ? 1 : 0;
+            value = value !== 0 || subValue !== 0 ? this.trueValue() : 0;
         }
 
         return value;
     }
 
     /**
-     * Read "a && b && ...", which is 1 if no operand is 0, else 0, as in C and zmac. Every
-     * operand is read and checked, as in zmac, even when the value is already known.
+     * Read "a && b && ...", which is 1 (-1 in EDTASM mode) if no operand is 0, else 0, as in C and
+     * zmac. Every operand is read and checked, as in zmac, even when the value is already known.
      */
     private readLogicalAnd(): number {
         let value = this.readBitwiseOr();
 
         while (this.tokenizer.foundAnyOf(['&&'])) {
             const subValue = this.readBitwiseOr();
-            value = value !== 0 && subValue !== 0 ? 1 : 0;
+            value = value !== 0 && subValue !== 0 ? this.trueValue() : 0;
         }
 
         return value;
     }
 
+    /**
+     * Read "a | b | ...", or with "or". In EDTASM mode "|" is left to readEdtasmChain().
+     */
     private readBitwiseOr(): number {
         let value = this.readBitwiseXor();
 
-        while (this.tokenizer.foundAnyOf(['|', "or"])) {
+        while (this.tokenizer.foundAnyOf(this.edtasm ? ["or"] : ['|', "or"])) {
             const subValue = this.readBitwiseXor();
             value |= subValue;
         }
@@ -3292,10 +3484,13 @@ class LineParser {
         return value;
     }
 
+    /**
+     * Read "a ^ b ^ ...", or with "xor". In EDTASM mode "^" is left to readEdtasmChain().
+     */
     private readBitwiseXor(): number {
         let value = this.readBitwiseAnd();
 
-        while (this.tokenizer.foundAnyOf(['^', "xor"])) {
+        while (this.tokenizer.foundAnyOf(this.edtasm ? ["xor"] : ['^', "xor"])) {
             const subValue = this.readBitwiseAnd();
             value ^= subValue;
         }
@@ -3303,10 +3498,13 @@ class LineParser {
         return value;
     }
 
+    /**
+     * Read "a & b & ...", or with "and". In EDTASM mode "&" is left to readEdtasmChain().
+     */
     private readBitwiseAnd(): number {
         let value = this.readEquality();
 
-        while (this.tokenizer.foundAnyOf(['&', "and"])) {
+        while (this.tokenizer.foundAnyOf(this.edtasm ? ["and"] : ['&', "and"])) {
             const subValue = this.readEquality();
             value &= subValue;
         }
@@ -3314,15 +3512,19 @@ class LineParser {
         return value;
     }
 
+    /**
+     * Read "a == b", "a != b", and their synonyms. In EDTASM mode only "=" is here, and the rest
+     * of the expression's operators are left to readEdtasmChain().
+     */
     private readEquality(): number {
         let value = 0;
         let op: "==" | "!=" | undefined = undefined;
 
         while (true) {
-            const subValue = this.readInequality();
+            const subValue = this.edtasm ? this.readEdtasmChain() : this.readInequality();
             switch (op) {
                 case "==":
-                    value = value == subValue ? 1 : 0;
+                    value = value == subValue ? this.trueValue() : 0;
                     break;
 
                 case "!=":
@@ -3334,9 +3536,9 @@ class LineParser {
                     break;
             }
 
-            if (this.tokenizer.foundAnyOf(["==", "=", "eq"])) {
+            if (this.tokenizer.foundAnyOf(this.edtasm ? ["="] : ["==", "=", "eq"])) {
                 op = "==";
-            } else if (this.tokenizer.foundAnyOf(["!=", "<>", "ne"])) {
+            } else if (!this.edtasm && this.tokenizer.foundAnyOf(["!=", "<>", "ne"])) {
                 op = "!=";
             } else {
                 break;
@@ -3388,6 +3590,147 @@ class LineParser {
         }
 
         return value;
+    }
+
+    /**
+     * The value of a true comparison or logical operator: 1, as in C, or -1 in EDTASM mode, as
+     * in MRAS (and zmac's --mras mode).
+     */
+    private trueValue(): number {
+        return this.edtasm ? -1 : 1;
+    }
+
+    /**
+     * In EDTASM mode, reads a chain of the operators that MRAS (and zmac's --mras mode) evaluate
+     * strictly left to right, with no precedence: arithmetic, bitwise, shift, and comparison, as
+     * symbols or as MRAS's words like ".and.". See EDTASM_BINARY_OPERATORS.
+     */
+    private readEdtasmChain(): number {
+        let value = this.readEdtasmOperand();
+
+        while (true) {
+            const token = this.tokenizer.getCurrentValidToken();
+            const operator = token !== undefined && (token.tag === "symbol" || token.tag === "identifier")
+                ? EDTASM_BINARY_OPERATORS.get(token.text.toLowerCase())
+                : undefined;
+            if (operator === undefined) {
+                break;
+            }
+            this.tokenizer.tokenIndex += 1;
+            const right = this.readEdtasmOperand();
+            value = this.applyEdtasmOperator(operator, value, right);
+        }
+
+        return value;
+    }
+
+    /**
+     * Applies one of EDTASM mode's binary operators.
+     *
+     * @param operator the operator.
+     * @param left its left operand.
+     * @param right its right operand.
+     */
+    private applyEdtasmOperator(operator: EdtasmOperator, left: number, right: number): number {
+        const truth = (condition: boolean) => condition ? this.trueValue() : 0;
+        switch (operator) {
+            case "+":
+                return left + right;
+            case "-":
+                return left - right;
+            case "*":
+                return left * right;
+            case "/":
+                return right === 0 ? this.divisionByZero() : Math.trunc(left / right);
+            case "%":
+                return right === 0 ? this.divisionByZero() : left % right;
+            case "&":
+                return left & right;
+            case "|":
+                return left | right;
+            case "^":
+                return left ^ right;
+            case "<<":
+                return this.shift(left, right, true);
+            case ">>":
+                return this.shift(left, right, false);
+            case "shift":
+                return right < 0 ? this.shift(left, -right, false) : this.shift(left, right, true);
+            case "==":
+                return truth(left === right);
+            case "!=":
+                return truth(left !== right);
+            case "<":
+                return truth(left < right);
+            case "<=":
+                return truth(left <= right);
+            case ">":
+                return truth(left > right);
+            case ">=":
+                return truth(left >= right);
+            default:
+                return assertNever(operator);
+        }
+    }
+
+    /**
+     * In EDTASM mode, reads an operand of readEdtasmChain(), with its unary operators. "+", "-",
+     * "low", "high", and MRAS's ".not.", ".low.", and ".high." apply to just the operand after
+     * them, as in zmac's --mras mode; "~" and "not" apply to the whole chain after them. "lo" and
+     * "hi", which zmac doesn't have, are names, since TRS-80 programs use them as labels.
+     */
+    private readEdtasmOperand(): number {
+        const operator = this.foundUnaryOperator(["+", "-", "~", "not", ".not.", "low", ".low.", "high", ".high."]);
+        switch (operator) {
+            case undefined:
+                return this.readAtom();
+            case "+":
+                return this.readEdtasmOperand();
+            case "-":
+                return -this.readEdtasmOperand();
+            case "~":
+            case "not":
+                return ~this.readEdtasmChain();
+            case ".not.":
+                return ~this.readEdtasmOperand();
+            case "low":
+            case ".low.":
+                return lo(this.readEdtasmOperand());
+            case "high":
+            case ".high.":
+                return hi(this.readEdtasmOperand());
+            default:
+                throw new Error("unknown unary operator " + operator);
+        }
+    }
+
+    /**
+     * If the next token is one of the given unary operators, skips it and returns it in lower case.
+     * A word operator, like "high", with nothing after it that could be its operand (the end of the
+     * line, a comma, or a closing parenthesis or bracket) is a name instead, since TRS-80 programs
+     * have names like "HIGH" and "LOW".
+     *
+     * @param operators the operators to look for, in lower case.
+     */
+    private foundUnaryOperator(operators: string[]): string | undefined {
+        const token = this.tokenizer.getCurrentValidToken();
+        if (token === undefined || (token.tag !== "symbol" && token.tag !== "identifier")) {
+            return undefined;
+        }
+        const operator = token.text.toLowerCase();
+        if (!operators.includes(operator)) {
+            return undefined;
+        }
+        if (WORD_UNARY_OPERATORS.has(operator)) {
+            const next = this.tokenizer.tokens[this.tokenizer.tokenIndex + 1];
+            const operandFollows = next !== undefined && next.tag !== "comment" &&
+                next.text !== "," && next.text !== ")" && next.text !== "]";
+            if (!operandFollows) {
+                return undefined;
+            }
+        }
+        this.tokenizer.tokenIndex += 1;
+        return operator;
     }
 
     /**
@@ -3591,7 +3934,7 @@ class LineParser {
      * Read a monadic (unary prefix operator) expression.
      */
     private readMonadic(): number {
-        let ch = this.tokenizer.foundAnyOf(["+", "-", "~", "not", "!", "low", "lo", "high", "hi"]);
+        let ch = this.foundUnaryOperator(["+", "-", "~", "not", "!", "low", "lo", "high", "hi"]);
         if (ch !== undefined) {
             const value = this.readMonadic();
             switch (ch) {

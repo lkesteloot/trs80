@@ -58,6 +58,12 @@ source file without its extension.
 500 the default). `--listing` also writes a listing with each line's address
 and bytes. `--model` (1, 3, or 4) chooses the machine whose ROM labels and
 `__MODEL__` constants the program sees; it doesn't change the output formats.
+`--edtasm` assembles in [EDTASM mode](#edtasm-mode).
+
+The source file can be text, with any computer's line endings, including the
+TRS-80's carriage return, or a file that EDTASM saved, with a line number at
+the start of each line. The tool skips the line numbers, and assembles such a
+file in EDTASM mode, without `--edtasm`.
 
 The `list` and `nolist` directives control the listing: it leaves out every line
 after a `nolist` until the next `list`, and the two directives' own lines are

@@ -225,10 +225,17 @@ have both in one expression: `$+$1` is the address plus 1.
         ld hl,$+$1      ; => 21 0D 01
 ```
 
-A `$` followed directly by letters, digits, or `_` is read as one
-word. It's a hex number if the rest is hex digits, and otherwise an error,
-since names can't contain a `$`. This matters when the `$` is followed by an
-operator word, such as `and` or `or`. Put a space after the `$`:
+A `$` followed directly by letters, digits, `_`, `.`, `@`, or `$` is read as
+one word. It's a hex number if the rest is hex digits, and
+otherwise a name, such as `$HIMEM`:
+
+```asm
+$himem  equ 4049h       ; => nothing
+        ld hl,($himem)  ; => 2A 49 40
+```
+
+This matters when the `$` is followed by an operator word, such as `and` or
+`or`, which is an error. Put a space after the `$`:
 
 ```asm
         org 1234h

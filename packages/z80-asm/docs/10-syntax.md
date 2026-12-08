@@ -134,10 +134,14 @@ stands for character codes:
 
 ### Symbols
 
-A symbol name is made of letters, digits, underscores (`_`), and periods (`.`),
-as in `.loop` or `screen.width`. It can't start with a digit, even after a
-leading period. There is no limit on the length. Other characters, such as
-`$`, `?`, `@`, and `-`, are not allowed.
+A symbol name is made of letters, digits, underscores (`_`), periods (`.`),
+and at signs (`@`), as in `.loop`, `screen.width`, or `@KEY`. It can't start
+with a digit, even after a leading period. It can have a dollar sign (`$`)
+after the first character, as in `KFLAG$`, and start with one if the rest
+isn't a hex number, as in `$HIMEM` (see [Special symbols](#special-symbols)).
+TRS-80 programs often use these names for the routines of the ROM and DOS.
+There is no limit on the length. Other characters, such as `?` and `-`, are
+not allowed, except for `?` in [EDTASM mode](#edtasm-mode).
 
 ```asm
 _start:         nop     ; => 00
@@ -145,13 +149,16 @@ _start:         nop     ; => 00
 name_2:         nop     ; => 00
 a.b:            nop     ; => 00
 screen.width:   nop     ; => 00
+@key:           nop     ; => 00
+price$:         nop     ; => 00
+$himem:         nop     ; => 00
 long_name_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz: nop ; => 00
 ```
 
 ```asm
 9lives:         nop     ; Starts with a digit => error
 my-label:       nop     ; Hyphen => error
-price$:         nop     ; Dollar sign => error
+a?b:            nop     ; Question mark => error
 .5x:            nop     ; Digit after the period => error
 ```
 
@@ -182,12 +189,14 @@ m2:     nop             ; => 00
 ```
 
 The four function words `low`, `lo`, `high`, and `hi` (see
-[Operators](#operators)) can be defined as labels but can't be used in an
-expression, since the expression parser reads them as the function:
+[Operators](#operators)) can be defined as labels, but in an expression they're
+the function whenever something follows them, so such a label can only be used
+alone:
 
 ```asm
 hi:     nop             ; Defining it works => 00
-        ld hl,hi        ; Using it doesn't => error
+        ld hl,hi        ; So does using it alone => 21 00 00
+        ld hl,hi+1      ; This is the function, of +1 => 21 00 00
 ```
 
 The other operator words, such as `and`, `or`, and `mod`, are operators only

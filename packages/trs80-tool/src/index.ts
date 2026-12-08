@@ -342,6 +342,7 @@ async function main(): Promise<void> {
         .option("--baud <baud>", "baud rate for CAS and WAV file (250, 500, 1500), defaults to 500")
         .option("--listing <filename>", "generate listing file")
         .option("--model <model>", "which model (1, 3, 4), defaults to 3")
+        .option("--edtasm", "read the source as EDTASM's (the default for a file saved by EDTASM)")
         .action((infile, outfile, options) => {
             const speed = parseBaud(options.baud) ?? CassetteSpeed.LOW;
             const modelName = options.model ?? "3";
@@ -349,7 +350,7 @@ async function main(): Promise<void> {
             if (modelType === undefined) {
                 throw new ToolError("Invalid model: " + modelName);
             }
-            asm(expandInputPattern(infile), outfile, speed, options.listing, modelType);
+            asm(expandInputPattern(infile), outfile, speed, options.listing, modelType, options.edtasm ?? false);
         });
     program
         .command("disasm <infile>")

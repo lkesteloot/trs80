@@ -205,19 +205,26 @@ Label:  nop             ; =&gt; 00
 stands for character codes:</p>
 <pre><code>        db 'A','a'      ; =&gt; 41 61</code></pre>
 <h3 id="symbols">Symbols</h3>
-<p>A symbol name is made of letters, digits, underscores (<code>_</code>), and periods (<code>.</code>),
-as in <code>.loop</code> or <code>screen.width</code>. It can&#39;t start with a digit, even after a
-leading period. There is no limit on the length. Other characters, such as
-<code>$</code>, <code>?</code>, <code>@</code>, and <code>-</code>, are not allowed.</p>
+<p>A symbol name is made of letters, digits, underscores (<code>_</code>), periods (<code>.</code>),
+and at signs (<code>@</code>), as in <code>.loop</code>, <code>screen.width</code>, or <code>@KEY</code>. It can&#39;t start
+with a digit, even after a leading period. It can have a dollar sign (<code>$</code>)
+after the first character, as in <code>KFLAG$</code>, and start with one if the rest
+isn&#39;t a hex number, as in <code>$HIMEM</code> (see <a href="#special-symbols">Special symbols</a>).
+TRS-80 programs often use these names for the routines of the ROM and DOS.
+There is no limit on the length. Other characters, such as <code>?</code> and <code>-</code>, are
+not allowed, except for <code>?</code> in <a href="#edtasm-mode">EDTASM mode</a>.</p>
 <pre><code>_start:         nop     ; =&gt; 00
 .loop:          nop     ; =&gt; 00
 name_2:         nop     ; =&gt; 00
 a.b:            nop     ; =&gt; 00
 screen.width:   nop     ; =&gt; 00
+@key:           nop     ; =&gt; 00
+price$:         nop     ; =&gt; 00
+$himem:         nop     ; =&gt; 00
 long_name_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz: nop ; =&gt; 00</code></pre>
 <pre><code>9lives:         nop     ; Starts with a digit =&gt; error
 my-label:       nop     ; Hyphen =&gt; error
-price$:         nop     ; Dollar sign =&gt; error
+a?b:            nop     ; Question mark =&gt; error
 .5x:            nop     ; Digit after the period =&gt; error</code></pre>
 <h4 id="reserved-names">Reserved names</h4>
 <p>The names of the registers and flags can&#39;t be symbols: <code>a</code>, <code>b</code>, <code>c</code>, <code>d</code>,
@@ -237,10 +244,12 @@ v       equ 5           ; =&gt; error: &quot;v&quot; is a flag, so it can't be a
 <pre><code>hlx:    nop             ; =&gt; 00
 m2:     nop             ; =&gt; 00</code></pre>
 <p>The four function words <code>low</code>, <code>lo</code>, <code>high</code>, and <code>hi</code> (see
-<a href="#operators">Operators</a>) can be defined as labels but can&#39;t be used in an
-expression, since the expression parser reads them as the function:</p>
+<a href="#operators">Operators</a>) can be defined as labels, but in an expression they&#39;re
+the function whenever something follows them, so such a label can only be used
+alone:</p>
 <pre><code>hi:     nop             ; Defining it works =&gt; 00
-        ld hl,hi        ; Using it doesn't =&gt; error</code></pre>
+        ld hl,hi        ; So does using it alone =&gt; 21 00 00
+        ld hl,hi+1      ; This is the function, of +1 =&gt; 21 00 00</code></pre>
 <p>The other operator words, such as <code>and</code>, <code>or</code>, and <code>mod</code>, are operators only
 after a complete operand, so they can be used as symbols:</p>
 <pre><code>mod:    nop             ; =&gt; 00
@@ -515,10 +524,13 @@ have both in one expression: <code>$+$1</code> is the address plus 1.</p>
         ld hl,$-1       ; =&gt; 21 05 01
         ld hl,$ - 1     ; =&gt; 21 08 01
         ld hl,$+$1      ; =&gt; 21 0D 01</code></pre>
-<p>A <code>$</code> followed directly by letters, digits, or <code>_</code> is read as one
-word. It&#39;s a hex number if the rest is hex digits, and otherwise an error,
-since names can&#39;t contain a <code>$</code>. This matters when the <code>$</code> is followed by an
-operator word, such as <code>and</code> or <code>or</code>. Put a space after the <code>$</code>:</p>
+<p>A <code>$</code> followed directly by letters, digits, <code>_</code>, <code>.</code>, <code>@</code>, or <code>$</code> is read as
+one word. It&#39;s a hex number if the rest is hex digits, and
+otherwise a name, such as <code>$HIMEM</code>:</p>
+<pre><code>$himem  equ 4049h       ; =&gt; nothing
+        ld hl,($himem)  ; =&gt; 2A 49 40</code></pre>
+<p>This matters when the <code>$</code> is followed by an operator word, such as <code>and</code> or
+<code>or</code>, which is an error. Put a space after the <code>$</code>:</p>
 <pre><code>        org 1234h
         ld hl,$ and 0ffh        ; =&gt; 21 34 00
         ld hl,$ or 1            ; =&gt; 21 37 12
@@ -1364,7 +1376,8 @@ endc</code></pre>
 <p>Makes it an error if the expression is 0. See <a href="#assertions">Assertions</a>.</p>
 <h3 id="end">END</h3>
 <pre><code>end [entry]</code></pre>
-<p>Stops the assembly. All lines after it are ignored. The optional operand is an expression (usually a label) that gives
+<p>Stops the assembly. All lines after it are ignored. (In <a href="#edtasm-mode">EDTASM mode</a>, an
+<code>end</code> in an included file only ends that file, as in zmac.) The optional operand is an expression (usually a label) that gives
 the program&#39;s entry address. See <a href="#entry-address-and-load-address">Entry address and load
 address</a> for how the IDE and <code>trs80-tool</code> use
 it, and what happens without one.</p>
@@ -1387,6 +1400,9 @@ on.</p>
 on, a negative value turns it off, and 0 leaves it as it was. Without one,
 <code>list</code> turns it on. The directives do nothing on a line that a false <code>if</code> skips.
 They don&#39;t change the bytes.</p>
+<p>As in MRAS and zmac&#39;s <code>--mras</code> mode, <code>*list on</code> and <code>*list off</code>, in the first
+column, turn the listing on and off. In <a href="#edtasm-mode">EDTASM mode</a>, so do
+<code>list on</code> and <code>list off</code>.</p>
 <pre><code>    list                    ; =&gt; nothing
     nolist                  ; =&gt; nothing
     nop                     ; =&gt; 00
@@ -1394,14 +1410,23 @@ They don&#39;t change the bytes.</p>
     list -1                 ; =&gt; nothing
     list 0                  ; =&gt; nothing
     .nolist                 ; =&gt; nothing
-    nolist 1                ; =&gt; error</code></pre>
+    nolist 1                ; =&gt; error
+*list on                    ; =&gt; nothing
+*LIST OFF                   ; =&gt; nothing
+*list maybe                 ; =&gt; error: list takes on or off</code></pre>
 <h3 id="page">PAGE</h3>
 <pre><code>page [operands]
 eject [operands]
 space [count]</code></pre>
 <p>Page layout for a printed listing: <code>page</code> and <code>eject</code> start a new page, and
 <code>space</code> leaves blank lines. This assembler&#39;s listing has no pages, so they do
-nothing.</p>
+nothing. They can also be written with a <code>*</code> in the first column, as TRS-80
+assemblers wrote them, and so can <code>title</code> and <code>subttl</code>; so can <code>*mod</code>, which
+does nothing outside <a href="#edtasm-mode">EDTASM mode</a>. Any other word after a <code>*</code> is
+an error, since <code>*</code> doesn&#39;t start a comment.</p>
+<pre><code>*EJECT                      ; =&gt; nothing
+*MOD                        ; =&gt; nothing
+*FOO                        ; =&gt; error</code></pre>
 <h3 id="elist">ELIST</h3>
 <pre><code>elist [operands]
 flist [operands]
@@ -1461,7 +1486,8 @@ maclib name
 <p>Assembles the lines of another file at this point, as if they were pasted
 here. The quotes are optional. <code>include</code>, <code>read</code>, <code>*include</code>, and <code>*get</code> (the last
 two only in the first column) are other spellings, and <code>maclib name</code> includes
-<code>name.lib</code>. The <code>library</code> form includes the files of a directory that define symbols
+<code>name.lib</code>. A file that isn&#39;t found is also looked for by its TRS-80 name, so
+<code>*get DEFS/ASM</code> can include <code>defs.asm</code> (see <a href="#including-files">Including files</a>). The <code>library</code> form includes the files of a directory that define symbols
 the program has used but hasn&#39;t defined. The path is relative to the file that
 has the directive. See <a href="#including-files">Including files</a> for libraries and
 nesting, and <a href="#paths">Paths</a>.</p>
@@ -1966,6 +1992,15 @@ directive does nothing in a section skipped by <code>if</code>.</p>
     read defs.asm
 *get defs.asm
     ld hl,here          ; =&gt; 21 00 00</code></pre>
+<p>TRS-80 programs name files as <code>NAME/EXT</code>, and EDTASM&#39;s relatives add <code>/ASM</code>
+to a name with no extension. If a file isn&#39;t found by the name as written, it&#39;s
+looked for by that name&#39;s TRS-80 form: <code>NAME/EXT</code> becomes <code>NAME.EXT</code> (with one
+slash and an extension of up to three letters), <code>.ASM</code> is added to a name with
+no extension, a drive number such as <code>:1</code> is dropped, and the case of the name
+doesn&#39;t matter. So <code>*GET DEFS/ASM</code> and <code>*GET DEFS:1</code> both include <code>defs.asm</code>:</p>
+<pre><code>*GET DEFS/ASM
+*GET DEFS:1
+    ld a,five           ; =&gt; 3E 05</code></pre>
 <p>An included file can include other files. The path in an <code>#include</code> is relative
 to the directory of the file that has it, so a file in <code>inc/</code> that says
 <code>#include &quot;inner.asm&quot;</code> gets <code>inc/inner.asm</code>, not the <code>inner.asm</code> next to the main
@@ -4492,7 +4527,12 @@ source file without its extension.</p>
 <p><code>--baud</code> chooses the speed of <code>.cas</code> and <code>.wav</code> files (250, 500, or 1500, with
 500 the default). <code>--listing</code> also writes a listing with each line&#39;s address
 and bytes. <code>--model</code> (1, 3, or 4) chooses the machine whose ROM labels and
-<code>__MODEL__</code> constants the program sees; it doesn&#39;t change the output formats.</p>
+<code>__MODEL__</code> constants the program sees; it doesn&#39;t change the output formats.
+<code>--edtasm</code> assembles in <a href="#edtasm-mode">EDTASM mode</a>.</p>
+<p>The source file can be text, with any computer&#39;s line endings, including the
+TRS-80&#39;s carriage return, or a file that EDTASM saved, with a line number at
+the start of each line. The tool skips the line numbers, and assembles such a
+file in EDTASM mode, without <code>--edtasm</code>.</p>
 <p>The <code>list</code> and <code>nolist</code> directives control the listing: it leaves out every line
 after a <code>nolist</code> until the next <code>list</code>, and the two directives&#39; own lines are
 shown. A line with an error is always shown, with its error. This keeps an
@@ -4673,6 +4713,9 @@ Level II ROM manual, which describe the Editor/Assembler itself but are not a
 complete reference. EDTASM has only a handful of directives (<code>ORG</code>, <code>END</code>,
 <code>EQU</code>, <code>DEFL</code>, <code>DEFB</code>, <code>DEFW</code>, <code>DEFM</code>, and <code>DEFS</code>), and they all work here
 unchanged.</p>
+<p><code>trs80-tool asm</code> reads a source file that EDTASM saved, with its line
+numbers, and assembles it in <a href="#edtasm-mode">EDTASM mode</a>, which takes care of
+most of this table. The IDE doesn&#39;t have EDTASM mode.</p>
 <table>
 <thead>
 <tr>
@@ -4682,23 +4725,83 @@ unchanged.</p>
 </thead>
 <tbody><tr>
 <td>Line numbers at the start of each source line (listings show five digits)</td>
-<td>Change: delete them. See <a href="#line-numbers">Line numbers</a>.</td>
+<td>Change: delete them, or assemble the file that EDTASM saved with <code>trs80-tool asm</code>, which skips them. See <a href="#line-numbers">Line numbers</a>.</td>
 </tr>
 <tr>
 <td><code>&lt;</code> in expressions, which Barden says shifts</td>
-<td>Assembles differently: here <code>&lt;</code> is &quot;less than&quot;. Change to <code>shl</code> or <code>shr</code>.</td>
+<td>Assembles differently, except in EDTASM mode: here <code>&lt;</code> is &quot;less than&quot;. Change to <code>shl</code> or <code>shr</code>.</td>
+</tr>
+<tr>
+<td><code>*GET NAME/EXT</code> and <code>*LIST ON</code> or <code>OFF</code>, in the first column</td>
+<td>Works as it is: <code>*GET</code> finds <code>NAME.EXT</code>, or <code>NAME.ASM</code> for a name with no extension. See <a href="#including-files">Including files</a>.</td>
+</tr>
+<tr>
+<td>Names with <code>@</code> or <code>$</code>, such as <code>@KEY</code> and <code>KFLAG$</code></td>
+<td>Works as it is. See <a href="#symbols">Symbols</a>.</td>
 </tr>
 <tr>
 <td>Assembling with the <code>A</code> command and its <code>/NO</code>, <code>/WE</code>, and <code>/LP</code> switches, with the object file written to cassette</td>
 <td>Not needed: the IDE assembles as you type. Use File &gt; Export &gt; Cassette Program (.cas) or Diskette Program (.cmd). See <a href="#exporting">Exporting</a>.</td>
 </tr>
 </tbody></table>
-<p>If your source has <code>1&lt;3</code> and it meant &quot;shift 1 left 3 times&quot;, the line
-assembles without an error but loads 1, not 8. The EDTASM book doesn&#39;t say how EDTASM orders its operators, so
-parenthesize any expression that mixes several and compare the bytes (see
+<p>Without EDTASM mode, if your source has <code>1&lt;3</code> and it meant &quot;shift 1 left 3
+times&quot;, the line assembles without an error but loads 1, not 8. The EDTASM
+book doesn&#39;t say how EDTASM orders its operators, so parenthesize any
+expression that mixes several and compare the bytes (see
 <a href="#operators">Operators</a>).</p>
 <pre><code>        ld a,1&lt;3        ; The comparison =&gt; 3E 01
         ld a,1 shl 3    ; The shift =&gt; 3E 08</code></pre>
+<h4 id="edtasm-mode">EDTASM mode</h4>
+<p><code>trs80-tool asm --edtasm</code> reads the source as EDTASM&#39;s relatives wrote it,
+following zmac&#39;s <code>--mras</code> mode, which zmac describes as compatibility with
+MRAS and EDAS, Misosys&#39;s assemblers for the TRS-80. It&#39;s on without the option
+for a file that EDTASM saved. Several of its rules give different bytes from
+the same text without it:</p>
+<ul>
+<li>Expressions are evaluated strictly left to right, so <code>2+3*4</code> is 20. The
+exceptions are the word operators <code>and</code>, <code>or</code>, and <code>xor</code>, <code>=</code>, <code>&amp;&amp;</code>, <code>||</code>,
+and <code>?:</code>, which keep their usual lower precedence, and <code>~</code> and <code>not</code>, which
+apply to everything after them up to one of those.</li>
+<li><code>&lt;</code> shifts left, or right if the count is negative, as in <code>TABLE&lt;-8</code>.</li>
+<li><code>!</code> is a bitwise or.</li>
+<li>MRAS&#39;s operators, <code>.AND.</code>, <code>.OR.</code>, <code>.XOR.</code>, <code>.NOT.</code>, <code>.MOD.</code>, <code>.SHL.</code>,
+<code>.SHR.</code>, <code>.EQ.</code>, <code>.NE.</code>, <code>.LT.</code>, <code>.LE.</code>, <code>.GT.</code>, <code>.GE.</code>, <code>.LOW.</code>, and
+<code>.HIGH.</code>, are operators even with no spaces around them, as in <code>A.OR.B</code>.</li>
+<li>A comparison or logical operator gives -1 for true, not 1.</li>
+<li>A name can have a <code>?</code> after the first character, as in <code>FD?C</code>. With spaces
+around it, <code>?</code> is still the <a href="#operators">conditional operator</a>.</li>
+<li><code>$BEEF</code> is a name, not a hex number, since EDTASM writes hex as <code>0BEEFH</code>. A
+lone <code>$</code> is still the current address.</li>
+<li>An index offset from 128 to 255 is the signed byte it&#39;s written as, so
+<code>(IX+0C0H)</code> is <code>(IX-64)</code>.</li>
+<li><code>hi</code> and <code>lo</code> are names, not operators, since zmac doesn&#39;t have them.
+<code>high</code> and <code>low</code> are still operators.</li>
+<li><code>list</code> takes <code>on</code> or <code>off</code>.</li>
+<li>After each <code>*MOD</code>, a <code>?</code> in a name stands for a letter: <code>A</code> after the first,
+then <code>B</code>, and so on, so that each module can have its own <code>LOOP?</code>.</li>
+<li>An <code>end</code> in an included file ends only that file.</li>
+</ul>
+<pre><code>        db 2+3*4        ; Left to right =&gt; 14
+        db 1&lt;3          ; Shift left =&gt; 08
+        dw 1234h&lt;-8     ; Shift right =&gt; 12 00
+        db 5!2          ; Bitwise or =&gt; 07
+        db 6.AND.3      ; =&gt; 02
+        dw 1=1          ; True is -1 =&gt; FF FF
+        db ~1+1         ; Not of 1+1 =&gt; FD
+FD?C    equ 0E4H        ; =&gt; nothing
+        in a,(FD?C)     ; =&gt; DB E4
+        db 1 ? 2 : 3    ; =&gt; 02
+$BEEF   equ 5           ; =&gt; nothing
+        ld hl,$BEEF     ; A name, not hex =&gt; 21 05 00
+        ld a,(ix+0C0H)  ; =&gt; DD 7E C0
+hi      equ 1000h       ; =&gt; nothing
+        ld hl,hi+1      ; A name =&gt; 21 01 10
+        list off        ; =&gt; nothing
+        list on         ; =&gt; nothing
+*MOD                    ; =&gt; nothing
+LOOP?   djnz LOOP?      ; LOOPA =&gt; 10 FE</code></pre>
+<p>EDTASM mode doesn&#39;t have MRAS&#39;s macros, its <code>COM</code> directive, or relocatable
+output.</p>
 <p>Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.</p>
 <h3 id="m80">M80</h3>
@@ -4810,11 +4913,11 @@ variants</a> table in the chapter on instructions.</p>
 </tr>
 <tr>
 <td>Label characters: letters, digits, <code>$</code>, <code>.</code>, <code>?</code>, <code>@</code>, and <code>_</code>, up to 40 of them</td>
-<td>Change: only letters, digits, <code>_</code>, and <code>.</code> are allowed. There is no length limit. See <a href="#symbols">Symbols</a>.</td>
+<td>Change: <code>?</code> isn&#39;t allowed, except in <a href="#edtasm-mode">EDTASM mode</a>, and a name can start with <code>$</code> only if the rest isn&#39;t a hex number. There is no length limit. See <a href="#symbols">Symbols</a>.</td>
 </tr>
 <tr>
 <td>A name such as <code>$FCB</code> is a hex constant unless defined as a label</td>
-<td>Not supported: it&#39;s always a number.</td>
+<td>Not supported: it&#39;s always a number, except in EDTASM mode, where it&#39;s always a name.</td>
 </tr>
 <tr>
 <td>A trailing <code>&#39;</code> on an identifier is ignored (as in <code>(hl&#39;)</code>)</td>
@@ -4823,8 +4926,8 @@ variants</a> table in the chapter on instructions.</p>
 </tbody></table>
 <pre><code>    indented: nop       ; =&gt; error
 a?b:    nop             ; =&gt; error
-a@b:    nop             ; =&gt; error
-a$b:    nop             ; =&gt; error
+a@b:    nop             ; =&gt; 00
+a$b:    nop             ; =&gt; 00
 a.b:    nop             ; =&gt; 00
         db xra          ; =&gt; error
         ld a,(hl')      ; =&gt; error</code></pre>
@@ -4930,7 +5033,7 @@ a.b:    nop             ; =&gt; 00
 </tr>
 <tr>
 <td>MRAS dot operators, such as <code>.and.</code></td>
-<td>Change to <code>and</code>.</td>
+<td>Change to <code>and</code>, or use <a href="#edtasm-mode">EDTASM mode</a>, which follows zmac&#39;s <code>--mras</code> mode.</td>
 </tr>
 </tbody></table>
 <pre><code>        macro put value
@@ -5116,7 +5219,7 @@ they bite. Each one is short, and links to the section that explains it.</p>
 <p>Listings from EDTASM and the Disk Assembler have a line number at the start of
 each line (and source files saved by those editors have them in front of each
 line). Remove them before pasting the source, along with any address and byte
-columns. A number in front of a line makes the line an error, since it&#39;s taken
+columns. (<code>trs80-tool asm</code> skips the line numbers in a file that EDTASM saved.) A number in front of a line makes the line an error, since it&#39;s taken
 for a label and a label can&#39;t start with a digit.</p>
 <pre><code>00100 start ld a,5      ; =&gt; error
 00110         ld a,5    ; =&gt; error
@@ -5156,7 +5259,7 @@ use a later symbol. See <a href="#forward-references">Forward references</a>.</p
 <h4 id="unsigned-index-offsets">Unsigned index offsets</h4>
 <p>Some assemblers accept an index offset written as an unsigned byte, such as
 <code>(ix+0ffh)</code> for <code>(ix-1)</code>. Here that&#39;s an error, since the offset has to be from
--128 to 127. Write the negative offset. See <a href="#index-register-offsets">Index register
+-128 to 127, except in <a href="#edtasm-mode">EDTASM mode</a>. Write the negative offset. See <a href="#index-register-offsets">Index register
 offsets</a>.</p>
 <h4 id="expression-rules">Expression rules</h4>
 <p>A few expression rules differ from other assemblers, and they change a result

@@ -32,13 +32,29 @@ export enum PositionRequirement {
  */
 const SYMBOL_RE = /^(?:<<|>>|<>|&&|==|!=|<=|>=|\|\||[-$~+*/^%!()\[\]&|?:,=<>#])/;
 // A name can have a period anywhere, as in zmac, but can't start with a digit, even after one.
-const IDENTIFIER_RE = /^(?:af'|\.?[a-z_][a-z0-9_.]*)/i;
+// As in zmac, it can also have an "@" anywhere and a "$" after the first character (a "$" word
+// is read separately), as TRS-80 sources do in names like "@KEY" and "KFLAG$".
+const IDENTIFIER_RE = /^(?:af'|\.?[a-z_@][a-z0-9_.@$]*)/i;
+// In EDTASM mode a name can also have a "?" after the first character, as in "FD?C".
+const EDTASM_IDENTIFIER_RE = /^(?:af'|\.?[a-z_@][a-z0-9_.@$?]*)/i;
+// A "$" directly followed by name characters, which is one word: a hex number or a name.
+const DOLLAR_WORD_RE = /^\$[a-z0-9_.@$]+/i;
+const EDTASM_DOLLAR_WORD_RE = /^\$[a-z0-9_.@$?]+/i;
+// MRAS's operators, which in EDTASM mode are operators even inside a name ("a.or.b").
+const MRAS_OPERATOR_RE = /\.(?:and|eq|ge|gt|high|le|low|lt|mod|ne|not|or|shl|shr|xor)\./i;
+// The operators that are words. A "$" followed by one, like "$and", is an error rather than a
+// name, since it's almost certainly the address followed by the operator, missing a space.
+const OPERATOR_WORDS = new Set(["and", "or", "xor", "not", "mod", "shl", "shr", "eq", "ne", "lt", "le",
+    "gt", "ge", "low", "lo", "high", "hi"]);
+const MRAS_OPERATOR_AT_START_RE = new RegExp("^" + MRAS_OPERATOR_RE.source, "i");
 
 /**
  * Tokens and token lists are immutable, so we can memoize the tokenized line.
- * This speeds up assembly by 10% to 20%.
+ * This speeds up assembly by 10% to 20%. EDTASM mode tokenizes some lines differently,
+ * so it has its own cache.
  */
 const LINE_TO_TOKENS = new Map<string,AsmToken[]>();
+const EDTASM_LINE_TO_TOKENS = new Map<string,AsmToken[]>();
 
 // Whether the specified character counts as horizontal whitespace.
 function isWhitespace(c: string): boolean {
@@ -46,8 +62,9 @@ function isWhitespace(c: string): boolean {
 }
 
 /**
- * Whether the character can be part of an identifier. This includes all the normal
- * stuff, plus a period.
+ * Whether the character can be part of a macro parameter's name where the macro's body uses
+ * it. This includes all the normal stuff, plus a period. (Unlike other names, it can't have
+ * an "@", "$", or "?", which are tags.)
  *
  * @param ch the character to check
  * @param isFirst whether it's the first character of the identifier
@@ -353,27 +370,71 @@ export type AsmToken = {
 type ValidToken = AsmToken & { error: undefined };
 
 /**
- * Return the token at the position in the string.
+ * Shortens a name that has one of MRAS's operators in it, like "a.or.b", to the part before
+ * the operator, as EDTASM mode reads it.
+ *
+ * @param name the name as matched, which doesn't start with an operator.
+ * @return the name, or the part of it before the first operator.
  */
-function tokenAt(s: string, pos: number): AsmToken {
+function beforeMrasOperator(name: string): string {
+    const index = name.substring(1).search(MRAS_OPERATOR_RE);
+    return index === -1 ? name : name.substring(0, index + 1);
+}
+
+/**
+ * Return the token at the position in the string.
+ *
+ * @param s the line.
+ * @param pos where in the line the token starts.
+ * @param edtasm whether to read the line as EDTASM source: with "?" in names, "$BEEF" as a name,
+ * and MRAS's operators like ".and." recognized even inside names.
+ */
+function tokenAt(s: string, pos: number, edtasm: boolean): AsmToken {
     s = s.substring(pos);
     if (s === "") {
         // Programmer error.
         throw new Error("cannot tokenize empty string");
     }
 
-    // As in zmac, a $ followed directly by letters and digits is one word: a hex number if it's
-    // one, like $ff, and otherwise an error, like "$and" or "$or". (It would be a name in
-    // zmac, but names here can't have a $.) Without this, "$a" of "$and" would be a number.
-    const dollarWord = /^\$[a-z0-9_]+/i.exec(s)?.[0];
+    // MRAS operators, like ".and.". They're symbols so that a name can't be read from them.
+    if (edtasm) {
+        const operator = MRAS_OPERATOR_AT_START_RE.exec(s);
+        if (operator !== null) {
+            return {
+                tag: "symbol",
+                begin: pos,
+                end: pos + operator[0].length,
+                text: operator[0],
+                error: undefined,
+            };
+        }
+    }
+
+    // As in zmac, a $ followed directly by name characters is one word: a hex number if it's
+    // one, like $ff, and otherwise a name, like "$HIMEM". In EDTASM mode it's always a name,
+    // since EDTASM writes hex as 0FFH. Without this, "$a" of "$and" would be a number.
+    const dollarWord = (edtasm ? EDTASM_DOLLAR_WORD_RE : DOLLAR_WORD_RE).exec(s)?.[0];
+    const dollarName = dollarWord === undefined ? undefined : edtasm ? beforeMrasOperator(dollarWord) : dollarWord;
     const numberInfo = readNumericLiteral(s);
-    if (dollarWord !== undefined && (numberInfo === undefined || numberInfo.end < dollarWord.length)) {
+    if (dollarName !== undefined && OPERATOR_WORDS.has(dollarName.substring(1).toLowerCase())) {
         return {
             tag: "error",
             begin: pos,
-            end: pos + dollarWord.length,
-            text: dollarWord,
-            error: "\"" + dollarWord + "\" isn't a hex number; for the address, put a space after the $",
+            end: pos + dollarName.length,
+            text: dollarName,
+            error: "\"" + dollarName + "\" isn't a hex number; for the address, put a space after the $",
+        };
+    }
+    // A lone "$" (as in "$.and.1") is the address.
+    if (dollarName !== undefined && dollarName.length > 1 &&
+        (edtasm || numberInfo === undefined || numberInfo.end < dollarName.length)) {
+
+        return {
+            tag: "identifier",
+            begin: pos,
+            end: pos + dollarName.length,
+            text: dollarName,
+            error: undefined,
         };
     }
 
@@ -402,13 +463,14 @@ function tokenAt(s: string, pos: number): AsmToken {
     }
 
     // Identifiers like "main", operators like "mod", and registers like "hl".
-    m = IDENTIFIER_RE.exec(s);
+    m = (edtasm ? EDTASM_IDENTIFIER_RE : IDENTIFIER_RE).exec(s);
     if (m !== null) {
+        const name = edtasm ? beforeMrasOperator(m[0]) : m[0];
         return {
             tag: "identifier",
             begin: pos,
-            end: pos + m[0].length,
-            text: m[0],
+            end: pos + name.length,
+            text: name,
             error: undefined,
         };
     }
@@ -451,9 +513,13 @@ function tokenAt(s: string, pos: number): AsmToken {
 
 /**
  * Make a list of tokens from the string.
+ *
+ * @param line the line to tokenize.
+ * @param edtasm whether to read it as EDTASM source (see tokenAt()).
  */
-function tokenizeLine(line: string): AsmToken[] {
-    const cachedTokens = LINE_TO_TOKENS.get(line);
+function tokenizeLine(line: string, edtasm: boolean): AsmToken[] {
+    const cache = edtasm ? EDTASM_LINE_TO_TOKENS : LINE_TO_TOKENS;
+    const cachedTokens = cache.get(line);
     if (cachedTokens !== undefined) {
         return cachedTokens;
     }
@@ -466,7 +532,7 @@ function tokenizeLine(line: string): AsmToken[] {
 
         // Get next token. This always advances.
         if (pos < line.length) {
-            const token = tokenAt(line, pos);
+            const token = tokenAt(line, pos, edtasm);
             tokens.push(token);
             if (token.end <= pos) {
                 throw new Error("token did not advance: " + token);
@@ -475,7 +541,7 @@ function tokenizeLine(line: string): AsmToken[] {
         }
     }
 
-    LINE_TO_TOKENS.set(line, tokens);
+    cache.set(line, tokens);
 
     return tokens;
 }
@@ -491,10 +557,17 @@ export class AsmTokenizer {
     public readonly tokens: AsmToken[];
     // Parsing index into token list.
     public tokenIndex = 0;
+    // In EDTASM mode after a "*MOD", what each "?" in a name stands for, as in MRAS.
+    public questionMarkReplacement: string | undefined = undefined;
 
-    constructor(line: string) {
+    /**
+     * @param line the line to tokenize.
+     * @param edtasm whether to read it as EDTASM source, with "?" in names, "$BEEF" as a name,
+     * and MRAS's operators like ".and." recognized even inside names.
+     */
+    constructor(line: string, edtasm = false) {
         this.line = line;
-        this.tokens = tokenizeLine(line);
+        this.tokens = tokenizeLine(line, edtasm);
     }
 
     // The current token, or undefined if we've gone past the end.
@@ -644,6 +717,9 @@ export class AsmTokenizer {
         // Check if contents are acceptable.
         const originalSpelling = token.text;
         let identifier = originalSpelling.toLowerCase();
+        if (this.questionMarkReplacement !== undefined) {
+            identifier = identifier.replaceAll("?", this.questionMarkReplacement);
+        }
         if (!allowRegister && reservedNameKind(identifier) !== undefined) {
             // Register names can't be identifiers.
             return undefined;

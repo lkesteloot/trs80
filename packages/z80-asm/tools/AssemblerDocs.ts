@@ -27,6 +27,7 @@
 // with "asm" is a code example, and the test assembles it:
 //
 //     ```asm                 Assembled on its own, as a file named example.asm.
+//     ```asm edtasm          The same, in EDTASM mode.
 //     ```asm file=NAME       Not assembled alone. A file named NAME that every example in
 //                            the same chapter can #include or #insert. For #insert, its
 //                            bytes are the UTF-8 encoding of its text.
@@ -91,6 +92,8 @@ export interface AsmExample {
     expectations: Map<number, ExampleExpectation>;
     // Files (by name) that this example can include or insert, from the same chapter.
     files: Map<string, string[]>;
+    // Whether to assemble it in EDTASM mode.
+    edtasm: boolean;
 }
 
 /**
@@ -212,7 +215,7 @@ export function extractAsmExamples(chapters: DocChapter[]): AsmExample[] {
         }
 
         for (const block of blocks) {
-            if (block.info !== "asm") {
+            if (block.info !== "asm" && block.info !== "asm edtasm") {
                 continue;
             }
             const where = chapter.name + ":" + block.line;
@@ -223,7 +226,8 @@ export function extractAsmExamples(chapters: DocChapter[]): AsmExample[] {
                     expectations.set(index, expectation);
                 }
             });
-            examples.push({chapter: chapter.name, line: block.line, lines: block.lines, expectations, files});
+            examples.push({chapter: chapter.name, line: block.line, lines: block.lines, expectations, files,
+                edtasm: block.info === "asm edtasm"});
         }
     }
     return examples;
