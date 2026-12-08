@@ -6,7 +6,7 @@ import {
     trsdosProtectionNamesFor, TrsdosVersion, type Trsdos13DirEntryFields, type Trsdos23DirEntryFields,
 } from "./Trsdos.js";
 import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./TrsdosFormat.js";
-import {Density, SectorData, type SectorPosition} from "./FloppyDisk.js";
+import {Density, SectorData, SectorPosition} from "./FloppyDisk.js";
 import type {DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {makeTrsdos23TestDisk, TRSDOS_23B_BOOT_CODE} from "./TrsdosTestDisk.js";
 import {DosFamily, isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
@@ -818,6 +818,48 @@ describe("Trsdos DOS name of Model III TRSDOS data disks", () => {
         expect(nameOf(0x13, (disk, trsdos) => patchSector(disk, trsdos.geometry.bootTrack!.firstSectorPosition(), 0,
             [0xFE, 0x11, 0x21, 0x10, 0x43, 0x11, 0x00, 0x3C, 0x01, 0x11, 0x00, 0xED, 0xB0, 0xC3, 0x0D, 0x43])))
             .to.eql("RAPIDOS 1.3");
+    });
+
+    /**
+     * A blank data disk as the Model III RAPIDOS's FORMAT writes it: TRSDOS 1.3's GAT and HIT, the given boot
+     * sector (byte 1 is the directory cylinder), and every other sector, the directory's entry sectors included,
+     * filled with E5 where Tandy's FORMAT writes its "(c) 1980 Tandy" filler.
+     */
+    function blankRapidos3Disk(boot: number[]): DmkFloppyDisk {
+        const disk = formatTrsdosDataDisk({dos: TrsdosFormatDos.TRSDOS_1_3, cylinders: 40, sides: 1});
+        if (typeof disk === "string") {
+            throw new Error(disk);
+        }
+        const formatted = decodeTrsdos(disk)!;
+        const bootPosition = formatted.geometry.bootTrack!.firstSectorPosition();
+        const kept = [bootPosition, formatted.getGatPosition(), formatted.getHitPosition()];
+        const e5 = new Array<number>(256).fill(0xE5);
+        for (let cylinder = 0; cylinder < 40; cylinder++) {
+            for (let sector = 1; sector <= 18; sector++) {
+                const position = SectorPosition.make(cylinder, 0, sector);
+                if (!kept.some(p => p.cylinderNumber === cylinder && p.sectorNumber === sector)) {
+                    patchSector(disk, position, 0, e5);
+                }
+            }
+        }
+        patchSector(disk, bootPosition, 0, boot);
+        return disk;
+    }
+
+    // The boot sector that the Model III RAPIDOS's FORMAT writes, without the directory cylinder in byte 1.
+    const rapidos3Boot = (cylinder: number) =>
+        [0xFE, cylinder, 0x21, 0x10, 0x43, 0x11, 0x00, 0x3C, 0x01, 0x11, 0x00, 0xED, 0xB0, 0xC3, 0x0D, 0x43];
+
+    it("reads a blank Model III RAPIDOS data disk, whose boot sector vouches for the empty directory", () => {
+        const trsdos = decodeTrsdos(blankRapidos3Disk(rapidos3Boot(0x11)));
+        expect(trsdos === undefined).to.equal(false);
+        expect(trsdos!.version).to.equal(TrsdosVersion.V1_3);
+        expect(trsdos!.nameAndVersion).to.eql("RAPIDOS 1.3");
+    });
+
+    it("doesn't read such a disk without RAPIDOS's boot sector, or with one naming another cylinder", () => {
+        expect(decodeTrsdos(blankRapidos3Disk(TRSDOS_1_BOOT))?.nameAndVersion).to.equal(undefined);
+        expect(decodeTrsdos(blankRapidos3Disk(rapidos3Boot(0x12)))?.nameAndVersion).to.equal(undefined);
     });
 
     it("names GRL's 1.5 by its FORMAT's master password hash", () => {

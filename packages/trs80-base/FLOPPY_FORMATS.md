@@ -524,6 +524,23 @@ slots) as 1.5, but two 1983 Graphics-90 disks of ours have them with 1.3's
 passwords on non-system BOOT/SYS and DIR/SYS entries, so we don't: a BOOT/SYS
 entry without GRL's passwords leaves the disk "TRSDOS 1.x".
 
+### Reading a blank RAPIDOS Model III disk
+
+The Model III RAPIDOS's FORMAT (1.3, December 2026, run in the emulator from `RapidDOS v1.3
+(1984)(Rapidynamic Software)[M3].dmk`) writes TRSDOS 1.3's GAT (cylinder 0 `01`, cylinder 17 `3F`,
+master password `D3 8F` at 0xCE, name "RAPIDOS " and date "11/01/83" at 0xD0) and HIT, and the
+data disk boot sector listed under "Boot sector code by DOS" (`FE 11 21 10 43 ... C3 0D 43`, then "Not a
+System Disk"). Every other sector, the sixteen entry sectors included, is E5 to the end, with no
+"(c) 1980 Tandy" filler. So the directory has neither the filler nor a hash to vouch for the 1.3
+layout, and the disk read as no file system at all until it held a file; RAPIDOS itself shows it
+with 233 granules free.
+
+`evaluate()` lets the boot sector vouch instead, as it does for an empty TRSDOS 2.7 directory: when
+the directory has no entries, the GAT passes the strict check, and the boot sector is RAPIDOS_3's and
+names this directory cylinder in its byte 1. Only RAPIDOS's boot sector does this. Tandy's FORMAT
+writes the filler, so an empty 1.3 directory with Tandy's boot sector and no filler is still not
+taken, and neither is one whose boot sector names another cylinder.
+
 ## Tandy's protection track
 
 Many Tandy originals for the Model III have a 41st track, cylinder 40, that
