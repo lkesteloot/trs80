@@ -3167,6 +3167,23 @@ itself (December 2026):
 DOSPLUS IV's FORMAT writes DOSPLUS 3.5's empty boot sector and no banner, so its data disks are named "DOSPLUS
 IV" with no version. Since 1.0 was the only release, `ruleSetForDosName()` gives those the DOSPLUS IV rules too.
 
+### Writing DOSPLUS 4.0
+
+DOSPLUS 4.0 (Micro Systems Software), the hard disk release for the Model I and III, is written under DOSPLUS 3's
+rules (`TrsdosRuleSet.DOSPLUS`). Measured on the one disk Ira has, its boot floppy ("DOSPLUS - HARD DISK
+OPERATING SYSTEM - 4.0/a"), and checked by booting it on a Model III (December 2026, #146):
+
+- **Layout.** 40 cylinders, one side, every track double density with sectors 0-17. The directory is the LDOS
+  layout on cylinder 17, 6 sectors per granule, 3 granules per cylinder, GAT 0xCB-0xCD `40 05 00`.
+- **Entries** have bytes 1 and 2 zero, so no dates; DOSPLUS's own COPY writes `10 00 00 <eof> 00`, as the writer
+  does. Its KILL zeroes byte 0 and leaves the rest of the entry.
+- **System files** are where DOSPLUS IV's are, not DOSPLUS 3's: BOOT/SYS at DEC 0x00, DIR/SYS at 0x01, SYS0-SYS13
+  at 0x02-0x0F (entry 0 of the first sixteen directory sectors), and SYS14-SYS15 at 0x20-0x21. So on a disk named
+  DOSPLUS 4.0 the writer reserves DOSPLUS IV's slots (`dosplusIvSystemFileDecs()`) rather than DOSPLUS 3's.
+- Under the DOS, FREE agreed with our free count before and after its own COPY and KILL, and its BASIC ran a
+  program the writer had tokenized. A COPY with no drive numbers on its names never returned in the emulator,
+  presumably looking for the hard disk.
+
 ### Writing NEWDOS/80
 
 What the writer (`TrsdosRuleSet.NEWDOS_80`, `--dos newdos-80`) does, and the rules behind it. It covers

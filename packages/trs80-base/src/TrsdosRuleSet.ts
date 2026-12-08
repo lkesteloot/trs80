@@ -390,8 +390,8 @@ const NEWDOS_PLUS_VERSIONS = ["2.1"];
  *
  * - TRSDOS 3.0, a later rewrite.
  * - NEWDOS+ 2.2, which hasn't been checked.
- * - DOSPLUS 4.0, which is another machine's, and DOSPLUS with no version, which is 4.0 or 3.4a. (DOSPLUS
- *   IV, the Model 4 DOSPLUS, is a family of its own.)
+ * - DOSPLUS with no version, which is 4.0 or 3.4a. (DOSPLUS 4.0 itself, the Model I and III hard disk
+ *   release, follows DOSPLUS 3's rules; DOSPLUS IV, the Model 4 DOSPLUS, is a family of its own.)
  *
  * @param family the DOS's family.
  * @param version one of its releases.
@@ -422,7 +422,8 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             return version.major() === 6 ? TrsdosRuleSet.TRSDOS_6 : undefined;
 
         case DosFamily.DOSPLUS:
-            return version.major() === 3 ? TrsdosRuleSet.DOSPLUS : undefined;
+            // 3.x, and 4.0, the hard disk release for the Model I and III, whose floppies are in 3.x's form.
+            return version.major() === 3 || version.major() === 4 ? TrsdosRuleSet.DOSPLUS : undefined;
 
         case DosFamily.NEWDOS_80:
             // Version 2, and 1.0 (there was no 1.1), whose disks the write gate allows in one layout only

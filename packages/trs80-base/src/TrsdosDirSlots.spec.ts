@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {DosFamily, type DosName, makeDosName} from "./DosName.js";
 import {BYTES_PER_SECTOR} from "./FloppyDisk.js";
 import {decodeTrsdos, type Trsdos} from "./Trsdos.js";
 import {chooseDirSlots, reservedDecs} from "./TrsdosDirSlots.js";
@@ -28,6 +29,14 @@ function makeTrsdos(files: TestFile[] = [], dataDisk: boolean = false): Trsdos {
     if (trsdos === undefined) {
         throw new Error("Test disk didn't decode as TRSDOS");
     }
+    return trsdos;
+}
+
+/**
+ * Give a decoded disk another DOS name, as if its boot sector or banner had named that DOS.
+ */
+function withName(trsdos: Trsdos, dosName: DosName): Trsdos {
+    Object.defineProperty(trsdos, "dosName", {value: dosName});
     return trsdos;
 }
 
@@ -67,6 +76,14 @@ describe("reservedDecs", () => {
 
     it("looks at the data disk flag only for TRSDOS 6", () => {
         expect(sorted(reservedDecs(makeTrsdos([], true), TrsdosRuleSet.LDOS_5))).to.eql(SYSTEM_FILE_DECS);
+    });
+
+    it("reserves DOSPLUS IV's slots on a DOSPLUS 4.0 disk written under DOSPLUS 3's rules", () => {
+        const dosplus4 = withName(makeTrsdos(), makeDosName(DosFamily.DOSPLUS, "4.0"));
+        expect(sorted(reservedDecs(dosplus4, TrsdosRuleSet.DOSPLUS)))
+            .to.eql(sorted(reservedDecs(dosplus4, TrsdosRuleSet.DOSPLUS_IV)));
+        const dosplus3 = withName(makeTrsdos(), makeDosName(DosFamily.DOSPLUS, "3.3"));
+        expect(sorted(reservedDecs(dosplus3, TrsdosRuleSet.DOSPLUS))).to.eql(SYSTEM_FILE_DECS);
     });
 
     it("reserves nothing in TRSDOS 1.3, whose system files aren't in the directory", () => {

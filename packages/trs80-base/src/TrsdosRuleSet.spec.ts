@@ -63,7 +63,7 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.DOSPLUS, "3.3"), TrsdosRuleSet.DOSPLUS],
     [{...makeDosName(DosFamily.DOSPLUS, "3.2.1", "3.3", "3.4"), fromPasswordsOnly: true}, undefined],
     [{...makeDosName(DosFamily.DOSPLUS, "3.1", "3.2"), fromPasswordsOnly: true}, undefined],
-    [makeDosName(DosFamily.DOSPLUS, "4.0"), undefined],
+    [makeDosName(DosFamily.DOSPLUS, "4.0"), TrsdosRuleSet.DOSPLUS],
     [makeDosName(DosFamily.DOSPLUS_II, "A.00"), undefined],
     [makeDosName(DosFamily.DOSPLUS_IV, "1.0"), TrsdosRuleSet.DOSPLUS_IV],
     // Its FORMAT's data disks name no version, and 1.0 is the only one.

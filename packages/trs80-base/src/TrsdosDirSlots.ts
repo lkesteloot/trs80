@@ -1,4 +1,5 @@
 import {assertNever} from "z80-base";
+import {DosFamily} from "./DosName.js";
 import type {Trsdos} from "./Trsdos.js";
 import {multidos4ReservedDecs, multidosReservedDecs} from "./TrsdosMultidos.js";
 import {newdos80IsSystemDisk} from "./TrsdosNewdos80.js";
@@ -75,6 +76,16 @@ function dosplusIvSystemFileDecs(trsdos: Trsdos): number[] {
 }
 
 /**
+ * Whether the disk is DOSPLUS 4.0's, the Model I and III hard disk release. It's written under DOSPLUS 3's
+ * rules, but keeps SYS0-SYS13 in DECs 0x02-0x0F as DOSPLUS IV does, so it reserves DOSPLUS IV's slots. See
+ * "Writing DOSPLUS 4.0" in FLOPPY_FORMATS.md.
+ */
+function isDosplus4(trsdos: Trsdos): boolean {
+    const name = trsdos.dosName;
+    return name.family === DosFamily.DOSPLUS && name.versions.some(version => version.major() === 4);
+}
+
+/**
  * The DECs of entries 0 to 3 of the first eight directory sectors: the 32 slots that NEWDOS/80's
  * system files (BOOT/SYS, DIR/SYS and SYS0-SYS29) can occupy.
  */
@@ -93,6 +104,7 @@ function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
  * never take. See "System files sit at fixed DECs" in the HIT section of FLOPPY_FORMATS.md.
  *
  * - TRSDOS 2.x, LDOS 5 and DOSPLUS 3: entries 0 and 1 of the first eight directory sectors (16).
+ * - DOSPLUS 4.0, under DOSPLUS 3's rules: DOSPLUS IV's slots (see {@link isDosplus4}).
  * - TRSDOS 6: those 16 on a system disk, but only DECs 0 and 1 (BOOT/SYS and DIR/SYS) on a data
  *   disk, which the GAT says with bit 7 of byte 0xCD.
  * - NEWDOS/80: DECs 0 and 1 on a data disk, and on a system disk all 32 DECs of entries 0 to 3 of
@@ -108,8 +120,10 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
         case TrsdosRuleSet.TRSDOS_2:
         case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.LDOS_5:
-        case TrsdosRuleSet.DOSPLUS:
             return new Set(systemFileDecs(trsdos));
+
+        case TrsdosRuleSet.DOSPLUS:
+            return new Set(isDosplus4(trsdos) ? dosplusIvSystemFileDecs(trsdos) : systemFileDecs(trsdos));
 
         case TrsdosRuleSet.TRSDOS_6: {
             const dataDisk = isTrsdos6DataDisk(trsdos);
