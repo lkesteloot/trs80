@@ -384,6 +384,10 @@ const NEWDOS_VERSIONS = ["2.1", "3.0"];
 // NEWDOS+ 2.1, as its banner names it ("VER 2.1+").
 const NEWDOS_PLUS_VERSIONS = ["2.1"];
 
+// RAPIDOS's releases: 1.3 for the Model III and the Model 4, 1.5 and 2.0 for the Model 4. See "Writing RAPIDOS" in
+// FLOPPY_FORMATS.md.
+const RAPIDOS_VERSIONS = ["1.3", "1.5", "2.0"];
+
 /**
  * The rule set that one release of a family follows, or undefined if we have none. Among the
  * releases that have none on purpose:
@@ -456,6 +460,11 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.NEWDOS_PLUS:
             return isOneOf(NEWDOS_PLUS_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 : undefined;
 
+        case DosFamily.RAPIDOS:
+            // The Model 4's releases write TRSDOS 6's GAT and keep no system files in the directory but BOOT/SYS and
+            // DIR/SYS. The Model III's 1.3, on the TRSDOS 1.3 layout, is handled in ruleSetForFirstCandidate().
+            return isOneOf(RAPIDOS_VERSIONS) ? TrsdosRuleSet.TRSDOS_6 : undefined;
+
         case DosFamily.DOSPLUS_IV:
             // Only 1.0 was released (1.00 in its banner; the releases of 1983-85 differ only in their
             // programs). A disk that names no version is handled in ruleSetForFirstCandidate().
@@ -475,13 +484,12 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.MULTIDOS_II:
         case DosFamily.Z_DOS:
         case DosFamily.ULTRADOS:
-        case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
-            // DOSPLUS II is another machine's; SuperDOS, DOS500 and RAPIDOS, on the TRSDOS 1.3
-            // layout, have rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
+            // DOSPLUS II is another machine's; SuperDOS and DOS500, on the TRSDOS 1.3 layout, have
+            // rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
             // a MultiDOS release; the rest we haven't written rules for.
             return undefined;
 
@@ -521,6 +529,11 @@ function ruleSetForFirstCandidate(name: DosName, layout: TrsdosVersion): TrsdosR
     }
     if (name.versions.length === 0) {
         return undefined;
+    }
+    // RAPIDOS 1.3 came for both the Model III, on TRSDOS 1.3's layout and following its rules, and the Model 4, so
+    // the version doesn't say which rules a disk follows; the layout does.
+    if (name.family === DosFamily.RAPIDOS && layout === TrsdosVersion.V1_3) {
+        return name.versions.every(version => version.is("1.3")) ? TrsdosRuleSet.TRSDOS_1_3 : undefined;
     }
 
     const ruleSets = name.versions.map(version => ruleSetForVersion(name.family, version));

@@ -113,6 +113,12 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.MULTIDOS_II), undefined],
     [makeDosName(DosFamily.VTOS, "4.0"), undefined],
+    // The Model 4's RAPIDOS; its FORMAT's data disks are "1.3 or 1.5".
+    [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_6],
+    [makeDosName(DosFamily.RAPIDOS, "1.5"), TrsdosRuleSet.TRSDOS_6],
+    [makeDosName(DosFamily.RAPIDOS, "1.3", "1.5"), TrsdosRuleSet.TRSDOS_6],
+    [makeDosName(DosFamily.RAPIDOS, "2.0"), TrsdosRuleSet.TRSDOS_6],
+    [makeDosName(DosFamily.RAPIDOS), undefined],
     [makeDosName(DosFamily.SUPER_UTILITY_PLUS, "3.1"), undefined],
     [makeDosName(DosFamily.UNKNOWN), undefined],
 ];
@@ -130,7 +136,9 @@ const LAYOUT_1_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.TRSDOS, "1.x"), TrsdosRuleSet.TRSDOS_1_3],
     [makeDosName(DosFamily.SUPERDOS, "1.3"), undefined],
     [makeDosName(DosFamily.DOS500, "1.3"), undefined],
-    [makeDosName(DosFamily.RAPIDOS, "1.3"), undefined],
+    [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
+    // Only the Model 4 had 1.5.
+    [makeDosName(DosFamily.RAPIDOS, "1.5"), undefined],
     [makeDosName(DosFamily.UNKNOWN), undefined],
 ];
 

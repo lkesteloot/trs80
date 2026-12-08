@@ -2872,3 +2872,42 @@ describe("TrsdosWriter.repair", () => {
         });
     });
 });
+
+describe("TrsdosWriter on RAPIDOS disks", () => {
+    // The boot sector that the Model 4 RAPIDOS's FORMAT writes, after the "00 FE" and the directory cylinder.
+    const RAPIDOS_4_DATA_BOOT = [0x21, 0x11, 0x43, 0x11, 0x00, 0x3C, 0x01, 0x11, 0x00, 0xED, 0xB0, 0xC3, 0x0E, 0x43];
+
+    function makeRapidosFixture(): Fixture {
+        const disk = makeTrsdos23TestDisk([], {bootCode: new Uint8Array(RAPIDOS_4_DATA_BOOT)});
+        disk.binary[1] = 0xFE;
+        const gatPosition = SectorPosition.make(17, 0, 0);
+        const gat = readBytes(disk, gatPosition).slice();
+        gat[0xCB] = 0x60;
+        // An AUTO command where LDOS would keep it, which RAPIDOS doesn't run.
+        gat.set(Array.from("DIR\r", c => c.charCodeAt(0)), 0xE0);
+        const patch = new SectorOverlay(disk);
+        patch.writeSector(gatPosition, gat);
+        patch.commit();
+        const overlay = new SectorOverlay(disk);
+        const trsdos = decodeTrsdos(overlay);
+        if (trsdos === undefined) {
+            throw new Error("Test disk didn't decode as TRSDOS");
+        }
+        return {disk, overlay, trsdos, writer: new TrsdosWriter(trsdos, TrsdosRuleSet.TRSDOS_6)};
+    }
+
+    it("refuses to change the AUTO command, which RAPIDOS keeps where no rule set looks", () => {
+        const {trsdos, writer} = makeRapidosFixture();
+        expect(trsdos.nameAndVersion).to.equal("RAPIDOS 1.3 or 1.5");
+        expect(() => writer.setDiskInfo({autoCommand: "DIR"})).to.throw(TrsdosWriteError, "RAPIDOS");
+        expect(readTrsdosDiskInfo(trsdos, TrsdosRuleSet.TRSDOS_6)).to.have.property("autoCommand", undefined);
+        expect(readTrsdosDiskInfo(trsdos, undefined)).to.have.property("autoCommand", undefined);
+    });
+
+    it("still changes the name and date", () => {
+        const {writer} = makeRapidosFixture();
+        writer.setDiskInfo({name: "MYDISK", date: new Date(1985, 2, 4)});
+        const info = readTrsdosDiskInfo(writer.flush(), TrsdosRuleSet.TRSDOS_6);
+        expect(info).to.include({name: "MYDISK", date: "03/04/85"});
+    });
+});

@@ -3201,6 +3201,30 @@ OPERATING SYSTEM - 4.0/a"), and checked by booting it on a Model III (December 2
   program the writer had tokenized. A COPY with no drive numbers on its names never returned in the emulator,
   presumably looking for the hard disk.
 
+### Writing RAPIDOS
+
+RAPIDOS (Rapidynamic Software, 1984) needs no rule set of its own: the Model 4's 1.3, 1.5 and 2.0 are written under
+TRSDOS 6's rules (`TrsdosRuleSet.TRSDOS_6`), and the Model III's 1.3 under TRSDOS 1.3's. Checked on Ira's five disks
+by booting each release, writing to its disks and a disk its FORMAT made, and having the DOS list, read, copy, kill
+and rename on the result (December 2026):
+
+- **Model 4 directory.** The LDOS layout on cylinder 20, GAT 0xCB = 0x60 from 1.3's and 1.5's FORMAT and 0x62 from
+  2.0's, and bit 7 of 0xCD set on every disk, system disks too. TRSDOS 6 reads that bit as a data disk and keeps only
+  DECs 0 and 1 for BOOT/SYS and DIR/SYS, which fits: RAPIDOS has no other system files, and its own COPY puts new
+  files from entry 1 or 2 of the first entry sector up, slots that LDOS 5 keeps for SYS files. 1.3's and 1.5's
+  FORMAT put DIR/SYS in that first sector's entry 1 and leave the other entry sectors filled with E5 until a file
+  needs one; 2.0's puts it at DEC 1, as LDOS does, and writes every sector.
+- **Entries** are LDOS's with bytes 1 and 2 zero (RAPIDOS keeps no dates and shows none) and blank passwords
+  (`96 42`). RAPIDOS reads the writer's `50 00`, and a dated entry, without complaint. 1.3's and 1.5's KILL clear
+  the whole entry; 2.0's clears byte 0 and leaves the rest, as the writer's kill does.
+- **AUTO** is in cylinder 0, sector 2, at offset 4 after `01 42 90 01`, ended by 0x0D. That is neither LDOS's place
+  (GAT 0xE0) nor TRSDOS 6's (offset 0x20 of a sector whose byte 0 is 0x60-0x6F), so the writer refuses to change it
+  ("no system information sector") rather than putting it where RAPIDOS doesn't look.
+- **The Model III's 1.3** has TRSDOS 1.3's layout and entries (passwords `EF 5C`, no dates). Since a disk that says
+  only "RAPIDOS 1.3" could be either machine's, `ruleSetForDosName()` goes by the layout. A blank disk from its
+  FORMAT has no files and no Tandy filler, so its boot sector vouches for it (see "Reading a blank RAPIDOS Model
+  III disk").
+
 ### Writing NEWDOS/80
 
 What the writer (`TrsdosRuleSet.NEWDOS_80`, `--dos newdos-80`) does, and the rules behind it. It covers

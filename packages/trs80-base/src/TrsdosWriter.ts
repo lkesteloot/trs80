@@ -1,4 +1,5 @@
 import {assertNever, toHexByte, word} from "z80-base";
+import {DosFamily} from "./DosName.js";
 import type {SectorPosition} from "./FloppyDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
 import {SectorOverlay} from "./SectorOverlay.js";
@@ -2428,6 +2429,11 @@ export class TrsdosWriter {
 
             default:
                 assertNever(this.ruleSet);
+        }
+        // RAPIDOS keeps its AUTO command in cylinder 0, sector 2, at offset 4, where neither of the rule sets that
+        // its disks are written under looks (see "Writing RAPIDOS" in FLOPPY_FORMATS.md).
+        if (changes.autoCommand !== undefined && trsdos.dosName.family === DosFamily.RAPIDOS) {
+            throw new TrsdosWriteError("Changing the AUTO command isn't supported on RAPIDOS disks");
         }
         if (trsdos.geometry.modalDataSectorSize !== SECTOR_SIZE) {
             throw new TrsdosWriteError(`Changing the disk's information isn't supported on disks with ` +

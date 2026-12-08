@@ -1,4 +1,5 @@
 import {assertNever} from "z80-base";
+import {DosFamily} from "./DosName.js";
 import {BYTES_PER_SECTOR, SectorPosition} from "./FloppyDisk.js";
 import {decodeAutoCommand, type Trsdos, type TrsdosVersion} from "./Trsdos.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
@@ -221,7 +222,7 @@ export interface TrsdosDiskInfo {
 
     /**
      * The AUTO command, empty for none, or undefined if the disk should have one in the system
-     * information sector but has no such sector.
+     * information sector but has no such sector, or is RAPIDOS's, whose AUTO command we don't read.
      */
     autoCommand: string | undefined;
 }
@@ -242,7 +243,10 @@ export function readTrsdosDiskInfo(trsdos: Trsdos, ruleSet: TrsdosRuleSet | unde
     }
 
     let autoCommand: string | undefined = gatInfo.autoCommand;
-    if (trsdosKeepsAutoInSystemInformation(ruleSet)) {
+    if (trsdos.dosName.family === DosFamily.RAPIDOS) {
+        // Neither in the GAT nor where TRSDOS 6 keeps it (see "Writing RAPIDOS" in FLOPPY_FORMATS.md).
+        autoCommand = undefined;
+    } else if (trsdosKeepsAutoInSystemInformation(ruleSet)) {
         const sector = trsdos.disk.readSector(trsdosSystemInformationPosition());
         if (sector !== undefined && isTrsdosSystemInformationSector(sector.data)) {
             autoCommand = decodeAutoCommand(
