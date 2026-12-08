@@ -173,6 +173,48 @@ describe("encodeTrsdos23DirEntry", () => {
     });
 });
 
+describe("NEWDOS/86 and NEWDOS/90 file dates", () => {
+    const trsdos = decodeTrsdos(makeTrsdos23TestDisk([]));
+    if (trsdos === undefined) {
+        throw new Error("Test disk didn't decode as TRSDOS");
+    }
+
+    /**
+     * Decode an entry whose bytes 1 and 2 are given, in NEWDOS/86's date form, and return its date as
+     * DD/MM/YYYY, or "" if it has none.
+     */
+    function dateOf(byte1: number, byte2: number): string {
+        const binary = encodeTrsdos23DirEntry({...makeEntryFields(), byte1, byte2, nextDec: undefined});
+        const dirEntry = decodeDirEntry(binary, trsdos!.geometry, TrsdosVersion.V2_3, undefined,
+            TrsdosDateForm.NEWDOS_86);
+        if (dirEntry === undefined || typeof dirEntry === "string") {
+            throw new Error("Entry didn't decode: " + dirEntry);
+        }
+        return dirEntry.getFullDateString();
+    }
+
+    it("reads the bytes that NEWDOS/86's DATE and COPY wrote, as its DIR B shows them", () => {
+        expect(dateOf(0x27, 0x1C)).to.equal("07/12/1987");
+        expect(dateOf(0x25, 0x43)).to.equal("05/03/1990");
+        expect(dateOf(0x3F, 0xDC)).to.equal("31/12/1999");
+        // DATE 01/31/80 and 01/01/00 wrap into the 16 years from 1986, and DIR B shows them as 96.
+        expect(dateOf(0x3F, 0xA1)).to.equal("31/01/1996");
+        expect(dateOf(0x21, 0xA1)).to.equal("01/01/1996");
+        expect(dateOf(0x3F, 0xFC)).to.equal("31/12/2001");
+    });
+
+    it("ignores the written flag in bit 5 of byte 1", () => {
+        expect(dateOf(0x17, 0x49)).to.equal("23/09/1990");
+        expect(dateOf(0x37, 0x49)).to.equal("23/09/1990");
+    });
+
+    it("has no date when the day is zero", () => {
+        expect(dateOf(0x20, 0x00)).to.equal("");
+        expect(dateOf(0x00, 0x00)).to.equal("");
+        expect(dateOf(0x20, 0x1C)).to.equal("");
+    });
+});
+
 describe("encodeTrsdos23ExtendedDirEntry", () => {
     // The geometry is only used to read the entry back.
     const trsdos = decodeTrsdos(makeTrsdos23TestDisk([]));

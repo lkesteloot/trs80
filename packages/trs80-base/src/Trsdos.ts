@@ -2016,6 +2016,14 @@ export enum TrsdosDateForm {
      * 16 to 19.
      */
     MULTIDOS_4,
+
+    /**
+     * NEWDOS/86 and NEWDOS/90: the date in bytes 1 and 2 in a form of their own, with no time. The day is in
+     * bits 0-4 of byte 1 (zero for no date), whose bit 5 is still NEWDOS/80's written flag; the month is in the
+     * low nibble of byte 2 and the year less 1986 in its high nibble. See "NEWDOS/86 and NEWDOS/90 file dates"
+     * in FLOPPY_FORMATS.md.
+     */
+    NEWDOS_86,
 }
 
 /**
@@ -2024,6 +2032,7 @@ export enum TrsdosDateForm {
 export function trsdosDateFormHasTimes(dateForm: TrsdosDateForm): boolean {
     switch (dateForm) {
         case TrsdosDateForm.BYTES_1_AND_2:
+        case TrsdosDateForm.NEWDOS_86:
             return false;
         case TrsdosDateForm.LDOS_TIME_STAMP:
         case TrsdosDateForm.MULTIDOS_2_10:
@@ -2044,9 +2053,14 @@ export function trsdosDateFormHasTimes(dateForm: TrsdosDateForm): boolean {
  * @param multidosPartition whether the volume is a partition of a MultiDOS hard disk (see
  * {@link Trsdos.multidosPartition}). The releases that have hard disks (5.10 on) and Esoteric all keep 4.01's
  * form, so a data partition, which names no release, gets it too.
+ * @param newdos86 whether the disk names NEWDOS/86 or NEWDOS/90, which are written under NEWDOS/80's rules but
+ * keep a date in bytes 1 and 2 that NEWDOS/80 doesn't.
  */
 function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean,
-                     multidosPartition: boolean): TrsdosDateForm {
+                     multidosPartition: boolean, newdos86: boolean): TrsdosDateForm {
+    if (newdos86) {
+        return TrsdosDateForm.NEWDOS_86;
+    }
     switch (ruleSet) {
         case TrsdosRuleSet.MULTIDOS_2_10:
             return TrsdosDateForm.MULTIDOS_2_10;
@@ -2069,6 +2083,9 @@ function dateFormFor(ruleSet: TrsdosRuleSet | undefined, hasTimeStamps: boolean,
             assertNever(ruleSet);
     }
 }
+
+// The year that NEWDOS/86's and NEWDOS/90's file dates count from.
+const NEWDOS_86_FIRST_YEAR = 1986;
 
 /**
  * Decodes a directory entry from a 32- or 48-byte chunk, undefined if the directory entry is not active,
@@ -2220,6 +2237,18 @@ export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, ver
                 year = isDate ? 1980 + (dateWord >> 9) : undefined;
                 hour = isDate ? timeHour : undefined;
                 minute = isDate ? timeMinute : undefined;
+            }
+            break;
+
+        case TrsdosDateForm.NEWDOS_86:
+            // NEWDOS/86 and NEWDOS/90 keep the day in bits 0-4 of byte 1 (zero for no date; bit 5 is the written
+            // flag, which DIR shows as U), the month in the low nibble of byte 2, and the year less 1986 in its
+            // high nibble, so 1986 to 2001. Their DATE command doesn't check a date, so the fields can hold any
+            // value that fits. See "NEWDOS/86 and NEWDOS/90 file dates" in FLOPPY_FORMATS.md.
+            if (prevDec === undefined) {
+                day = binary[1] & 0x1F;
+                month = binary[2] & 0x0F;
+                year = day === 0 ? undefined : NEWDOS_86_FIRST_YEAR + (binary[2] >> 4);
             }
             break;
 
@@ -2828,7 +2857,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const gatSaysTimeStamps = this.version === TrsdosVersion.V2_3 && typeof gatInfo !== "string" &&
             (gatInfo.osVersion === 0x53 || gatInfo.osVersion === 0x63);
         this.hasTimeStamps = gatSaysTimeStamps;
-        this.dateForm = dateFormFor(undefined, gatSaysTimeStamps, false);
+        this.dateForm = dateFormFor(undefined, gatSaysTimeStamps, false, false);
         this.evaluation = this.evaluate(gatInfo);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
         const decodedDosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
@@ -2839,8 +2868,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         // password in bytes 18-19, not a time stamp. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in
         // FLOPPY_FORMATS.md. On a MultiDOS hard disk's partition, the byte can be an allocation byte.
         this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName) && !multidosPartition;
+        const isNewdos86 = this.dosName.family === DosFamily.NEWDOS_86 ||
+            this.dosName.family === DosFamily.NEWDOS_90;
         this.dateForm = dateFormFor(ruleSetForDosName(this.dosName, this.version), this.hasTimeStamps,
-            multidosPartition);
+            multidosPartition, isNewdos86);
         const isTrsdos23B = this.dosName.family === DosFamily.TRSDOS && this.dosName.versions.length > 0 &&
             this.dosName.versions.every(version => version.is("2.3B"));
         this.lastSectorIsCounted = isTrsdos23B ? false : undefined;

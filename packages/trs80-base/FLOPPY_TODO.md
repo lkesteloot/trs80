@@ -289,7 +289,9 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         existence table at all (manual PDF page 117), so they may well be writable. **Decided** (November 2026):
         keep refusing them until someone asks. Nothing we have shows NEWDOS/80 itself writing to such a disk.
       - Creating and formatting NEWDOS/80 disks (`create`, `format`): we have no NEWDOS/80 boot sector to write.
-      - The German G-DOS and H-DOS. (NEWDOS/86 and NEWDOS/90 are written; their file dates aren't.)
+      - The German G-DOS and H-DOS. (NEWDOS/86 and NEWDOS/90 are written, and their file dates read, but the
+        writer doesn't write those dates: `add --date` is ignored and `attrib` refuses one. The form is in
+        "NEWDOS/86 and NEWDOS/90 file dates" in FLOPPY_FORMATS.md.)
 - [ ] **Writing NEWDOS 2.1 and 3.0: what's left.** They're written under TRSDOS 2.x's rules (see "Writing NEWDOS
       2.1 and 3.0" in FLOPPY_FORMATS.md). Left out:
       - KILL. NEWDOS's own leaves the entry for an undelete; TRSDOS 2.x's rules zero it. A `NEWDOS_2` rule set,

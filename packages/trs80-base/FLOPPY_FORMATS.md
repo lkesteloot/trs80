@@ -2749,6 +2749,46 @@ Manor` (a 2023 release) that are also one year off.
 failures are system files, so a stamp on one could be a coincidence, and nobody
 needs their dates. Their bytes 18-19 stay as the access password.
 
+## NEWDOS/86 and NEWDOS/90 file dates
+
+NEWDOS/86 and NEWDOS/90 (W. S. and D. S. Sands's extensions of NEWDOS/80 version 2) keep a file date in bytes 1 and
+2 of the directory entry, where NEWDOS/80 has only flags. `decodeDirEntry()` reads it (`TrsdosDateForm.NEWDOS_86`)
+on disks named NEWDOS/86 or NEWDOS/90 by their SYS6/SYS banner. The form, as the NEWDOS/86 manual documents it
+(chapter 1's DIR section and the NEWDATE/CMD section; the manual is on Ira's `NEWDOS-86 ... [Set 3][Manuals Disk 1]`
+and `[Manuals Disk 2]`, as files MANUAL01-MANUAL35), and as measured in December 2026 (#145):
+
+- **Byte 1, bits 0-4:** the day. Zero means the file has no date.
+- **Byte 1, bit 5:** NEWDOS/80's "written since the flag was cleared" flag, which DIR shows as U. It isn't part of
+  the date. Bits 6 and 7 stayed zero in every test.
+- **Byte 2, low nibble:** the month. **High nibble:** the year less 1986, so the form covers 1986 to 2001.
+
+DIR shows the dates only with its B option (`DIR 0,B`, in place of the attributes), which also filters by date
+(`>mm/dd/yy`, `<mm/dd/yy`); COPY and PURGE take the same filters. `DIR 0,A` shows none. Checked in trs80-tool's
+emulator: on NEWDOS/86's own disks, DIR B shows the same dates we decode (FCP/CMD `2F 27` 07/15/88, RAM/ILF `2C 2B`
+11/12/88), and NEWDOS/90's shows its distribution files' `17 49` as 09/23/90.
+
+Measured by setting DATE and copying a file under NEWDOS/86 (Model III, `[Set 3][System]` and the Working Disk):
+
+- DATE takes only MM/DD/YY and checks nothing else: 13/45/86 and 02/30/88 are stored as typed, each field masked to
+  its bits (day 45 becomes 13). So an entry can hold an impossible date.
+- A year outside 1986-2001 wraps: `DATE 01/31/80` stores `3F A1` and `DATE 01/01/00` `21 A1`, which DIR B itself
+  shows as 01/31/96 and 01/01/96. 12/31/99 stores `3F DC`, and 12/31/85 `3F FC` (2001).
+- With the clock unset (00/00/00) a new entry gets `20 00` on the system disk and `00 00` on the Working Disk; the
+  written flag was set on every new entry on the one and on none on the other, which seems to be the DOS's
+  configuration, not the source file.
+- NEWDOS/90 asks for the date at boot ("Please set correct date:", from SETDATE/CMD), offering August 10, 1994 on the
+  `NEWDOS-90 v2.0 (19xx)(Apparat)[M3]` disk. Taking that default dates new files `2A 88` (08/10/94, written flag
+  set) even while the DOS's own date line still shows 00/00/00.
+
+**Dates in LDOS's form on these disks.** NEWDATE/CMD (NEWDOS/86's date utility, by the Sandses, public domain 1987)
+lists and rewrites file dates, and converts them to and from LDOS 5.1/TRSDOS 6.2's form and TRSDOS 6.3's. A disk
+that someone ran `NEWDATE dn,L` on holds LDOS-form dates under a NEWDOS/86 banner, which we'd read wrongly; nothing
+in the entry says which form it's in.
+
+Disks whose files were written by NEWDOS/86 but that carry no NEWDOS/86 SYS6/SYS (named NEWDOS/80 version 2) keep the
+NEWDOS/80 reading, `BYTES_1_AND_2`, which turns these bytes into wrong dates. Writing dates in this form isn't
+supported: the writer gives new files `20 00`, as NEWDOS/86 does with no date set (see "Writing NEWDOS/80").
+
 ## Password hashes
 
 Passwords are stored as a 16-bit hash, LSB first: the master password in GAT
@@ -3237,7 +3277,8 @@ DIRCHECK agree with our free count and find nothing wrong, and NEWDOS/86's own C
 disk leave it clean. The one difference found is that NEWDOS/86 keeps a file date in bytes 1 and 2, where
 NEWDOS/80 has none: the day in bits 0-4 of byte 1 (bit 5 is still the "written" flag), the month in the low nibble
 of byte 2 and the year less 1986 in its high nibble (`27 1C` after `DATE 12/07/87`, `25 43` after `DATE 03/05/90`).
-With its clock unset it writes `20 00`, which is what the writer writes, so new files carry no date.
+With its clock unset it writes `20 00`, which is what the writer writes, so new files carry no date (see "NEWDOS/86
+and NEWDOS/90 file dates").
 NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model III) has the same date form
 (its 1990 distribution files have `17 49`, September 23, 1990) and takes the writer's `20 00` entries as its own.
 
