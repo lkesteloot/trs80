@@ -33,6 +33,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import zlib from "zlib";
 import {spawnSync} from "child_process";
 import {
     BasicLevel, CassettePlayer, Config, getDefaultRamSize, getRamSizes, Keyboard, ModelType, RamSize, ramSizeToKb,
@@ -85,7 +86,8 @@ const SERVER_INSTRUCTIONS = [
     "",
     "The dir, info, sectors and disk tools read disk images on the host, and return the",
     "JSON that the command-line tool's --json prints. They never change files; disk_write",
-    "is the one that saves changes to an image.",
+    "is the one that saves changes to an image. The emulated machine never changes the",
+    "files it mounts either; save_disk writes what it did to a drive's disk to a new file.",
     "",
     "This server is open source: " +
         "https://github.com/lkesteloot/trs80/blob/master/packages/trs80-tool/src/mcp.ts",
@@ -1380,6 +1382,39 @@ TOOLS["mount_disk"] = {
         m.trs80.loadFloppyDisk(file as any, drive);
         return `Mounted ${args.path} (${(file as any).className}) in drive ${drive}. ` +
             `Call "reset" to boot from drive 0.`;
+    },
+};
+
+TOOLS["save_disk"] = {
+    description: "Save the floppy in a drive to an image file, with whatever the emulated machine has written " +
+        "to it since it was mounted. The emulator never changes the file it mounted, so this is how to keep " +
+        "what a DOS did, for instance to look at it with the \"dir\", \"info\" or \"sectors\" tools. The image " +
+        "is saved in the format it was mounted in (gzipped if the path ends in .gz), so give the path that " +
+        "format's extension. It won't replace an existing file unless \"overwrite\" is true.",
+    inputSchema: {
+        type: "object",
+        properties: {
+            path: {type: "string", description: "Path to write the image to"},
+            drive: {type: "integer", description: "Drive number, defaults to 0"},
+            overwrite: {type: "boolean", description: "Replace the file if it exists, defaults to false"},
+        },
+        required: ["path"],
+    },
+    run: args => {
+        const m = needMachine();
+        const drive = args.drive ?? 0;
+        const floppy = m.trs80.getFloppyDisk(drive);
+        if (floppy === undefined) {
+            throw new Error(`No disk is mounted in drive ${drive}`);
+        }
+        const exists = fs.existsSync(args.path);
+        if (exists && args.overwrite !== true) {
+            throw new Error(`${args.path} exists; pass "overwrite": true to replace it`);
+        }
+        const gzipped = args.path.toLowerCase().endsWith(".gz");
+        const bytes = gzipped ? zlib.gzipSync(floppy.binary) : floppy.binary;
+        fs.writeFileSync(args.path, bytes);
+        return `Saved drive ${drive} (${floppy.className}) to ${args.path}, ${bytes.length} bytes.`;
     },
 };
 
