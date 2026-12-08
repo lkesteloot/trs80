@@ -70,6 +70,9 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.DOSPLUS_IV), TrsdosRuleSet.DOSPLUS_IV],
     [makeDosName(DosFamily.DOSPLUS), undefined],
     [makeDosName(DosFamily.NEWDOS_80, "2.0"), TrsdosRuleSet.NEWDOS_80],
+    // NEWDOS/86 and NEWDOS/90, whose banners have no version.
+    [makeDosName(DosFamily.NEWDOS_86), TrsdosRuleSet.NEWDOS_80],
+    [makeDosName(DosFamily.NEWDOS_90), TrsdosRuleSet.NEWDOS_80],
     [makeDosName(DosFamily.NEWDOS_80, "2.0", "2.5", "2.74"), TrsdosRuleSet.NEWDOS_80],
     [makeDosName(DosFamily.NEWDOS_80, "2.X"), TrsdosRuleSet.NEWDOS_80],
     // 1.0 has rules, which the write gate allows in one layout only; there was no 1.1.

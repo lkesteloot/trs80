@@ -512,6 +512,12 @@ function ruleSetForFirstCandidate(name: DosName, layout: TrsdosVersion): TrsdosR
     if (isMultidosOrEsoteric && name.versions.length === 0) {
         return trsdosRuleSetLayout(TrsdosRuleSet.MULTIDOS_4) === layout ? TrsdosRuleSet.MULTIDOS_4 : undefined;
     }
+    // NEWDOS/86 and NEWDOS/90 are NEWDOS/80 version 2 with more system files, and their banners give no
+    // version of their own. Their disks are in NEWDOS/80 version 2's form (see "Writing NEWDOS/80" in
+    // FLOPPY_FORMATS.md), and the write gate checks the layout as it does for NEWDOS/80.
+    if ((name.family === DosFamily.NEWDOS_86 || name.family === DosFamily.NEWDOS_90) && name.versions.length === 0) {
+        return trsdosRuleSetLayout(TrsdosRuleSet.NEWDOS_80) === layout ? TrsdosRuleSet.NEWDOS_80 : undefined;
+    }
     if (name.versions.length === 0) {
         return undefined;
     }

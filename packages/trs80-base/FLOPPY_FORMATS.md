@@ -3173,6 +3173,16 @@ What the writer (`TrsdosRuleSet.NEWDOS_80`, `--dos newdos-80`) does, and the rul
 version 2 disks (GAT byte 0xCB = 0x82), and version 1.0 disks (0x80) in one layout (see "Version 1.0" below); 3.0
 isn't written. Cites are to the NEWDOS/80 Version 2.0 manual, PDF pages 96-101, paraphrased.
 
+NEWDOS/86 and NEWDOS/90 disks (named by the SYS6/SYS banner) are written under these rules too. Checked by booting NEWDOS/86
+(Model III, December 2026): a system disk that trs80-tool had added nine files to boots, FREE and NEWDOS/80's
+DIRCHECK agree with our free count and find nothing wrong, and NEWDOS/86's own COPY, KILL and BASIC SAVE on that
+disk leave it clean. The one difference found is that NEWDOS/86 keeps a file date in bytes 1 and 2, where
+NEWDOS/80 has none: the day in bits 0-4 of byte 1 (bit 5 is still the "written" flag), the month in the low nibble
+of byte 2 and the year less 1986 in its high nibble (`27 1C` after `DATE 12/07/87`, `25 43` after `DATE 03/05/90`).
+With its clock unset it writes `20 00`, which is what the writer writes, so new files carry no date.
+NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model III) has the same date form
+(its 1990 distribution files have `17 49`, September 23, 1990) and takes the writer's `20 00` entries as its own.
+
 - **New entries.** Byte 1 is 0x20 and byte 2 is 0 on about 2,000 files from NEWDOS/80 version 2 disks. NEWDOS/80
   has no file dates: byte 1 holds flags (bit 7: the file may not be extended, bit 6: CLOSE may not free the excess
   granules, bit 5: written since the flag was last cleared) and byte 2 is reserved. A date given to `add` is
