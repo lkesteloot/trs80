@@ -4867,6 +4867,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     public readFileWithDamage(firstDirEntry: TrsdosDirEntry): FloppyFileContents {
         const damage = new FileDamage();
         const binary = this.readFileData(firstDirEntry, damage);
+        // A sector that the DOS leaves off the disk on purpose isn't damage. (This can't be done in
+        // readFileData(), which the constructor calls before it knows the DOS.)
+        const missingSectors = damage.missingSectors.filter(position => !this.isMissingOnPurpose(position));
+        damage.missingSectors.splice(0, damage.missingSectors.length, ...missingSectors);
         this.checkDirectoryChain(firstDirEntry, damage);
         return {binary, damage};
     }
@@ -4892,6 +4896,20 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             }
             dirEntry = dirEntry.nextDirEntry;
         }
+    }
+
+    /**
+     * Whether the DOS leaves this sector off the disk on purpose, so that its absence isn't damage. VTOS 3.0's
+     * FORMAT and BACKUP write cylinder 0 without sector 4, whose place the mini-sectors (IDs 124-127) take, and
+     * BOOT/SYS's granule still covers it. See "VTOS 3.0's mini-sectors" in FLOPPY_FORMATS.md.
+     */
+    private isMissingOnPurpose(sectorPosition: SectorPosition): boolean {
+        const isVtos3 = this.dosName.family === DosFamily.VTOS && this.dosName.versions.length > 0 &&
+            this.dosName.versions.every(version => version.major() === 3);
+        return isVtos3 && sectorPosition.cylinderNumber === 0 && sectorPosition.side === 0 &&
+            sectorPosition.sectorNumber === VTOS_3_MISSING_SECTOR &&
+            VTOS_MINI_SECTOR_NUMBERS.some(sectorNumber =>
+                this.disk.hasSectorData(SectorPosition.make(0, 0, sectorNumber)));
     }
 
     /**
@@ -4926,6 +4944,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         return binary.subarray(0, firstDirEntry.getSize());
     }
 }
+
+// The sector of cylinder 0 that VTOS 3.0 leaves unformatted, and the IDs of the mini-sectors in its place.
+const VTOS_3_MISSING_SECTOR = 4;
+const VTOS_MINI_SECTOR_NUMBERS = [0x7C, 0x7D, 0x7E, 0x7F];
 
 // Sectors on a Model II double-density track under LS-DOS and DOSPLUS II.
 const MODEL_II_DOUBLE_DENSITY_SECTORS_PER_TRACK = 30;

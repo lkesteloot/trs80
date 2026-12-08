@@ -972,3 +972,61 @@ describe("TRSDOS 2.3B disks", () => {
         expect(decodeEmpty(binary => binary.fill(0, 3, 256))).to.be.undefined;
     });
 });
+
+describe("Trsdos VTOS 3.0's missing sector", () => {
+    const GAT_OFFSET = 17*10*256;
+    const VTOS_3_BOOT = [0x00, 0xFE, 0x11, 0xF3, 0x31, 0xE0, 0x41, 0x21, 0xE2, 0x42, 0xCD, 0x9A, 0x42, 0x3E, 0x01, 0x32, 0xE1, 0x37];
+    const TRSDOS_2_BOOT = [0x00, 0xFE, 0x11, 0xF3, 0x31, 0xFC, 0x41, 0x21, 0xE2, 0x42, 0xCD, 0x9A, 0x42, 0x3E, 0x01, 0x32, 0xE1, 0x37];
+
+    /**
+     * Decode a test disk with this boot sector and GAT version byte, whose cylinder 0 has no sector 4,
+     * and, if asked, has VTOS's mini-sectors 124-126, as VTOS 3.0's FORMAT and BACKUP leave it.
+     */
+    function decodeOf(bootPrefix: number[], gatVersion: number, miniSectors: boolean): Trsdos {
+        const disk = makeTrsdos23TestDisk([]);
+        disk.binary.set(bootPrefix, 0);
+        disk.binary[GAT_OFFSET + 0xCB] = gatVersion;
+        const isSector4 = (position: SectorPosition) =>
+            position.cylinderNumber === 0 && position.side === 0 && position.sectorNumber === 4;
+        const isMiniSector = (position: SectorPosition) => miniSectors &&
+            position.cylinderNumber === 0 && position.side === 0 && position.sectorNumber >= 0x7C &&
+            position.sectorNumber <= 0x7E;
+        const volume = Object.create(disk) as typeof disk;
+        volume.readSector = position => isSector4(position) ? undefined :
+            isMiniSector(position) ? new SectorData(new Uint8Array(256), position, Density.SINGLE) :
+            disk.readSector(position);
+        volume.hasSectorData = position => !isSector4(position) && (isMiniSector(position) || disk.hasSectorData(position));
+        const trsdos = decodeTrsdos(volume);
+        if (trsdos === undefined) {
+            throw new Error("Test disk didn't decode as TRSDOS");
+        }
+        return trsdos;
+    }
+
+    /**
+     * The damage that reading BOOT/SYS reports, as text.
+     */
+    function bootSysDamage(trsdos: Trsdos): string {
+        const bootSys = trsdos.getDirEntries(true).find(entry => entry.getFilename("/") === "BOOT/SYS");
+        if (bootSys === undefined) {
+            throw new Error("No BOOT/SYS");
+        }
+        return trsdos.readFileWithDamage(bootSys).damage.toString();
+    }
+
+    it("doesn't count the sector that VTOS 3.0 leaves out as damage", () => {
+        const trsdos = decodeOf(VTOS_3_BOOT, 0x30, true);
+        expect(trsdos.nameAndVersion).to.equal("VTOS 3.0, 3.0.0 or 3.0.1");
+        expect(bootSysDamage(trsdos)).to.equal("");
+    });
+
+    it("counts it without the mini-sectors", () => {
+        expect(bootSysDamage(decodeOf(VTOS_3_BOOT, 0x30, false))).to.equal("1 missing sector");
+    });
+
+    it("counts it on another DOS's disk", () => {
+        const trsdos = decodeOf(TRSDOS_2_BOOT, 0x21, true);
+        expect(trsdos.nameAndVersion).not.to.contain("VTOS");
+        expect(bootSysDamage(trsdos)).to.equal("1 missing sector");
+    });
+});

@@ -603,7 +603,7 @@ none, so a clean report proves nothing. Most selective first:
 
 | Sign | Verdict | Notes |
 |---|---|---|
-| Cylinder 0 has IDs 124-127 (0x7C-0x7F) | DOS protected (VTOS 3.0, S-101) | VTOS 3.0's mini-sectors, with deliberate CRC errors. A single good sector 124 of 0xE5 is VTOS 4.0's FORMAT output, not protection |
+| Cylinder 0 has IDs 124-127 (0x7C-0x7F) | DOS protected (VTOS 3.0, S-101) | VTOS 3.0's mini-sectors (see "VTOS 3.0's mini-sectors"). A single good sector 124 of 0xE5 is VTOS 4.0's FORMAT output, not protection |
 | Cylinder 40 numbered 129-146 (see "Tandy's protection track") | code in 144-146: DOS protected (S-005); data in 129-143: protected (S-006); filler only: not protection | |
 | TRSDOS 1.x limited-backup count set, and files with entry bit 5 | DOS protected (S-102) | Either alone is no protection |
 | A track of 5 or more sectors, all numbered outside 0-18 | protected | |
@@ -664,6 +664,23 @@ limit below used the DOS's own disk size):
 - `newdos80-SSSD-80T.dmk` and its double-sided twin are flagged for 18 0xFA
   sectors in the middle of EDTASM/CMD. Nothing marks them as protection; the
   sign is left as possible.
+
+### VTOS 3.0's mini-sectors
+
+VTOS 3.0's FORMAT and BACKUP (3.0, 3.0.0 and 3.0.1) write cylinder 0 with sectors 0-3 and 5-9 in the usual
+places and, in sector 4's place, three or four single-density IDs numbered 124-127, 35 bytes apart (`9 0 5 1
+6 2 7 3 8 124 125 126 127` on a disk fresh from FORMAT). Each ID gives length byte 1. Read as IBM 256-byte
+sectors, which is how the 179x always reads and how a DMK keeps them, they overlap one another and all have
+CRC errors. But the Model I's WD1771 reads a sector in its "non-IBM" form when a READ command's bit 3 is
+clear: 16 times the length byte, here 16 bytes. Read that way, one of them has a good CRC and starts
+"VTOS:3.0" on every disk but the data disks. On Ira's 25 disks: the masters have 124-126 with 126 good, the
+system disks 124, 125 and 127 with 125 good, the duplicator disks all four with 127 good, the data disks all
+four with none good, and two others 124, 126 and 127 with 124 good. A system disk's SYS0 reads 125 and 127
+with command 0x80 as it starts, and reboots (RST 0 at 0x431A) unless they come out right.
+
+Sector 4 is left unformatted, though BOOT/SYS's one granule (sectors 0-4) covers it, so its absence isn't
+damage: reading leaves it out of BOOT/SYS's damage when the disk names VTOS 3.0 and cylinder 0 has IDs
+124-127.
 
 ### Big Five's Read Track check
 
