@@ -667,15 +667,15 @@ limit below used the DOS's own disk size):
 
 ### VTOS 3.0's mini-sectors
 
-VTOS 3.0's FORMAT and BACKUP (3.0, 3.0.0 and 3.0.1) write cylinder 0 with sectors 0-3 and 5-9 in the usual
+VTOS 3.0's FORMAT and BACKUP (3.0, 3.0.0, and 3.0.1) write cylinder 0 with sectors 0-3 and 5-9 in the usual
 places and, in sector 4's place, three or four single-density IDs numbered 124-127, 35 bytes apart (`9 0 5 1
 6 2 7 3 8 124 125 126 127` on a disk fresh from FORMAT). Each ID gives length byte 1. Read as IBM 256-byte
 sectors, which is how the 179x always reads and how a DMK keeps them, they overlap one another and all have
 CRC errors. But the Model I's WD1771 reads a sector in its "non-IBM" form when a READ command's bit 3 is
 clear: 16 times the length byte, here 16 bytes. Read that way, one of them has a good CRC and starts
 "VTOS:3.0" on every disk but the data disks. On Ira's 25 disks: the masters have 124-126 with 126 good, the
-system disks 124, 125 and 127 with 125 good, the duplicator disks all four with 127 good, the data disks all
-four with none good, and two others 124, 126 and 127 with 124 good. A system disk's SYS0 reads 125 and 127
+system disks 124, 125, and 127 with 125 good, the duplicator disks all four with 127 good, the data disks all
+four with none good, and two others 124, 126, and 127 with 124 good. A system disk's SYS0 reads 125 and 127
 with command 0x80 as it starts, and reboots (RST 0 at 0x431A) unless they come out right.
 
 Sector 4 is left unformatted, though BOOT/SYS's one granule (sectors 0-4) covers it, so its absence isn't
@@ -3275,7 +3275,7 @@ OPERATING SYSTEM - 4.0/a"), and checked by booting it on a Model III (December 2
 ### Writing VTOS 4.0
 
 VTOS 4.0, 4.0.1, and 4.0.2 (Randolph Cook, 1980), LDOS 5's predecessor, are written under LDOS 5's rules
-(`TrsdosRuleSet.LDOS_5`). VTOS 3.0 isn't. Measured on Ira's eight VTOS 4 disks and checked under VTOS 4.0 on a
+(`TrsdosRuleSet.LDOS_5`). VTOS 3.0 isn't (see "Writing VTOS 3.0"). Measured on Ira's eight VTOS 4 disks and checked under VTOS 4.0 on a
 Model I (December 2026):
 
 - **Layout.** Single density, 10 sectors of 256 bytes, the directory on cylinder 17, 5 sectors per granule, GAT
@@ -3297,6 +3297,31 @@ Model I (December 2026):
   there, and that BASIC ran a program the writer had tokenized. Copies of the 4.0, 4.0.1, and 4.0.2 system disks
   with files added still booted and read them, and an AUTO command and disk name set with `label` were used at
   the next boot. VTOS rounds FREE's figure to whole K: 27 granules (33.75 K) show as "34 K".
+
+### Writing VTOS 3.0
+
+VTOS 3.0, 3.0.0, and 3.0.1 (Randolph Cook, 1979) are written under TRSDOS 2.x's rules (`TrsdosRuleSet.TRSDOS_2`).
+Measured on Ira's 25 VTOS 3.0 disks and checked under VTOS 3.0.1, 3.0, and 3.0.0 on a Model I (December 2026):
+
+- **Layout.** Single density, 10 sectors of 256 bytes, 35 cylinders, the directory on cylinder 17, 5 sectors per
+  granule, GAT 0xCB = 0x30, the name and date at 0xD0 and 0xD8, the master password's hash at 0xCE, and the AUTO
+  command at 0xE0. Cylinder 0 has no sector 4 (see "VTOS 3.0's mini-sectors"); BOOT/SYS's one granule covers it,
+  and the writer never touches cylinder 0's first granule. A data disk's FORMAT also copies the GAT to cylinder 0
+  sector 3 (with an 0xFA mark), which VTOS itself doesn't keep up to date.
+- **Entries.** All 681 in-use entries have bytes 1 and 2 zero and no date anywhere. System files sit in DECs
+  0-7 and 0x20-0x23 (SYS6-SYS9), and no user file is in any of TRSDOS 2.x's 16 reserved slots. VTOS's own COPY
+  writes bytes 1 and 2 as zero, as the writer does.
+- **Where they differ, harmlessly.** VTOS's KILL clears only bit 4 of byte 0 (and the HIT byte), where the writer
+  zeroes the whole entry; VTOS finds a file by its HIT byte wherever it is. VTOS's FORMAT pads the AUTO field with
+  spaces, the writer with 0xFF, after the terminating 0x0D. VTOS puts a new entry in the last directory sector
+  first, not the lowest free slot, and it reads the writer's lowest-slot entries.
+- **Under the DOS.** On a data disk from VTOS 3.0.1's own FORMAT, the writer added eleven files, killed one, and
+  renamed one; `DIR (A)` listed them with the right sector counts, LIST read the text file, and FREE agreed with
+  our count before and after VTOS's own COPY (four) and KILL (two), all copies byte-identical. TRSDOS 2.3's Disk
+  BASIC 2.2, added by the writer, runs under VTOS 3.0 and ran a program the writer had tokenized, then saved
+  one that we read back. Copies of the 3.0, 3.0.0, and 3.0.1 system disks with files added still booted and read
+  them, and on the 3.0.1 disk an AUTO command and disk name set with `label` were used at the next boot. (The
+  emulator boots VTOS 3.0's system disks only since it reads the WD1771's non-IBM sectors.)
 
 ### Writing RAPIDOS
 

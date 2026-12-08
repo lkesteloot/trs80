@@ -112,12 +112,13 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23", "4.24"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.MULTIDOS_II), undefined],
-    // VTOS 4.0 and its point releases, LDOS 5's predecessor; VTOS 3.0 has no rules.
+    // VTOS 4.0 and its point releases, LDOS 5's predecessor; VTOS 3.0 and its data disks, TRSDOS 2.x's rules.
     [makeDosName(DosFamily.VTOS, "4.0"), TrsdosRuleSet.LDOS_5],
     [makeDosName(DosFamily.VTOS, "4.0.1"), TrsdosRuleSet.LDOS_5],
     [makeDosName(DosFamily.VTOS, "4.0.2"), TrsdosRuleSet.LDOS_5],
-    [makeDosName(DosFamily.VTOS, "3.0"), undefined],
-    [makeDosName(DosFamily.VTOS, "3.0", "3.0.0", "3.0.1"), undefined],
+    [makeDosName(DosFamily.VTOS, "3.0"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.VTOS, "3.0.1"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.VTOS, "3.0", "3.0.0", "3.0.1"), TrsdosRuleSet.TRSDOS_2],
     // The Model 4's RAPIDOS; its FORMAT's data disks are "1.3 or 1.5".
     [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_6],
     [makeDosName(DosFamily.RAPIDOS, "1.5"), TrsdosRuleSet.TRSDOS_6],
@@ -202,11 +203,13 @@ describe("ruleSetForDosName", () => {
         const ldosOrTrsdos = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: trsdos("2.3")};
         expect(ruleSetForDosName(ldosOrTrsdos, TrsdosVersion.V2_3)).to.be.undefined;
         // One with rules and one without.
-        const ldosOrVtos = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: makeDosName(DosFamily.VTOS, "3.0")};
-        expect(ruleSetForDosName(ldosOrVtos, TrsdosVersion.V2_3)).to.be.undefined;
-        const vtosOrLdos = {...makeDosName(DosFamily.VTOS, "3.0"), or: makeDosName(DosFamily.LDOS, "5.3.1")};
-        expect(ruleSetForDosName(vtosOrLdos, TrsdosVersion.V2_3)).to.be.undefined;
+        const ldosOrMultidosII = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: makeDosName(DosFamily.MULTIDOS_II)};
+        expect(ruleSetForDosName(ldosOrMultidosII, TrsdosVersion.V2_3)).to.be.undefined;
+        const multidosIIOrLdos = {...makeDosName(DosFamily.MULTIDOS_II), or: makeDosName(DosFamily.LDOS, "5.3.1")};
+        expect(ruleSetForDosName(multidosIIOrLdos, TrsdosVersion.V2_3)).to.be.undefined;
         // Two with different rules.
+        const vtos3OrVtos4 = {...makeDosName(DosFamily.VTOS, "3.0"), or: makeDosName(DosFamily.VTOS, "4.0")};
+        expect(ruleSetForDosName(vtos3OrVtos4, TrsdosVersion.V2_3)).to.be.undefined;
         const multiDosOrLdos5 = {...makeDosName(DosFamily.MULTIDOS, "5.11"), or: makeDosName(DosFamily.LDOS, "5.3.1")};
         expect(ruleSetForDosName(multiDosOrLdos5, TrsdosVersion.V2_3)).to.be.undefined;
         // Two names for the same rules.

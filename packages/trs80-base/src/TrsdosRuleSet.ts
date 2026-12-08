@@ -475,8 +475,11 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             return TrsdosRuleSet.TRSDOS_2;
 
         case DosFamily.VTOS:
-            // VTOS 4.0, 4.0.1, and 4.0.2, LDOS 5's predecessor, keep LDOS 5's directory. VTOS 3.0 has no rules.
-            return version.major() === 4 ? TrsdosRuleSet.LDOS_5 : undefined;
+            // VTOS 3.0, 3.0.0, and 3.0.1 write their entries as TRSDOS 2.x does (no dates, bytes 1 and 2 zero; see
+            // "Writing VTOS 3.0" in FLOPPY_FORMATS.md). VTOS 4.0, 4.0.1, and 4.0.2, LDOS 5's predecessor, keep LDOS
+            // 5's directory.
+            return version.major() === 3 ? TrsdosRuleSet.TRSDOS_2 :
+                version.major() === 4 ? TrsdosRuleSet.LDOS_5 : undefined;
 
         case DosFamily.UNKNOWN:
         case DosFamily.DOSPLUS_II:
