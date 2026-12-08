@@ -315,23 +315,27 @@ export function hashTrsdosPassword(password: string): number {
 const DIR_SYS_RAW_FILENAME = "DIR     SYS";
 // DEC of DIR/SYS's fixed directory slot in the 2.3 family.
 const DIR_SYS_HIT_INDEX = 0x01;
+// DEC of DIR/SYS's slot under Percom DoubleDOS, which lists no BOOT/SYS and puts DIR/SYS first.
+const DOUBLEDOS_DIR_SYS_HIT_INDEX = 0x00;
 // What old Model I disks store in that HIT slot instead of DIR/SYS's real hash (0xC4).
 const OLD_DIR_SYS_HASH = 0x2C;
 
 /**
  * Whether a HIT byte is the wrong hash that old Model I disks store for DIR/SYS. The
  * NEWDOS/80 manual (section 5.6.2) documents the bug, and every TRSDOS 2.x disk we have
- * shows it. Accept it only in DIR/SYS's own slot, so that it's as specific as a real match.
+ * shows it. Accept it only in DIR/SYS's own slot, so that it's as specific as a real match:
+ * DEC 0x01, or DEC 0x00 where Percom DoubleDOS keeps it. A data disk fresh from DoubleDOS's
+ * FORMAT has no other entry, so without this its directory has no hash hit at all.
  */
 function isOldDirSysHash(version: TrsdosVersion, hitIndex: number, rawFilename: string, hitHash: number): boolean {
-    return hitIndex === DIR_SYS_HIT_INDEX && isOldDirSysHashInAnySlot(version, rawFilename, hitHash);
+    return (hitIndex === DIR_SYS_HIT_INDEX || hitIndex === DOUBLEDOS_DIR_SYS_HIT_INDEX) &&
+        isOldDirSysHashInAnySlot(version, rawFilename, hitHash);
 }
 
 /**
  * Whether a HIT byte is the old wrong hash for DIR/SYS, wherever DIR/SYS's entry is. The decoder
- * accepts it only in DIR/SYS's usual slot (see isOldDirSysHash()), but Percom DoubleDOS keeps
- * DIR/SYS in DEC 0x00 with the same byte ("The HIT" in FLOPPY_FORMATS.md), so a consistency
- * check shouldn't call it a mismatch there either.
+ * accepts it only in DIR/SYS's two known slots (see isOldDirSysHash()); a consistency check
+ * shouldn't call it a mismatch in any other slot either.
  */
 export function isOldDirSysHashInAnySlot(version: TrsdosVersion, rawFilename: string, hitHash: number): boolean {
     return version === TrsdosVersion.V2_3 &&

@@ -713,6 +713,23 @@ describe("Trsdos DOS name from the boot sector", () => {
         expect(nameOf(stub, 0x21, 0, withStub(0x20))).to.eql("DoubleDOS");
     });
 
+    it("reads a DoubleDOS data disk fresh from its FORMAT without ignoring the HIT", () => {
+        // DoubleDOS's FORMAT leaves a single entry: DIR/SYS in DEC 0x00, with 0x2C in its HIT slot.
+        const stub = [0x21, 0x10, 0x42, 0x7E, 0xCD, 0x33, 0x00, 0x23, 0xFE, 0x0D, 0x20, 0xF7, 0xCD, 0x40, 0x00, 0x76];
+        const HIT_OFFSET = GAT_OFFSET + 256;
+        const trsdos = decodeOf(stub, 0x21, 0, binary => {
+            binary.set(stub, 0);
+            binary[0x4F] = 0x31;
+            binary.copyWithin(BOOT_SYS_OFFSET, DIR_SYS_OFFSET, DIR_SYS_OFFSET + 32);
+            binary.fill(0, DIR_SYS_OFFSET, DIR_SYS_OFFSET + 32);
+            binary.fill(0, HIT_OFFSET, HIT_OFFSET + 256);
+            binary[HIT_OFFSET] = 0x2C;
+        });
+        expect(trsdos.nameAndVersion).to.eql("DoubleDOS 4.24");
+        expect(trsdos.hitIgnored).to.equal(false);
+        expect(trsdos.getDirEntries(true).map(entry => entry.getFilename("/"))).to.eql(["DIR/SYS"]);
+    });
+
     it("lists VTOS 3.0's releases, which write the same data disk", () => {
         const vtos3Boot = [0x00, 0xFE, 0x11, 0xF3, 0x31, 0xE0, 0x41, 0x21, 0xE2, 0x42, 0xCD, 0x9A, 0x42];
         expect(nameOf(vtos3Boot, 0x30)).to.eql("VTOS 3.0, 3.0.0 or 3.0.1");
