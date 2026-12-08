@@ -123,6 +123,14 @@ export class EdtasmLine {
     public asAscii(): string {
         return formatLineNumber(this.lineNumber) + " " + this.line;
     }
+
+    /**
+     * Return this line as an assembler reads it: without the line number or the separator after it, so that
+     * a label starts in the first column and an instruction is indented.
+     */
+    public asSource(): string {
+        return this.line.startsWith(" ") ? this.line.substring(1) : this.line;
+    }
 }
 
 /**
@@ -150,6 +158,13 @@ export class EdtasmFile extends AbstractTrs80File {
      */
     public asAscii(): string {
         return this.lines.map(line => line.asAscii() + "\n").join("");
+    }
+
+    /**
+     * Return this program's lines as an assembler reads them, without line numbers.
+     */
+    public asSourceLines(): string[] {
+        return this.lines.map(line => line.asSource());
     }
 }
 

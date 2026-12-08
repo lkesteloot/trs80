@@ -6,7 +6,8 @@ import {Z80_KNOWN_LABELS, toHex, toHexWord } from "z80-base";
 import { asmToCmdBinary, asmToIntelHex, asmToRawBinary, asmToSystemBinary } from "trs80-asm";
 import {Asm, FileSystem} from "z80-asm";
 import {DEFAULT_SAMPLE_RATE, binaryAsCasFile, casAsAudio, writeWavFile } from "trs80-cassette";
-import {CassetteSpeed, TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS, TRS80_MODEL_III_KNOWN_LABELS, withoutGzipSuffix } from "trs80-base";
+import {CassetteSpeed, TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS, TRS80_MODEL_III_KNOWN_LABELS, decodeEdtasmFile,
+    withoutGzipSuffix } from "trs80-base";
 import {ModelType, modelTypeAsmConstants} from "trs80-emulator";
 import {assertNever} from "z80-base";
 
@@ -32,13 +33,37 @@ class FileSystemImpl implements FileSystem {
         }
     }
 
+    /**
+     * Read a source file as lines. Besides plain text, this reads what a TRS-80 saves: text whose lines end
+     * in a bare CR, and EDTASM's format, with its line numbers removed.
+     */
     readTextFile(pathname: string): string[] | undefined {
+        let binary: Uint8Array;
         try {
-            return fs.readFileSync(pathname, "utf-8").split(/\r?\n/);
+            binary = fs.readFileSync(pathname);
         } catch (e) {
             return undefined;
         }
+        const {lines, error} = sourceLines(binary);
+        if (error !== undefined) {
+            console.log(colors.warning("Warning: " + pathname + " is a damaged EDTASM file (" + error +
+                "), so the lines from there on may be wrong"));
+        }
+        return lines;
     }
+}
+
+/**
+ * The lines of a source file: an EDTASM file's lines without their line numbers, or else the file as UTF-8
+ * text, whose lines may end in LF, CRLF, or the TRS-80's bare CR. The error is the EDTASM decoder's, for a
+ * damaged file, which is read as far as it goes.
+ */
+export function sourceLines(binary: Uint8Array): { lines: string[], error: string | undefined } {
+    const edtasmFile = decodeEdtasmFile(binary);
+    if (edtasmFile !== undefined) {
+        return { lines: edtasmFile.asSourceLines(), error: edtasmFile.error };
+    }
+    return { lines: Buffer.from(binary).toString("utf-8").split(/\r\n|\r|\n/), error: undefined };
 }
 
 /**

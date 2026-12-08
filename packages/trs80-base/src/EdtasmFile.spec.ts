@@ -59,6 +59,13 @@ describe("EDTASM files", () => {
         expect(file?.asAscii()).to.equal("00010         ORG     7000H\n00020         END\n");
     });
 
+    it("gives the lines without their line numbers, labels in the first column", () => {
+        const file = decodeEdtasmFile(new Uint8Array([...HEADER,
+            ...lineNumber(10), ...bytes(" START\tORG\t7000H\r"), ...lineNumber(20), ...bytes("\t\tRET\r"),
+            ...lineNumber(30), ...bytes(" ; NOTE\r"), ...lineNumber(40), ...bytes("  END\tSTART\r"), 0x1A]));
+        expect(file?.asSourceLines()).to.eql(["START  ORG     7000H", "       RET", "; NOTE", " END   START"]);
+    });
+
     it("stops at the end marker, leaving what an older, longer version left after it", () => {
         const file = decodeEdtasmFile(new Uint8Array([
             ...lineNumber(10), ...bytes("\tEND\r"), 0x1A, ...lineNumber(20), ...bytes("\tNOP\r"), 0x1A]));
