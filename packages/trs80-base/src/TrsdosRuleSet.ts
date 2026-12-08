@@ -377,9 +377,10 @@ const MULTIDOS_2_10_VERSIONS = ["2.10", "2.1.0", "2.1"];
 
 // Apparat's NEWDOS 2.1 and 3.0, built on TRSDOS 2.1, fill in their directories as TRSDOS 2.x does: no
 // file dates, blank password hashes, and system files only in TRSDOS 2.x's reserved slots. NEWDOS+ 3.0
-// and NEWDOS+++ have the same banners, so they're included. Not NEWDOS+ 2.2 ("NEWDOS - VERSION 2.2"),
-// which hasn't been checked. See "Writing NEWDOS 2.1 and 3.0" in FLOPPY_FORMATS.md.
-const NEWDOS_VERSIONS = ["2.1", "3.0"];
+// and NEWDOS+++ have the same banners, so they're included, and so is NEWDOS+ 2.2 ("NEWDOS - VERSION
+// 2.2", Breeze Computing's changes to Apparat's NEWDOS+), whose disks are in the same form. See
+// "Writing NEWDOS 2.1 and 3.0" in FLOPPY_FORMATS.md.
+const NEWDOS_VERSIONS = ["2.1", "2.2", "3.0"];
 
 // NEWDOS+ 2.1, as its banner names it ("VER 2.1+").
 const NEWDOS_PLUS_VERSIONS = ["2.1"];
@@ -393,7 +394,6 @@ const RAPIDOS_VERSIONS = ["1.3", "1.5", "2.0"];
  * releases that have none on purpose:
  *
  * - TRSDOS 3.0, a later rewrite.
- * - NEWDOS+ 2.2, which hasn't been checked.
  * - DOSPLUS with no version, which is 4.0 or 3.4a. (DOSPLUS 4.0 itself, the Model I and III hard disk
  *   release, follows DOSPLUS 3's rules; DOSPLUS IV, the Model 4 DOSPLUS, is a family of its own.)
  *

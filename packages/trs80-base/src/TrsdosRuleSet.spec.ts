@@ -80,12 +80,12 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.NEWDOS_80, "1.1"), undefined],
     [makeDosName(DosFamily.NEWDOS_80, "3.0"), undefined],
     [makeDosName(DosFamily.BFLOADER), undefined],
-    // NEWDOS 2.1, 3.0 and NEWDOS+ 2.1 follow TRSDOS 2.x's rules; NEWDOS+ 2.2, which calls itself
-    // "NEWDOS - VERSION 2.2", hasn't been checked.
+    // NEWDOS 2.1 and 3.0, NEWDOS+ 2.1, and NEWDOS+ 2.2 (which calls itself "NEWDOS - VERSION 2.2") follow
+    // TRSDOS 2.x's rules.
     [makeDosName(DosFamily.NEWDOS, "2.1"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.NEWDOS, "3.0"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.NEWDOS_PLUS, "2.1"), TrsdosRuleSet.TRSDOS_2],
-    [makeDosName(DosFamily.NEWDOS, "2.2"), undefined],
+    [makeDosName(DosFamily.NEWDOS, "2.2"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.NEWDOS), undefined],
     [makeDosName(DosFamily.MULTIDOS, "1.6"), TrsdosRuleSet.MULTIDOS],
     [makeDosName(DosFamily.MULTIDOS, "1.0"), TrsdosRuleSet.MULTIDOS],

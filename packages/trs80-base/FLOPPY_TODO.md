@@ -297,8 +297,7 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - KILL. NEWDOS's own leaves the entry for an undelete; TRSDOS 2.x's rules zero it. A `NEWDOS_2` rule set,
         TRSDOS 2.x's except for that, would keep files we kill undeletable, but NEWDOS's data disks name no DOS
         and would still get TRSDOS 2.x's rules. **Decided** (December 2026, issue #68): not until someone asks.
-      - NEWDOS+ 2.2 ("NEWDOS - VERSION 2.2"), which hasn't been checked; extended entries, of which the disks have
-        too few; and create and format.
+      - Extended entries, of which the disks have too few; and create and format.
 - [ ] **Writing MultiDOS: what's left.** The writer covers 1.x and 2.00, 2.10, and 4.01 on with Esoteric (see
       "Writing MultiDOS" and "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md; #72). Left:
       - Tell which release wrote each entry, since a later release's file can be copied to an earlier disk. The
@@ -685,9 +684,9 @@ or left rough:
 end" in `FLOPPY_FORMATS.md`), and `repair` refuses disks with protection signs. Left out, or left rough:
 
 - [ ] **More sources for the disk's size.** Only the LDOS line, DOSPLUS 3.x/4.0, NEWDOS/80 system disks, MultiDOS,
-      and TRSDOS 2.x (with NEWDOS 2.1 and 3.0, which follow its rules) and 1.x have one. DOSPLUS IV writes the TRSDOS 6 GAT (see "GAT bytes 0xCB-0xCD") but
+      and TRSDOS 2.x (with NEWDOS 2.1, 2.2, and 3.0, which follow its rules) and 1.x have one. DOSPLUS IV writes the TRSDOS 6 GAT (see "GAT bytes 0xCB-0xCD") but
       has no rule set, so it isn't covered; NEWDOS/80's derivatives (NEWDOS/86 and /90, G-DOS, H-DOS) and
-      its data disks, which have no PDRIVE table, aren't either; nor are TRSDOS 2.7, NEWDOS+ 2.2,
+      its data disks, which have no PDRIVE table, aren't either; nor are TRSDOS 2.7,
       DoubleDOS, VTOS, UltraDOS and the rest, or CP/M, whose size comes from our format table
       rather than the disk. Each needs its own evidence first. **Decided** (November 2026): until a DOS has
       a size source, its disks' tails stay untrimmed, which is the safe side.

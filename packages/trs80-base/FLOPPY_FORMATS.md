@@ -2341,8 +2341,21 @@ then checked writes under the real DOS (issue #68, December 2026):
 
 NEWDOS+ 3.0 and NEWDOS+++ have the same banners as NEWDOS 3.0 and 2.1 ("NEWDOS - DISK OPERATING SYSTEM - VER
 3.0" and "VER 2.1"), so they're named and written as those; nothing tells them apart, and the disks measured
-included one of each (the NEWDOS+++ one was among those checked under the DOS). NEWDOS+ 2.2 ("NEWDOS - VERSION
-2.2") isn't written, since it hasn't been checked. Nor is create or format.
+included one of each (the NEWDOS+++ one was among those checked under the DOS).
+
+NEWDOS+ 2.2 ("THIS IS 40 TRACK NEWDOS - VERSION 2.2", Breeze Computing's changes to Apparat's NEWDOS+) is named
+NEWDOS 2.2 and written under the same rules. Its two disks, a full system disk and a partial one, measure the
+same way: bytes 1 and 2 zero in all 40 in-use entries, `96 42` for both passwords on every user file but
+FORMAT/CMD (update password `46 94`), system files at DEC 0 (BOOT/SYS), 1 (DIR/SYS), 2-7 (SYS0-SYS5), 0x20 (SYS6),
+and 0x25-0x27 (SYS11-SYS13), and KILL clearing byte 0 and leaving the rest of the entry, as NEWDOS 2.1's does.
+The system disk's FORMAT/CMD (Randolph Cook's 40-track formatter) is damaged: its load records stop at byte 1,727,
+where text stands in place of the next record, and the DOS refuses it with "LOAD **** FORMAT ERROR". So no data
+disk from the DOS's own FORMAT was available. On a copy of the system disk trs80-tool killed two files, added test
+files, and renamed one, and on a copy of the partial disk it added eleven files (December 2026). Under NEWDOS+ 2.2
+its DIR, FREE, LIST, COPY, KILL, and BASIC (RUN and SAVE) then worked, its DIRCHECK found no error, its free count
+agreed with ours each time, and the files read back byte for byte.
+
+None of these NEWDOS releases is created or formatted.
 
 ## The lump model
 
