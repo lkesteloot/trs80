@@ -18,8 +18,12 @@ const TAB = 0x09;
 const SPACE = 0x20;
 const CR = 0x0D;
 
+/**
+ * Whether a byte may be in the program name of the header: an uppercase letter, a digit, or the
+ * space that pads the name to six characters.
+ */
 function isValidProgramNameChar(n: number) {
-    return (n >= 0x41 && n <= 0x5A) || n === 0x20;
+    return (n >= 0x41 && n <= 0x5A) || (n >= 0x30 && n <= 0x39) || n === 0x20;
 }
 
 function isValidLineNumberChar(n: number) {

@@ -42,6 +42,13 @@ describe("EDTASM files", () => {
         expect(file?.asAscii()).to.equal("00010         ORG     7000H\n00020         END\n");
     });
 
+    it("reads a name with digits in the header", () => {
+        const file = decodeEdtasmFile(new Uint8Array([0xD3, ...bytes("MOD1EQ"),
+            ...lineNumber(10), ...bytes(" \tEND\r"), 0x1A]));
+        expect(file?.name).to.equal("MOD1EQ");
+        expect(file?.error).to.be.undefined;
+    });
+
     it("reads a tab after the line number as the space (the same lines as the first test)", () => {
         const file = decodeEdtasmFile(new Uint8Array([...HEADER,
             ...lineNumber(10), ...bytes("\t\tORG\t7000H\r"), ...lineNumber(20), ...bytes("\t\tEND\r"), 0x1A]));
