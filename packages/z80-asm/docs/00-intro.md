@@ -1,11 +1,11 @@
 ## Introduction
 
-This is the reference manual for the Z80 assembler built into the TRS-80 IDE.
-The same assembler runs in the command-line `trs80-tool asm` command, so
-everything here applies to both.
+This is the reference manual for the command-line [`trs80-tool
+asm`](https://www.my-trs-80.com/tool/#asm) Z80 assembler and the one
+built into the [TRS-80 IDE](https://www.my-trs-80.com/ide/).
 
-The assembler aims to accept the union of the syntaxes that past Z80
-assemblers used. For example, it accepts both `org` and `.org`, and a label
+The assembler aims to accept the union of the syntaxes of past Z80
+assemblers. For example, it accepts both `org` and `.org`, and a label
 with or without a colon. That makes it easier to port old code, but it also
 means that some syntaxes conflict, and this manual says which reading wins in
 each case. Most of the [zmac syntax variants](#the-zmac-syntax-variants) are

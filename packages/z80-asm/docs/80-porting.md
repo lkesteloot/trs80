@@ -410,8 +410,7 @@ without an error:
 #### Misleading messages
 
 A number in another assembler's syntax may read as something else here, such as `%1010`, which isn't binary, so the message is
-about the operands and not the number. See [Error messages](#error-messages)
-and [Numbers](#numbers).
+about the operands and not the number. See [Numbers](#numbers).
 
 ```asm
         ld a,%1010      ; => error: invalid operands for ld: a,%1010

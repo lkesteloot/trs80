@@ -64,44 +64,12 @@ verbose equ 1
     endif
 ```
 
-A label at address 0 has the value 0, so it's false:
-
-```asm
-zero:
-    if zero
-    db 1                ; => nothing
-    endif
-    nop
-one:
-    if one
-    db 2                ; => 02
-    endif
-```
-
-An `if` with no expression is an error. It's still opened, as false, so that its
-`else` and `endif` don't give more errors:
-
-```asm
-    if                  ; => error: syntax error
-    db 1                ; => nothing
-    endif
-```
-
-Anything after the expression is an error:
-
-```asm
-    if 1 junk           ; => error: syntax error
-    endif
-```
-
 There is no `elif`. Nest an `if` in an `else` instead.
 
 #### Else branches
 
 `else` switches the sense of the innermost open `if`, so that the lines after it
-are assembled only if the `if` was false. An `else` or `endif` with no open `if`
-is an error, and so is an `if` that's never closed. The error for a missing
-`endif` is reported on the `if` line. An `if` can have only one `else`:
+are assembled only if the `if` was false:
 
 ```asm
     if 0
@@ -109,22 +77,9 @@ is an error, and so is an `if` that's never closed. The error for a missing
     else
     db 2                ; => 02
     endif
-    else                ; => error: else without if
-    endif               ; => error: endif without if
-    if 1                ; => error: missing endif for if
 ```
 
-A second `else` is an error, and the lines after it stay in the `else` branch:
-
-```asm
-    if 1
-    db 1                ; => 01
-    else
-    db 2                ; => nothing
-    else                ; => error: second else for the same if
-    db 3                ; => nothing
-    endif
-```
+There is no `elif`. Nest an `if` in an `else` instead.
 
 #### Nesting
 
@@ -167,7 +122,7 @@ debug equ 0
 
 Only a definition above the line counts, in the current scope or an enclosing
 `#local`, never one in a sibling scope. A symbol that's defined below the
-`ifdef` reads as not defined, quietly and in every pass, with no error, even
+`ifdef` reads as not defined, even
 though the symbol exists by the end of the assembly:
 
 ```asm
@@ -186,32 +141,7 @@ A definition in a section that a false `if` skips doesn't count, since the line
 isn't assembled. Asking about a name doesn't count as using it, so `ifdef`
 doesn't make [`#include library`](#hash-include) bring in a file for it.
 
-```asm
-    if 0
-skipped equ 1
-    endif
-    ifdef skipped
-    db 1                ; => nothing
-    endif
-    ifndef skipped
-    db 2                ; => 02
-    endif
-```
-
-Since the answer is the same in every pass, an `ifdef` never gives the "if
-condition changed after the first pass" error. The operand must be a name:
-
-```asm
-    ifdef               ; => error: ifdef needs a symbol name
-    endif
-    ifdef 5             ; => error: ifdef needs a symbol name
-    endif
-    ifndef two names    ; => error: syntax error
-    endif
-```
-
-The directives are zmac's, and zmac also tests macros: a macro that's defined
-above counts as defined.
+A macro that's defined above counts as defined:
 
 ```asm
     macro twice
@@ -251,15 +181,6 @@ signed values. They open a conditional that needs an `endif`, can have an
     endif
 ```
 
-Both values are needed, with a comma between them:
-
-```asm
-    ifeq 1              ; => error: ifeq needs two values
-    endif
-    iflt                ; => error: syntax error
-    endif
-```
-
 #### Assertions
 
 `assert expression` is an error if the expression is 0. It assembles to no
@@ -285,45 +206,7 @@ An `assert` in a skipped section isn't checked:
 #### Skipped lines
 
 Lines in a skipped section aren't assembled, so they can contain errors, such as
-unknown mnemonics and undefined symbols, without any message. Labels on skipped
-lines aren't defined. The expression of a nested `if` in a skipped section isn't
-evaluated, so it can use symbols that don't exist:
-
-```asm
-    if 0
-    this is not an instruction
-    ld a,undefined_symbol
-lost: db 1
-    if undefined_symbol
-    endif
-    endif
-    ld a,lost           ; => error: unknown identifier
-```
-
-A macro defined in a skipped section isn't defined, and a macro call in a
-skipped section isn't expanded:
-
-```asm
-    macro defined_here
-    db 1
-    endm
-    if 0
-    macro not_defined
-    db 2
-    endm
-    defined_here        ; => nothing
-    endif
-    not_defined         ; => error: unknown mnemonic
-```
-
-The `#` directives, like `#include` and `#local`, are skipped too, so an `if`
-can include a file conditionally:
-
-```asm
-    if 0
-#include "missing.asm"  ; => nothing
-    endif
-```
+unknown mnemonics and undefined symbols.
 
 #### Labels on conditional lines
 
@@ -357,16 +240,6 @@ pass's branch:
 later equ 1
 ```
 
-A symbol that's defined as 0 below the `if` gives no error, since the first pass
-had the right value:
-
-```asm
-    if later
-    nop                 ; => nothing
-    endif
-later equ 0
-```
-
 Define the symbols that a condition tests above the condition, as in the earlier
 examples.
 
@@ -391,21 +264,25 @@ names, and assembles that. The directives are [MACRO](#macro) and
 
 The name of the macro is the label on the `macro` line, or, if there's no label,
 the first operand. The spelling `.macro` is also accepted, and `.endm` for
-`endm`. Both lines can be in any case. These four forms are equivalent:
+`endm`. These four forms are equivalent:
 
 ```asm
     macro first
     nop
     endm
+
 second macro
     nop
     endm
+
 third: macro
     nop
     .endm
+
     .macro fourth
     nop
     ENDM
+
     first               ; => 00
     second              ; => 00
     third               ; => 00
@@ -422,74 +299,32 @@ Names are case-insensitive, both when you define and when you call:
     MIXEDCASE           ; => 00
 ```
 
-A macro must be defined before the line that calls it. Defining it a second time
-is an error:
-
-```asm
-    early               ; => error: unknown mnemonic
-    macro early
-    nop
-    endm
-    macro early         ; => error: already defined
-    nop
-    endm
-```
-
-The second definition's body is skipped, so it gives no more errors. The same is
-true of a definition whose first line has any other error (see [Errors in
-macros](#errors-in-macros)).
-
-A definition with no `endm` ends at the end of the file, with an error on the
-`macro` line:
-
-```asm
-    macro oops          ; => error: macro has no endm
-    nop
-```
-
-A `macro` with no name is an error, and so is an `endm` with no `macro`:
-
-```asm
-    macro               ; => error: must specify name of macro
-    endm
-    endm                ; => error: endm outside of macro definition
-```
-
 The body is everything between the `macro` line and its `endm`, taken as plain
 text. It isn't checked until the macro is called, so it can contain errors and
 refer to symbols that aren't defined yet.
 
-A macro can't be defined inside another one. The inner `macro` line is an
-error, and the outer macro isn't defined, so a call to it is an unknown
-mnemonic. The inner `endm` doesn't end the outer definition, so the outer `endm`
-isn't an error:
-
-```asm
-    macro outer
-    macro inner         ; => error: macros can't be defined inside macros
-    nop
-    endm
-    endm
-    outer               ; => error: unknown mnemonic
-```
+A macro can't have the name of an instruction or of a directive, can't be
+defined inside another one, and must be defined before the line that calls it.
 
 A macro can call other macros, as long as they're defined before the call to the
-outer one. This isn't the same as nesting the definitions:
+outer one.
 
 ```asm
     macro inner
     nop
     endm
+
     macro outer
     inner
     inner
     endm
+
     outer               ; => 00 00
 ```
 
-A macro that calls itself, directly or through another macro, can end the
+A macro that calls itself can end the
 recursion with an `if` on one of its arguments, because the `if` is evaluated
-after each expansion. This one counts down. Note that the argument is pasted as
+after each expansion. This example counts down. Note that the argument is pasted as
 text, so `3-1` is what the next call sees as its argument, not `2`:
 
 ```asm
@@ -499,12 +334,9 @@ text, so `3-1` is what the next call sees as its argument, not `2`:
     countdown \n-1
     endif
     endm
+
     countdown 3         ; => 03 02 01 00
 ```
-
-A macro that calls itself without a terminating condition would never finish,
-so the assembler stops it with an error when calls nest more than 100 deep (see
-[Macro and conditional errors](#macro-and-conditional-errors)).
 
 #### Parameters and tags
 
@@ -518,10 +350,12 @@ the name is the label:
     ld a,\first
     ld b,\second
     endm
+
 load_both2 macro first, second
     ld a,&first
     ld b,&second
     endm
+
     load_both 1,2       ; => 3E 01 06 02
     load_both2 3,4      ; => 3E 03 06 04
 ```
@@ -597,16 +431,7 @@ examples show each tag. Each is a different macro, so each has its own name:
 Only the first ordinary parameter (not a `?` label parameter, described in
 [Labels in macros](#labels-in-macros)) can choose the tag. The other parameters
 use it, with or without the tag character repeated. A different tag on a later parameter is an
-error:
-
-```asm
-    macro same #a, b, #c
-    db #a,#b,#c
-    endm
-    same 1,2,3          ; => 01 02 03
-    macro mixed a, #b   ; => error: Inconsistent tags
-    endm
-```
+error.
 
 The substitution looks at the body line by line for the tag character followed by
 a parameter name, and replaces it with the argument text. It's a text
@@ -619,14 +444,11 @@ left alone:
 
 ```asm
     macro show p
-    db "[\p]"           ; also in strings and comments: \p
+    db "\p"             ; also in strings and comments: \p
     db \p
     endm
-    show 65             ; => 5B 36 35 5D 41
-    macro longer p
-    db \px
-    endm
-    longer 1            ; => error: invalid character "\"
+
+    show 65             ; => 36 35 41
 ```
 
 You can paste two arguments next to each other, because each tag starts a new
@@ -634,12 +456,12 @@ name:
 
 ```asm
     macro pair a, b
-    db \a\b
+    db \a\b             ; db 12
     endm
     pair 1,2            ; => 0C
 ```
 
-(That's `db 12`.) One use of this is to build a label name from an argument, since
+One use of this is to build a label name from an argument, since
 the substituted line is read like any other, and a label name can start a line
 too:
 
@@ -648,71 +470,17 @@ too:
 \name:
     nop
     endm
+
     make_label spot
     jp spot             ; => C3 00 00
 ```
 
-Parameter names are case-insensitive, like other names, so a parameter
-declared as `Value` is replaced by `\value`, `\Value`, or `\VALUE`:
-
-```asm
-    macro cased Value
-    db \value,\Value,\VALUE
-    endm
-    cased 1             ; => 01 01 01
-```
-
-The parameters in the definition are separated by commas, and anything else is
-an error:
-
-```asm
-    macro bad a b       ; => error: syntax error
-    endm
-    bad 1,2             ; => error: unknown mnemonic
-```
+Parameter names are case-insensitive, like other names.
 
 #### Calling a macro
 
 The call is the macro's name where an instruction would be, followed by
-arguments separated by commas. A macro can't have the name of an instruction,
-which it would replace, or of a directive, like `db`, which is looked at first,
-so that the macro could never be called. Either one is an error, and the macro
-isn't defined:
-
-```asm
-    macro db            ; => error: "db" is a directive, so it can't be a macro name
-    endm
-    db 1                ; => 01
-    macro ld a          ; => error: "ld" is an instruction, so it can't be a macro name
-    endm
-    ld a,5              ; => 3E 05
-```
-
-The number of arguments must match the number of parameters. Too few, or too
-many, are errors, and the message for too few names the first missing
-parameter:
-
-```asm
-    macro two a, b
-    db \a,\b
-    endm
-    two 1,2             ; => 01 02
-    two 1               ; => error: macro missing "b" argument
-    two                 ; => error: macro missing "a" argument
-    two 1,2,3           ; => error: macro got too many arguments (3 instead of 2)
-```
-
-A macro with no parameters takes none:
-
-```asm
-    macro none
-    nop
-    endm
-    none                ; => 00
-    none 1              ; => error: macro got too many arguments
-    none ; comment      ; => 00
-```
-
+arguments separated by commas.
 Each argument runs to the next comma or to a `;`, with spaces trimmed from both
 ends. Other than that the argument isn't looked at, so it can be anything that
 makes sense where it's pasted:
@@ -740,36 +508,10 @@ and is pasted without the angle brackets:
 ```
 
 The text in angle brackets can't contain a `>`, so you can't write a
-comparison in one. A missing close bracket is the error `Missing > after < in
-macro argument`, and a missing close quote is `string is missing end quote`:
-
-<!-- Untested: an expectation comment would itself contain the ">" and close
-the bracket. -->
-
-```asm-untested
-    emit <1,2
-```
-
-```asm
-    macro emit2 list
-    db \list
-    endm
-    emit2 "abc          ; => error: string is missing end quote
-```
+comparison in one.
 
 An argument can be empty, with `<>` or just by leaving it out between commas. It
 counts as an argument, and the macro text is pasted with nothing in its place.
-A comma at the end of the arguments is an error:
-
-```asm
-    macro two2 a, b
-    db \a
-    db \b
-    endm
-    two2 1,<>           ; => error: syntax error
-    two2 ,1             ; => error: syntax error
-    two2 1,             ; => error: missing macro argument after comma
-```
 
 #### Labels in macros
 
@@ -782,21 +524,9 @@ label (see [Redefining a symbol](#redefining-a-symbol)):
 again:
     jr again
     endm
+
     spin                ; => 18 FE
     spin                ; => error: again is already defined with a different value
-```
-
-A reference that comes before the label in the body, a forward reference, can't
-tell which definition it means, so even the first call gets an error:
-
-```asm
-    macro skip
-    jp over
-over:
-    nop
-    endm
-    skip                ; => error: not yet defined here
-    skip                ; => error: over is already defined with a different value
 ```
 
 To avoid this, give the macro its own unique labels. A parameter with a `?` in
@@ -811,11 +541,12 @@ arguments, and they can come anywhere in the list:
 ?top:
     djnz ?top
     endm
+
     wait 5              ; => 06 05 10 FE
     wait 9              ; => 06 09 10 FE
 ```
 
-The macro can have more than one, and one can come first. The first ordinary
+The macro can have more than one. The first ordinary
 parameter still chooses the tag:
 
 ```asm
@@ -824,33 +555,27 @@ parameter still chooses the tag:
 ?a: nop
 ?b: ld a,#n
     endm
+
     both 1              ; => C3 04 00 00 3E 01
+
     macro first_is_label ?top, #n
 ?top:
     djnz ?top
     db #n
     endm
+
     first_is_label 7    ; => 10 FE 07
 ```
 
 The generated labels are named `tmp1`, `tmp2`, and so on, counting from the start
 of the assembly. They're ordinary labels, so avoid defining your own labels with
-those names. A `?name` in the body that isn't one of the macro's label
-parameters is left as it is:
-
-```asm
-    macro odd #x
-    ld a,?y
-    endm
-    odd 1               ; => error: invalid operands for ld: a,?y
-```
+those names.
 
 #### Errors in macros
 
 A macro's body is assembled when it's called, so errors in it show up then. The
 error is on the line of the body that has it, and the call line shows the first
-error from the expansion, so that you can find it from the source. The message
-doesn't mention the macro:
+error from the expansion, so that you can find it from the source:
 
 ```asm
     macro badload v
@@ -860,28 +585,3 @@ doesn't mention the macro:
     badload 1           ; => error: invalid operands for ld: b,
 ```
 
-A wrong number of arguments, and a bad argument syntax, are reported on the call
-line itself, as in the examples above.
-
-An error in the definition's first line, such as a bad parameter list, is
-reported on that line. The body is still read up to `endm`, so it isn't
-assembled as code, but the macro isn't defined, so a call to it is an unknown
-mnemonic:
-
-```asm
-    macro bad_tags a, #b    ; => error: Inconsistent tags
-    ld a,#b
-    endm
-    bad_tags 1,2            ; => error: unknown mnemonic
-```
-
-A macro can call another macro, or itself, but calls can nest at most 100 deep,
-and all the calls together can expand to at most 200,000 lines. That stops a
-macro that calls itself forever, as this one does:
-
-```asm
-incr macro r
-    incr r
-    endm
-    incr bc             ; => error: macro calls nested more than 100 deep
-```

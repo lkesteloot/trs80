@@ -3,8 +3,7 @@
 This chapter covers how the assembler reads Z80 instructions: the operand
 syntax it accepts, the undocumented instructions it knows, the alternate
 spellings and shorthands it adds to the Zilog syntax, and a table of every
-instruction. The tables are generated from the same data the assembler uses
-(the z80-inst package), so they list exactly what assembles.
+instruction.
 
 Mnemonics, register names, and condition names are not case sensitive (see
 [Case sensitivity](#case-sensitivity)).
@@ -182,6 +181,8 @@ written `(bc)`, since BC holds the port address.
 
 `jp`, `call`, and `ret` accept the conditions `nz`, `z`, `nc`, `c`, `po`,
 `pe`, `p`, and `m`. The assembler also accepts `nv` for `po` and `v` for `pe`.
+(See [Z80 Flags and Conditions](https://lkesteloot.github.io/trs80/z80/flags.html)
+for a full explanation of these.)
 `jr` accepts only `nz`, `z`, `nc`, and `c`, as on the Z80.
 
 ```asm
@@ -206,26 +207,15 @@ written `(bc)`, since BC holds the port address.
 #### Index register offsets
 
 The instructions that use `(ix+dd)` or `(iy+dd)` take an expression for the
-displacement. It must start with `+` or `-`, and spaces around the sign are
-allowed.
+displacement. It must start with `+` or `-`.
 
 ```asm
     ld a,(ix+5)     ; => DD 7E 05
     ld a,(ix-5)     ; => DD 7E FB
     ld a,(iy+5)     ; => FD 7E 05
-    ld a,(ix + 5)   ; => DD 7E 05
-    ld a,(ix - 5)   ; => DD 7E FB
 ```
 
 You can leave the offset out. `(ix)` is the same as `(ix+0)`.
-
-```asm
-    ld a,(ix)       ; => DD 7E 00
-    ld a,(ix+0)     ; => DD 7E 00
-    ld (iy),5       ; => FD 36 00 05
-    inc (ix)        ; => DD 34 00
-```
-
 The offset can be any expression that follows the sign, including symbols and
 parenthesized sums.
 
@@ -237,16 +227,6 @@ off equ 3
     ld a,(ix+2*3)   ; => DD 7E 06
     ld a,(ix-(2*3)) ; => DD 7E FA
     ld a,(ix+(off)) ; => DD 7E 03
-```
-
-Without a leading sign, an expression is an error, and so is a sign with
-nothing after it. The index register must come first.
-
-```asm
-    ld a,(ix 5)     ; => error: invalid expression for +dd offset
-    ld a,(ix*2)     ; => error
-    ld a,(ix+)      ; => error
-    ld a,(5+ix)     ; => error
 ```
 
 The processor reads the offset as a signed byte, so it must be from -128 to
@@ -266,10 +246,7 @@ The processor reads the offset as a signed byte, so it must be from -128 to
 `jr` and `djnz` take the address of the target, not a displacement. The
 displacement is computed from the end of the instruction, and it must be
 between -128 and +127. With `jr` at address `$`, the target can be as low as
-`$-126` and as high as `$+129`. A target outside that range is an error that
-says by how many bytes it's too far, as in `destination is too far by 1
-byte(s) for relative jump`. The check is made in the last pass, once all the
-addresses are known, and the line gets a zero offset.
+`$-126` and as high as `$+129`. A target outside that range is an error.
 
 ```asm
     org 1000h
@@ -282,34 +259,7 @@ addresses are known, and the line gets a zero offset.
     jr $-128        ; => error: too far by 2 bytes
 ```
 
-The conditional forms and `djnz` have the same limits. The error for `jr`
-suggests `jp`, with `; use jp` at the end. `djnz` has no absolute form, so
-you have to restructure the loop.
-
-```asm
-    org 1000h
-    jr nz,$+129     ; => 20 7F
-    jr nz,$+130     ; => error: use jp
-    jr c,$-126      ; => 38 80
-    jr nc,$-127     ; => error
-    djnz $+129      ; => 10 7F
-    djnz $+130      ; => error: too far
-    djnz $-126      ; => 10 80
-    djnz $-127      ; => error: too far
-```
-
-Labels work the same way, whether they're before or after the jump.
-
-```asm
-    org 1000h
-back nop
-    defs 125
-    jr back     ; => 18 80
-    jr back     ; => error: too far by 2 bytes
-    jr fwd      ; => 18 02
-    jr fwd      ; => 18 00
-fwd nop
-```
+The conditional forms and `djnz` have the same limits.
 
 #### RST operands
 
@@ -318,12 +268,10 @@ The `rst` instruction's operand is the address it calls: 0, 8, 10h, 18h, 20h,
 
 For older source, the assembler also takes the hexadecimal digits without a
 suffix, as the instruction table writes them: `rst 38` is the same as
-`rst 38h`. No valid `rst` has the decimal values 10, 18, 20, 28, 30, or 38, so
-the two readings never conflict. `rst 0` and `rst 8` mean the same either way.
+`rst 38h`.
 
-Like zmac, the assembler also takes the restart number, 1 to 7, for the
-addresses 8 to 38h: `rst 1` is `rst 8`, and `rst 7` is `rst 38h`. These don't
-conflict either, since every address is a multiple of 8.
+The assembler also takes the restart number, 1 to 7, for the
+addresses 8 to 38h: `rst 1` is `rst 8`, and `rst 7` is `rst 38h`.
 
 ```asm
     rst 0           ; => C7
@@ -350,25 +298,12 @@ conflict either, since every address is a multiple of 8.
 The operand of `im`, `bit`, `res`, and `set` has to be one of the values that
 the instruction allows: 0, 1, or 2 for `im`, and 0 to 7 for a bit number. The
 same is true of the target of `rst` (above) and the `0` of `out (c),0`. The
-assembler works out the expression first and then checks it. The error
-message shows the value in decimal, then the values that are allowed (except
-for `rst`, which has too many to list).
-
-```asm
-    im 1            ; => ED 56
-    im 1+1          ; => ED 5E
-    im 3            ; => error: 3 is not a valid value for im; it must be 0, 1, or 2
-    bit 2+1,a       ; => CB 5F
-    bit 7,a         ; => CB 7F
-    bit 8,a         ; => error: 8 is not a valid value for bit; it must be 0 to 7
-    out (c),0       ; => ED 71
-    out (c),1       ; => error: 1 is not a valid value for out; it must be 0
-```
+assembler works out the expression first and then checks it.
 
 #### The zmac syntax variants
 
-The zmac manual lists the variant syntaxes that zmac accepts in addition to the
-official Zilog syntax (https://48k.ca/zmac.html#zsyn). This is how each one
+The zmac manual [lists the variant syntaxes](https://48k.ca/zmac.html#zsyn)
+that zmac accepts in addition to the official Zilog syntax. This is how each one
 fares in this assembler.
 
 | zmac variant | Works | Example |
@@ -462,7 +397,6 @@ as `ixu`, aren't accepted.
     ld a,hx         ; => DD 7C
     ld a,xh         ; => DD 7C
     ld hy,ly        ; => FD 65
-    ld a,ixu        ; => error
 ```
 
 #### Shift left logical (SLL)
@@ -481,29 +415,29 @@ accepted.
     sll (iy-2)      ; => FD CB FE 36
     sl1 b           ; => CB 30
     sl1 (ix+3)      ; => DD CB 03 36
-    sls b           ; => error
 ```
 
 #### IN F,(C) and OUT (C),0
 
 Opcode `ED 70` reads a port at the address in BC and sets the flags, but
-discards the byte. The assembler spells it `in (c)` or `in (bc)`, and zmac's
-`in f,(c)` or `in f,(bc)`. The `f` doesn't mean the byte goes into F; only the
-flags change.
-
-Opcode `ED 71` writes a port, with a constant instead of a register. The
-assembler spells it `out (c),0` or `out (bc),0`.
-No other constant is accepted, and neither is `out (c),f`.
+discards the byte. The assembler spells it `in (c)` or `in (bc)` and also
+supports zmac's `in f,(c)` or `in f,(bc)`. The `f` doesn't mean the byte
+goes into register `F`; only that the flags are affected by the value.
 
 ```asm
     in (c)          ; => ED 70
     in (bc)         ; => ED 70
     in f,(c)        ; => ED 70
     in f,(bc)       ; => ED 70
+```
+
+Opcode `ED 71` writes the value 0 to a port. The
+assembler spells it `out (c),0` or `out (bc),0`.
+No other constant is accepted.
+
+```asm
     out (c),0       ; => ED 71
     out (bc),0      ; => ED 71
-    out (c),1       ; => error
-    out (c),f       ; => error
 ```
 
 #### Index operations that also store in a register
@@ -551,22 +485,7 @@ the instruction ignores the register field and only tests the bit.
 
 Several unused `ED` opcodes behave exactly like documented ones: seven more
 opcodes act as `neg`, six more as `retn`, three more as `im 0`, and one each as
-`im 1` and `im 2`. The z80-inst data lists them as undocumented variants of the
-documented instruction, and the assembler skips them when it chooses what to
-emit. You get the standard opcode every time, and there is no mnemonic to ask
-for a mirror.
-
-```asm
-    neg             ; => ED 44
-    retn            ; => ED 45
-    reti            ; => ED 4D
-    im 0            ; => ED 46
-    im 1            ; => ED 56
-    im 2            ; => ED 5E
-    im 3            ; => error
-```
-
-To emit a mirror, write its bytes yourself.
+`im 1` and `im 2`. To emit one of these mirrors, write its bytes yourself.
 
 ```asm
     defb 0edh,4ch   ; => ED 4C
@@ -575,94 +494,56 @@ To emit a mirror, write its bytes yourself.
 
 #### PFIX
 
-```asm-untested
-pfix
-pfiy
-```
-
-Emits a single prefix byte: `DD` for `pfix` and `FD` for `pfiy`, as in zmac. The
+Emits a single prefix byte: `DD` for `pfix` and `FD` for `pfiy`. The
 prefix is the first byte of an instruction that uses `ix` or `iy`, so these let
 you write the prefix separately from the opcode that follows. They take no
 operands.
 
 ```asm
+    ld hl,5             ; => 21 05 00
+    ld ix,5             ; => DD 21 05 00
     pfix                ; => DD
-    pfiy                ; => FD
-    pfix                ; => DD
-    ld a,b              ; => 78
-    pfix 1              ; => error
+    ld hl,5             ; => 21 05 00
 ```
+
+The last instructions above will write 5 to `IX`, just like the second instruction.
 
 ### Accepted spellings
 
-These spellings assemble to the same bytes as the Zilog form beside them. The
-instruction table lists only the Zilog form; its Notes column says
-"Also" and names the spellings. Most of them are the ones described in the
-operand syntax section above: the optional `a,` on arithmetic, `jp hl`, the
-reversed `ex` operands, the parentheses-free `in` and `out`, `(bc)` for `(c)`,
-and `nv` and `v` for `po` and `pe`.
-
-The table shows `dd` where an index register offset goes. The offset is
-optional for every `(ix+dd)` and `(iy+dd)` instruction (see [Index register
-offsets](#index-register-offsets)), which the table can't show, because the
-data doesn't list it.
-
-```asm
-    ld a,(iy)       ; => FD 7E 00
-    ld a,(iy+0)     ; => FD 7E 00
-    add a,(ix)      ; => DD 86 00
-    bit 0,(ix)      ; => DD CB 00 46
-    set 1,(iy)      ; => FD CB 00 CE
-```
+These spellings assemble to the same bytes as the Zilog form beside them.
 
 <!-- generated: accepted-spellings -->
 
 ### Assembler shorthands
 
 These are 16-bit register moves that the Z80 doesn't have. The assembler
-accepts them and writes the several instructions that do the same thing. The
-"Same as" column shows the instructions, written with 0 for any operand. The
-instruction table marks them "Assembler shorthand".
-
-The pointer forms `ld bc,(hl)` and `ld (hl),bc` read and write the low byte at
-the address in HL, and the high byte at the next address. They change HL while
-they work, but they restore it at the end. The register-to-register forms don't
-change the flags. They exist only for the register pairs in the table: for
-example, `ld bc,de` and `ld de,(hl)` aren't accepted.
+accepts them and writes the several instructions that do the same thing.
 
 ```asm
     ld bc,hl        ; => 44 4D
-    ld bc,(hl)      ; => 4E 23 46 2B
-    ld de,bc        ; => 50 59
-    ld de,hl        ; => 54 5D
-    ld hl,bc        ; => 60 69
-    ld hl,de        ; => 62 6B
-    ld (hl),bc      ; => 71 23 70 2B
-    ld (hl),de      ; => 73 23 72 2B
-    ld bc,de        ; => error
-    ld de,(hl)      ; => error
-    ld hl,(hl)      ; => error
-    ld ix,hl        ; => error
+
+    ; Same as:
+    ld b,h          ; => 44
+    ld c,l          ; => 4D
 ```
+
+(Claude: The third column of the table below should be in `typewriter` font.)
 
 <!-- generated: shorthands -->
 
 ### Instruction table
 
-There is one table for each mnemonic, in the order the assembler lists them. The
-columns are these.
+There is one table for each mnemonic. The columns are:
 
-- **Instruction** is the Zilog form, with the operand names described in
-  "Operand names in the tables" above. Hover over it for a one-line description.
+- **Instruction** is the Zilog form. Hover over it for a brief description.
 - **Bytes** is the encoding in hexadecimal, with `nn`, `nnnn`, `dd`, and
   `offset` marking where an operand's bytes go.
 - **T-states** is the number of clock cycles. A branch that takes different
   times shows two numbers, with the branch taken first and not taken second:
-  `jr nz,offset` is 12/7, `djnz offset` is 13/8, `call nz,nnnn` is 17/10, and
-  `ret nz` is 11/5. For the repeating block instructions such as `ldir`, the
-  first number is for a repeat and the second is for the last iteration. The
-  IDE's timing column lists the two numbers in the other order (see
-  [Timing](#timing)).
+  `jr nz,offset` is 12/7, meaning that if the branch is taken, 12 t-states
+  will be used, otherwise 7 t-states will be used.
+  For the repeating block instructions such as `ldir`, the
+  first number is for a repeat and the second is for the last iteration.
 - **Flags** shows what the instruction does to each flag.
 - **Notes** says "Undocumented" for the instructions in the undocumented
   instructions section, "Assembler shorthand" for the shorthands, and
@@ -670,9 +551,9 @@ columns are these.
 
 The flags string has six characters, one per flag, always in this order: C
 (carry), N (subtract), P/V (parity or overflow), H (half carry), Z (zero), and
-S (sign). This is the order of the data's source, not the bit order of the F
-register. The undocumented flag bits 3 and 5 of F aren't listed. The characters
-mean this.
+S (sign). Undocumented flag bits 3 and 5 of F aren't listed.
+See [Z80 Flags and Conditions](https://lkesteloot.github.io/trs80/z80/flags.html)
+for a full explanation of these flags.
 
 | Character | Meaning |
 | --- | --- |

@@ -31,17 +31,6 @@ here:
         ld hl,here      ; => 21 00 01
 ```
 
-A line can also be only a comment, or empty. Whitespace-only lines are the
-same as empty ones.
-
-```asm
-; A full-line comment => nothing
-    ; An indented one => nothing
-
-   
-        nop             ; => 00
-```
-
 Two colons after a label, as in `name::`, make it a global symbol rather than
 one local to a `#local` block. See [Files and scopes](#files-and-scopes).
 
@@ -60,7 +49,7 @@ mnemonic and says so:
 ```
 
 A mnemonic or directive in the first column would be a label, which is
-almost always a mistake, made by pasting code without its indentation. So
+almost always a mistake made by pasting code without its indentation, so
 it's an error, unless a colon follows it or an instruction, directive, or macro
 call does:
 
@@ -70,22 +59,15 @@ ld a,5                  ; => error: indent it
     ld a,5              ; => 3E 05
 halt:                   ; A label named halt => nothing
 data db 1               ; A label named data => 01
+ld:     nop             ; => 00
+org:    nop             ; => 00
+        jp ld           ; => C3 03 00
 ```
+
+Only the names of registers and flags are refused (see [Symbols](#symbols)).
 
 Lines that begin with `#`, optionally after whitespace, are directives such
 as `#include` and `#local`. See [Directives](#directives).
-
-#### Mnemonics as labels
-
-Any instruction or directive name can be a label. Only the names of
-registers and flags are refused (see [Symbols](#symbols)). A label with such
-a name is used like any other:
-
-```asm
-ld:     nop             ; => 00
-org:    nop             ; => 00
-        jp ld           ; => C3 00 00
-```
 
 ### Comments
 
@@ -178,10 +160,11 @@ price$:         nop     ; Dollar sign => error
 The names of the registers and flags can't be symbols: `a`, `b`, `c`, `d`,
 `e`, `f`, `h`, `l`, `i`, `r`, `ixh`, `ixl`, `iyh`, `iyl`, `af`, `bc`, `de`,
 `hl`, `sp`, `ix`, `iy`, and `af'` for the registers, and `z`, `nz`, `c`,
-`nc`, `po`, `pe`, `p`, `m`, `v`, and `nv` for the flags. Note that `v` and
-`nv` are aliases for `pe` and `po`. zmac's names for the halves of the index
+`nc`, `po`, `pe`, `p`, `m`, `v`, and `nv` for the flags.
+zmac's names for the halves of the index
 registers, `xh`, `hx`, `xl`, `lx`, `yh`, `hy`, `yl`, and `ly`, are reserved
-too. Such a name can't be a label, a constant, or a macro name, in any case:
+too. Such a name can't be a label, a constant, or a macro name, in upper or
+lower case:
 
 ```asm
 hl:     nop             ; => error: "hl" is a register, so it can't be a label
@@ -273,9 +256,7 @@ is an error:
 ### Line length, tabs, and blank lines
 
 There's no limit on the length of a line. A tab and a space are both
-whitespace, and either separates the parts of a line. A tab counts as one
-column, however wide your editor shows it, so a label must start at the
-very first character, not at the first tab stop. No other character counts
+whitespace, and either separates the parts of a line. No other character counts
 as whitespace, so a stray control character (a form feed, for example) is a
 syntax error.
 

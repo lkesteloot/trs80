@@ -9,11 +9,10 @@
 <section class="wide">
 <h1>Z80 Assembler Reference</h1>
 <h2 id="introduction">Introduction</h2>
-<p>This is the reference manual for the Z80 assembler built into the TRS-80 IDE.
-The same assembler runs in the command-line <code>trs80-tool asm</code> command, so
-everything here applies to both.</p>
-<p>The assembler aims to accept the union of the syntaxes that past Z80
-assemblers used. For example, it accepts both <code>org</code> and <code>.org</code>, and a label
+<p>This is the reference manual for the command-line <a href="https://www.my-trs-80.com/tool/#asm"><code>trs80-tool asm</code></a> Z80 assembler and the one
+built into the <a href="https://www.my-trs-80.com/ide/">TRS-80 IDE</a>.</p>
+<p>The assembler aims to accept the union of the syntaxes of past Z80
+assemblers. For example, it accepts both <code>org</code> and <code>.org</code>, and a label
 with or without a colon. That makes it easier to port old code, but it also
 means that some syntaxes conflict, and this manual says which reading wins in
 each case. Most of the <a href="#the-zmac-syntax-variants">zmac syntax variants</a> are
@@ -117,7 +116,6 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#exporting">Exporting</a></li>
 <li><a href="#format-details">Format details</a></li>
 <li><a href="#timing">Timing</a></li>
-<li><a href="#error-messages">Error messages</a></li>
 </ul></li>
 <li><a href="#porting-old-code">Porting old code</a>
 <ul>
@@ -147,13 +145,6 @@ comes next:</p>
 <pre><code>        org 100h
 here:
         ld hl,here      ; =&gt; 21 00 01</code></pre>
-<p>A line can also be only a comment, or empty. Whitespace-only lines are the
-same as empty ones.</p>
-<pre><code>; A full-line comment =&gt; nothing
-    ; An indented one =&gt; nothing
-
-   
-        nop             ; =&gt; 00</code></pre>
 <p>Two colons after a label, as in <code>name::</code>, make it a global symbol rather than
 one local to a <code>#local</code> block. See <a href="#files-and-scopes">Files and scopes</a>.</p>
 <pre><code>name::  nop             ; =&gt; 00</code></pre>
@@ -163,23 +154,20 @@ instead of an address. See <a href="#equ">EQU</a>.</p>
 mnemonic and says so:</p>
 <pre><code>    indented: nop       ; =&gt; error: unindent</code></pre>
 <p>A mnemonic or directive in the first column would be a label, which is
-almost always a mistake, made by pasting code without its indentation. So
+almost always a mistake made by pasting code without its indentation, so
 it&#39;s an error, unless a colon follows it or an instruction, directive, or macro
 call does:</p>
 <pre><code>nop                     ; =&gt; error: &quot;nop&quot; in the first column is a label
 ld a,5                  ; =&gt; error: indent it
     ld a,5              ; =&gt; 3E 05
 halt:                   ; A label named halt =&gt; nothing
-data db 1               ; A label named data =&gt; 01</code></pre>
+data db 1               ; A label named data =&gt; 01
+ld:     nop             ; =&gt; 00
+org:    nop             ; =&gt; 00
+        jp ld           ; =&gt; C3 03 00</code></pre>
+<p>Only the names of registers and flags are refused (see <a href="#symbols">Symbols</a>).</p>
 <p>Lines that begin with <code>#</code>, optionally after whitespace, are directives such
 as <code>#include</code> and <code>#local</code>. See <a href="#directives">Directives</a>.</p>
-<h4 id="mnemonics-as-labels">Mnemonics as labels</h4>
-<p>Any instruction or directive name can be a label. Only the names of
-registers and flags are refused (see <a href="#symbols">Symbols</a>). A label with such
-a name is used like any other:</p>
-<pre><code>ld:     nop             ; =&gt; 00
-org:    nop             ; =&gt; 00
-        jp ld           ; =&gt; C3 00 00</code></pre>
 <h3 id="comments">Comments</h3>
 <p>A comment starts with a semicolon and runs to the end of the line. It can
 follow an instruction or be on a line of its own. Another semicolon inside
@@ -235,10 +223,11 @@ price$:         nop     ; Dollar sign =&gt; error
 <p>The names of the registers and flags can&#39;t be symbols: <code>a</code>, <code>b</code>, <code>c</code>, <code>d</code>,
 <code>e</code>, <code>f</code>, <code>h</code>, <code>l</code>, <code>i</code>, <code>r</code>, <code>ixh</code>, <code>ixl</code>, <code>iyh</code>, <code>iyl</code>, <code>af</code>, <code>bc</code>, <code>de</code>,
 <code>hl</code>, <code>sp</code>, <code>ix</code>, <code>iy</code>, and <code>af&#39;</code> for the registers, and <code>z</code>, <code>nz</code>, <code>c</code>,
-<code>nc</code>, <code>po</code>, <code>pe</code>, <code>p</code>, <code>m</code>, <code>v</code>, and <code>nv</code> for the flags. Note that <code>v</code> and
-<code>nv</code> are aliases for <code>pe</code> and <code>po</code>. zmac&#39;s names for the halves of the index
+<code>nc</code>, <code>po</code>, <code>pe</code>, <code>p</code>, <code>m</code>, <code>v</code>, and <code>nv</code> for the flags.
+zmac&#39;s names for the halves of the index
 registers, <code>xh</code>, <code>hx</code>, <code>xl</code>, <code>lx</code>, <code>yh</code>, <code>hy</code>, <code>yl</code>, and <code>ly</code>, are reserved
-too. Such a name can&#39;t be a label, a constant, or a macro name, in any case:</p>
+too. Such a name can&#39;t be a label, a constant, or a macro name, in upper or
+lower case:</p>
 <pre><code>hl:     nop             ; =&gt; error: &quot;hl&quot; is a register, so it can't be a label
 M:      nop             ; =&gt; error: &quot;M&quot; is a flag, so it can't be a label
 v       equ 5           ; =&gt; error: &quot;v&quot; is a flag, so it can't be a label
@@ -293,9 +282,7 @@ is an error:</p>
         ld a,b'         ; =&gt; error</code></pre>
 <h3 id="line-length-tabs-and-blank-lines">Line length, tabs, and blank lines</h3>
 <p>There&#39;s no limit on the length of a line. A tab and a space are both
-whitespace, and either separates the parts of a line. A tab counts as one
-column, however wide your editor shows it, so a label must start at the
-very first character, not at the first tab stop. No other character counts
+whitespace, and either separates the parts of a line. No other character counts
 as whitespace, so a stray control character (a form feed, for example) is a
 syntax error.</p>
 <pre><code>tab1:	nop	; Tabs separate the parts =&gt; 00
@@ -440,16 +427,6 @@ alike:</p>
 <p>A symbol never starts with a digit, so these rules don&#39;t affect symbols. A
 name like <code>ch</code> or <code>abh</code> is a symbol, because it starts with a letter. See
 <a href="#names-that-look-like-numbers">Names that look like numbers</a>.</p>
-<p>A digit that doesn&#39;t belong to the base is an error, as is a prefix with no
-digits, or a suffix that doesn&#39;t match the digits. The message in these cases
-is a generic syntax error, not one that mentions the number:</p>
-<pre><code>        ld a,102b       ; 2 isn't a binary digit =&gt; error
-        ld a,0b102      ; =&gt; error
-        ld a,18o        ; 8 isn't an octal digit =&gt; error
-        ld a,18q        ; =&gt; error
-        ld a,0x         ; No digits =&gt; error
-        ld a,0x1g       ; =&gt; error
-        ld a,0a         ; Hexadecimal digit without the h =&gt; error</code></pre>
 <p>The formats not on the list aren&#39;t supported: a <code>%</code> prefix for binary (see
 <a href="#as-modulo-not-binary">% as modulo, not binary</a>), exponents such as <code>1e3</code>, and
 underscores or other separators in digits.</p>
@@ -483,7 +460,7 @@ be used in an expression anywhere a number can:</p>
         ld a,' '                ; =&gt; 3E 20
         ld a,''''               ; =&gt; 3E 27
         ld a,'&quot;'                ; =&gt; 3E 22</code></pre>
-<p>A two-character constant is a 16-bit number, as in zmac, with the first
+<p>A two-character constant is a 16-bit number, with the first
 character in the low byte. So <code>&#39;AB&#39;</code> is <code>4241h</code>, and a word stores its
 characters in the order they&#39;re written:</p>
 <pre><code>        dw 'AB'                 ; =&gt; 41 42
@@ -538,7 +515,7 @@ have both in one expression: <code>$+$1</code> is the address plus 1.</p>
         ld hl,$-1       ; =&gt; 21 05 01
         ld hl,$ - 1     ; =&gt; 21 08 01
         ld hl,$+$1      ; =&gt; 21 0D 01</code></pre>
-<p>As in zmac, a <code>$</code> followed directly by letters, digits, or <code>_</code> is read as one
+<p>A <code>$</code> followed directly by letters, digits, or <code>_</code> is read as one
 word. It&#39;s a hex number if the rest is hex digits, and otherwise an error,
 since names can&#39;t contain a <code>$</code>. This matters when the <code>$</code> is followed by an
 operator word, such as <code>and</code> or <code>or</code>. Put a space after the <code>$</code>:</p>
@@ -557,7 +534,7 @@ value does:</p>
 <code>__date__</code>, <code>__time__</code>, and <code>__file__</code> are strings, and work only as arguments
 of byte-defining directives. See <a href="#predefined-strings">Predefined strings</a>.</p>
 <h3 id="mnemonics-as-values">Mnemonics as values</h3>
-<p>A Z80 mnemonic in an expression stands for its opcode, as in zmac. Self-modifying
+<p>A Z80 mnemonic in an expression stands for its opcode. Self-modifying
 code uses this to store an instruction, such as a <code>ret</code> that it writes over the
 start of a routine to turn it off. An instruction with no operands has its bytes
 as the value, low byte first, so <code>dw ldir</code> stores the same two bytes as <code>ldir</code>:</p>
@@ -707,7 +684,7 @@ stacked:</p>
         db 5+-3                 ; =&gt; 02
         db +5                   ; =&gt; 05
         db ~-1                  ; =&gt; 00</code></pre>
-<p>The word <code>not</code> is another spelling of <code>~</code>, as in zmac, with the same precedence.
+<p>The word <code>not</code> is another spelling of <code>~</code>, with the same precedence.
 It inverts every bit, so it isn&#39;t the logical negation that <code>!</code> is. Because it&#39;s
 a word, <code>not</code> can&#39;t also be the name of a symbol.</p>
 <pre><code>        db not -1               ; =&gt; 00
@@ -734,7 +711,7 @@ value other than 0 counts as true, whatever its sign or size.</p>
         db 'a'&gt;'A'              ; =&gt; 01</code></pre>
 <p>The equals sign works as a comparison here, so <code>=</code> and <code>==</code> are the same. The
 logical operators work as in C: <code>&amp;&amp;</code> is 1 if both sides aren&#39;t 0, and <code>||</code> is
-1 if either side isn&#39;t 0. Unlike C, and like zmac, both sides are always
+1 if either side isn&#39;t 0. Unlike C, both sides are always
 evaluated, so an error on the right side is reported even when the left side
 already decides the answer:</p>
 <pre><code>        db 1&amp;&amp;2                 ; =&gt; 01
@@ -750,8 +727,6 @@ already decides the answer:</p>
         db 0?10:20              ; =&gt; 14
         db 1 ? 10 : 20          ; =&gt; 0A
         db 1&lt;2?3:4              ; =&gt; 03</code></pre>
-<p>A <code>?</code> without its <code>:</code> is an error:</p>
-<pre><code>        db 1?10                 ; =&gt; error: ternary expression is missing colon</code></pre>
 <h4 id="bitwise-and-shift-operators">Bitwise and shift operators</h4>
 <pre><code>        db 5&amp;3                  ; =&gt; 01
         db 5 and 3              ; =&gt; 01
@@ -793,14 +768,11 @@ any binary operator:</p>
         db high 12345678h       ; Bits 8 to 15 only =&gt; 56
         db low -1               ; =&gt; FF
         db LOW(1234h)           ; =&gt; 34</code></pre>
-<p>There are no other functions. A word like <code>low</code> with no operand after it is
-an error:</p>
-<pre><code>        db low                  ; =&gt; error</code></pre>
 <h4 id="parentheses">Parentheses</h4>
 <p>Round brackets group, and can be nested:</p>
 <pre><code>        db (1+2)*3              ; =&gt; 09
         db 2*(3+(4-1))          ; =&gt; 0C</code></pre>
-<p>Square brackets group too, as in zmac, and can be mixed with round ones:</p>
+<p>Square brackets group too, and can be mixed with round ones:</p>
 <pre><code>        db [1+2]*3              ; =&gt; 09
         db [2*(3+[4-1])]        ; =&gt; 0C
         db (1+2                 ; =&gt; error: missing close parenthesis
@@ -811,9 +783,8 @@ indirection</a>. Square brackets never do. They only
 group, so the operand is always a value:</p>
 <pre><code>        ld a,(1+2)              ; Memory at address 3 =&gt; 3A 03 00
         ld a,[1+2]              ; The value 3 =&gt; 3E 03</code></pre>
-<p>Directives such as <code>db</code> and <code>dw</code> don&#39;t have memory references.</p>
 <h3 id="arithmetic">Arithmetic</h3>
-<p>Expression values are signed numbers with more than 16 bits. The results of
+<p>The results of
 <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, and <code>%</code> can be as big as a 53-bit integer. The bitwise
 and shift operators (<code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, and <code>&gt;&gt;</code>) work on 32-bit
 signed values, so bits above bit 31 are lost and the result can be negative.
@@ -857,12 +828,7 @@ values</a>).</p>
 <pre><code>        db low 1234h            ; =&gt; 34
         db 1234h &amp; 0ffh         ; =&gt; 34</code></pre>
 <h3 id="forward-references">Forward references</h3>
-<p>A symbol can be used before the line that defines it. The assembler makes
-several passes. In the first, it finds where each label is and what each
-constant is worth. In the next, it generates the bytes, now knowing every
-symbol. So instruction operands and data directives can use symbols defined
-anywhere later in the file, and a constant can be defined in terms of another
-one defined even later:</p>
+<p>A symbol can be used before the line that defines it:</p>
 <pre><code>        ld hl,table             ; =&gt; 21 08 00
         jp table                ; =&gt; C3 08 00
         db limit                ; =&gt; 07
@@ -870,49 +836,18 @@ total   equ limit+1             ; =&gt; nothing
         db total                ; =&gt; 08
 table:  nop
 limit   equ 7</code></pre>
-<p>A symbol that is never defined is an error, on every line that uses it:</p>
+<p>A symbol that is never defined is an error:</p>
 <pre><code>        ld a,nothing            ; =&gt; error: unknown identifier
         db 5+nothing            ; =&gt; error: unknown identifier</code></pre>
-<p>In the first pass, a symbol that isn&#39;t defined yet has the value 0. That
-doesn&#39;t matter for an operand, since the next pass fixes it. It does matter
-for the directives that decide how much space something takes or where the
-next line goes:</p>
-<ul>
-<li><code>org</code>, whose value is the address of the following lines.</li>
-<li><code>ds</code> (<code>defs</code>, <code>.block</code>, and others), whose value is a byte count.</li>
-<li><code>align</code>, whose value is the boundary.</li>
-</ul>
-<p>When one of these uses a symbol defined below it, the first pass puts the labels
-after it at the wrong addresses, so the assembler makes more passes, until no
-symbol&#39;s value changes. That takes care of it. Here <code>cnt</code> is 0 in the first
-pass, so <code>target</code> is at 3, but in the next pass <code>ds</code> reserves 3 bytes, and
-<code>target</code> moves to 6. The pass after that assembles the <code>jp</code> with 6:</p>
-<pre><code>        ds cnt
-        jp target               ; =&gt; C3 06 00
-target: nop
-cnt     equ 3</code></pre>
-<p>The same goes for <code>align</code>:</p>
-<pre><code>        nop
-        align boundary          ; =&gt; 00 00 00 00 00 00 00
-here:   jp here                 ; =&gt; C3 08 00
-boundary equ 8</code></pre>
-<p>If the values never settle, as when a <code>ds</code> depends on the address of a label
-after it, the assembler gives up after 10 passes, with an error on the
-definition of each symbol that was still changing:</p>
-<pre><code>        ds 2-t
-t:      nop                     ; =&gt; error: t's value doesn't settle between passes</code></pre>
-<p>An <code>if</code> is different, because the first pass decides which lines are in the
-program: it expands the macros and includes in the branch it takes. So an <code>if</code>
-has to have the same value in every pass, and a condition that uses a symbol
-defined below it is an error unless the symbol&#39;s value is 0. See <a href="#forward-references-in-conditions">Forward
-references in conditions</a>.</p>
 <p>A variable (<code>defl</code> or <code>=</code>) that&#39;s defined more than once has the latest value at
 each point, and can&#39;t be used before its first definition if the value changes.
-See <a href="#redefining-a-symbol">Redefining a symbol</a>. A label after an <code>end</code> directive isn&#39;t defined for the <code>end</code>
-operand either. See <a href="#end">END</a>.</p>
+See <a href="#redefining-a-symbol">Redefining a symbol</a>.</p>
 <h2 id="directives">Directives</h2>
-<p>The table below lists every directive. Each links to its section, which starts
-with the forms it accepts.</p>
+<p>A <em>directive</em> is a pseudo-instruction: it tells the assembler what to do instead
+of assembling to Z80 opcodes.</p>
+<p>(Claude: Could the following table be sorted in some way? By the first directive name would be fine.
+Looks like the table is in the order of the sections afterward, but it&#39;s fine if the table
+is sorted alphabetically and the sections stay where they are.)</p>
 <table>
 <thead><tr><th>Directive</th><th>Description</th></tr></thead>
 <tbody>
@@ -950,34 +885,21 @@ with the forms it accepts.</p>
 <tr><td><a href="#hash-insert"><code>#insert</code> <code>incbin</code></a></td><td>Insert a binary file.</td></tr>
 </tbody>
 </table>
-<p>A directive is a pseudo-instruction: it tells the assembler what to do rather
-than becoming a Z80 instruction. Directive names are case-insensitive. Each
-section lists a directive&#39;s spellings, and any of them can also be written
-with a leading dot, as in zmac, so <code>.defb</code> is <code>defb</code> and <code>.if</code> is <code>if</code>. A few,
-such as <code>.long</code> and <code>.asciz</code>, are spelled only with the dot. The directives
-that start with <code>#</code> can be indented or start in the first column.</p>
+<p>Directive names are case-insensitive. They must be indented (like normal
+instructions), except for those that start with <code>#</code>, which can be indented or
+start in the first column.</p>
 <pre><code>    .defb 1             ; =&gt; 01
     .defw 1             ; =&gt; 01 00
     .if 1
     .defm &quot;a&quot;           ; =&gt; 61
     .endif</code></pre>
-<p>In the synopses, square brackets mark an optional part, and <code>...</code> means that
+<p>In the synopses below, square brackets mark an optional part, and <code>...</code> means that
 the previous operand can repeat, separated by commas.</p>
 <h3 id="title">TITLE</h3>
 <pre><code>title [text]
 subttl [text]</code></pre>
 <p>Sets the title (or, for <code>subttl</code>, the subtitle) of each page of a printed
-listing. This assembler does nothing with it, since its listing has no pages:
-the directive is accepted because zmac and M80 programs have it. The text is
-the rest of the line, read as it is, so it can be in double or single quotes
-or have no quotes at all, and it can be empty. Both can also be written with a
-leading dot.</p>
-<pre><code>    title &quot;My program&quot;      ; =&gt; nothing
-    .title 'Another one'    ; =&gt; nothing
-    title Unquoted text     ; =&gt; nothing
-    subttl &quot;Part two&quot;       ; =&gt; nothing
-    title                   ; =&gt; nothing
-    nop                     ; =&gt; 00</code></pre>
+listing. This assembler does nothing with it, since its listing has no pages.</p>
 <h3 id="error">ERROR</h3>
 <pre><code>error text</code></pre>
 <p>Forces an assembly error on this line. The message is the rest of the line,
@@ -994,9 +916,6 @@ true, <a href="#assert"><code>assert</code></a> is simpler.</p>
     if debug = 0
     error Debug is off      ; =&gt; error: Debug is off
     endif</code></pre>
-<p>An <code>error</code> with nothing after it, not even a comment, has the message <code>error directive</code>:</p>
-<!-- Untested: the example can't have a comment, which is where the expected result goes. -->
-<pre><code>    error</code></pre>
 <h3 id="defb">DEFB</h3>
 <pre><code>defb value[, value ...]
 defb &quot;text&quot;[, value ...]</code></pre>
@@ -1033,16 +952,13 @@ in <code>db</code> it&#39;s one byte (see <a href="#special-symbols">Special sym
     db __line__         ; =&gt; 02
     db __line__,0       ; =&gt; 03 00</code></pre>
 <p>The first example is the file name <code>example.asm</code>, which is the name this
-manual&#39;s examples are assembled under. The date and time are not shown, since
-they change.</p>
+manual&#39;s examples are assembled under.</p>
 <h4 id="terminating-zero-with-.asciz">Terminating zero with <code>.asciz</code></h4>
 <p><code>.asciz</code> is <code>defb</code> followed by a zero byte, once, after all of its operands.
 It&#39;s a C-style string:</p>
 <pre><code>    .asciz &quot;hi&quot;         ; =&gt; 68 69 00
     .asciz &quot;a&quot;,&quot;b&quot;      ; =&gt; 61 62 00
     .asciz 1,2          ; =&gt; 01 02 00</code></pre>
-<p>It still needs at least one operand:</p>
-<pre><code>    .asciz              ; =&gt; error</code></pre>
 <h4 id="text-ascii-defm-and-dm"><code>text</code>, <code>ascii</code>, <code>defm</code>, and <code>dm</code></h4>
 <p><code>text</code>, <code>ascii</code>, <code>defm</code>, and <code>dm</code>, with or without a dot, are spelled as if for text, but
 they behave exactly like <code>defb</code>. They don&#39;t set the high bit on the last
@@ -1084,12 +1000,10 @@ strings</a>). A longer string isn&#39;t allowed:</p>
 <pre><code>    dw &quot;a&quot;              ; =&gt; 61 00
     dw &quot;ab&quot;             ; =&gt; 61 62
     dw &quot;abc&quot;            ; =&gt; error</code></pre>
-<p>At least one operand is required:</p>
-<pre><code>    dw                  ; =&gt; error</code></pre>
 <h3 id=".long">.LONG</h3>
 <pre><code>.long value[, value ...]</code></pre>
 <p>Defines 32-bit values, each stored low byte first. The spellings are <code>.long</code>,
-and zmac&#39;s <code>defd</code> and <code>dword</code>.</p>
+<code>defd</code>, and <code>dword</code>.</p>
 <pre><code>    .long 1                 ; =&gt; 01 00 00 00
     defd 2                  ; =&gt; 02 00 00 00
     dword 3                 ; =&gt; 03 00 00 00
@@ -1100,7 +1014,7 @@ and zmac&#39;s <code>defd</code> and <code>dword</code>.</p>
 <pre><code>    .long &quot;abcd&quot;            ; =&gt; error</code></pre>
 <h3 id="def3">DEF3</h3>
 <pre><code>def3 value[, value ...]</code></pre>
-<p>Defines 24-bit values, each stored low byte first, as in zmac. The spellings
+<p>Defines 24-bit values, each stored low byte first. The spellings
 are <code>def3</code> and <code>d3</code>. A value has to fit in three bytes, -8388608 to 16777215.</p>
 <pre><code>    def3 123456h            ; =&gt; 56 34 12
     d3 1,2                  ; =&gt; 01 00 00 02 00 00
@@ -1116,10 +1030,8 @@ label = expression</code></pre>
 <p>Gives <code>label</code> the value of <code>expression</code> instead of the current address. The
 directive produces no bytes. The spellings are <code>equ</code>, <code>.equ</code>, <code>defl</code>, <code>aset</code>,
 <code>set</code>, and <code>=</code>, and they differ only in whether the symbol can be redefined
-(see <a href="#redefining-a-symbol">Redefining a symbol</a>). The label is required, and without one the line
-is an error:</p>
-<pre><code>five equ 5              ; =&gt; nothing
-    equ 5               ; =&gt; error: must have label</code></pre>
+(see <a href="#redefining-a-symbol">Redefining a symbol</a>).</p>
+<pre><code>five equ 5              ; =&gt; nothing</code></pre>
 <p>The label may end in a colon, with no difference:</p>
 <pre><code>five: equ 5             ; =&gt; nothing
     ld a,five           ; =&gt; 3E 05</code></pre>
@@ -1175,8 +1087,7 @@ A label is a constant too, whose value is its address.</p>
 <td>No, an error</td>
 </tr>
 </tbody></table>
-<p>Each row of the table is backed by examples. First, using the symbol before its
-definition:</p>
+<p>First, using the symbol before its definition:</p>
 <pre><code>    ld a,k1             ; =&gt; 3E 05
 k1  equ 5
     ld a,k2             ; =&gt; 3E 05
@@ -1242,7 +1153,7 @@ program can define its own symbol with one of their names.</p>
 <p>A label in a macro body is defined again by every call. See <a href="#labels-in-macros">Labels in
 macros</a>.</p>
 <p><code>set</code> is also the Z80 instruction that sets a bit, but the two are told apart
-by their operands, as zmac does. The directive has a label and one expression.
+by their operands. The directive has a label and one expression.
 The instruction always has a comma, between the bit number and the register,
 and a label before it is an ordinary label:</p>
 <pre><code>k   set 5               ; =&gt; nothing
@@ -1251,7 +1162,7 @@ k   set k+1             ; =&gt; nothing
     set 3,a             ; =&gt; CB DF
 here set 3,a            ; A label, then the instruction =&gt; CB DF</code></pre>
 <h4 id="assignment-shorthand">Assignment shorthand</h4>
-<p>As in zmac, a variable can be changed in place with an operator and <code>=</code>:</p>
+<p>A variable can be changed in place with an operator and <code>=</code>:</p>
 <pre><code>label += expression
 label++
 label--</code></pre>
@@ -1286,12 +1197,10 @@ total += 1              ; Never given a value =&gt; error: doesn't settle</code>
 <h3 id="min">MIN</h3>
 <pre><code>label min expression, expression
 label max expression, expression</code></pre>
-<p>Sets <code>label</code> to the smaller (<code>min</code>) or larger (<code>max</code>) of the two expressions, as
-in zmac. Like <code>defl</code>, it defines a variable, so it can be used again to give the
-label a new value. The values are compared as signed numbers, so -1 is less than</p>
-<ol>
-<li>The directive produces no bytes, and the label is required.</li>
-</ol>
+<p>Sets <code>label</code> to the smaller (<code>min</code>) or larger (<code>max</code>) of the two expressions.
+Like <code>defl</code>, it defines a variable, so it can be used again to give the
+label a new value. The values are compared as signed numbers, so -1 is less than 1.
+The directive produces no bytes, and the label is required.</p>
 <pre><code>lo1 min 3,5             ; =&gt; nothing
 hi1 max 3,5             ; =&gt; nothing
     db lo1,hi1          ; =&gt; 03 05
@@ -1343,8 +1252,7 @@ blocks</a>.</p>
 already a multiple, nothing happens. The spellings are <code>align</code> and <code>.align</code>.</p>
 <p>Each skipped byte is written with the fill value, truncated to eight bits.
 Without a fill value, <code>align</code> fills with zeros, or with FFh (what an erased
-EPROM holds) after <a href="#hash-target"><code>#target rom</code></a>, as zasm does. This differs
-from <a href="#defs">DEFS</a>, which writes no bytes without a fill value, as in zmac.</p>
+EPROM holds) after <a href="#hash-target"><code>#target rom</code></a>, as zasm does.</p>
 <pre><code>    org 100h
     nop                 ; =&gt; 00
     align 4             ; =&gt; 00 00 00
@@ -1352,16 +1260,8 @@ a1: nop                 ; =&gt; 00
     align 4,0ffh        ; =&gt; FF FF FF
     align 4,0ffh        ; =&gt; nothing
     align 1,0ffh        ; =&gt; nothing</code></pre>
-<p>A line that&#39;s already aligned produces no bytes, filled or not.</p>
-<p>With <code>#target rom</code>, the default fill is FFh. With org 101h, the next boundary
-is 110h, 15 bytes away:</p>
-<pre><code>#target rom
-    org 101h
-    align 16            ; =&gt; FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
-    align 16            ; =&gt; nothing
-    org 101h
-    align 16,0          ; =&gt; 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</code></pre>
-<p>To skip addresses without writing bytes, use <code>org</code> or <code>defs</code> instead:</p>
+<p>A line that&#39;s already aligned produces no bytes.
+To skip addresses without writing bytes, use <code>org</code> or <code>defs</code> instead:</p>
 <pre><code>    org 101h
     defs (16-$%16)%16   ; =&gt; nothing</code></pre>
 <p>The boundary can use a symbol defined below the <code>align</code> (see <a href="#forward-references">Forward
@@ -1375,8 +1275,8 @@ references</a>). It doesn&#39;t have to be a power of two:</p>
 <pre><code>defs count[, value]
 dc &quot;string&quot;</code></pre>
 <p>Reserves <code>count</code> bytes. The spellings are <code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>block</code>,
-<code>.block</code>, <code>.blkb</code>, <code>rmem</code>, <code>data</code>, <code>dc</code>, and <code>bytes</code>. <code>dc</code> (and <code>bytes</code>, zmac&#39;s
-spelling of it) with one string instead stores the string (see <a href="#dc-with-a-string"><code>dc</code> with a
+<code>.block</code>, <code>.blkb</code>, <code>rmem</code>, <code>data</code>, <code>dc</code>, and <code>bytes</code>. <code>dc</code> and <code>bytes</code>
+with one string instead stores the string (see <a href="#dc-with-a-string"><code>dc</code> with a
 string</a>).</p>
 <p>With a value, each byte is written with that value, truncated to eight bits.
 Without one, no bytes are written, and the address advances by <code>count</code>:</p>
@@ -1397,14 +1297,6 @@ Without one, no bytes are written, and the address advances by <code>count</code
     defs 2,300          ; =&gt; error: 300 doesn't fit in a byte</code></pre>
 <p>The count can use a symbol defined below the <code>defs</code> (see <a href="#forward-references">Forward
 references</a>).</p>
-<p>A count that&#39;s negative is an error, as is a missing count or value:</p>
-<pre><code>    defs -1             ; =&gt; error: length cannot be negative
-    defs                ; =&gt; error
-    defs 2,             ; =&gt; error</code></pre>
-<p>A string of two or more characters is an error as a count, rather than a
-16-bit length:</p>
-<pre><code>    ds &quot;ab&quot;             ; =&gt; error: ds takes a length, not a string (use db for text)
-    db &quot;ab&quot;             ; =&gt; 61 62</code></pre>
 <p>The difference between writing the fill and not writing it matters when the
 bytes are later exported (see <a href="#gaps-and-several-blocks">Gaps and several blocks</a>).
 In the next example, the first array starts at 0x100, so the second is at
@@ -1416,7 +1308,7 @@ after:
     dw after            ; =&gt; 20 01</code></pre>
 <h4 id="dc-with-a-string"><code>dc</code> with a string</h4>
 <p><code>dc</code> with one string, alone on the line, stores the string with the high bit
-of its last character set, as in zmac and M80. It&#39;s a common way to end a
+of its last character set. It&#39;s a common way to end a
 string in TRS-80 code, since the string needs no terminator. With numbers,
 <code>dc</code> is a fill like <code>defs</code>:</p>
 <pre><code>    dc &quot;abc&quot;            ; =&gt; 61 62 E3
@@ -1436,8 +1328,7 @@ with <code>|80h</code> on that character:</p>
     endm</code></pre>
 <p>Starts a macro definition, which continues to the matching <code>endm</code>. The spelling
 <code>.macro</code> is also accepted. The macro&#39;s name is the label on the line or, with no
-label, the first operand. See <a href="#macros">Macros</a> for parameters, tags, labels,
-and everything else.</p>
+label, the first operand. See <a href="#macros">Macros</a>.</p>
 <h3 id="endm">ENDM</h3>
 <pre><code>endm</code></pre>
 <p>Ends a macro definition. The spelling <code>.endm</code> is also accepted. See
@@ -1476,8 +1367,7 @@ endc</code></pre>
 <p>Makes it an error if the expression is 0. See <a href="#assertions">Assertions</a>.</p>
 <h3 id="end">END</h3>
 <pre><code>end [entry]</code></pre>
-<p>Stops the assembly. All the lines after it, even ones that wouldn&#39;t assemble,
-are ignored. The optional operand is an expression (usually a label) that gives
+<p>Stops the assembly. All lines after it are ignored. The optional operand is an expression (usually a label) that gives
 the program&#39;s entry address. See <a href="#entry-address-and-load-address">Entry address and load
 address</a> for how the IDE and <code>trs80-tool</code> use
 it, and what happens without one.</p>
@@ -1485,26 +1375,7 @@ it, and what happens without one.</p>
     nop                 ; =&gt; 00
 start:
     nop                 ; =&gt; 00
-    end start
-    this is ignored (
-    nop                 ; =&gt; nothing</code></pre>
-<p>With no operand, the lines after the <code>end</code> are ignored too:</p>
-<pre><code>    org 100h
-    nop                 ; =&gt; 00
-    end
-    nop                 ; =&gt; nothing</code></pre>
-<p>The operand can be a number as well as a label. Because the lines after <code>end</code>
-aren&#39;t read, a label that&#39;s defined after it is unknown, and the <code>end</code> is an
-error:</p>
-<pre><code>    end 1234h           ; =&gt; nothing</code></pre>
-<pre><code>    end later           ; =&gt; error: unknown identifier
-later:</code></pre>
-<p>A bad operand is also an error:</p>
-<pre><code>    end 1+              ; =&gt; error</code></pre>
-<p>Only the first <code>end</code> counts, since the lines after it, including a second
-<code>end</code>, are ignored:</p>
-<pre><code>    end 1
-    end 2               ; =&gt; nothing</code></pre>
+    end start</code></pre>
 <h3 id="list">LIST</h3>
 <pre><code>list [expression]
 nolist</code></pre>
@@ -1515,10 +1386,9 @@ listed, so a reader can see where the listing stops and starts, and a line with
 an error is listed even when the listing is off. The setting carries into
 included files and macro expansions, and each assembly starts with the listing
 on.</p>
-<p>As in zmac, <code>list</code> can have an expression: a positive value turns the listing
+<p><code>list</code> can have an expression: a positive value turns the listing
 on, a negative value turns it off, and 0 leaves it as it was. Without one,
-<code>list</code> turns it on. (In zmac, <code>nolist</code> has no effect on the listing; here it
-turns it off.) The directives do nothing on a line that a false <code>if</code> skips.
+<code>list</code> turns it on. The directives do nothing on a line that a false <code>if</code> skips.
 They don&#39;t change the bytes.</p>
 <pre><code>    list                    ; =&gt; nothing
     nolist                  ; =&gt; nothing
@@ -1534,13 +1404,7 @@ eject [operands]
 space [count]</code></pre>
 <p>Page layout for a printed listing: <code>page</code> and <code>eject</code> start a new page, and
 <code>space</code> leaves blank lines. This assembler&#39;s listing has no pages, so they do
-nothing. They are accepted because zmac and M80 programs have them, and
-whatever follows them on the line is ignored.</p>
-<pre><code>    page                    ; =&gt; nothing
-    eject                   ; =&gt; nothing
-    space                   ; =&gt; nothing
-    space 3                 ; =&gt; nothing
-    nop                     ; =&gt; 00</code></pre>
+nothing.</p>
 <h3 id="elist">ELIST</h3>
 <pre><code>elist [operands]
 flist [operands]
@@ -1549,16 +1413,9 @@ mlist [operands]</code></pre>
 <p>zmac&#39;s options for which lines a printed listing shows: <code>elist</code> whether a line
 with an error is shown even when the listing is off, <code>flist</code> whether the lines
 in a skipped <code>if</code> are shown, <code>glist</code> whether the bytes of a line past the first
-row are shown, and <code>mlist</code> whether the lines that a macro expands to are shown.
-This assembler&#39;s listing doesn&#39;t have those options (it shows all of those
-lines and bytes, except the ones that <code>nolist</code> hides), so they do nothing. They are
-accepted because zmac programs have them, and whatever follows them on the line
-is ignored.</p>
-<pre><code>    elist                   ; =&gt; nothing
-    flist 1                 ; =&gt; nothing
-    glist -1                ; =&gt; nothing
-    mlist 0                 ; =&gt; nothing
-    nop                     ; =&gt; 00</code></pre>
+row are shown, and <code>mlist</code> whether the lines that a macro expands to are shown.</p>
+<p>This assembler parses these directives (for zmac compatibility) but does not
+do anything with them.</p>
 <h3 id="pragma">PRAGMA</h3>
 <pre><code>pragma text
 name text
@@ -1566,35 +1423,15 @@ wsym filename</code></pre>
 <p>Directives for zmac&#39;s other output files, which this assembler doesn&#39;t write.
 <code>pragma</code> passes text to zmac&#39;s debugging files, <code>name</code> sets the module name in
 its relocatable output, and <code>wsym</code> writes its symbol table to a file. They do
-nothing here, and are accepted so that zmac programs assemble. The rest of the
-line is ignored, and can be quoted, in parentheses, or anything else.</p>
+nothing here, and are accepted so that zmac programs assemble.</p>
 <p>zmac&#39;s <code>rsym</code>, which reads such a symbol file, isn&#39;t supported, since every
-symbol it provided would then be undefined. It is an error, with a message that
-says so; <code>#include</code> the other program&#39;s <code>equ</code> lines instead.</p>
-<pre><code>    pragma bds anything     ; =&gt; nothing
-    name 'program'          ; =&gt; nothing
-    name ('program')        ; =&gt; nothing
-    wsym program.sym        ; =&gt; nothing
-    rsym program.sym        ; =&gt; error: rsym isn't supported
-    nop                     ; =&gt; 00</code></pre>
+symbol it provided would then be undefined.</p>
 <h3 id="hash-target">#TARGET</h3>
 <pre><code>#target bin
 #target rom</code></pre>
 <p>Borrowed from the zasm assembler, where it chooses the type of output file.
 Here its only effect is on <a href="#align">ALIGN</a> without a fill value, which fills
-with FFh after <code>#target rom</code> and with zeros otherwise, as zasm does. It doesn&#39;t
-change the output file, and it applies to the lines after it. The name is
-<code>bin</code> or <code>rom</code>, in any case, written as a bare word.</p>
-<pre><code>#target bin             ; =&gt; nothing
-#target rom             ; =&gt; nothing
-    #target BIN         ; =&gt; nothing
-    nop                 ; =&gt; 00</code></pre>
-<p>The error cases:</p>
-<pre><code>    #target             ; =&gt; error: must specify target
-    #target foo         ; =&gt; error: unknown target foo
-    #target &quot;bin&quot;       ; =&gt; error: target &quot;bin&quot; must not be in quotes</code></pre>
-<p>Other zasm targets, such as <code>z80</code>, <code>sna</code>, or <code>tap</code>, aren&#39;t accepted.</p>
-<pre><code>    #target z80         ; =&gt; error: unknown target z80</code></pre>
+with FFh after <code>#target rom</code> and with zeros otherwise.</p>
 <h3 id="hash-code">#CODE</h3>
 <pre><code>#code name[, start[, length]]
 #code name, *[, length]</code></pre>
@@ -1613,17 +1450,8 @@ name.</p>
     jp $                ; =&gt; C3 00 02
 #code MORE              ; =&gt; nothing
     jp $                ; =&gt; C3 03 02</code></pre>
-<p>A segment name is required, and a trailing comma is an error:</p>
-<pre><code>#code                   ; =&gt; error: segment name expected
-#code X,                ; =&gt; error</code></pre>
-<p>Because the length isn&#39;t enforced, code that is longer than the length given
-still assembles:</p>
-<pre><code>#code TINY,100h,1       ; =&gt; nothing
-    ld hl,0             ; =&gt; 21 00 00
-    ld de,0             ; =&gt; 11 00 00</code></pre>
 <p>Other zasm segment features, like <code>#data</code>, <code>#end</code>, and <code>#code</code> flags, aren&#39;t
 supported.</p>
-<pre><code>    #data DATA,0,10     ; =&gt; error: unknown directive #data</code></pre>
 <h3 id="hash-include">#INCLUDE</h3>
 <pre><code>#include &quot;filename&quot;
 #include filename
@@ -1644,8 +1472,7 @@ nesting, and <a href="#paths">Paths</a>.</p>
 <pre><code>import &quot;filename&quot;
 import filename</code></pre>
 <p>Like <code>#include</code>, but does nothing if the file has already been brought in, by any
-kind of include (or if it&#39;s the file being assembled). See
-<a href="#including-a-file-once">Including a file once</a>.</p>
+kind of include. See <a href="#including-a-file-once">Including a file once</a>.</p>
 <h3 id="hash-local">#LOCAL</h3>
 <pre><code>#local</code></pre>
 <p>Starts a local scope. Symbols defined in it are visible only until the matching
@@ -1668,8 +1495,6 @@ no filename, the lines up to <code>#endinsert</code> are inserted as text instea
 <pre><code>#endinsert</code></pre>
 <p>Ends the filename-less form of <code>#insert</code>. Like the other <code>#</code> directives, it can
 be indented.
-This directive has no entry in the assembler&#39;s list of directives (which the IDE
-uses for auto-complete), so it isn&#39;t in the table at the top of this chapter.
 See <a href="#inserting-text">Inserting text</a>.</p>
 <h2 id="conditionals-and-macros">Conditionals and macros</h2>
 <h3 id="conditionals">Conditionals</h3>
@@ -1722,46 +1547,16 @@ verbose equ 1
     if verbose
     db 2                ; =&gt; 02
     endif</code></pre>
-<p>A label at address 0 has the value 0, so it&#39;s false:</p>
-<pre><code>zero:
-    if zero
-    db 1                ; =&gt; nothing
-    endif
-    nop
-one:
-    if one
-    db 2                ; =&gt; 02
-    endif</code></pre>
-<p>An <code>if</code> with no expression is an error. It&#39;s still opened, as false, so that its
-<code>else</code> and <code>endif</code> don&#39;t give more errors:</p>
-<pre><code>    if                  ; =&gt; error: syntax error
-    db 1                ; =&gt; nothing
-    endif</code></pre>
-<p>Anything after the expression is an error:</p>
-<pre><code>    if 1 junk           ; =&gt; error: syntax error
-    endif</code></pre>
 <p>There is no <code>elif</code>. Nest an <code>if</code> in an <code>else</code> instead.</p>
 <h4 id="else-branches">Else branches</h4>
 <p><code>else</code> switches the sense of the innermost open <code>if</code>, so that the lines after it
-are assembled only if the <code>if</code> was false. An <code>else</code> or <code>endif</code> with no open <code>if</code>
-is an error, and so is an <code>if</code> that&#39;s never closed. The error for a missing
-<code>endif</code> is reported on the <code>if</code> line. An <code>if</code> can have only one <code>else</code>:</p>
+are assembled only if the <code>if</code> was false:</p>
 <pre><code>    if 0
     db 1                ; =&gt; nothing
     else
     db 2                ; =&gt; 02
-    endif
-    else                ; =&gt; error: else without if
-    endif               ; =&gt; error: endif without if
-    if 1                ; =&gt; error: missing endif for if</code></pre>
-<p>A second <code>else</code> is an error, and the lines after it stay in the <code>else</code> branch:</p>
-<pre><code>    if 1
-    db 1                ; =&gt; 01
-    else
-    db 2                ; =&gt; nothing
-    else                ; =&gt; error: second else for the same if
-    db 3                ; =&gt; nothing
     endif</code></pre>
+<p>There is no <code>elif</code>. Nest an <code>if</code> in an <code>else</code> instead.</p>
 <h4 id="nesting">Nesting</h4>
 <p>Conditionals nest. A nested <code>if</code> inside a skipped section is skipped whatever
 its expression says, and its <code>else</code> can&#39;t turn the lines back on:</p>
@@ -1793,7 +1588,7 @@ symbol defined as 0 counts as defined. <code>else</code> and <code>endif</code> 
     endif</code></pre>
 <p>Only a definition above the line counts, in the current scope or an enclosing
 <code>#local</code>, never one in a sibling scope. A symbol that&#39;s defined below the
-<code>ifdef</code> reads as not defined, quietly and in every pass, with no error, even
+<code>ifdef</code> reads as not defined, even
 though the symbol exists by the end of the assembly:</p>
 <pre><code>    ifdef later
     db 1                ; =&gt; nothing
@@ -1807,25 +1602,7 @@ later equ 5
 <p>A definition in a section that a false <code>if</code> skips doesn&#39;t count, since the line
 isn&#39;t assembled. Asking about a name doesn&#39;t count as using it, so <code>ifdef</code>
 doesn&#39;t make <a href="#hash-include"><code>#include library</code></a> bring in a file for it.</p>
-<pre><code>    if 0
-skipped equ 1
-    endif
-    ifdef skipped
-    db 1                ; =&gt; nothing
-    endif
-    ifndef skipped
-    db 2                ; =&gt; 02
-    endif</code></pre>
-<p>Since the answer is the same in every pass, an <code>ifdef</code> never gives the &quot;if
-condition changed after the first pass&quot; error. The operand must be a name:</p>
-<pre><code>    ifdef               ; =&gt; error: ifdef needs a symbol name
-    endif
-    ifdef 5             ; =&gt; error: ifdef needs a symbol name
-    endif
-    ifndef two names    ; =&gt; error: syntax error
-    endif</code></pre>
-<p>The directives are zmac&#39;s, and zmac also tests macros: a macro that&#39;s defined
-above counts as defined.</p>
+<p>A macro that&#39;s defined above counts as defined:</p>
 <pre><code>    macro twice
     endm
     ifdef twice
@@ -1856,11 +1633,6 @@ signed values. They open a conditional that needs an <code>endif</code>, can hav
     ifgt -1,1
     db 5                ; =&gt; nothing
     endif</code></pre>
-<p>Both values are needed, with a comma between them:</p>
-<pre><code>    ifeq 1              ; =&gt; error: ifeq needs two values
-    endif
-    iflt                ; =&gt; error: syntax error
-    endif</code></pre>
 <h4 id="assertions">Assertions</h4>
 <p><code>assert expression</code> is an error if the expression is 0. It assembles to no
 bytes, and the message is <code>assertion failed: </code> followed by the expression as
@@ -1876,34 +1648,7 @@ size equ 300
     endif</code></pre>
 <h4 id="skipped-lines">Skipped lines</h4>
 <p>Lines in a skipped section aren&#39;t assembled, so they can contain errors, such as
-unknown mnemonics and undefined symbols, without any message. Labels on skipped
-lines aren&#39;t defined. The expression of a nested <code>if</code> in a skipped section isn&#39;t
-evaluated, so it can use symbols that don&#39;t exist:</p>
-<pre><code>    if 0
-    this is not an instruction
-    ld a,undefined_symbol
-lost: db 1
-    if undefined_symbol
-    endif
-    endif
-    ld a,lost           ; =&gt; error: unknown identifier</code></pre>
-<p>A macro defined in a skipped section isn&#39;t defined, and a macro call in a
-skipped section isn&#39;t expanded:</p>
-<pre><code>    macro defined_here
-    db 1
-    endm
-    if 0
-    macro not_defined
-    db 2
-    endm
-    defined_here        ; =&gt; nothing
-    endif
-    not_defined         ; =&gt; error: unknown mnemonic</code></pre>
-<p>The <code>#</code> directives, like <code>#include</code> and <code>#local</code>, are skipped too, so an <code>if</code>
-can include a file conditionally:</p>
-<pre><code>    if 0
-#include &quot;missing.asm&quot;  ; =&gt; nothing
-    endif</code></pre>
+unknown mnemonics and undefined symbols.</p>
 <h4 id="labels-on-conditional-lines">Labels on conditional lines</h4>
 <p>A label on the same line as <code>if</code>, <code>else</code>, or <code>endif</code> is the address of that
 line. It belongs to the code around the <code>if</code>, not to either branch, so it&#39;s
@@ -1926,12 +1671,6 @@ pass&#39;s branch:</p>
     nop                 ; =&gt; nothing
     endif
 later equ 1</code></pre>
-<p>A symbol that&#39;s defined as 0 below the <code>if</code> gives no error, since the first pass
-had the right value:</p>
-<pre><code>    if later
-    nop                 ; =&gt; nothing
-    endif
-later equ 0</code></pre>
 <p>Define the symbols that a condition tests above the condition, as in the earlier
 examples.</p>
 <h3 id="macros">Macros</h3>
@@ -1949,19 +1688,23 @@ names, and assembles that. The directives are <a href="#macro">MACRO</a> and
 <h4 id="defining-a-macro">Defining a macro</h4>
 <p>The name of the macro is the label on the <code>macro</code> line, or, if there&#39;s no label,
 the first operand. The spelling <code>.macro</code> is also accepted, and <code>.endm</code> for
-<code>endm</code>. Both lines can be in any case. These four forms are equivalent:</p>
+<code>endm</code>. These four forms are equivalent:</p>
 <pre><code>    macro first
     nop
     endm
+
 second macro
     nop
     endm
+
 third: macro
     nop
     .endm
+
     .macro fourth
     nop
     ENDM
+
     first               ; =&gt; 00
     second              ; =&gt; 00
     third               ; =&gt; 00
@@ -1972,52 +1715,26 @@ third: macro
     endm
     mixedcase           ; =&gt; 00
     MIXEDCASE           ; =&gt; 00</code></pre>
-<p>A macro must be defined before the line that calls it. Defining it a second time
-is an error:</p>
-<pre><code>    early               ; =&gt; error: unknown mnemonic
-    macro early
-    nop
-    endm
-    macro early         ; =&gt; error: already defined
-    nop
-    endm</code></pre>
-<p>The second definition&#39;s body is skipped, so it gives no more errors. The same is
-true of a definition whose first line has any other error (see <a href="#errors-in-macros">Errors in
-macros</a>).</p>
-<p>A definition with no <code>endm</code> ends at the end of the file, with an error on the
-<code>macro</code> line:</p>
-<pre><code>    macro oops          ; =&gt; error: macro has no endm
-    nop</code></pre>
-<p>A <code>macro</code> with no name is an error, and so is an <code>endm</code> with no <code>macro</code>:</p>
-<pre><code>    macro               ; =&gt; error: must specify name of macro
-    endm
-    endm                ; =&gt; error: endm outside of macro definition</code></pre>
 <p>The body is everything between the <code>macro</code> line and its <code>endm</code>, taken as plain
 text. It isn&#39;t checked until the macro is called, so it can contain errors and
 refer to symbols that aren&#39;t defined yet.</p>
-<p>A macro can&#39;t be defined inside another one. The inner <code>macro</code> line is an
-error, and the outer macro isn&#39;t defined, so a call to it is an unknown
-mnemonic. The inner <code>endm</code> doesn&#39;t end the outer definition, so the outer <code>endm</code>
-isn&#39;t an error:</p>
-<pre><code>    macro outer
-    macro inner         ; =&gt; error: macros can't be defined inside macros
-    nop
-    endm
-    endm
-    outer               ; =&gt; error: unknown mnemonic</code></pre>
+<p>A macro can&#39;t have the name of an instruction or of a directive, can&#39;t be
+defined inside another one, and must be defined before the line that calls it.</p>
 <p>A macro can call other macros, as long as they&#39;re defined before the call to the
-outer one. This isn&#39;t the same as nesting the definitions:</p>
+outer one.</p>
 <pre><code>    macro inner
     nop
     endm
+
     macro outer
     inner
     inner
     endm
+
     outer               ; =&gt; 00 00</code></pre>
-<p>A macro that calls itself, directly or through another macro, can end the
+<p>A macro that calls itself can end the
 recursion with an <code>if</code> on one of its arguments, because the <code>if</code> is evaluated
-after each expansion. This one counts down. Note that the argument is pasted as
+after each expansion. This example counts down. Note that the argument is pasted as
 text, so <code>3-1</code> is what the next call sees as its argument, not <code>2</code>:</p>
 <pre><code>    macro countdown n
     db \n
@@ -2025,10 +1742,8 @@ text, so <code>3-1</code> is what the next call sees as its argument, not <code>
     countdown \n-1
     endif
     endm
+
     countdown 3         ; =&gt; 03 02 01 00</code></pre>
-<p>A macro that calls itself without a terminating condition would never finish,
-so the assembler stops it with an error when calls nest more than 100 deep (see
-<a href="#macro-and-conditional-errors">Macro and conditional errors</a>).</p>
 <h4 id="parameters-and-tags">Parameters and tags</h4>
 <p>After the name, a macro can list parameters, separated by commas. In the body, a
 parameter name is replaced by the matching argument wherever it appears after a
@@ -2038,10 +1753,12 @@ the name is the label:</p>
     ld a,\first
     ld b,\second
     endm
+
 load_both2 macro first, second
     ld a,&amp;first
     ld b,&amp;second
     endm
+
     load_both 1,2       ; =&gt; 3E 01 06 02
     load_both2 3,4      ; =&gt; 3E 03 06 04</code></pre>
 <p>You can pick another tag by putting it before the first parameter&#39;s name. The
@@ -2107,13 +1824,7 @@ examples show each tag. Each is a different macro, so each has its own name:</p>
 <p>Only the first ordinary parameter (not a <code>?</code> label parameter, described in
 <a href="#labels-in-macros">Labels in macros</a>) can choose the tag. The other parameters
 use it, with or without the tag character repeated. A different tag on a later parameter is an
-error:</p>
-<pre><code>    macro same #a, b, #c
-    db #a,#b,#c
-    endm
-    same 1,2,3          ; =&gt; 01 02 03
-    macro mixed a, #b   ; =&gt; error: Inconsistent tags
-    endm</code></pre>
+error.</p>
 <p>The substitution looks at the body line by line for the tag character followed by
 a parameter name, and replaces it with the argument text. It&#39;s a text
 substitution, so it happens everywhere on the line: in strings and in comments
@@ -2123,70 +1834,32 @@ name.
 If what follows the tag isn&#39;t the name of a parameter, the tag and the text are
 left alone:</p>
 <pre><code>    macro show p
-    db &quot;[\p]&quot;           ; also in strings and comments: \p
+    db &quot;\p&quot;             ; also in strings and comments: \p
     db \p
     endm
-    show 65             ; =&gt; 5B 36 35 5D 41
-    macro longer p
-    db \px
-    endm
-    longer 1            ; =&gt; error: invalid character &quot;\&quot;</code></pre>
+
+    show 65             ; =&gt; 36 35 41</code></pre>
 <p>You can paste two arguments next to each other, because each tag starts a new
 name:</p>
 <pre><code>    macro pair a, b
-    db \a\b
+    db \a\b             ; db 12
     endm
     pair 1,2            ; =&gt; 0C</code></pre>
-<p>(That&#39;s <code>db 12</code>.) One use of this is to build a label name from an argument, since
+<p>One use of this is to build a label name from an argument, since
 the substituted line is read like any other, and a label name can start a line
 too:</p>
 <pre><code>    macro make_label name
 \name:
     nop
     endm
+
     make_label spot
     jp spot             ; =&gt; C3 00 00</code></pre>
-<p>Parameter names are case-insensitive, like other names, so a parameter
-declared as <code>Value</code> is replaced by <code>\value</code>, <code>\Value</code>, or <code>\VALUE</code>:</p>
-<pre><code>    macro cased Value
-    db \value,\Value,\VALUE
-    endm
-    cased 1             ; =&gt; 01 01 01</code></pre>
-<p>The parameters in the definition are separated by commas, and anything else is
-an error:</p>
-<pre><code>    macro bad a b       ; =&gt; error: syntax error
-    endm
-    bad 1,2             ; =&gt; error: unknown mnemonic</code></pre>
+<p>Parameter names are case-insensitive, like other names.</p>
 <h4 id="calling-a-macro">Calling a macro</h4>
 <p>The call is the macro&#39;s name where an instruction would be, followed by
-arguments separated by commas. A macro can&#39;t have the name of an instruction,
-which it would replace, or of a directive, like <code>db</code>, which is looked at first,
-so that the macro could never be called. Either one is an error, and the macro
-isn&#39;t defined:</p>
-<pre><code>    macro db            ; =&gt; error: &quot;db&quot; is a directive, so it can't be a macro name
-    endm
-    db 1                ; =&gt; 01
-    macro ld a          ; =&gt; error: &quot;ld&quot; is an instruction, so it can't be a macro name
-    endm
-    ld a,5              ; =&gt; 3E 05</code></pre>
-<p>The number of arguments must match the number of parameters. Too few, or too
-many, are errors, and the message for too few names the first missing
-parameter:</p>
-<pre><code>    macro two a, b
-    db \a,\b
-    endm
-    two 1,2             ; =&gt; 01 02
-    two 1               ; =&gt; error: macro missing &quot;b&quot; argument
-    two                 ; =&gt; error: macro missing &quot;a&quot; argument
-    two 1,2,3           ; =&gt; error: macro got too many arguments (3 instead of 2)</code></pre>
-<p>A macro with no parameters takes none:</p>
-<pre><code>    macro none
-    nop
-    endm
-    none                ; =&gt; 00
-    none 1              ; =&gt; error: macro got too many arguments
-    none ; comment      ; =&gt; 00</code></pre>
-<p>Each argument runs to the next comma or to a <code>;</code>, with spaces trimmed from both
+arguments separated by commas.
+Each argument runs to the next comma or to a <code>;</code>, with spaces trimmed from both
 ends. Other than that the argument isn&#39;t looked at, so it can be anything that
 makes sense where it&#39;s pasted:</p>
 <pre><code>    macro put value
@@ -2205,23 +1878,9 @@ and is pasted without the angle brackets:</p>
     emit &lt;1,2&gt;          ; =&gt; 01 02
     emit 'x'            ; =&gt; 78</code></pre>
 <p>The text in angle brackets can&#39;t contain a <code>&gt;</code>, so you can&#39;t write a
-comparison in one. A missing close bracket is the error <code>Missing &gt; after &lt; in macro argument</code>, and a missing close quote is <code>string is missing end quote</code>:</p>
-<!-- Untested: an expectation comment would itself contain the ">" and close
-the bracket. --><pre><code>    emit &lt;1,2</code></pre>
-<pre><code>    macro emit2 list
-    db \list
-    endm
-    emit2 &quot;abc          ; =&gt; error: string is missing end quote</code></pre>
+comparison in one.</p>
 <p>An argument can be empty, with <code>&lt;&gt;</code> or just by leaving it out between commas. It
-counts as an argument, and the macro text is pasted with nothing in its place.
-A comma at the end of the arguments is an error:</p>
-<pre><code>    macro two2 a, b
-    db \a
-    db \b
-    endm
-    two2 1,&lt;&gt;           ; =&gt; error: syntax error
-    two2 ,1             ; =&gt; error: syntax error
-    two2 1,             ; =&gt; error: missing macro argument after comma</code></pre>
+counts as an argument, and the macro text is pasted with nothing in its place.</p>
 <h4 id="labels-in-macros">Labels in macros</h4>
 <p>If you call a macro twice, a label in its body is defined twice, at two
 different addresses. That&#39;s an error on the second call, as it would be for any
@@ -2230,17 +1889,9 @@ label (see <a href="#redefining-a-symbol">Redefining a symbol</a>):</p>
 again:
     jr again
     endm
+
     spin                ; =&gt; 18 FE
     spin                ; =&gt; error: again is already defined with a different value</code></pre>
-<p>A reference that comes before the label in the body, a forward reference, can&#39;t
-tell which definition it means, so even the first call gets an error:</p>
-<pre><code>    macro skip
-    jp over
-over:
-    nop
-    endm
-    skip                ; =&gt; error: not yet defined here
-    skip                ; =&gt; error: over is already defined with a different value</code></pre>
 <p>To avoid this, give the macro its own unique labels. A parameter with a <code>?</code> in
 front of its name isn&#39;t an argument. Each time the macro is expanded, every use
 of <code>?name</code> in the body is replaced with a new, unique label, and the same one
@@ -2251,59 +1902,41 @@ arguments, and they can come anywhere in the list:</p>
 ?top:
     djnz ?top
     endm
+
     wait 5              ; =&gt; 06 05 10 FE
     wait 9              ; =&gt; 06 09 10 FE</code></pre>
-<p>The macro can have more than one, and one can come first. The first ordinary
+<p>The macro can have more than one. The first ordinary
 parameter still chooses the tag:</p>
 <pre><code>    macro both #n, ?a, ?b
     jp ?b
 ?a: nop
 ?b: ld a,#n
     endm
+
     both 1              ; =&gt; C3 04 00 00 3E 01
+
     macro first_is_label ?top, #n
 ?top:
     djnz ?top
     db #n
     endm
+
     first_is_label 7    ; =&gt; 10 FE 07</code></pre>
 <p>The generated labels are named <code>tmp1</code>, <code>tmp2</code>, and so on, counting from the start
 of the assembly. They&#39;re ordinary labels, so avoid defining your own labels with
-those names. A <code>?name</code> in the body that isn&#39;t one of the macro&#39;s label
-parameters is left as it is:</p>
-<pre><code>    macro odd #x
-    ld a,?y
-    endm
-    odd 1               ; =&gt; error: invalid operands for ld: a,?y</code></pre>
+those names.</p>
 <h4 id="errors-in-macros">Errors in macros</h4>
 <p>A macro&#39;s body is assembled when it&#39;s called, so errors in it show up then. The
 error is on the line of the body that has it, and the call line shows the first
-error from the expansion, so that you can find it from the source. The message
-doesn&#39;t mention the macro:</p>
+error from the expansion, so that you can find it from the source:</p>
 <pre><code>    macro badload v
     ld a,\v
     ld b,
     endm
     badload 1           ; =&gt; error: invalid operands for ld: b,</code></pre>
-<p>A wrong number of arguments, and a bad argument syntax, are reported on the call
-line itself, as in the examples above.</p>
-<p>An error in the definition&#39;s first line, such as a bad parameter list, is
-reported on that line. The body is still read up to <code>endm</code>, so it isn&#39;t
-assembled as code, but the macro isn&#39;t defined, so a call to it is an unknown
-mnemonic:</p>
-<pre><code>    macro bad_tags a, #b    ; =&gt; error: Inconsistent tags
-    ld a,#b
-    endm
-    bad_tags 1,2            ; =&gt; error: unknown mnemonic</code></pre>
-<p>A macro can call another macro, or itself, but calls can nest at most 100 deep,
-and all the calls together can expand to at most 200,000 lines. That stops a
-macro that calls itself forever, as this one does:</p>
-<pre><code>incr macro r
-    incr r
-    endm
-    incr bc             ; =&gt; error: macro calls nested more than 100 deep</code></pre>
 <h2 id="files-and-scopes">Files and scopes</h2>
 <p>The examples in this chapter use these files:</p>
+<p>(Claude: The filename doesn&#39;t show up here, the output only shows &quot;five equ 5&quot;.)</p>
 <pre><code>five equ 5</code></pre>
 <pre><code>    nop
     nop</code></pre>
@@ -2684,8 +2317,7 @@ You&#39;ll see that in messages like <code>cannot read file ./missing.asm</code>
 <p>This chapter covers how the assembler reads Z80 instructions: the operand
 syntax it accepts, the undocumented instructions it knows, the alternate
 spellings and shorthands it adds to the Zilog syntax, and a table of every
-instruction. The tables are generated from the same data the assembler uses
-(the z80-inst package), so they list exactly what assembles.</p>
+instruction.</p>
 <p>Mnemonics, register names, and condition names are not case sensitive (see
 <a href="#case-sensitivity">Case sensitivity</a>).</p>
 <pre><code>    ld a,(hl)       ; =&gt; 7E
@@ -2814,6 +2446,8 @@ written <code>(bc)</code>, since BC holds the port address.</p>
 <h4 id="condition-names">Condition names</h4>
 <p><code>jp</code>, <code>call</code>, and <code>ret</code> accept the conditions <code>nz</code>, <code>z</code>, <code>nc</code>, <code>c</code>, <code>po</code>,
 <code>pe</code>, <code>p</code>, and <code>m</code>. The assembler also accepts <code>nv</code> for <code>po</code> and <code>v</code> for <code>pe</code>.
+(See <a href="https://lkesteloot.github.io/trs80/z80/flags.html">Z80 Flags and Conditions</a>
+for a full explanation of these.)
 <code>jr</code> accepts only <code>nz</code>, <code>z</code>, <code>nc</code>, and <code>c</code>, as on the Z80.</p>
 <pre><code>    jp nz,1234h     ; =&gt; C2 34 12
     jp po,1234h     ; =&gt; E2 34 12
@@ -2833,19 +2467,12 @@ written <code>(bc)</code>, since BC holds the port address.</p>
     jr p,$          ; =&gt; error</code></pre>
 <h4 id="index-register-offsets">Index register offsets</h4>
 <p>The instructions that use <code>(ix+dd)</code> or <code>(iy+dd)</code> take an expression for the
-displacement. It must start with <code>+</code> or <code>-</code>, and spaces around the sign are
-allowed.</p>
+displacement. It must start with <code>+</code> or <code>-</code>.</p>
 <pre><code>    ld a,(ix+5)     ; =&gt; DD 7E 05
     ld a,(ix-5)     ; =&gt; DD 7E FB
-    ld a,(iy+5)     ; =&gt; FD 7E 05
-    ld a,(ix + 5)   ; =&gt; DD 7E 05
-    ld a,(ix - 5)   ; =&gt; DD 7E FB</code></pre>
-<p>You can leave the offset out. <code>(ix)</code> is the same as <code>(ix+0)</code>.</p>
-<pre><code>    ld a,(ix)       ; =&gt; DD 7E 00
-    ld a,(ix+0)     ; =&gt; DD 7E 00
-    ld (iy),5       ; =&gt; FD 36 00 05
-    inc (ix)        ; =&gt; DD 34 00</code></pre>
-<p>The offset can be any expression that follows the sign, including symbols and
+    ld a,(iy+5)     ; =&gt; FD 7E 05</code></pre>
+<p>You can leave the offset out. <code>(ix)</code> is the same as <code>(ix+0)</code>.
+The offset can be any expression that follows the sign, including symbols and
 parenthesized sums.</p>
 <pre><code>off equ 3
     ld a,(ix+off)   ; =&gt; DD 7E 03
@@ -2854,12 +2481,6 @@ parenthesized sums.</p>
     ld a,(ix+2*3)   ; =&gt; DD 7E 06
     ld a,(ix-(2*3)) ; =&gt; DD 7E FA
     ld a,(ix+(off)) ; =&gt; DD 7E 03</code></pre>
-<p>Without a leading sign, an expression is an error, and so is a sign with
-nothing after it. The index register must come first.</p>
-<pre><code>    ld a,(ix 5)     ; =&gt; error: invalid expression for +dd offset
-    ld a,(ix*2)     ; =&gt; error
-    ld a,(ix+)      ; =&gt; error
-    ld a,(5+ix)     ; =&gt; error</code></pre>
 <p>The processor reads the offset as a signed byte, so it must be from -128 to
 +127. Unlike other byte values, an offset can&#39;t be written as an unsigned byte:
 <code>(ix+255)</code> is an error, not <code>(ix-1)</code>.</p>
@@ -2872,9 +2493,7 @@ nothing after it. The index register must come first.</p>
 <p><code>jr</code> and <code>djnz</code> take the address of the target, not a displacement. The
 displacement is computed from the end of the instruction, and it must be
 between -128 and +127. With <code>jr</code> at address <code>$</code>, the target can be as low as
-<code>$-126</code> and as high as <code>$+129</code>. A target outside that range is an error that
-says by how many bytes it&#39;s too far, as in <code>destination is too far by 1 byte(s) for relative jump</code>. The check is made in the last pass, once all the
-addresses are known, and the line gets a zero offset.</p>
+<code>$-126</code> and as high as <code>$+129</code>. A target outside that range is an error.</p>
 <pre><code>    org 1000h
     jr $            ; =&gt; 18 FE
     jr $+2          ; =&gt; 18 00
@@ -2883,37 +2502,15 @@ addresses are known, and the line gets a zero offset.</p>
     jr $-126        ; =&gt; 18 80
     jr $-127        ; =&gt; error: too far by 1 byte
     jr $-128        ; =&gt; error: too far by 2 bytes</code></pre>
-<p>The conditional forms and <code>djnz</code> have the same limits. The error for <code>jr</code>
-suggests <code>jp</code>, with <code>; use jp</code> at the end. <code>djnz</code> has no absolute form, so
-you have to restructure the loop.</p>
-<pre><code>    org 1000h
-    jr nz,$+129     ; =&gt; 20 7F
-    jr nz,$+130     ; =&gt; error: use jp
-    jr c,$-126      ; =&gt; 38 80
-    jr nc,$-127     ; =&gt; error
-    djnz $+129      ; =&gt; 10 7F
-    djnz $+130      ; =&gt; error: too far
-    djnz $-126      ; =&gt; 10 80
-    djnz $-127      ; =&gt; error: too far</code></pre>
-<p>Labels work the same way, whether they&#39;re before or after the jump.</p>
-<pre><code>    org 1000h
-back nop
-    defs 125
-    jr back     ; =&gt; 18 80
-    jr back     ; =&gt; error: too far by 2 bytes
-    jr fwd      ; =&gt; 18 02
-    jr fwd      ; =&gt; 18 00
-fwd nop</code></pre>
+<p>The conditional forms and <code>djnz</code> have the same limits.</p>
 <h4 id="rst-operands">RST operands</h4>
 <p>The <code>rst</code> instruction&#39;s operand is the address it calls: 0, 8, 10h, 18h, 20h,
 28h, 30h, or 38h. Any expression with one of those values works, in any base.</p>
 <p>For older source, the assembler also takes the hexadecimal digits without a
 suffix, as the instruction table writes them: <code>rst 38</code> is the same as
-<code>rst 38h</code>. No valid <code>rst</code> has the decimal values 10, 18, 20, 28, 30, or 38, so
-the two readings never conflict. <code>rst 0</code> and <code>rst 8</code> mean the same either way.</p>
-<p>Like zmac, the assembler also takes the restart number, 1 to 7, for the
-addresses 8 to 38h: <code>rst 1</code> is <code>rst 8</code>, and <code>rst 7</code> is <code>rst 38h</code>. These don&#39;t
-conflict either, since every address is a multiple of 8.</p>
+<code>rst 38h</code>.</p>
+<p>The assembler also takes the restart number, 1 to 7, for the
+addresses 8 to 38h: <code>rst 1</code> is <code>rst 8</code>, and <code>rst 7</code> is <code>rst 38h</code>.</p>
 <pre><code>    rst 0           ; =&gt; C7
     rst 8           ; =&gt; CF
     rst 10h         ; =&gt; D7
@@ -2935,20 +2532,10 @@ conflict either, since every address is a multiple of 8.</p>
 <p>The operand of <code>im</code>, <code>bit</code>, <code>res</code>, and <code>set</code> has to be one of the values that
 the instruction allows: 0, 1, or 2 for <code>im</code>, and 0 to 7 for a bit number. The
 same is true of the target of <code>rst</code> (above) and the <code>0</code> of <code>out (c),0</code>. The
-assembler works out the expression first and then checks it. The error
-message shows the value in decimal, then the values that are allowed (except
-for <code>rst</code>, which has too many to list).</p>
-<pre><code>    im 1            ; =&gt; ED 56
-    im 1+1          ; =&gt; ED 5E
-    im 3            ; =&gt; error: 3 is not a valid value for im; it must be 0, 1, or 2
-    bit 2+1,a       ; =&gt; CB 5F
-    bit 7,a         ; =&gt; CB 7F
-    bit 8,a         ; =&gt; error: 8 is not a valid value for bit; it must be 0 to 7
-    out (c),0       ; =&gt; ED 71
-    out (c),1       ; =&gt; error: 1 is not a valid value for out; it must be 0</code></pre>
+assembler works out the expression first and then checks it.</p>
 <h4 id="the-zmac-syntax-variants">The zmac syntax variants</h4>
-<p>The zmac manual lists the variant syntaxes that zmac accepts in addition to the
-official Zilog syntax (<a href="https://48k.ca/zmac.html#zsyn">https://48k.ca/zmac.html#zsyn</a>). This is how each one
+<p>The zmac manual <a href="https://48k.ca/zmac.html#zsyn">lists the variant syntaxes</a>
+that zmac accepts in addition to the official Zilog syntax. This is how each one
 fares in this assembler.</p>
 <table>
 <thead>
@@ -3062,8 +2649,7 @@ register names, they can&#39;t be used as symbols. Other assemblers&#39; names, 
 as <code>ixu</code>, aren&#39;t accepted.</p>
 <pre><code>    ld a,hx         ; =&gt; DD 7C
     ld a,xh         ; =&gt; DD 7C
-    ld hy,ly        ; =&gt; FD 65
-    ld a,ixu        ; =&gt; error</code></pre>
+    ld hy,ly        ; =&gt; FD 65</code></pre>
 <h4 id="shift-left-logical-sll">Shift left logical (SLL)</h4>
 <p><code>sll</code> is a shift left that sets bit 0, which the documented <code>sla</code> doesn&#39;t do.
 It&#39;s opcode <code>CB 30</code> through <code>CB 37</code>. zmac&#39;s spelling, <code>sl1</code>, also works, in
@@ -3076,24 +2662,21 @@ accepted.</p>
     sll (ix+3)      ; =&gt; DD CB 03 36
     sll (iy-2)      ; =&gt; FD CB FE 36
     sl1 b           ; =&gt; CB 30
-    sl1 (ix+3)      ; =&gt; DD CB 03 36
-    sls b           ; =&gt; error</code></pre>
+    sl1 (ix+3)      ; =&gt; DD CB 03 36</code></pre>
 <h4 id="in-f-c-and-out-c-0">IN F,(C) and OUT (C),0</h4>
 <p>Opcode <code>ED 70</code> reads a port at the address in BC and sets the flags, but
-discards the byte. The assembler spells it <code>in (c)</code> or <code>in (bc)</code>, and zmac&#39;s
-<code>in f,(c)</code> or <code>in f,(bc)</code>. The <code>f</code> doesn&#39;t mean the byte goes into F; only the
-flags change.</p>
-<p>Opcode <code>ED 71</code> writes a port, with a constant instead of a register. The
-assembler spells it <code>out (c),0</code> or <code>out (bc),0</code>.
-No other constant is accepted, and neither is <code>out (c),f</code>.</p>
+discards the byte. The assembler spells it <code>in (c)</code> or <code>in (bc)</code> and also
+supports zmac&#39;s <code>in f,(c)</code> or <code>in f,(bc)</code>. The <code>f</code> doesn&#39;t mean the byte
+goes into register <code>F</code>; only that the flags are affected by the value.</p>
 <pre><code>    in (c)          ; =&gt; ED 70
     in (bc)         ; =&gt; ED 70
     in f,(c)        ; =&gt; ED 70
-    in f,(bc)       ; =&gt; ED 70
-    out (c),0       ; =&gt; ED 71
-    out (bc),0      ; =&gt; ED 71
-    out (c),1       ; =&gt; error
-    out (c),f       ; =&gt; error</code></pre>
+    in f,(bc)       ; =&gt; ED 70</code></pre>
+<p>Opcode <code>ED 71</code> writes the value 0 to a port. The
+assembler spells it <code>out (c),0</code> or <code>out (bc),0</code>.
+No other constant is accepted.</p>
+<pre><code>    out (c),0       ; =&gt; ED 71
+    out (bc),0      ; =&gt; ED 71</code></pre>
 <h4 id="index-operations-that-also-store-in-a-register">Index operations that also store in a register</h4>
 <p>The rotate, shift, <code>res</code>, and <code>set</code> instructions on <code>(ix+dd)</code> and <code>(iy+dd)</code>
 have undocumented forms that also copy the result into a register. Write the
@@ -3125,48 +2708,21 @@ the instruction ignores the register field and only tests the bit.</p>
 <h4 id="mirrors-of-neg-retn-and-im">Mirrors of NEG, RETN, and IM</h4>
 <p>Several unused <code>ED</code> opcodes behave exactly like documented ones: seven more
 opcodes act as <code>neg</code>, six more as <code>retn</code>, three more as <code>im 0</code>, and one each as
-<code>im 1</code> and <code>im 2</code>. The z80-inst data lists them as undocumented variants of the
-documented instruction, and the assembler skips them when it chooses what to
-emit. You get the standard opcode every time, and there is no mnemonic to ask
-for a mirror.</p>
-<pre><code>    neg             ; =&gt; ED 44
-    retn            ; =&gt; ED 45
-    reti            ; =&gt; ED 4D
-    im 0            ; =&gt; ED 46
-    im 1            ; =&gt; ED 56
-    im 2            ; =&gt; ED 5E
-    im 3            ; =&gt; error</code></pre>
-<p>To emit a mirror, write its bytes yourself.</p>
+<code>im 1</code> and <code>im 2</code>. To emit one of these mirrors, write its bytes yourself.</p>
 <pre><code>    defb 0edh,4ch   ; =&gt; ED 4C
     defb 0edh,55h   ; =&gt; ED 55</code></pre>
 <h4 id="pfix">PFIX</h4>
-<pre><code>pfix
-pfiy</code></pre>
-<p>Emits a single prefix byte: <code>DD</code> for <code>pfix</code> and <code>FD</code> for <code>pfiy</code>, as in zmac. The
+<p>Emits a single prefix byte: <code>DD</code> for <code>pfix</code> and <code>FD</code> for <code>pfiy</code>. The
 prefix is the first byte of an instruction that uses <code>ix</code> or <code>iy</code>, so these let
 you write the prefix separately from the opcode that follows. They take no
 operands.</p>
-<pre><code>    pfix                ; =&gt; DD
-    pfiy                ; =&gt; FD
+<pre><code>    ld hl,5             ; =&gt; 21 05 00
+    ld ix,5             ; =&gt; DD 21 05 00
     pfix                ; =&gt; DD
-    ld a,b              ; =&gt; 78
-    pfix 1              ; =&gt; error</code></pre>
+    ld hl,5             ; =&gt; 21 05 00</code></pre>
+<p>The last instructions above will write 5 to <code>IX</code>, just like the second instruction.</p>
 <h3 id="accepted-spellings">Accepted spellings</h3>
-<p>These spellings assemble to the same bytes as the Zilog form beside them. The
-instruction table lists only the Zilog form; its Notes column says
-&quot;Also&quot; and names the spellings. Most of them are the ones described in the
-operand syntax section above: the optional <code>a,</code> on arithmetic, <code>jp hl</code>, the
-reversed <code>ex</code> operands, the parentheses-free <code>in</code> and <code>out</code>, <code>(bc)</code> for <code>(c)</code>,
-and <code>nv</code> and <code>v</code> for <code>po</code> and <code>pe</code>.</p>
-<p>The table shows <code>dd</code> where an index register offset goes. The offset is
-optional for every <code>(ix+dd)</code> and <code>(iy+dd)</code> instruction (see <a href="#index-register-offsets">Index register
-offsets</a>), which the table can&#39;t show, because the
-data doesn&#39;t list it.</p>
-<pre><code>    ld a,(iy)       ; =&gt; FD 7E 00
-    ld a,(iy+0)     ; =&gt; FD 7E 00
-    add a,(ix)      ; =&gt; DD 86 00
-    bit 0,(ix)      ; =&gt; DD CB 00 46
-    set 1,(iy)      ; =&gt; FD CB 00 CE</code></pre>
+<p>These spellings assemble to the same bytes as the Zilog form beside them.</p>
 <table>
 <thead><tr><th>Zilog form</th><th>Accepted spelling</th></tr></thead>
 <tbody>
@@ -3326,26 +2882,13 @@ data doesn&#39;t list it.</p>
 </table>
 <h3 id="assembler-shorthands">Assembler shorthands</h3>
 <p>These are 16-bit register moves that the Z80 doesn&#39;t have. The assembler
-accepts them and writes the several instructions that do the same thing. The
-&quot;Same as&quot; column shows the instructions, written with 0 for any operand. The
-instruction table marks them &quot;Assembler shorthand&quot;.</p>
-<p>The pointer forms <code>ld bc,(hl)</code> and <code>ld (hl),bc</code> read and write the low byte at
-the address in HL, and the high byte at the next address. They change HL while
-they work, but they restore it at the end. The register-to-register forms don&#39;t
-change the flags. They exist only for the register pairs in the table: for
-example, <code>ld bc,de</code> and <code>ld de,(hl)</code> aren&#39;t accepted.</p>
+accepts them and writes the several instructions that do the same thing.</p>
 <pre><code>    ld bc,hl        ; =&gt; 44 4D
-    ld bc,(hl)      ; =&gt; 4E 23 46 2B
-    ld de,bc        ; =&gt; 50 59
-    ld de,hl        ; =&gt; 54 5D
-    ld hl,bc        ; =&gt; 60 69
-    ld hl,de        ; =&gt; 62 6B
-    ld (hl),bc      ; =&gt; 71 23 70 2B
-    ld (hl),de      ; =&gt; 73 23 72 2B
-    ld bc,de        ; =&gt; error
-    ld de,(hl)      ; =&gt; error
-    ld hl,(hl)      ; =&gt; error
-    ld ix,hl        ; =&gt; error</code></pre>
+
+    ; Same as:
+    ld b,h          ; =&gt; 44
+    ld c,l          ; =&gt; 4D</code></pre>
+<p>(Claude: The third column of the table below should be in <code>typewriter</code> font.)</p>
 <table>
 <thead><tr><th>Shorthand</th><th>Bytes</th><th>Same as</th></tr></thead>
 <tbody>
@@ -3360,20 +2903,17 @@ example, <code>ld bc,de</code> and <code>ld de,(hl)</code> aren&#39;t accepted.<
 </tbody>
 </table>
 <h3 id="instruction-table">Instruction table</h3>
-<p>There is one table for each mnemonic, in the order the assembler lists them. The
-columns are these.</p>
+<p>There is one table for each mnemonic. The columns are:</p>
 <ul>
-<li><strong>Instruction</strong> is the Zilog form, with the operand names described in
-&quot;Operand names in the tables&quot; above. Hover over it for a one-line description.</li>
+<li><strong>Instruction</strong> is the Zilog form. Hover over it for a brief description.</li>
 <li><strong>Bytes</strong> is the encoding in hexadecimal, with <code>nn</code>, <code>nnnn</code>, <code>dd</code>, and
 <code>offset</code> marking where an operand&#39;s bytes go.</li>
 <li><strong>T-states</strong> is the number of clock cycles. A branch that takes different
 times shows two numbers, with the branch taken first and not taken second:
-<code>jr nz,offset</code> is 12/7, <code>djnz offset</code> is 13/8, <code>call nz,nnnn</code> is 17/10, and
-<code>ret nz</code> is 11/5. For the repeating block instructions such as <code>ldir</code>, the
-first number is for a repeat and the second is for the last iteration. The
-IDE&#39;s timing column lists the two numbers in the other order (see
-<a href="#timing">Timing</a>).</li>
+<code>jr nz,offset</code> is 12/7, meaning that if the branch is taken, 12 t-states
+will be used, otherwise 7 t-states will be used.
+For the repeating block instructions such as <code>ldir</code>, the
+first number is for a repeat and the second is for the last iteration.</li>
 <li><strong>Flags</strong> shows what the instruction does to each flag.</li>
 <li><strong>Notes</strong> says &quot;Undocumented&quot; for the instructions in the undocumented
 instructions section, &quot;Assembler shorthand&quot; for the shorthands, and
@@ -3381,9 +2921,9 @@ instructions section, &quot;Assembler shorthand&quot; for the shorthands, and
 </ul>
 <p>The flags string has six characters, one per flag, always in this order: C
 (carry), N (subtract), P/V (parity or overflow), H (half carry), Z (zero), and
-S (sign). This is the order of the data&#39;s source, not the bit order of the F
-register. The undocumented flag bits 3 and 5 of F aren&#39;t listed. The characters
-mean this.</p>
+S (sign). Undocumented flag bits 3 and 5 of F aren&#39;t listed.
+See <a href="https://lkesteloot.github.io/trs80/z80/flags.html">Z80 Flags and Conditions</a>
+for a full explanation of these flags.</p>
 <table>
 <thead>
 <tr>
@@ -4987,9 +4527,7 @@ overflow or parity.</p>
 <h3 id="exporting">Exporting</h3>
 <p>The IDE assembles your program as you type. The File &gt; Export menu turns the
 result into a file, and Run loads it straight into the emulator. Each export
-item downloads a file named after your program, plus the extension. The
-Export menu, and File &gt; Play Cassette Audio, refuse with a message when the
-program has an error or produced no bytes.</p>
+item downloads a file named after your program, plus the extension.</p>
 <table>
 <thead>
 <tr>
@@ -5075,8 +4613,7 @@ included library out of the listing:</p>
                         nolist
                         list
 5203: C9                ret</code></pre>
-<p>Unlike the IDE, the tool refuses to write a file when the source has any error.
-For what it does when the source has no entry address, see <a href="#entry-address-and-load-address">Entry address and
+<p>For what the IDE does when the source has no entry address, see <a href="#entry-address-and-load-address">Entry address and
 load address</a>. See the <a href="https://www.my-trs-80.com/trs80-tool/#asm">trs80-tool
 page</a> for the rest.</p>
 <h3 id="format-details">Format details</h3>
@@ -5091,16 +4628,7 @@ start:  ld a,1              ; =&gt; 3E 01
         end start</code></pre>
 <p>Without <code>end</code>, or with an <code>end</code> that has no operand, the entry address is the
 address of the first line in the listing that produced bytes. That is the first
-one in the source, which isn&#39;t always the lowest address. A program that
-doesn&#39;t care where it starts doesn&#39;t need an <code>end</code>.</p>
-<pre><code>        org 100h
-        nop                 ; =&gt; 00
-        org 50h
-        nop                 ; =&gt; 00</code></pre>
-<p>Here the entry address is 100h. If no line produced any bytes, there&#39;s no entry
-address. The IDE&#39;s exports then refuse with a message, and Run does nothing.
-<code>trs80-tool asm</code> warns when there&#39;s no <code>end</code>, and stops with &quot;No entry point
-specified&quot; when nothing assembled.</p>
+one in the source, which isn&#39;t always the lowest address.</p>
 <h4 id="cmd-files">CMD files</h4>
 <p>A <code>.cmd</code> file is a sequence of blocks, each with a type byte and a length. The
 IDE writes three kinds, in this order:</p>
@@ -5221,219 +4749,6 @@ emulator doesn&#39;t either: its Z80 charges a fixed number of T-states for each
 memory read, write, and port access, and it adds nothing for the Model 4 beyond
 doubling the counts at 2 MHz so that its clock stays steady. If your hardware
 inserts wait states, real code takes longer than the column says.</p>
-<h3 id="error-messages">Error messages</h3>
-<p>When a line has an error, the IDE marks it and shows the message, and the tool
-prints the line followed by <code>error: </code> and the message. The assembler keeps
-going after an error, so one mistake can produce several messages: fix the
-first one and assemble again. A line with an error can still contribute bytes,
-usually zeros where the bad value was, so neither the IDE&#39;s exports nor the tool
-will write a file when there&#39;s an error. Run in the IDE still runs the bytes
-it has.</p>
-<p>An error inside a macro expansion shows on the line that called the macro, as
-well as on the expanded line (see <a href="#errors-in-macros">Errors in macros</a>). An
-error in an included file shows on the <code>#include</code> line too, after the file&#39;s
-name and line number (see <a href="#including-files">Including files</a>).</p>
-<p>This section is a catalog: each entry has the message, what causes it, and a
-link to the section that explains it. Messages with a value in them are shown
-with a placeholder, such as <code>X</code> for a name. The groups are syntax, symbols and
-expressions, directives, macros and conditionals, and files and scopes.</p>
-<h4 id="syntax-errors">Syntax errors</h4>
-<p><code>unknown mnemonic &quot;X&quot;</code>
-: The first word on the line, which isn&#39;t in the first column, isn&#39;t an
-  instruction, a directive, or a macro. If the word is followed by a colon, the
-  message adds <code>(if it&#39;s a label, unindent it)</code>. See <a href="#line-structure">Line
-  structure</a>.</p>
-<p><code>&quot;X&quot; in the first column is a label; indent it, or add a colon to keep it a label</code>
-: An instruction or directive starts in the first column, where it would be a
-  label. It&#39;s allowed when a colon or another instruction, directive, or macro
-  call follows it. See <a href="#line-structure">Line structure</a>.</p>
-<p><code>invalid operands for X: OPERANDS</code>, <code>X takes no operands</code>, <code>missing operands for X</code>
-: The operands of mnemonic <code>X</code> don&#39;t match any form of it. <code>OPERANDS</code> is the
-  operands as written. See the table for <code>X</code> in the <a href="#instruction-table">instruction
-  table</a>. <code>%1010</code> isn&#39;t a binary number here (see
-  <a href="#numbers">Numbers</a>), so <code>ld a,%1010</code> is an instruction with an operand it
-  doesn&#39;t take.</p>
-<pre><code>        ld ixh,h            ; =&gt; error: invalid operands for ld: ixh,h
-        ld a,%1010          ; =&gt; error: invalid operands for ld: a,%1010
-        nop 5               ; =&gt; error: nop takes no operands
-        push                ; =&gt; error: missing operands for push
-        ld a,(1             ; =&gt; error: missing close parenthesis
-        ld a,&quot;abc&quot;          ; =&gt; error: invalid character constant</code></pre>
-<p><code>invalid number</code>, <code>found H at end of non-hex number: TEXT</code>, <code>&quot;$X&quot; isn&#39;t a hex number; for the address, put a space after the $</code>, <code>invalid character &quot;C&quot;</code>, <code>string is missing end quote</code>
-: Part of the line can&#39;t be read at all: a number with a prefix and no digits,
-  a suffix that doesn&#39;t match the digits (also <code>O</code>, <code>B</code>, and <code>D</code>), a <code>$</code> word
-  that isn&#39;t a hex number, a character that isn&#39;t part of the syntax, or a
-  string with no closing quote. This
-  message replaces whatever the rest of the line would have reported. See
-  <a href="#numbers">Numbers</a> and <a href="#characters-and-strings">Characters and strings</a>.</p>
-<pre><code>        ld a,18o            ; =&gt; error: found O at end of non-octal number: 18o
-        dw 19b              ; =&gt; error: found B at end of non-binary number: 19b
-        dw 0xg              ; =&gt; error: invalid number
-        db 5 @              ; =&gt; error: invalid character &quot;@&quot;
-        db &quot;abc             ; =&gt; error: string is missing end quote</code></pre>
-<p><code>N is not a valid value for X</code>
-: An operand that allows only certain values has another one, such as the
-  interrupt mode of <code>im</code>, the bit number of <code>bit</code>, <code>res</code>, and <code>set</code>, the <code>0</code> of
-  <code>out (c),0</code>, and the target of <code>rst</code>. The message shows the value in decimal,
-  then the allowed values, except for <code>rst</code>.
-  See <a href="#operands-that-allow-only-some-values">Operands that allow only some
-  values</a> and <a href="#rst-operands">RST
-  operands</a>.</p>
-<p><code>syntax error (&quot;TEXT&quot;)</code>
-: The assembler found <code>TEXT</code> where it didn&#39;t expect it, such as extra text after
-  a complete operand. See <a href="#numbers">Numbers</a>.</p>
-<pre><code>        dw 1 2              ; =&gt; error: syntax error (&quot;2&quot;)
-        db ,1               ; =&gt; error: syntax error (&quot;,&quot;)
-        dw 12zz             ; =&gt; error: syntax error (&quot;zz&quot;)</code></pre>
-<p><code>syntax error at end of line</code>
-: An expression or an operand is missing at the end of the line.</p>
-<pre><code>        dw 2+               ; =&gt; error: syntax error at end of line
-        org                 ; =&gt; error: syntax error at end of line</code></pre>
-<p><code>invalid character constant</code>
-: A quoted string with no characters, or more than two, where a single value
-  is needed.
-  See <a href="#characters-and-strings">Characters and strings</a>.</p>
-<p><code>invalid expression for +dd offset</code>
-: The offset in <code>(ix...)</code> or <code>(iy...)</code> isn&#39;t empty and doesn&#39;t start with <code>+</code> or
-  <code>-</code>. See <a href="#index-register-offsets">Index register offsets</a>.</p>
-<h4 id="symbol-and-expression-errors">Symbol and expression errors</h4>
-<p><code>unknown identifier &quot;X&quot;</code>
-: A name is used but never defined, or is defined only below an <code>end</code>, or inside
-  a <code>#local</code> block you&#39;ve left. See <a href="#forward-references">Forward references</a>,
-  <a href="#end">END</a>, and <a href="#local-scopes">Local scopes</a>.</p>
-<p><code>X&#39;s value doesn&#39;t settle between passes</code>
-: The assembler made 10 passes and the symbol&#39;s value still changed, as when a
-  <code>ds</code> depends on the address of a label after it. See <a href="#forward-references">Forward
-  references</a>.</p>
-<p><code>&quot;X&quot; is a register, so it can&#39;t be a label</code>, <code>&quot;X&quot; is a flag, so it can&#39;t be a label</code>
-: A register or flag name, such as <code>hl</code> or <code>m</code>, in the first column, where a
-  label would be. See <a href="#reserved-names">Reserved names</a>.</p>
-<p><code>label &quot;X&quot; not yet defined here</code>
-: A symbol has more than one definition with different values, and you used it
-  above the first one. See <a href="#redefining-a-symbol">Redefining a symbol</a>.</p>
-<p><code>X is already defined with a different value</code>
-: A label or an <code>equ</code> constant is defined again with another value. Only a
-  variable, defined with <code>defl</code> or <code>=</code>, can change value. A label in a macro
-  that&#39;s called twice is defined twice. See <a href="#redefining-a-symbol">Redefining a
-  symbol</a> and <a href="#labels-in-macros">Labels in macros</a>.</p>
-<p><code>missing close parenthesis</code>
-: An opening parenthesis in an expression has no match. See
-  <a href="#parentheses">Parentheses</a>.</p>
-<p><code>ternary expression is missing colon</code>
-: A <code>?</code> without its <code>:</code>. See <a href="#truth-values">Truth values</a>.</p>
-<p><code>destination is too far by N byte(s) for relative jump</code>
-: A <code>jr</code> or <code>djnz</code> target is out of range, by <code>N</code> bytes. For <code>jr</code> the message
-  continues with <code>; use jp</code>. See <a href="#relative-jump-range">Relative jump range</a>.</p>
-<p><code>N doesn&#39;t fit in a byte (-128 to 255)</code>, <code>N doesn&#39;t fit in a word (-32768 to 65535)</code>, <code>N doesn&#39;t fit in a long (-2147483648 to 4294967295)</code>
-: A value is too big or too small for where it&#39;s stored. The line still gets
-  the low bits of the value. See <a href="#arithmetic">Arithmetic</a>.</p>
-<p><code>index offset N is out of range (-128 to 127)</code>
-: The offset in <code>(ix+d)</code> or <code>(iy+d)</code> doesn&#39;t fit in a signed byte. See <a href="#index-register-offsets">Index
-  register offsets</a>.</p>
-<p><code>address N is out of range (0 to 65535)</code>
-: An <code>org</code> address is negative or above 64K. See <a href="#org">ORG</a>.</p>
-<p><code>division by zero</code>
-: The right side of <code>/</code>, <code>%</code>, or <code>mod</code> is 0. See <a href="#division">Division</a>.</p>
-<p><code>shift count N is negative</code>
-: The right side of <code>&lt;&lt;</code>, <code>&gt;&gt;</code>, <code>shl</code>, or <code>shr</code> is below zero. See
-  <a href="#arithmetic">Arithmetic</a>.</p>
-<h4 id="directive-errors">Directive errors</h4>
-<p><code>must have label for constant</code>
-: <code>equ</code> needs a symbol to define, in the first column. See <a href="#equ">EQU</a>.</p>
-<p><code>alignment value expected</code>
-: The operand of <code>align</code> is zero or negative. See <a href="#align">ALIGN</a>.</p>
-<p><code>length cannot be negative</code>
-: The operand of <code>defs</code> is below zero. See <a href="#defs">DEFS</a>.</p>
-<p><code>X takes a length, not a string (use db for text)</code>, <code>dc takes one string, or a length and a value</code>
-: The first operand of <code>defs</code> or one of its spellings is a string of two or
-  more characters. <code>dc</code> takes a string only when it&#39;s alone on the line. See
-  <a href="#defs">DEFS</a> and <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</p>
-<p><code>dc needs at least one character</code>
-: The string of <code>dc</code> is empty. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</p>
-<p><code>error</code>
-: The <a href="#error">ERROR</a> directive reports the rest of the line as the message,
-  or <code>error directive</code> if there&#39;s nothing after it.</p>
-<p><code>must specify target</code>, <code>unknown target X</code>, <code>target &quot;X&quot; must not be in quotes</code>, <code>segment name expected</code>
-: A <a href="#hash-target">#TARGET</a> with no operand, with a target other than <code>bin</code> or
-  <code>rom</code>, or with a target in quotes, and a <a href="#hash-code">#CODE</a> with no segment
-  name.</p>
-<h4 id="macro-and-conditional-errors">Macro and conditional errors</h4>
-<p><code>else without if</code>, <code>endif without if</code>, <code>missing endif for if</code>, <code>second else for the same if</code>
-: An <code>else</code> or <code>endif</code> with no open <code>if</code>, an <code>if</code> that&#39;s never closed (the
-  error is on the <code>if</code> line), and an <code>if</code> with two <code>else</code> lines. See <a href="#else-branches">Else
-  branches</a>.</p>
-<p><code>if condition changed after the first pass; define its symbols above the if</code>
-: The condition uses a symbol that&#39;s defined below the <code>if</code>, with a value other
-  than 0. See <a href="#forward-references-in-conditions">Forward references in
-  conditions</a>.</p>
-<p><code>endm outside of macro definition</code>
-: An <code>endm</code> with no open macro definition. After a macro definition that has an
-  error, its body is assembled as ordinary lines and its <code>endm</code> reports this
-  too (see <a href="#cascading-errors">Cascading errors</a>). See <a href="#defining-a-macro">Defining a
-  macro</a>.</p>
-<p><code>must specify name of macro</code>, <code>macro &quot;X&quot; already defined</code>, <code>&quot;X&quot; is an instruction, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a directive, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a register, so it can&#39;t be a macro name</code>, <code>&quot;X&quot; is a flag, so it can&#39;t be a macro name</code>, <code>macro has no endm</code>, <code>macros can&#39;t be defined inside macros</code>
-: A <code>macro</code> with no name, a macro name defined twice (macro names ignore case),
-  a macro named after an instruction, a directive, a register, or a flag, a
-  definition that runs to the end of the file, and a <code>macro</code> line inside
-  another macro&#39;s body. See <a href="#defining-a-macro">Defining a macro</a>, <a href="#calling-a-macro">Calling a
-  macro</a>, and <a href="#reserved-names">Reserved names</a>.</p>
-<p><code>Inconsistent tags in macro: A and B</code>, <code>expected macro parameter name</code>
-: The parameters of a macro use different tag characters, or an item in the
-  parameter list isn&#39;t a name. See <a href="#parameters-and-tags">Parameters and tags</a>.</p>
-<p><code>macro calls nested more than 100 deep</code>, <code>macros expanded to more than 200000 lines</code>
-: A macro that calls itself, directly or through other macros, with no
-  condition to stop it. See <a href="#errors-in-macros">Errors in macros</a>.</p>
-<p><code>macro missing &quot;P&quot; argument</code>, <code>macro got too many arguments (N instead of M)</code>
-: A macro call has fewer or more arguments than the macro has parameters. <code>P</code> is
-  the first parameter with no value.</p>
-<p><code>missing macro argument after comma</code>, <code>Missing &gt; after &lt; in macro argument</code>, <code>string is missing end quote</code>
-: A macro call ends in a comma, an argument that starts with <code>&lt;</code> has no closing
-  <code>&gt;</code>, or a quoted argument has no closing quote. See <a href="#calling-a-macro">Calling a
-  macro</a>.</p>
-<h4 id="file-and-scope-errors">File and scope errors</h4>
-<p><code>missing included filename</code>, <code>cannot read file PATH</code>
-: An <code>#include</code> with no file, or with one that doesn&#39;t exist or can&#39;t be read.
-  <code>PATH</code> is the name resolved against the including file&#39;s folder. See
-  <a href="#including-files">Including files</a>.</p>
-<p><code>PATH includes itself</code>, <code>includes nested more than 64 deep</code>
-: An <code>#include</code> of a file that&#39;s already being included, directly or through
-  other files, and includes nested too deeply. See <a href="#including-files">Including
-  files</a>.</p>
-<p><code>unknown identifier X</code>
-: In <code>#include X</code>, the word after <code>#include</code> isn&#39;t <code>library</code> and isn&#39;t a
-  string.</p>
-<p><code>missing library directory</code>, <code>can&#39;t read directory &quot;PATH&quot;</code>
-: An <code>#include library</code> with no folder, or with one that can&#39;t be read. See
-  <a href="#libraries">Libraries</a>.</p>
-<p><code>must specify pathname of file to insert</code>, <code>file &quot;PATH&quot; not found</code>
-: An <code>#insert</code> whose operand isn&#39;t a string, or whose file doesn&#39;t exist. See
-  <a href="#inserting-binary-files">Inserting binary files</a>.</p>
-<p><code>must specify directive after #</code>, <code>unknown directive #X</code>
-: A line starting with <code>#</code> that has no name, or a name that isn&#39;t one of the <code>#</code>
-  directives in the <a href="#directives">directive table</a>.</p>
-<pre><code>#                           ; =&gt; error: must specify directive after #</code></pre>
-<p><code>#endlocal without #local</code>, <code>#endinsert without #insert</code>
-: A closing directive with nothing to close. See <a href="#unbalanced-scopes">Unbalanced
-  scopes</a> and <a href="#inserting-text">Inserting text</a>.</p>
-<p><code>missing #endlocal</code>, <code>missing #endinsert</code>
-: A <code>#local</code> or an inline <code>#insert</code> is still open at the end of the program. The
-  message is on the line that opened it.</p>
-<h4 id="cascading-errors">Cascading errors</h4>
-<p>One mistake usually gives one error. An <code>if</code> whose condition has an error is
-still opened, as false, so its <code>else</code> and <code>endif</code> don&#39;t give errors of their
-own:</p>
-<pre><code>        if nope             ; =&gt; error: unknown identifier &quot;nope&quot;
-        db 1                ; =&gt; nothing
-        else
-        db 2                ; =&gt; 02
-        endif</code></pre>
-<p>A macro definition whose first line has an error still has its body read up to
-<code>endm</code>, so the body isn&#39;t assembled as code. The macro isn&#39;t defined, though, so
-each call to it gives <code>unknown mnemonic</code>. See <a href="#errors-in-macros">Errors in
-macros</a>.</p>
-<h4 id="internal-errors">Internal errors</h4>
-<p>A few messages report a situation that shouldn&#39;t occur, such as
-<code>Identifier X was not defined in pass 1</code>, <code>did not find arg</code>, or <code>multiple expressions for arg</code>. They point to a problem inside the assembler, not in your program.</p>
 <h2 id="porting-old-code">Porting old code</h2>
 <p>This assembler aims to accept the union of what past Z80 assemblers took, but
 it isn&#39;t a clone of any of them. Code written for another assembler often
@@ -5976,8 +5291,7 @@ names</a>.</li>
         endm</code></pre>
 <h4 id="misleading-messages">Misleading messages</h4>
 <p>A number in another assembler&#39;s syntax may read as something else here, such as <code>%1010</code>, which isn&#39;t binary, so the message is
-about the operands and not the number. See <a href="#error-messages">Error messages</a>
-and <a href="#numbers">Numbers</a>.</p>
+about the operands and not the number. See <a href="#numbers">Numbers</a>.</p>
 <pre><code>        ld a,%1010      ; =&gt; error: invalid operands for ld: a,%1010
         ld a,18o        ; =&gt; error: found O at end of non-octal number: 18o</code></pre>
 <h4 id="the-ide-has-only-one-file">The IDE has only one file</h4>

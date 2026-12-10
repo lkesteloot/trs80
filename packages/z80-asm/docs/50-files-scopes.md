@@ -2,6 +2,8 @@
 
 The examples in this chapter use these files:
 
+(Claude: The filename doesn't show up here, the output only shows "five equ 5".)
+
 ```asm file=defs.asm
 five equ 5
 ```

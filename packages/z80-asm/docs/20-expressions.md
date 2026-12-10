@@ -83,20 +83,6 @@ A symbol never starts with a digit, so these rules don't affect symbols. A
 name like `ch` or `abh` is a symbol, because it starts with a letter. See
 [Names that look like numbers](#names-that-look-like-numbers).
 
-A digit that doesn't belong to the base is an error, as is a prefix with no
-digits, or a suffix that doesn't match the digits. The message in these cases
-is a generic syntax error, not one that mentions the number:
-
-```asm
-        ld a,102b       ; 2 isn't a binary digit => error
-        ld a,0b102      ; => error
-        ld a,18o        ; 8 isn't an octal digit => error
-        ld a,18q        ; => error
-        ld a,0x         ; No digits => error
-        ld a,0x1g       ; => error
-        ld a,0a         ; Hexadecimal digit without the h => error
-```
-
 The formats not on the list aren't supported: a `%` prefix for binary (see
 [% as modulo, not binary](#as-modulo-not-binary)), exponents such as `1e3`, and
 underscores or other separators in digits.
@@ -151,7 +137,7 @@ be used in an expression anywhere a number can:
         ld a,'"'                ; => 3E 22
 ```
 
-A two-character constant is a 16-bit number, as in zmac, with the first
+A two-character constant is a 16-bit number, with the first
 character in the low byte. So `'AB'` is `4241h`, and a word stores its
 characters in the order they're written:
 
@@ -239,7 +225,7 @@ have both in one expression: `$+$1` is the address plus 1.
         ld hl,$+$1      ; => 21 0D 01
 ```
 
-As in zmac, a `$` followed directly by letters, digits, or `_` is read as one
+A `$` followed directly by letters, digits, or `_` is read as one
 word. It's a hex number if the rest is hex digits, and otherwise an error,
 since names can't contain a `$`. This matters when the `$` is followed by an
 operator word, such as `and` or `or`. Put a space after the `$`:
@@ -268,7 +254,7 @@ of byte-defining directives. See [Predefined strings](#predefined-strings).
 
 ### Mnemonics as values
 
-A Z80 mnemonic in an expression stands for its opcode, as in zmac. Self-modifying
+A Z80 mnemonic in an expression stands for its opcode. Self-modifying
 code uses this to store an instruction, such as a `ret` that it writes over the
 start of a routine to turn it off. An instruction with no operands has its bytes
 as the value, low byte first, so `dw ldir` stores the same two bytes as `ldir`:
@@ -396,7 +382,7 @@ stacked:
         db ~-1                  ; => 00
 ```
 
-The word `not` is another spelling of `~`, as in zmac, with the same precedence.
+The word `not` is another spelling of `~`, with the same precedence.
 It inverts every bit, so it isn't the logical negation that `!` is. Because it's
 a word, `not` can't also be the name of a symbol.
 
@@ -432,7 +418,7 @@ value other than 0 counts as true, whatever its sign or size.
 
 The equals sign works as a comparison here, so `=` and `==` are the same. The
 logical operators work as in C: `&&` is 1 if both sides aren't 0, and `||` is
-1 if either side isn't 0. Unlike C, and like zmac, both sides are always
+1 if either side isn't 0. Unlike C, both sides are always
 evaluated, so an error on the right side is reported even when the left side
 already decides the answer:
 
@@ -454,12 +440,6 @@ The conditional `a ? b : c` is `b` if `a` isn't 0, else `c`:
         db 0?10:20              ; => 14
         db 1 ? 10 : 20          ; => 0A
         db 1<2?3:4              ; => 03
-```
-
-A `?` without its `:` is an error:
-
-```asm
-        db 1?10                 ; => error: ternary expression is missing colon
 ```
 
 #### Bitwise and shift operators
@@ -521,13 +501,6 @@ any binary operator:
         db LOW(1234h)           ; => 34
 ```
 
-There are no other functions. A word like `low` with no operand after it is
-an error:
-
-```asm
-        db low                  ; => error
-```
-
 #### Parentheses
 
 Round brackets group, and can be nested:
@@ -537,7 +510,7 @@ Round brackets group, and can be nested:
         db 2*(3+(4-1))          ; => 0C
 ```
 
-Square brackets group too, as in zmac, and can be mixed with round ones:
+Square brackets group too, and can be mixed with round ones:
 
 ```asm
         db [1+2]*3              ; => 09
@@ -556,11 +529,9 @@ group, so the operand is always a value:
         ld a,[1+2]              ; The value 3 => 3E 03
 ```
 
-Directives such as `db` and `dw` don't have memory references.
-
 ### Arithmetic
 
-Expression values are signed numbers with more than 16 bits. The results of
+The results of
 `+`, `-`, `*`, `/`, and `%` can be as big as a 53-bit integer. The bitwise
 and shift operators (`&`, `|`, `^`, `~`, `<<`, and `>>`) work on 32-bit
 signed values, so bits above bit 31 are lost and the result can be negative.
@@ -622,12 +593,7 @@ To store part of a larger value, say which part, with `low`, `high`, or `&`:
 
 ### Forward references
 
-A symbol can be used before the line that defines it. The assembler makes
-several passes. In the first, it finds where each label is and what each
-constant is worth. In the next, it generates the bytes, now knowing every
-symbol. So instruction operands and data directives can use symbols defined
-anywhere later in the file, and a constant can be defined in terms of another
-one defined even later:
+A symbol can be used before the line that defines it:
 
 ```asm
         ld hl,table             ; => 21 08 00
@@ -639,60 +605,13 @@ table:  nop
 limit   equ 7
 ```
 
-A symbol that is never defined is an error, on every line that uses it:
+A symbol that is never defined is an error:
 
 ```asm
         ld a,nothing            ; => error: unknown identifier
         db 5+nothing            ; => error: unknown identifier
 ```
 
-In the first pass, a symbol that isn't defined yet has the value 0. That
-doesn't matter for an operand, since the next pass fixes it. It does matter
-for the directives that decide how much space something takes or where the
-next line goes:
-
-* `org`, whose value is the address of the following lines.
-* `ds` (`defs`, `.block`, and others), whose value is a byte count.
-* `align`, whose value is the boundary.
-
-When one of these uses a symbol defined below it, the first pass puts the labels
-after it at the wrong addresses, so the assembler makes more passes, until no
-symbol's value changes. That takes care of it. Here `cnt` is 0 in the first
-pass, so `target` is at 3, but in the next pass `ds` reserves 3 bytes, and
-`target` moves to 6. The pass after that assembles the `jp` with 6:
-
-```asm
-        ds cnt
-        jp target               ; => C3 06 00
-target: nop
-cnt     equ 3
-```
-
-The same goes for `align`:
-
-```asm
-        nop
-        align boundary          ; => 00 00 00 00 00 00 00
-here:   jp here                 ; => C3 08 00
-boundary equ 8
-```
-
-If the values never settle, as when a `ds` depends on the address of a label
-after it, the assembler gives up after 10 passes, with an error on the
-definition of each symbol that was still changing:
-
-```asm
-        ds 2-t
-t:      nop                     ; => error: t's value doesn't settle between passes
-```
-
-An `if` is different, because the first pass decides which lines are in the
-program: it expands the macros and includes in the branch it takes. So an `if`
-has to have the same value in every pass, and a condition that uses a symbol
-defined below it is an error unless the symbol's value is 0. See [Forward
-references in conditions](#forward-references-in-conditions).
-
 A variable (`defl` or `=`) that's defined more than once has the latest value at
 each point, and can't be used before its first definition if the value changes.
-See [Redefining a symbol](#redefining-a-symbol). A label after an `end` directive isn't defined for the `end`
-operand either. See [END](#end).
+See [Redefining a symbol](#redefining-a-symbol).

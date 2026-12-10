@@ -1,16 +1,17 @@
 ## Directives
 
-The table below lists every directive. Each links to its section, which starts
-with the forms it accepts.
+A _directive_ is a pseudo-instruction: it tells the assembler what to do instead
+of assembling to Z80 opcodes.
+
+(Claude: Could the following table be sorted in some way? By the first directive name would be fine.
+Looks like the table is in the order of the sections afterward, but it's fine if the table
+is sorted alphabetically and the sections stay where they are.)
 
 <!-- generated: directive-summary -->
 
-A directive is a pseudo-instruction: it tells the assembler what to do rather
-than becoming a Z80 instruction. Directive names are case-insensitive. Each
-section lists a directive's spellings, and any of them can also be written
-with a leading dot, as in zmac, so `.defb` is `defb` and `.if` is `if`. A few,
-such as `.long` and `.asciz`, are spelled only with the dot. The directives
-that start with `#` can be indented or start in the first column.
+Directive names are case-insensitive. They must be indented (like normal
+instructions), except for those that start with `#`, which can be indented or
+start in the first column.
 
 ```asm
     .defb 1             ; => 01
@@ -20,7 +21,7 @@ that start with `#` can be indented or start in the first column.
     .endif
 ```
 
-In the synopses, square brackets mark an optional part, and `...` means that
+In the synopses below, square brackets mark an optional part, and `...` means that
 the previous operand can repeat, separated by commas.
 
 ### TITLE
@@ -31,20 +32,7 @@ subttl [text]
 ```
 
 Sets the title (or, for `subttl`, the subtitle) of each page of a printed
-listing. This assembler does nothing with it, since its listing has no pages:
-the directive is accepted because zmac and M80 programs have it. The text is
-the rest of the line, read as it is, so it can be in double or single quotes
-or have no quotes at all, and it can be empty. Both can also be written with a
-leading dot.
-
-```asm
-    title "My program"      ; => nothing
-    .title 'Another one'    ; => nothing
-    title Unquoted text     ; => nothing
-    subttl "Part two"       ; => nothing
-    title                   ; => nothing
-    nop                     ; => 00
-```
+listing. This assembler does nothing with it, since its listing has no pages.
 
 ### ERROR
 
@@ -72,14 +60,6 @@ debug equ 0
     if debug = 0
     error Debug is off      ; => error: Debug is off
     endif
-```
-
-An `error` with nothing after it, not even a comment, has the message `error
-directive`:
-
-<!-- Untested: the example can't have a comment, which is where the expected result goes. -->
-```asm-untested
-    error
 ```
 
 ### DEFB
@@ -140,8 +120,7 @@ in `db` it's one byte (see [Special symbols](#special-symbols)).
 ```
 
 The first example is the file name `example.asm`, which is the name this
-manual's examples are assembled under. The date and time are not shown, since
-they change.
+manual's examples are assembled under.
 
 #### Terminating zero with `.asciz`
 
@@ -152,12 +131,6 @@ It's a C-style string:
     .asciz "hi"         ; => 68 69 00
     .asciz "a","b"      ; => 61 62 00
     .asciz 1,2          ; => 01 02 00
-```
-
-It still needs at least one operand:
-
-```asm
-    .asciz              ; => error
 ```
 
 #### `text`, `ascii`, `defm`, and `dm`
@@ -224,12 +197,6 @@ strings](#characters-and-strings)). A longer string isn't allowed:
     dw "abc"            ; => error
 ```
 
-At least one operand is required:
-
-```asm
-    dw                  ; => error
-```
-
 ### .LONG
 
 ```asm-untested
@@ -237,7 +204,7 @@ At least one operand is required:
 ```
 
 Defines 32-bit values, each stored low byte first. The spellings are `.long`,
-and zmac's `defd` and `dword`.
+`defd`, and `dword`.
 
 ```asm
     .long 1                 ; => 01 00 00 00
@@ -260,7 +227,7 @@ A string isn't accepted, even a short one other than a single character:
 def3 value[, value ...]
 ```
 
-Defines 24-bit values, each stored low byte first, as in zmac. The spellings
+Defines 24-bit values, each stored low byte first. The spellings
 are `def3` and `d3`. A value has to fit in three bytes, -8388608 to 16777215.
 
 ```asm
@@ -284,12 +251,10 @@ label = expression
 Gives `label` the value of `expression` instead of the current address. The
 directive produces no bytes. The spellings are `equ`, `.equ`, `defl`, `aset`,
 `set`, and `=`, and they differ only in whether the symbol can be redefined
-(see [Redefining a symbol](#redefining-a-symbol)). The label is required, and without one the line
-is an error:
+(see [Redefining a symbol](#redefining-a-symbol)).
 
 ```asm
 five equ 5              ; => nothing
-    equ 5               ; => error: must have label
 ```
 
 The label may end in a colon, with no difference:
@@ -338,8 +303,7 @@ A label is a constant too, whose value is its address.
 | `=`       | Yes                        | Yes                   | Yes                        |
 | A label   | Yes                        | Yes                   | No, an error               |
 
-Each row of the table is backed by examples. First, using the symbol before its
-definition:
+First, using the symbol before its definition:
 
 ```asm
     ld a,k1             ; => 3E 05
@@ -432,7 +396,7 @@ A label in a macro body is defined again by every call. See [Labels in
 macros](#labels-in-macros).
 
 `set` is also the Z80 instruction that sets a bit, but the two are told apart
-by their operands, as zmac does. The directive has a label and one expression.
+by their operands. The directive has a label and one expression.
 The instruction always has a comma, between the bit number and the register,
 and a label before it is an ordinary label:
 
@@ -446,7 +410,7 @@ here set 3,a            ; A label, then the instruction => CB DF
 
 #### Assignment shorthand
 
-As in zmac, a variable can be changed in place with an operator and `=`:
+A variable can be changed in place with an operator and `=`:
 
 ```asm-untested
 label += expression
@@ -497,10 +461,10 @@ label min expression, expression
 label max expression, expression
 ```
 
-Sets `label` to the smaller (`min`) or larger (`max`) of the two expressions, as
-in zmac. Like `defl`, it defines a variable, so it can be used again to give the
-label a new value. The values are compared as signed numbers, so -1 is less than
-1. The directive produces no bytes, and the label is required.
+Sets `label` to the smaller (`min`) or larger (`max`) of the two expressions.
+Like `defl`, it defines a variable, so it can be used again to give the
+label a new value. The values are compared as signed numbers, so -1 is less than 1.
+The directive produces no bytes, and the label is required.
 
 ```asm
 lo1 min 3,5             ; => nothing
@@ -582,8 +546,7 @@ already a multiple, nothing happens. The spellings are `align` and `.align`.
 
 Each skipped byte is written with the fill value, truncated to eight bits.
 Without a fill value, `align` fills with zeros, or with FFh (what an erased
-EPROM holds) after [`#target rom`](#hash-target), as zasm does. This differs
-from [DEFS](#defs), which writes no bytes without a fill value, as in zmac.
+EPROM holds) after [`#target rom`](#hash-target), as zasm does.
 
 ```asm
     org 100h
@@ -595,20 +558,7 @@ a1: nop                 ; => 00
     align 1,0ffh        ; => nothing
 ```
 
-A line that's already aligned produces no bytes, filled or not.
-
-With `#target rom`, the default fill is FFh. With org 101h, the next boundary
-is 110h, 15 bytes away:
-
-```asm
-#target rom
-    org 101h
-    align 16            ; => FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
-    align 16            ; => nothing
-    org 101h
-    align 16,0          ; => 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-```
-
+A line that's already aligned produces no bytes.
 To skip addresses without writing bytes, use `org` or `defs` instead:
 
 ```asm
@@ -639,8 +589,8 @@ dc "string"
 ```
 
 Reserves `count` bytes. The spellings are `defs`, `ds`, `.ds`, `block`,
-`.block`, `.blkb`, `rmem`, `data`, `dc`, and `bytes`. `dc` (and `bytes`, zmac's
-spelling of it) with one string instead stores the string (see [`dc` with a
+`.block`, `.blkb`, `rmem`, `data`, `dc`, and `bytes`. `dc` and `bytes`
+with one string instead stores the string (see [`dc` with a
 string](#dc-with-a-string)).
 
 With a value, each byte is written with that value, truncated to eight bits.
@@ -671,22 +621,6 @@ The value has to fit in a byte, -128 to 255:
 The count can use a symbol defined below the `defs` (see [Forward
 references](#forward-references)).
 
-A count that's negative is an error, as is a missing count or value:
-
-```asm
-    defs -1             ; => error: length cannot be negative
-    defs                ; => error
-    defs 2,             ; => error
-```
-
-A string of two or more characters is an error as a count, rather than a
-16-bit length:
-
-```asm
-    ds "ab"             ; => error: ds takes a length, not a string (use db for text)
-    db "ab"             ; => 61 62
-```
-
 The difference between writing the fill and not writing it matters when the
 bytes are later exported (see [Gaps and several blocks](#gaps-and-several-blocks)).
 In the next example, the first array starts at 0x100, so the second is at
@@ -703,7 +637,7 @@ after:
 #### `dc` with a string
 
 `dc` with one string, alone on the line, stores the string with the high bit
-of its last character set, as in zmac and M80. It's a common way to end a
+of its last character set. It's a common way to end a
 string in TRS-80 code, since the string needs no terminator. With numbers,
 `dc` is a fill like `defs`:
 
@@ -739,8 +673,7 @@ name macro [parameter[, parameter ...]]
 
 Starts a macro definition, which continues to the matching `endm`. The spelling
 `.macro` is also accepted. The macro's name is the label on the line or, with no
-label, the first operand. See [Macros](#macros) for parameters, tags, labels,
-and everything else.
+label, the first operand. See [Macros](#macros).
 
 ### ENDM
 
@@ -819,8 +752,7 @@ Makes it an error if the expression is 0. See [Assertions](#assertions).
 end [entry]
 ```
 
-Stops the assembly. All the lines after it, even ones that wouldn't assemble,
-are ignored. The optional operand is an expression (usually a label) that gives
+Stops the assembly. All lines after it are ignored. The optional operand is an expression (usually a label) that gives
 the program's entry address. See [Entry address and load
 address](#entry-address-and-load-address) for how the IDE and `trs80-tool` use
 it, and what happens without one.
@@ -831,44 +763,6 @@ it, and what happens without one.
 start:
     nop                 ; => 00
     end start
-    this is ignored (
-    nop                 ; => nothing
-```
-
-With no operand, the lines after the `end` are ignored too:
-
-```asm
-    org 100h
-    nop                 ; => 00
-    end
-    nop                 ; => nothing
-```
-
-The operand can be a number as well as a label. Because the lines after `end`
-aren't read, a label that's defined after it is unknown, and the `end` is an
-error:
-
-```asm
-    end 1234h           ; => nothing
-```
-
-```asm
-    end later           ; => error: unknown identifier
-later:
-```
-
-A bad operand is also an error:
-
-```asm
-    end 1+              ; => error
-```
-
-Only the first `end` counts, since the lines after it, including a second
-`end`, are ignored:
-
-```asm
-    end 1
-    end 2               ; => nothing
 ```
 
 ### LIST
@@ -886,10 +780,9 @@ an error is listed even when the listing is off. The setting carries into
 included files and macro expansions, and each assembly starts with the listing
 on.
 
-As in zmac, `list` can have an expression: a positive value turns the listing
+`list` can have an expression: a positive value turns the listing
 on, a negative value turns it off, and 0 leaves it as it was. Without one,
-`list` turns it on. (In zmac, `nolist` has no effect on the listing; here it
-turns it off.) The directives do nothing on a line that a false `if` skips.
+`list` turns it on. The directives do nothing on a line that a false `if` skips.
 They don't change the bytes.
 
 ```asm
@@ -913,16 +806,7 @@ space [count]
 
 Page layout for a printed listing: `page` and `eject` start a new page, and
 `space` leaves blank lines. This assembler's listing has no pages, so they do
-nothing. They are accepted because zmac and M80 programs have them, and
-whatever follows them on the line is ignored.
-
-```asm
-    page                    ; => nothing
-    eject                   ; => nothing
-    space                   ; => nothing
-    space 3                 ; => nothing
-    nop                     ; => 00
-```
+nothing.
 
 ### ELIST
 
@@ -937,18 +821,9 @@ zmac's options for which lines a printed listing shows: `elist` whether a line
 with an error is shown even when the listing is off, `flist` whether the lines
 in a skipped `if` are shown, `glist` whether the bytes of a line past the first
 row are shown, and `mlist` whether the lines that a macro expands to are shown.
-This assembler's listing doesn't have those options (it shows all of those
-lines and bytes, except the ones that `nolist` hides), so they do nothing. They are
-accepted because zmac programs have them, and whatever follows them on the line
-is ignored.
 
-```asm
-    elist                   ; => nothing
-    flist 1                 ; => nothing
-    glist -1                ; => nothing
-    mlist 0                 ; => nothing
-    nop                     ; => 00
-```
+This assembler parses these directives (for zmac compatibility) but does not
+do anything with them.
 
 ### PRAGMA
 
@@ -961,21 +836,10 @@ wsym filename
 Directives for zmac's other output files, which this assembler doesn't write.
 `pragma` passes text to zmac's debugging files, `name` sets the module name in
 its relocatable output, and `wsym` writes its symbol table to a file. They do
-nothing here, and are accepted so that zmac programs assemble. The rest of the
-line is ignored, and can be quoted, in parentheses, or anything else.
+nothing here, and are accepted so that zmac programs assemble.
 
 zmac's `rsym`, which reads such a symbol file, isn't supported, since every
-symbol it provided would then be undefined. It is an error, with a message that
-says so; `#include` the other program's `equ` lines instead.
-
-```asm
-    pragma bds anything     ; => nothing
-    name 'program'          ; => nothing
-    name ('program')        ; => nothing
-    wsym program.sym        ; => nothing
-    rsym program.sym        ; => error: rsym isn't supported
-    nop                     ; => 00
-```
+symbol it provided would then be undefined.
 
 ### #TARGET
 
@@ -986,30 +850,7 @@ says so; `#include` the other program's `equ` lines instead.
 
 Borrowed from the zasm assembler, where it chooses the type of output file.
 Here its only effect is on [ALIGN](#align) without a fill value, which fills
-with FFh after `#target rom` and with zeros otherwise, as zasm does. It doesn't
-change the output file, and it applies to the lines after it. The name is
-`bin` or `rom`, in any case, written as a bare word.
-
-```asm
-#target bin             ; => nothing
-#target rom             ; => nothing
-    #target BIN         ; => nothing
-    nop                 ; => 00
-```
-
-The error cases:
-
-```asm
-    #target             ; => error: must specify target
-    #target foo         ; => error: unknown target foo
-    #target "bin"       ; => error: target "bin" must not be in quotes
-```
-
-Other zasm targets, such as `z80`, `sna`, or `tap`, aren't accepted.
-
-```asm
-    #target z80         ; => error: unknown target z80
-```
+with FFh after `#target rom` and with zeros otherwise.
 
 ### #CODE
 
@@ -1038,28 +879,8 @@ name.
     jp $                ; => C3 03 02
 ```
 
-A segment name is required, and a trailing comma is an error:
-
-```asm
-#code                   ; => error: segment name expected
-#code X,                ; => error
-```
-
-Because the length isn't enforced, code that is longer than the length given
-still assembles:
-
-```asm
-#code TINY,100h,1       ; => nothing
-    ld hl,0             ; => 21 00 00
-    ld de,0             ; => 11 00 00
-```
-
 Other zasm segment features, like `#data`, `#end`, and `#code` flags, aren't
 supported.
-
-```asm
-    #data DATA,0,10     ; => error: unknown directive #data
-```
 
 ### #INCLUDE
 
@@ -1090,8 +911,7 @@ import filename
 ```
 
 Like `#include`, but does nothing if the file has already been brought in, by any
-kind of include (or if it's the file being assembled). See
-[Including a file once](#including-a-file-once).
+kind of include. See [Including a file once](#including-a-file-once).
 
 ### #LOCAL
 
@@ -1134,6 +954,4 @@ no filename, the lines up to `#endinsert` are inserted as text instead. See
 
 Ends the filename-less form of `#insert`. Like the other `#` directives, it can
 be indented.
-This directive has no entry in the assembler's list of directives (which the IDE
-uses for auto-complete), so it isn't in the table at the top of this chapter.
 See [Inserting text](#inserting-text).
