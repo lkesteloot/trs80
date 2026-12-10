@@ -562,7 +562,11 @@ export function decodeCmdProgram(binary: Uint8Array): CmdProgram | undefined {
         // Read the raw bytes.
         const dataAddr = b.addr();
         const data = b.readBytes(length);
-        if (data.length < length) {
+        // The DOS loaders read a transfer chunk's two address bytes and ignore its length, and some
+        // real files end with a transfer chunk whose length is 0x00 (256) followed by only the
+        // address, so two bytes are enough for that chunk.
+        const enough = type === CMD_TRANSFER_ADDRESS ? Math.min(length, 2) : length;
+        if (data.length < enough) {
             error = "File is truncated";
             // We continue so we can create a partial chunk. The loop will stop at the top of the next
             // iteration. Not sure this is the right thing to do.

@@ -66,6 +66,16 @@ describe("cmd program", () => {
         expect(program.chunks.map(chunk => chunk.type)).to.eql([0x01, 0x03]);
         expect(program.entryPointAddress).to.be.undefined;
     });
+    it("takes a transfer chunk whose length runs past the end of the file", () => {
+        // Length 0x00 means 256, but only the address follows.
+        const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x00, 0x00, 0x50]);
+        expect(program.error).to.be.undefined;
+        expect(program.entryPointAddress).to.equal(0x5000);
+    });
+    it("still reports a transfer chunk cut off inside its address", () => {
+        const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x02, 0x00]);
+        expect(program.error).to.equal("File is truncated");
+    });
     it("takes the transfer address from the first two bytes of a longer chunk", () => {
         const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x03, 0x01, 0x50, 0xE5]);
         expect(program.entryPointAddress).to.equal(0x5001);
