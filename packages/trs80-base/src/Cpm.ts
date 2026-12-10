@@ -26,6 +26,21 @@ const MAX_FILE_USER = 15;
 // passwords, 0x20 for the disk label, and 0x21 for date stamps.
 const MAX_OTHER_USER = 0x21;
 
+// CP/M 3's user bytes for the directory label and for a date stamp entry (SFCB). See "CP/M 3 labels and date
+// stamps" in FLOPPY_FORMATS.md.
+const LABEL_USER = 0x20;
+const STAMPS_USER = 0x21;
+
+// The label's flags in its byte 12.
+const LABEL_PASSWORDS = 0x80;
+const LABEL_ACCESS_STAMPS = 0x40;
+const LABEL_UPDATE_STAMPS = 0x20;
+const LABEL_CREATE_STAMPS = 0x10;
+
+// Bytes in each of the three fields of a date stamp entry, and where the first one starts.
+const STAMP_FIELD_SIZE = 10;
+const STAMP_FIELD_OFFSET = 1;
+
 // CP/M's unit of file size.
 const RECORD_SIZE = 128;
 
@@ -379,6 +394,116 @@ export class CpmExtent {
 }
 
 /**
+ * Decode one of CP/M 3's date stamps: a day number (1 January 1978 is day 1) in two bytes, then the hour and the
+ * minute in BCD. See "CP/M 3 labels and date stamps" in FLOPPY_FORMATS.md.
+ *
+ * @param bytes the stamp's four bytes.
+ * @returns the date in local time, or undefined if the stamp is blank (day 0) or not a time.
+ */
+export function decodeCpm3Stamp(bytes: Uint8Array): Date | undefined {
+    const day = bytes[0] | (bytes[1] << 8);
+    const hour = decodeBcd(bytes[2]);
+    const minute = decodeBcd(bytes[3]);
+    if (day === 0 || hour === undefined || minute === undefined || hour > 23 || minute > 59) {
+        return undefined;
+    }
+    return new Date(1978, 0, day, hour, minute);
+}
+
+/**
+ * The 10-byte field of a date stamp entry that belongs to a directory slot: the entry in the last slot of the
+ * slot's group of four, if it's a date stamp entry (user 0x21). Its bytes 0-3 are the create or access stamp,
+ * 4-7 the update stamp, and 8 the password mode.
+ *
+ * @param directory the directory's bytes, slot after slot.
+ * @param slot a slot that isn't itself the last of its group.
+ * @returns a view into the directory, or undefined if the group has no date stamp entry.
+ */
+export function getCpm3StampField(directory: Uint8Array, slot: number): Uint8Array | undefined {
+    const stampsSlot = slot | 3;
+    if (slot === stampsSlot || (stampsSlot + 1)*DIR_ENTRY_SIZE > directory.length ||
+        directory[stampsSlot*DIR_ENTRY_SIZE] !== STAMPS_USER) {
+        return undefined;
+    }
+    const start = stampsSlot*DIR_ENTRY_SIZE + STAMP_FIELD_OFFSET + (slot & 3)*STAMP_FIELD_SIZE;
+    return directory.subarray(start, start + STAMP_FIELD_SIZE);
+}
+
+/**
+ * Decode a BCD byte, returning undefined if a digit is more than 9.
+ */
+function decodeBcd(value: number): number | undefined {
+    const high = value >> 4;
+    const low = value & 0x0F;
+    return high > 9 || low > 9 ? undefined : high*10 + low;
+}
+
+/**
+ * A CP/M 3 directory label (user 0x20): the disk's name, which date stamps the BDOS records, and whether it
+ * enforces passwords. See "CP/M 3 labels and date stamps" in FLOPPY_FORMATS.md.
+ */
+export class CpmLabel {
+    // The name and extension, without their padding, such as "TESTDISK" and "".
+    public readonly name: string;
+    public readonly extension: string;
+    // Byte 12: the flags.
+    public readonly flags: number;
+    // When the label was made and last changed (bytes 24-27 and 28-31), if stamped.
+    public readonly created: Date | undefined;
+    public readonly updated: Date | undefined;
+    // The directory slot (from 0) that holds the label.
+    public readonly slot: number;
+
+    constructor(bytes: Uint8Array, slot: number) {
+        this.name = decodeFilenameField(bytes.subarray(1, 9));
+        this.extension = decodeFilenameField(bytes.subarray(9, 12));
+        this.flags = bytes[12];
+        this.created = decodeCpm3Stamp(bytes.subarray(24, 28));
+        this.updated = decodeCpm3Stamp(bytes.subarray(28, 32));
+        this.slot = slot;
+    }
+
+    /** Whether CP/M checks files' passwords. */
+    public get passwordsEnabled(): boolean {
+        return (this.flags & LABEL_PASSWORDS) !== 0;
+    }
+
+    /** Whether the BDOS stamps files with the time they were last opened (instead of created). */
+    public get accessStamps(): boolean {
+        return (this.flags & LABEL_ACCESS_STAMPS) !== 0;
+    }
+
+    /** Whether the BDOS stamps files with the time they were created. */
+    public get createStamps(): boolean {
+        return (this.flags & LABEL_CREATE_STAMPS) !== 0;
+    }
+
+    /** Whether the BDOS stamps files with the time they were last written. */
+    public get updateStamps(): boolean {
+        return (this.flags & LABEL_UPDATE_STAMPS) !== 0;
+    }
+
+    /** The name with its extension, such as "TESTDISK" or "WORK.1". */
+    public getFullName(): string {
+        return this.extension === "" ? this.name : this.name + "." + this.extension;
+    }
+}
+
+/**
+ * What a date stamp entry records for a file, in the field of its first directory entry.
+ */
+export interface CpmFileStamps {
+    // Bytes 0-3: when the file was created, or last opened if the label asks for access stamps instead.
+    createOrAccess: Date | undefined;
+    // Whether createOrAccess is the last access, as the label says.
+    isAccess: boolean;
+    // Bytes 4-7: when the file was last written.
+    update: Date | undefined;
+    // Byte 8: the file's password mode, a copy of its password entry's (0x80 read, 0x40 write, 0x20 delete).
+    passwordMode: number;
+}
+
+/**
  * The size in bytes, a whole number of 128-byte records, that a file's extents record.
  * The extents must be in order of extent number.
  */
@@ -398,18 +523,22 @@ export class CpmFile implements FloppyDirEntry {
     public readonly extents: CpmExtent[];
     // Size in bytes of the text before the first Ctrl-Z, or undefined if we keep whole records.
     private readonly textSize: number | undefined;
+    // CP/M 3's date stamps for the file, or undefined if the directory has no date stamp entries.
+    public readonly stamps: CpmFileStamps | undefined;
 
     /**
      * @param extents the file's directory entries, in order of extent number.
      * @param textSize where to clip the file (see findCpmTextEnd()), or undefined to keep whole records.
+     * @param stamps what the date stamp entry records for the file's first entry, if the directory has them.
      */
-    constructor(extents: CpmExtent[], textSize: number | undefined) {
+    constructor(extents: CpmExtent[], textSize: number | undefined, stamps?: CpmFileStamps | undefined) {
         const first = extents[0];
         this.user = first.user;
         this.name = first.name;
         this.extension = first.extension;
         this.extents = extents;
         this.textSize = textSize;
+        this.stamps = stamps;
     }
 
     public getFilename(extensionSeparator: string): string {
@@ -434,10 +563,37 @@ export class CpmFile implements FloppyDirEntry {
     }
 
     /**
-     * CP/M 2.2 doesn't record dates.
+     * When the file was last written, or else created, from CP/M 3's date stamps. CP/M 2.2 records no dates,
+     * and neither does CP/M 3 on a disk without date stamp entries (INITDIR makes them) or a label that turns
+     * them on.
      */
     public getDate(): Date | undefined {
-        return undefined;
+        const stamps = this.stamps;
+        if (stamps === undefined) {
+            return undefined;
+        }
+        return stamps.update ?? (stamps.isAccess ? undefined : stamps.createOrAccess);
+    }
+
+    /**
+     * When the file was created, from CP/M 3's date stamps, if they record it.
+     */
+    public getCreateDate(): Date | undefined {
+        return this.stamps === undefined || this.stamps.isAccess ? undefined : this.stamps.createOrAccess;
+    }
+
+    /**
+     * When the file was last opened, from CP/M 3's date stamps, if they record it.
+     */
+    public getAccessDate(): Date | undefined {
+        return this.stamps !== undefined && this.stamps.isAccess ? this.stamps.createOrAccess : undefined;
+    }
+
+    /**
+     * When the file was last written, from CP/M 3's date stamps, if they record it.
+     */
+    public getUpdateDate(): Date | undefined {
+        return this.stamps?.update;
     }
 
     /**
@@ -564,6 +720,11 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     public readonly nameAndVersion: string;
     // Files, from all users, in directory order.
     private readonly files: CpmFile[];
+    // CP/M 3's directory label, or undefined if the disk has none.
+    public readonly label: CpmLabel | undefined;
+    // Whether the directory has CP/M 3 date stamp entries (INITDIR's), one in every fourth slot. Files' stamps are
+    // read only if there's a label too.
+    public readonly hasDateStamps: boolean;
     public readonly evaluation: CpmEvaluation;
     // Whether files keep their whole 128-byte records, instead of ending text files at their Ctrl-Z.
     public readonly wholeRecords: boolean;
@@ -614,9 +775,11 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         this.firstDataBlock = format.reservedBlockCount ?? this.dirBlockCount;
         this.nameAndVersion = this.findBanner() ?? format.name + " CP/M";
 
-        const {files, evaluation} = this.readDirectory();
+        const {files, evaluation, label, hasDateStamps} = this.readDirectory();
         this.files = files;
         this.evaluation = evaluation;
+        this.label = label;
+        this.hasDateStamps = hasDateStamps;
     }
 
     /**
@@ -947,8 +1110,22 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     /**
      * Read the directory, group its entries into files, and evaluate how well this layout fits.
      */
-    private readDirectory(): { files: CpmFile[], evaluation: CpmEvaluation } {
+    private readDirectory(): { files: CpmFile[], evaluation: CpmEvaluation, label: CpmLabel | undefined,
+        hasDateStamps: boolean } {
+
         const dir = this.readDirectoryBytes();
+
+        // CP/M 3's label, which says what the date stamps mean.
+        let label: CpmLabel | undefined;
+        let hasDateStamps = false;
+        for (let i = 0; i < this.dirEntryCount; i++) {
+            const user = dir[i*DIR_ENTRY_SIZE];
+            if (user === LABEL_USER && label === undefined) {
+                label = new CpmLabel(dir.subarray(i*DIR_ENTRY_SIZE, (i + 1)*DIR_ENTRY_SIZE), i);
+            } else if (user === STAMPS_USER && i % 4 === 3) {
+                hasDateStamps = true;
+            }
+        }
 
         let goodEntryCount = 0;
         let badEntryCount = 0;
@@ -972,7 +1149,16 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
 
         const files = Array.from(extentsByFile.values(), extents => {
             extents.sort((a, b) => a.extentNumber - b.extentNumber);
-            return new CpmFile(extents, this.findFileTextEnd(extents));
+            // CP/M 3 stamps only on a disk with a label, which says what the fields hold. Other systems' stamps
+            // (Z-System's on a CP/M 2.2 disk) use the same entries for other fields.
+            const field = label === undefined ? undefined : getCpm3StampField(dir, extents[0].slot);
+            const stamps: CpmFileStamps | undefined = field === undefined ? undefined : {
+                createOrAccess: decodeCpm3Stamp(field.subarray(0, 4)),
+                isAccess: label?.accessStamps ?? false,
+                update: decodeCpm3Stamp(field.subarray(4, 8)),
+                passwordMode: field[8],
+            };
+            return new CpmFile(extents, this.findFileTextEnd(extents), stamps);
         });
 
         // Look for blocks claimed more than once, and file sectors that aren't on the disk.
@@ -1000,6 +1186,8 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         return {
             files,
             evaluation: {goodEntryCount, badEntryCount, duplicateBlockCount, missingSectorCount, score},
+            label,
+            hasDateStamps,
         };
     }
 

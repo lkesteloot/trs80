@@ -3901,6 +3901,36 @@ from the disks, not from a DPB:
   0x113-0x116, which also confirms the layout: any misplaced sector would
   differ in whole blocks.
 
+**CP/M 3 labels and date stamps.** None of the Radio Shack disks has a CP/M 3
+entry: they come from what a user does under CP/M Plus. Measured on disks made
+under Radio Shack CP/M Plus 01.00.00 (banked BIOS) in our emulator, from a copy of
+Disk 4 of 5, by INITDIR, SET, PIP, ERA and REN, and checked with DIR [FULL] and
+SHOW [LABEL]:
+
+- INITDIR rewrites the directory so that the last slot of every group of four
+  (3, 7, ..., 63) is a date stamp entry: user 0x21, then three 10-byte fields,
+  one for each of the group's other three slots, and a zero byte. A field is a
+  create or access stamp (bytes 0-3), an update stamp (4-7), the file's password
+  mode (8) and a zero. The files move to the other slots.
+- `SET [NAME=TESTDISK]` makes the label, user 0x20, in the lowest free slot: the
+  name in bytes 1-11, flags in byte 12 (0x80 passwords on, 0x40 access stamps,
+  0x20 update stamps, 0x10 create stamps, 0x01 a label exists), the label's
+  password key in 13, its password in 16-23, and when the label was made (24-27)
+  and last changed (28-31). The flags turn stamping on (`SET [CREATE=ON,UPDATE=ON]`);
+  INITDIR alone makes no label.
+- A stamp is a day number in two bytes (1 January 1978 is day 1, so 30 June 1983
+  is 0x07D7), then the hour and the minute in BCD.
+- A file's stamps are in the field of its first directory entry (extent 0).
+  DIR [FULL] shows them as Update and Create, or Update and Access.
+- `dir` shows the update stamp, or else the create stamp, as the file's date, and
+  `info --verbose` shows the label. The last access isn't the file's date. Files
+  that the stamps don't cover have no date. Stamps are read only on a disk with a
+  label: CP/M 3 stamps nothing without one, and another system uses the same
+  entries differently. A Montezuma CP/M 2.30 disk of Z-System files
+  (`rsds2233.dsk` in Matthew Reed's test set) has 0x21 entries in the same slots
+  whose fields hold two-byte day numbers at other offsets (0x13D0 is November
+  1991), and no label; read as CP/M 3's they would give dates such as 2114.
+
 **Model II CP/M** (8" disks). Measured on the 30 CP/M images in Pete's Model II
 archive (see "IMD"). Every vendor reserves two tracks (cylinder 0, FM 26 × 128,
 and cylinder 1) and puts the directory at the start of cylinder 2. Three

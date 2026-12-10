@@ -102,6 +102,20 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         add("Block size", `${cpm.format.blockSize} bytes`);
         add("Blocks", withCommas(cpm.blockCount));
         add("Directory entries", cpm.dirEntryCount.toString());
+        const label = cpm.label;
+        if (label !== undefined) {
+            add("Label", label.getFullName());
+            const stamps = [
+                label.createStamps ? "create" : undefined,
+                label.accessStamps ? "access" : undefined,
+                label.updateStamps ? "update" : undefined,
+            ].filter(stamp => stamp !== undefined);
+            add("Label stamps", stamps.length === 0 ? "none" : stamps.join(", "));
+            add("Passwords", label.passwordsEnabled ? "on" : "off");
+        }
+        if (cpm.label !== undefined || cpm.hasDateStamps) {
+            add("Date stamp entries", cpm.hasDateStamps ? "yes" : "no");
+        }
     } else if (fileSystem instanceof MicroDos) {
         add("Directory", "Sectors 20-29");
     } else if (fileSystem instanceof UcsdPascal) {

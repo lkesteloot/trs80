@@ -342,6 +342,12 @@ export interface CpmFileJson {
     attributes: string[];
     /** The file's allocation blocks, in order. */
     blocks: number[];
+    /** CP/M 3's creation stamp, as in "date", if the disk's date stamps record it. */
+    created?: string;
+    /** CP/M 3's last-access stamp, if the disk's label asks for access stamps instead of creation stamps. */
+    accessed?: string;
+    /** CP/M 3's last-update stamp, if the disk's date stamps record it. */
+    updated?: string;
 }
 
 /**

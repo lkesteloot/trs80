@@ -661,6 +661,13 @@ export class TrsdosInputFile extends InputFile {
 }
 
 /**
+ * A CP/M 3 stamp as a JSON field, or nothing if the file doesn't have that stamp.
+ */
+function stampJson(key: "created" | "accessed" | "updated", date: Date | undefined): Record<string, string> {
+    return date === undefined ? {} : {[key]: jsonDate(date, false, true)};
+}
+
+/**
  * Input file that came from a CP/M floppy.
  */
 export class CpmInputFile extends InputFile {
@@ -686,13 +693,36 @@ export class CpmInputFile extends InputFile {
         return this.cpmFile.isSystemFile();
     }
 
+    /**
+     * The date and time (only on a CP/M 3 disk with date stamps and a label, blank for a file that has none, padded
+     * to line up), the user number if it's shown, and the attributes.
+     */
     public override getDirExtras(): string[] {
         const extras: string[] = [];
+        if (this.cpm.hasDateStamps && this.cpm.label !== undefined) {
+            const date = this.getDate();
+            extras.push(colorDate((date === undefined ? "" : formatDate(date, false, true)).padEnd(16, " ")));
+        }
         if (this.showUser) {
             extras.push(("user " + this.cpmFile.user).padEnd(7));
         }
         extras.push(this.cpmFile.getAttributesString());
         return extras;
+    }
+
+    /**
+     * When the file was last written, or else created, from CP/M 3's date stamps.
+     */
+    public override getDate(): Date | undefined {
+        return this.cpmFile.getDate();
+    }
+
+    /**
+     * The date and time, from CP/M 3's date stamps.
+     */
+    public override getJsonDate(): string | undefined {
+        const date = this.getDate();
+        return date === undefined ? undefined : jsonDate(date, false, true);
     }
 
     /**
@@ -717,6 +747,9 @@ export class CpmInputFile extends InputFile {
                 user: this.cpmFile.user,
                 attributes,
                 blocks: this.cpmFile.getBlocks(),
+                ...stampJson("created", this.cpmFile.getCreateDate()),
+                ...stampJson("accessed", this.cpmFile.getAccessDate()),
+                ...stampJson("updated", this.cpmFile.getUpdateDate()),
             },
         };
     }
