@@ -3,10 +3,6 @@
 A _directive_ is a pseudo-instruction: it tells the assembler what to do instead
 of assembling to Z80 opcodes.
 
-(Claude: Could the following table be sorted in some way? By the first directive name would be fine.
-Looks like the table is in the order of the sections afterward, but it's fine if the table
-is sorted alphabetically and the sections stay where they are.)
-
 <!-- generated: directive-summary -->
 
 Directive names are case-insensitive. They must be indented (like normal

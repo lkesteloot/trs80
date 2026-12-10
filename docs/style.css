@@ -96,6 +96,18 @@ pre code {
     background: none;
 }
 
+/* File name above a code block that shows a file's contents. */
+.code-file-name {
+    font-family: monospace;
+    font-size: 14pt;
+    color: var(--foreground-emphasized);
+    margin-top: 1em;
+}
+
+.code-file-name + pre {
+    margin-top: 0.3em;
+}
+
 h3 {
     color: var(--cyan);
     font-size: 20pt;

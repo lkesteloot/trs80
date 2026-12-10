@@ -845,44 +845,41 @@ See <a href="#redefining-a-symbol">Redefining a symbol</a>.</p>
 <h2 id="directives">Directives</h2>
 <p>A <em>directive</em> is a pseudo-instruction: it tells the assembler what to do instead
 of assembling to Z80 opcodes.</p>
-<p>(Claude: Could the following table be sorted in some way? By the first directive name would be fine.
-Looks like the table is in the order of the sections afterward, but it&#39;s fine if the table
-is sorted alphabetically and the sections stay where they are.)</p>
 <table>
 <thead><tr><th>Directive</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><a href="#title"><code>.title</code> <code>subttl</code> <code>title</code></a></td><td>Set the title or subtitle of a printed listing. Accepted and ignored.</td></tr>
-<tr><td><a href="#list"><code>list</code> <code>nolist</code></a></td><td>Turn the listing on or off.</td></tr>
+<tr><td><a href="#align"><code>.align</code> <code>align</code></a></td><td>Add fill bytes until address is multiple of specified value.</td></tr>
+<tr><td><a href="#defb"><code>.ascii</code> <code>.asciz</code> <code>.byte</code> <code>.db</code> <code>.dm</code> <code>.text</code> <code>ascii</code> <code>byte</code> <code>db</code> <code>defb</code> <code>defm</code> <code>dm</code> <code>text</code></a></td><td>Define a sequence of bytes, text, or strings.</td></tr>
+<tr><td><a href="#assert"><code>assert</code></a></td><td>Make it an error if an expression is 0.</td></tr>
+<tr><td><a href="#defs"><code>.blkb</code> <code>.block</code> <code>.ds</code> <code>block</code> <code>bytes</code> <code>data</code> <code>dc</code> <code>defs</code> <code>ds</code> <code>rmem</code></a></td><td>Fill memory with repeated bytes.</td></tr>
+<tr><td><a href="#hash-code"><code>#code</code></a></td><td>Start a new code segment.</td></tr>
+<tr><td><a href="#if"><code>cond</code> <code>if</code></a></td><td>If conditional.</td></tr>
+<tr><td><a href="#def3"><code>d3</code> <code>def3</code></a></td><td>Define a sequence of 24-bit values.</td></tr>
+<tr><td><a href="#defw"><code>.dw</code> <code>.word</code> <code>defw</code> <code>dw</code> <code>word</code></a></td><td>Define a sequence of 16-bit words.</td></tr>
 <tr><td><a href="#page"><code>eject</code> <code>page</code> <code>space</code></a></td><td>Page layout for a printed listing. Accepted and ignored.</td></tr>
 <tr><td><a href="#elist"><code>elist</code> <code>flist</code> <code>glist</code> <code>mlist</code></a></td><td>Choose which lines a printed listing shows. Accepted and ignored.</td></tr>
-<tr><td><a href="#pragma"><code>name</code> <code>pragma</code> <code>wsym</code></a></td><td>zmac directives for its other output files. Accepted and ignored.</td></tr>
-<tr><td><a href="#error"><code>error</code></a></td><td>Force an error.</td></tr>
-<tr><td><a href="#defb"><code>.ascii</code> <code>.asciz</code> <code>.byte</code> <code>.db</code> <code>.dm</code> <code>.text</code> <code>ascii</code> <code>byte</code> <code>db</code> <code>defb</code> <code>defm</code> <code>dm</code> <code>text</code></a></td><td>Define a sequence of bytes, text, or strings.</td></tr>
-<tr><td><a href="#defw"><code>.dw</code> <code>.word</code> <code>defw</code> <code>dw</code> <code>word</code></a></td><td>Define a sequence of 16-bit words.</td></tr>
-<tr><td><a href="#.long"><code>.long</code> <code>defd</code> <code>dword</code></a></td><td>Define a sequence of 32-bit longs.</td></tr>
-<tr><td><a href="#def3"><code>d3</code> <code>def3</code></a></td><td>Define a sequence of 24-bit values.</td></tr>
-<tr><td><a href="#equ"><code>.equ</code> <code>=</code> <code>aset</code> <code>defl</code> <code>equ</code></a></td><td>Assign a value to a symbol.</td></tr>
-<tr><td><a href="#min"><code>max</code> <code>min</code></a></td><td>Set a variable to the smaller (min) or larger (max) of two values.</td></tr>
-<tr><td><a href="#pfix"><code>pfix</code> <code>pfiy</code></a></td><td>Emit the index-register prefix byte DD (pfix) or FD (pfiy).</td></tr>
-<tr><td><a href="#org"><code>.loc</code> <code>.org</code> <code>org</code></a></td><td>Specify address of next instruction.</td></tr>
-<tr><td><a href="#align"><code>.align</code> <code>align</code></a></td><td>Add fill bytes until address is multiple of specified value.</td></tr>
-<tr><td><a href="#defs"><code>.blkb</code> <code>.block</code> <code>.ds</code> <code>block</code> <code>bytes</code> <code>data</code> <code>dc</code> <code>defs</code> <code>ds</code> <code>rmem</code></a></td><td>Fill memory with repeated bytes.</td></tr>
-<tr><td><a href="#macro"><code>.macro</code> <code>macro</code></a></td><td>Start a macro definition.</td></tr>
-<tr><td><a href="#endm"><code>.endm</code> <code>endm</code></a></td><td>End a macro definition.</td></tr>
-<tr><td><a href="#if"><code>cond</code> <code>if</code></a></td><td>If conditional.</td></tr>
 <tr><td><a href="#else"><code>else</code></a></td><td>Else conditional.</td></tr>
+<tr><td><a href="#end"><code>end</code></a></td><td>End of file, optionally followed by entry address or label.</td></tr>
 <tr><td><a href="#endif"><code>endc</code> <code>endif</code></a></td><td>End of if conditional.</td></tr>
+<tr><td><a href="#hash-endlocal"><code>#endlocal</code></a></td><td>End a local scope.</td></tr>
+<tr><td><a href="#endm"><code>.endm</code> <code>endm</code></a></td><td>End a macro definition.</td></tr>
+<tr><td><a href="#equ"><code>.equ</code> <code>=</code> <code>aset</code> <code>defl</code> <code>equ</code></a></td><td>Assign a value to a symbol.</td></tr>
+<tr><td><a href="#error"><code>error</code></a></td><td>Force an error.</td></tr>
 <tr><td><a href="#ifdef"><code>ifdef</code> <code>ifndef</code></a></td><td>If a symbol is defined above (ifdef) or not (ifndef).</td></tr>
 <tr><td><a href="#ifeq"><code>ifeq</code> <code>ifgt</code> <code>iflt</code> <code>ifne</code></a></td><td>If two values are equal (ifeq), unequal (ifne), less (iflt), or greater (ifgt).</td></tr>
-<tr><td><a href="#assert"><code>assert</code></a></td><td>Make it an error if an expression is 0.</td></tr>
-<tr><td><a href="#end"><code>end</code></a></td><td>End of file, optionally followed by entry address or label.</td></tr>
-<tr><td><a href="#hash-target"><code>#target</code></a></td><td>Specify whether targeting bin or rom.</td></tr>
-<tr><td><a href="#hash-code"><code>#code</code></a></td><td>Start a new code segment.</td></tr>
-<tr><td><a href="#hash-include"><code>#include</code> <code>*get</code> <code>*include</code> <code>include</code> <code>maclib</code> <code>read</code></a></td><td>Include an assembly file or library directory.</td></tr>
 <tr><td><a href="#import"><code>import</code></a></td><td>Include an assembly file unless it was already brought in.</td></tr>
-<tr><td><a href="#hash-local"><code>#local</code></a></td><td>Start a local scope.</td></tr>
-<tr><td><a href="#hash-endlocal"><code>#endlocal</code></a></td><td>End a local scope.</td></tr>
+<tr><td><a href="#hash-include"><code>#include</code> <code>*get</code> <code>*include</code> <code>include</code> <code>maclib</code> <code>read</code></a></td><td>Include an assembly file or library directory.</td></tr>
 <tr><td><a href="#hash-insert"><code>#insert</code> <code>incbin</code></a></td><td>Insert a binary file.</td></tr>
+<tr><td><a href="#list"><code>list</code> <code>nolist</code></a></td><td>Turn the listing on or off.</td></tr>
+<tr><td><a href="#org"><code>.loc</code> <code>.org</code> <code>org</code></a></td><td>Specify address of next instruction.</td></tr>
+<tr><td><a href="#hash-local"><code>#local</code></a></td><td>Start a local scope.</td></tr>
+<tr><td><a href="#.long"><code>.long</code> <code>defd</code> <code>dword</code></a></td><td>Define a sequence of 32-bit longs.</td></tr>
+<tr><td><a href="#macro"><code>.macro</code> <code>macro</code></a></td><td>Start a macro definition.</td></tr>
+<tr><td><a href="#min"><code>max</code> <code>min</code></a></td><td>Set a variable to the smaller (min) or larger (max) of two values.</td></tr>
+<tr><td><a href="#pragma"><code>name</code> <code>pragma</code> <code>wsym</code></a></td><td>zmac directives for its other output files. Accepted and ignored.</td></tr>
+<tr><td><a href="#pfix"><code>pfix</code> <code>pfiy</code></a></td><td>Emit the index-register prefix byte DD (pfix) or FD (pfiy).</td></tr>
+<tr><td><a href="#hash-target"><code>#target</code></a></td><td>Specify whether targeting bin or rom.</td></tr>
+<tr><td><a href="#title"><code>.title</code> <code>subttl</code> <code>title</code></a></td><td>Set the title or subtitle of a printed listing. Accepted and ignored.</td></tr>
 </tbody>
 </table>
 <p>Directive names are case-insensitive. They must be indented (like normal
@@ -1936,12 +1933,16 @@ error from the expansion, so that you can find it from the source:</p>
     badload 1           ; =&gt; error: invalid operands for ld: b,</code></pre>
 <h2 id="files-and-scopes">Files and scopes</h2>
 <p>The examples in this chapter use these files:</p>
-<p>(Claude: The filename doesn&#39;t show up here, the output only shows &quot;five equ 5&quot;.)</p>
+<div class="code-file-name">defs.asm</div>
 <pre><code>five equ 5</code></pre>
+<div class="code-file-name">twice.asm</div>
 <pre><code>    nop
     nop</code></pre>
+<div class="code-file-name">inner.asm</div>
 <pre><code>    db 1</code></pre>
+<div class="code-file-name">inc/inner.asm</div>
 <pre><code>    db 2</code></pre>
+<div class="code-file-name">inc/outer.asm</div>
 <pre><code>    #include &quot;inner.asm&quot;
     db 3</code></pre>
 <h3 id="including-files">Including files</h3>
@@ -1961,6 +1962,7 @@ after:</code></pre>
 <p>An error on a line of the included file is reported on that line of the included
 file. The <code>#include</code> line also shows the first error in the file, with the file&#39;s
 name and the line number, so that you can find it from the including file:</p>
+<div class="code-file-name">bad.asm</div>
 <pre><code>    ld a,</code></pre>
 <pre><code>#include &quot;bad.asm&quot;      ; =&gt; error: bad.asm line 1: invalid operands for ld</code></pre>
 <p>When files are nested, every <code>#include</code> that the error came through shows it,
@@ -2032,31 +2034,42 @@ point but doesn&#39;t define, and for each one includes the file with that name.
 So you can keep a directory of routines, call them freely, and only the ones you
 call are assembled.</p>
 <p>These files are the library for the examples:</p>
+<div class="code-file-name">lib/print.asm</div>
 <pre><code>print:
     ld a,1
     ret</code></pre>
+<div class="code-file-name">lib/clear.asm</div>
 <pre><code>clear:
     xor a
     ret</code></pre>
+<div class="code-file-name">lib/unused.asm</div>
 <pre><code>unused:
     ld a,2
     ret</code></pre>
+<div class="code-file-name">lib/both.asm</div>
 <pre><code>both:
     nop
     ret</code></pre>
+<div class="code-file-name">lib/both.s</div>
 <pre><code>both_s:
     ret</code></pre>
+<div class="code-file-name">lib/dep.s</div>
 <pre><code>dep:
     call helper
     ret</code></pre>
+<div class="code-file-name">lib/helper.asm</div>
 <pre><code>helper:
     ret</code></pre>
+<div class="code-file-name">lib/early.asm</div>
 <pre><code>early:
     nop</code></pre>
+<div class="code-file-name">lib/notes.txt</div>
 <pre><code>notes:
     ret</code></pre>
+<div class="code-file-name">lib/Capital.asm</div>
 <pre><code>capital:
     ret</code></pre>
+<div class="code-file-name">lib/shout.ASM</div>
 <pre><code>shout:
     ret</code></pre>
 <p>The directive goes after the code that uses the symbols, typically at the end of
@@ -2123,8 +2136,10 @@ early:
 <p>The directory is relative to the directory of the file that has the
 <code>#include</code>, as for a regular include. In an included file, that&#39;s the included
 file&#39;s own directory. Here <code>inc/uses_deep.asm</code> finds <code>inc/libs</code>:</p>
+<div class="code-file-name">inc/libs/deep.asm</div>
 <pre><code>deep:
     ret</code></pre>
+<div class="code-file-name">inc/uses_deep.asm</div>
 <pre><code>    call deep
     #include library &quot;libs&quot;</code></pre>
 <pre><code>    #include &quot;inc/uses_deep.asm&quot;
@@ -2137,6 +2152,7 @@ after:</code></pre>
 without assembling them. The path is relative to the file that has the
 directive, as for <code>#include</code>. See <a href="#hash-insert">#INSERT</a>. <code>incbin &quot;filename&quot;</code> is the
 same, and either spelling can leave out the quotes.</p>
+<div class="code-file-name">data.bin</div>
 <pre><code>ABC</code></pre>
 <pre><code>#insert &quot;data.bin&quot;      ; =&gt; 41 42 43</code></pre>
 <p>Here the file holds the three characters <code>ABC</code> and no newline, so those are
@@ -2888,18 +2904,17 @@ accepts them and writes the several instructions that do the same thing.</p>
     ; Same as:
     ld b,h          ; =&gt; 44
     ld c,l          ; =&gt; 4D</code></pre>
-<p>(Claude: The third column of the table below should be in <code>typewriter</code> font.)</p>
 <table>
 <thead><tr><th>Shorthand</th><th>Bytes</th><th>Same as</th></tr></thead>
 <tbody>
-<tr><td><code>ld bc,hl</code></td><td><code>44 4D</code></td><td>ld b,h; ld c,l</td></tr>
-<tr><td><code>ld bc,(hl)</code></td><td><code>4E 23 46 2B</code></td><td>ld c,(hl); inc hl; ld b,(hl); dec hl</td></tr>
-<tr><td><code>ld de,bc</code></td><td><code>50 59</code></td><td>ld d,b; ld e,c</td></tr>
-<tr><td><code>ld de,hl</code></td><td><code>54 5D</code></td><td>ld d,h; ld e,l</td></tr>
-<tr><td><code>ld hl,bc</code></td><td><code>60 69</code></td><td>ld h,b; ld l,c</td></tr>
-<tr><td><code>ld hl,de</code></td><td><code>62 6B</code></td><td>ld h,d; ld l,e</td></tr>
-<tr><td><code>ld (hl),bc</code></td><td><code>71 23 70 2B</code></td><td>ld (hl),c; inc hl; ld (hl),b; dec hl</td></tr>
-<tr><td><code>ld (hl),de</code></td><td><code>73 23 72 2B</code></td><td>ld (hl),e; inc hl; ld (hl),d; dec hl</td></tr>
+<tr><td><code>ld bc,hl</code></td><td><code>44 4D</code></td><td><code>ld b,h; ld c,l</code></td></tr>
+<tr><td><code>ld bc,(hl)</code></td><td><code>4E 23 46 2B</code></td><td><code>ld c,(hl); inc hl; ld b,(hl); dec hl</code></td></tr>
+<tr><td><code>ld de,bc</code></td><td><code>50 59</code></td><td><code>ld d,b; ld e,c</code></td></tr>
+<tr><td><code>ld de,hl</code></td><td><code>54 5D</code></td><td><code>ld d,h; ld e,l</code></td></tr>
+<tr><td><code>ld hl,bc</code></td><td><code>60 69</code></td><td><code>ld h,b; ld l,c</code></td></tr>
+<tr><td><code>ld hl,de</code></td><td><code>62 6B</code></td><td><code>ld h,d; ld l,e</code></td></tr>
+<tr><td><code>ld (hl),bc</code></td><td><code>71 23 70 2B</code></td><td><code>ld (hl),c; inc hl; ld (hl),b; dec hl</code></td></tr>
+<tr><td><code>ld (hl),de</code></td><td><code>73 23 72 2B</code></td><td><code>ld (hl),e; inc hl; ld (hl),d; dec hl</code></td></tr>
 </tbody>
 </table>
 <h3 id="instruction-table">Instruction table</h3>

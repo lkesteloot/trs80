@@ -183,6 +183,18 @@ function parseExpectation(line: string, where: string): ExampleExpectation | und
 }
 
 /**
+ * The file name of a code block whose info string is "asm file=NAME", or undefined for
+ * any other block.
+ */
+function infoFileName(info: string): string | undefined {
+    const words = info.trim().split(/\s+/);
+    if (words[0] === "asm" && words.length === 2 && words[1].startsWith("file=")) {
+        return words[1].substring(5);
+    }
+    return undefined;
+}
+
+/**
  * Extract the examples from the chapters, for the test.
  */
 export function extractAsmExamples(chapters: DocChapter[]): AsmExample[] {
@@ -193,9 +205,9 @@ export function extractAsmExamples(chapters: DocChapter[]): AsmExample[] {
         // First find the files.
         const files = new Map<string, string[]>();
         for (const block of blocks) {
-            const words = block.info.split(/\s+/);
-            if (words[0] === "asm" && words.length === 2 && words[1].startsWith("file=")) {
-                files.set(words[1].substring(5), block.lines);
+            const fileName = infoFileName(block.info);
+            if (fileName !== undefined) {
+                files.set(fileName, block.lines);
             }
         }
 
@@ -304,11 +316,18 @@ export function findDirectiveId(spellings: Iterable<string>, ids: Set<string>): 
 }
 
 /**
- * Generated table of all directives.
+ * Generated table of all directives, sorted by the first spelling of each, ignoring a
+ * leading ".", "#", or "*", so that "#include" sorts with the i's.
  */
 function directiveSummary(ids: Set<string>): string {
-    return table(["Directive", "Description"], getAsmDirectiveDocs().map(doc => {
-        const spellings = [...doc.directives].sort();
+    const sortKey = (spelling: string) => spelling.replace(/^[.#*]/, "");
+    const rows = getAsmDirectiveDocs().map(doc => ({doc, spellings: [...doc.directives].sort()}));
+    rows.sort((a, b) => {
+        const keyA = sortKey(a.spellings[0]);
+        const keyB = sortKey(b.spellings[0]);
+        return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    });
+    return table(["Directive", "Description"], rows.map(({doc, spellings}) => {
         const id = findDirectiveId(spellings, ids);
         const names = spellings.map(code).join(" ");
         return [id === undefined ? names : "<a href=\"#" + id + "\">" + names + "</a>",
@@ -358,7 +377,7 @@ function shorthands(classes: VariantClasses): string {
     return table(["Shorthand", "Bytes", "Same as"], classes.shorthands.map(variant => [
         code(opcodeVariantToString(variant)),
         code(opcodesToString(variant.opcodes)),
-        escapeHtml(expandShorthand(variant)),
+        code(expandShorthand(variant)),
     ]));
 }
 
@@ -460,9 +479,12 @@ export function buildAssemblerDocsHtml(chapters: DocChapter[]): string {
                 const id = addHeading(depth, text);
                 return "<h" + depth + " id=\"" + id + "\">" + this.parser.parseInline(tokens) + "</h" + depth + ">\n";
             },
-            code({text}) {
+            code({text, lang}) {
                 codeBlockCount++;
-                return "<pre><code>" + escapeHtml(text) + "</code></pre>\n";
+                const fileName = infoFileName(lang ?? "");
+                const label = fileName === undefined ? "" :
+                    "<div class=\"code-file-name\">" + escapeHtml(fileName) + "</div>\n";
+                return label + "<pre><code>" + escapeHtml(text) + "</code></pre>\n";
             },
             html({text}) {
                 const marker = /^<!-- generated: ([a-z-]+) -->$/.exec(text.trim());

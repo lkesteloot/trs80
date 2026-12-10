@@ -527,8 +527,6 @@ accepts them and writes the several instructions that do the same thing.
     ld c,l          ; => 4D
 ```
 
-(Claude: The third column of the table below should be in `typewriter` font.)
-
 <!-- generated: shorthands -->
 
 ### Instruction table
