@@ -1952,37 +1952,14 @@ you had pasted them there. See <a href="#hash-include">#INCLUDE</a> for the othe
 for constants and routines that several programs share:</p>
 <pre><code>#include &quot;defs.asm&quot;
     ld a,five           ; =&gt; 3E 05</code></pre>
-<p>The <code>#include</code> line itself produces no bytes. The bytes come from the lines of
-the included file, which the assembler lists after it. You can see their size in
-the address of the next label:</p>
-<pre><code>    jp after            ; =&gt; C3 05 00
-#include &quot;twice.asm&quot;
-after:</code></pre>
-<p>Here <code>twice.asm</code> has two <code>nop</code> instructions, so <code>after</code> is at 3 + 2 = 5.</p>
-<p>An error on a line of the included file is reported on that line of the included
-file. The <code>#include</code> line also shows the first error in the file, with the file&#39;s
-name and the line number, so that you can find it from the including file:</p>
-<div class="code-file-name">bad.asm</div>
-<pre><code>    ld a,</code></pre>
-<pre><code>#include &quot;bad.asm&quot;      ; =&gt; error: bad.asm line 1: invalid operands for ld</code></pre>
-<p>When files are nested, every <code>#include</code> that the error came through shows it,
-with the name of the file that has the error. An error in a library file shows
-on the <code>#include library</code> line in the same way.</p>
-<p>The file must exist. Anything after the filename is an error, but the file is
-included anyway:</p>
-<pre><code>#include &quot;missing.asm&quot;      ; =&gt; error: cannot read file ./missing.asm
-#include nothing           ; =&gt; error: cannot read file ./nothing
-#include                    ; =&gt; error: missing included filename
-#include &quot;defs.asm&quot; junk    ; =&gt; error: syntax error</code></pre>
 <p>The filename can be in quotes or not. Without quotes it runs to the next space,
-tab, or comma, and it can have any characters, so <code>../lib/defs.asm</code> works. A <code>;</code>
-in it is part of the name, so put a space before a comment.</p>
+tab, or comma, and it can have any characters, so <code>../lib/defs.asm</code> works.</p>
 <pre><code>#include defs.asm
     ld a,five           ; =&gt; 3E 05</code></pre>
 <p>Other assemblers&#39; spellings work too, with or without quotes and without the <code>#</code>.
 <code>include</code> and <code>read</code> are the same as <code>#include</code>. <code>*include</code> and <code>*get</code> are too, but only
-in the first column (so <code>*include defs.asm</code> includes a file, and <code>* defs.asm</code> is
-still an error). <code>maclib name</code> includes <code>name.lib</code>, adding the <code>.lib</code> itself. A label
+in the first column (so <code>*include defs.asm</code> includes a file).
+<code>maclib name</code> includes <code>name.lib</code>, adding the <code>.lib</code> itself. A label
 on the line is defined at the current address, as on any other line, and the
 directive does nothing in a section skipped by <code>if</code>.</p>
 <pre><code>here:   include &quot;defs.asm&quot;
@@ -2003,9 +1980,6 @@ doesn&#39;t change (as for a constant):</p>
 <pre><code>#include &quot;defs.asm&quot;
 #include &quot;defs.asm&quot;
     ld a,five           ; =&gt; 3E 05</code></pre>
-<p>A file can&#39;t include itself, directly or through other files, since that would
-never end. Includes can nest at most 64 deep.</p>
-<pre><code>#include &quot;example.asm&quot;  ; =&gt; error: ./example.asm includes itself</code></pre>
 <h4 id="including-a-file-once">Including a file once</h4>
 <p><code>import &quot;filename&quot;</code> is like <code>#include</code>, except that it does nothing when the file
 has already been brought in. That makes it safe for a file that every module needs,
@@ -2018,9 +1992,7 @@ after:</code></pre>
 <p>The <code>twice.asm</code> file has two <code>nop</code> instructions, and they&#39;re assembled only once,
 so <code>after</code> is at 3 + 2 = 5. The second and third <code>import</code> lines do nothing, and aren&#39;t errors.</p>
 <p>A file counts as brought in when anything has included it, with any spelling of
-<code>include</code>, with <code>import</code>, or through <code>#include library</code>. The file that you&#39;re
-assembling counts too, so importing it does nothing (instead of the error that
-including it gives). Files are compared by their full paths, so two names for one
+<code>include</code>, with <code>import</code>, or through <code>#include library</code>. Files are compared by their full paths, so two names for one
 file, such as <code>inc/../defs.asm</code> and <code>defs.asm</code>, are the same file:</p>
 <pre><code>#include &quot;defs.asm&quot;
     import &quot;inc/../defs.asm&quot;
@@ -2084,11 +2056,6 @@ includes that one too:</p>
     call clear          ; =&gt; CD 0A 00
     ret                 ; =&gt; C9
     #include library &quot;lib&quot;</code></pre>
-<p>The library files are included in the order that the directory lists them, so the
-address of each one depends on that order. (Here the directory lists <code>print.asm</code>
-before <code>clear.asm</code>, so <code>print</code> is at 7, after the two calls and the <code>ret</code>, and
-<code>clear</code>, at 10, follows <code>print</code>&#39;s three bytes.) <code>trs80-tool</code> gets the order from
-the operating system&#39;s directory listing.</p>
 <p>A file is included when all of these hold:</p>
 <ul>
 <li>Its extension is <code>.s</code>, <code>.ass</code>, or <code>.asm</code>, in any case. Files with other
@@ -2106,13 +2073,7 @@ library:</p>
 <p>Names are compared without the extension, so two files with the same name and
 different extensions are an error when the symbol is used, since either could be
 the one that&#39;s meant. Files with other extensions aren&#39;t included, and the
-case of the name and extension doesn&#39;t matter:</p>
-<pre><code>    call both           ; =&gt; error: unknown identifier
-    #include library &quot;lib&quot; ; =&gt; error: library has more than one file for &quot;both&quot;</code></pre>
-<pre><code>    call notes          ; =&gt; error: unknown identifier
-    call Capital        ; =&gt; CD 09 00
-    call shout          ; =&gt; CD 0A 00
-    #include library &quot;lib&quot;</code></pre>
+case of the name and extension doesn&#39;t matter.</p>
 <p>The files that the directive includes can use more of the library, and those
 files are included too, after them. Here <code>dep.s</code> calls <code>helper</code>, so
 <code>helper.asm</code> comes after it. (<code>dep.s</code> is 4 bytes and <code>helper.asm</code> is 1, so
@@ -2121,18 +2082,7 @@ files are included too, after them. Here <code>dep.s</code> calls <code>helper</
     jp after            ; =&gt; C3 0B 00
     #include library &quot;lib&quot;
 after:</code></pre>
-<p>Symbols that the program uses after the directive aren&#39;t seen by it. A directory
-that can&#39;t be read is an error, and so is a missing directory name:</p>
-<pre><code>    #include library &quot;lib&quot;
-    call print          ; =&gt; error: unknown identifier
-    #include library &quot;nowhere&quot; ; =&gt; error: can't read directory
-    #include library           ; =&gt; error: missing library directory</code></pre>
-<p>A symbol that&#39;s used before the directive and defined in the first column of a
-line after it isn&#39;t looked up in the library either:</p>
-<pre><code>    call early          ; =&gt; CD 03 00
-    #include library &quot;lib&quot;
-early:
-    ret</code></pre>
+<p>Symbols that the program uses after the directive aren&#39;t seen by it.</p>
 <p>The directory is relative to the directory of the file that has the
 <code>#include</code>, as for a regular include. In an included file, that&#39;s the included
 file&#39;s own directory. Here <code>inc/uses_deep.asm</code> finds <code>inc/libs</code>:</p>
@@ -2156,17 +2106,7 @@ same, and either spelling can leave out the quotes.</p>
 <pre><code>ABC</code></pre>
 <pre><code>#insert &quot;data.bin&quot;      ; =&gt; 41 42 43</code></pre>
 <p>Here the file holds the three characters <code>ABC</code> and no newline, so those are
-the three bytes. The bytes take up space like any other, so labels after the
-directive are moved forward:</p>
-<pre><code>start:
-#insert &quot;data.bin&quot;
-    db $-start          ; =&gt; 03</code></pre>
-<p>A file that can&#39;t be read is an error, and so is a filename with a missing end
-quote:</p>
-<pre><code>        incbin data.bin         ; =&gt; 41 42 43
-        incbin &quot;data.bin&quot;       ; =&gt; 41 42 43
-#insert &quot;missing.bin&quot;   ; =&gt; error: not found
-#insert &quot;data.bin       ; =&gt; error: string is missing end quote</code></pre>
+the three bytes.</p>
 <h4 id="inserting-text">Inserting text</h4>
 <p>With no filename, <code>#insert</code> starts a section of text that ends at <code>#endinsert</code>.
 The lines between them aren&#39;t assembled. Each one becomes one byte per character,
@@ -2176,44 +2116,6 @@ Hi
   ld a,1 ; not code
 #endinsert
     db 1                ; =&gt; 01</code></pre>
-<p>To see what a section produces, look at its size. This one is <code>abc</code> (3 bytes), a
-newline, <code>de</code> (2), a newline, and an empty line, which is just its newline, so
-3 + 1 + 2 + 1 + 1 = 8 bytes:</p>
-<pre><code>start:
-#insert
-abc
-de
-
-#endinsert
-    db $-start          ; =&gt; 08</code></pre>
-<p>Both marker lines can be indented. Since any line that&#39;s <code>#endinsert</code> ends the
-section, the text can&#39;t include one. Here the text is <code>x</code> and its newline, 2
-bytes:</p>
-<pre><code>start:
-    #insert
-x
-    #endinsert
-    db $-start          ; =&gt; 02</code></pre>
-<p>The marker can have a comment after it. A <code>#endinsert</code> with no <code>#insert</code> is an
-error, and so is a section that&#39;s never closed, which is reported on its
-<code>#insert</code> line:</p>
-<pre><code>#endinsert              ; =&gt; error: #endinsert without #insert
-#insert                 ; =&gt; error: missing #endinsert
-text</code></pre>
-<p>The text in the section can be anything, including lines that look like
-directives, since it isn&#39;t looked at. In particular a <code>#include</code> in it isn&#39;t done:</p>
-<pre><code>start:
-#insert
-    #include &quot;defs.asm&quot;
-#endinsert
-    db $-start          ; =&gt; 18</code></pre>
-<p>(That&#39;s the 23 characters of the <code>#include</code> line and its newline.)</p>
-<p>The IDE uses the section&#39;s boundaries to show its contents as plain data instead
-of source, and to turn off auto-complete inside it. The assembled lines in the
-section have <code>insideInsert</code> set, and the two marker lines don&#39;t.</p>
-<p>Each character becomes a byte equal to its character code. A character with a
-code above 255, such as the euro sign, doesn&#39;t fit in a byte, so it&#39;s an error
-on its line.</p>
 <h3 id="local-scopes">Local scopes</h3>
 <p>A symbol is global unless it&#39;s in a local scope, which starts at <code>#local</code> and
 ends at the matching <code>#endlocal</code>. Labels and constants defined between them can
@@ -2225,20 +2127,12 @@ temp equ 4              ; =&gt; nothing
     ld a,temp           ; =&gt; 3E 04
 #endlocal
     ld a,temp           ; =&gt; error: unknown identifier</code></pre>
-<p>The same name can be defined in separate scopes, each time with its own value:</p>
-<pre><code>#local
-count equ 1
-    ld a,count          ; =&gt; 3E 01
-#endlocal
-#local
-count equ 2
-    ld a,count          ; =&gt; 3E 02
-#endlocal</code></pre>
-<p>This also works for labels:</p>
+<p>This is especially handy for the label <code>loop</code>:</p>
 <pre><code>#local
 loop: nop
     jp loop             ; =&gt; C3 00 00
 #endlocal
+
 #local
 loop: nop
     jp loop             ; =&gt; C3 04 00
@@ -2293,24 +2187,12 @@ after it:</p>
     endm
 #endlocal
     one                 ; =&gt; 01</code></pre>
-<h4 id="unbalanced-scopes">Unbalanced scopes</h4>
-<p>An <code>#endlocal</code> with no <code>#local</code> is an error. So is a <code>#local</code> that&#39;s never closed,
-which is reported on the <code>#local</code> line:</p>
-<pre><code>#endlocal               ; =&gt; error: #endlocal without #local
-#local                  ; =&gt; error: missing #endlocal
-    nop</code></pre>
 <h3 id="paths">Paths</h3>
 <p>Every path in <code>#include</code> and <code>#insert</code> (and their other spellings, such as <code>include</code>,
 <code>import</code>, and <code>incbin</code>), and the directory in <code>#include library</code>, is relative to the directory of the file that has the
 directive. It isn&#39;t relative to the main file or to the directory where the
 assembler was run, so a file can include its neighbors by name, wherever it&#39;s
 included from.</p>
-<p>The assembler works out the full name by putting the directive&#39;s path after the
-directory of the current file, with <code>/</code> as the separator. A path that starts with
-<code>/</code> is used as is, and starts over. The assembler doesn&#39;t simplify <code>..</code> or <code>.</code>; it passes
-the result to the host&#39;s file system. That means the host decides what a
-path like <code>../common/defs.asm</code> or an absolute path means. (<code>import</code> does simplify them,
-but only to decide whether two paths name the same file.)</p>
 <p>Here&#39;s how the two programs that use this assembler provide the files:</p>
 <ul>
 <li><strong><code>trs80-tool asm</code></strong> reads the files from disk. The main file is the path you
@@ -2326,9 +2208,6 @@ a directory with &quot;not found&quot;, so <code>#include &quot;file&quot;</code
 <code>#insert</code>, which needs no file, works. To share code between programs, use
 <code>trs80-tool</code>.</li>
 </ul>
-<p>When the main file has no directory, as in the examples in this manual, the
-assembler treats its directory as <code>.</code>, so a relative path comes out as <code>./name</code>.
-You&#39;ll see that in messages like <code>cannot read file ./missing.asm</code>.</p>
 <h2 id="instructions">Instructions</h2>
 <p>This chapter covers how the assembler reads Z80 instructions: the operand
 syntax it accepts, the undocumented instructions it knows, the alternate

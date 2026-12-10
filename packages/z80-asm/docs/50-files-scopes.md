@@ -37,47 +37,8 @@ for constants and routines that several programs share:
     ld a,five           ; => 3E 05
 ```
 
-The `#include` line itself produces no bytes. The bytes come from the lines of
-the included file, which the assembler lists after it. You can see their size in
-the address of the next label:
-
-```asm
-    jp after            ; => C3 05 00
-#include "twice.asm"
-after:
-```
-
-Here `twice.asm` has two `nop` instructions, so `after` is at 3 + 2 = 5.
-
-An error on a line of the included file is reported on that line of the included
-file. The `#include` line also shows the first error in the file, with the file's
-name and the line number, so that you can find it from the including file:
-
-```asm file=bad.asm
-    ld a,
-```
-
-```asm
-#include "bad.asm"      ; => error: bad.asm line 1: invalid operands for ld
-```
-
-When files are nested, every `#include` that the error came through shows it,
-with the name of the file that has the error. An error in a library file shows
-on the `#include library` line in the same way.
-
-The file must exist. Anything after the filename is an error, but the file is
-included anyway:
-
-```asm
-#include "missing.asm"      ; => error: cannot read file ./missing.asm
-#include nothing           ; => error: cannot read file ./nothing
-#include                    ; => error: missing included filename
-#include "defs.asm" junk    ; => error: syntax error
-```
-
 The filename can be in quotes or not. Without quotes it runs to the next space,
-tab, or comma, and it can have any characters, so `../lib/defs.asm` works. A `;`
-in it is part of the name, so put a space before a comment.
+tab, or comma, and it can have any characters, so `../lib/defs.asm` works.
 
 ```asm
 #include defs.asm
@@ -86,8 +47,8 @@ in it is part of the name, so put a space before a comment.
 
 Other assemblers' spellings work too, with or without quotes and without the `#`.
 `include` and `read` are the same as `#include`. `*include` and `*get` are too, but only
-in the first column (so `*include defs.asm` includes a file, and `* defs.asm` is
-still an error). `maclib name` includes `name.lib`, adding the `.lib` itself. A label
+in the first column (so `*include defs.asm` includes a file).
+`maclib name` includes `name.lib`, adding the `.lib` itself. A label
 on the line is defined at the current address, as on any other line, and the
 directive does nothing in a section skipped by `if`.
 
@@ -120,13 +81,6 @@ doesn't change (as for a constant):
     ld a,five           ; => 3E 05
 ```
 
-A file can't include itself, directly or through other files, since that would
-never end. Includes can nest at most 64 deep.
-
-```asm
-#include "example.asm"  ; => error: ./example.asm includes itself
-```
-
 #### Including a file once
 
 `import "filename"` is like `#include`, except that it does nothing when the file
@@ -145,9 +99,7 @@ The `twice.asm` file has two `nop` instructions, and they're assembled only once
 so `after` is at 3 + 2 = 5. The second and third `import` lines do nothing, and aren't errors.
 
 A file counts as brought in when anything has included it, with any spelling of
-`include`, with `import`, or through `#include library`. The file that you're
-assembling counts too, so importing it does nothing (instead of the error that
-including it gives). Files are compared by their full paths, so two names for one
+`include`, with `import`, or through `#include library`. Files are compared by their full paths, so two names for one
 file, such as `inc/../defs.asm` and `defs.asm`, are the same file:
 
 ```asm
@@ -249,12 +201,6 @@ includes that one too:
     #include library "lib"
 ```
 
-The library files are included in the order that the directory lists them, so the
-address of each one depends on that order. (Here the directory lists `print.asm`
-before `clear.asm`, so `print` is at 7, after the two calls and the `ret`, and
-`clear`, at 10, follows `print`'s three bytes.) `trs80-tool` gets the order from
-the operating system's directory listing.
-
 A file is included when all of these hold:
 
 - Its extension is `.s`, `.ass`, or `.asm`, in any case. Files with other
@@ -276,19 +222,7 @@ print:
 Names are compared without the extension, so two files with the same name and
 different extensions are an error when the symbol is used, since either could be
 the one that's meant. Files with other extensions aren't included, and the
-case of the name and extension doesn't matter:
-
-```asm
-    call both           ; => error: unknown identifier
-    #include library "lib" ; => error: library has more than one file for "both"
-```
-
-```asm
-    call notes          ; => error: unknown identifier
-    call Capital        ; => CD 09 00
-    call shout          ; => CD 0A 00
-    #include library "lib"
-```
+case of the name and extension doesn't matter.
 
 The files that the directive includes can use more of the library, and those
 files are included too, after them. Here `dep.s` calls `helper`, so
@@ -302,25 +236,7 @@ files are included too, after them. Here `dep.s` calls `helper`, so
 after:
 ```
 
-Symbols that the program uses after the directive aren't seen by it. A directory
-that can't be read is an error, and so is a missing directory name:
-
-```asm
-    #include library "lib"
-    call print          ; => error: unknown identifier
-    #include library "nowhere" ; => error: can't read directory
-    #include library           ; => error: missing library directory
-```
-
-A symbol that's used before the directive and defined in the first column of a
-line after it isn't looked up in the library either:
-
-```asm
-    call early          ; => CD 03 00
-    #include library "lib"
-early:
-    ret
-```
+Symbols that the program uses after the directive aren't seen by it.
 
 The directory is relative to the directory of the file that has the
 `#include`, as for a regular include. In an included file, that's the included
@@ -361,24 +277,7 @@ ABC
 ```
 
 Here the file holds the three characters `ABC` and no newline, so those are
-the three bytes. The bytes take up space like any other, so labels after the
-directive are moved forward:
-
-```asm
-start:
-#insert "data.bin"
-    db $-start          ; => 03
-```
-
-A file that can't be read is an error, and so is a filename with a missing end
-quote:
-
-```asm
-        incbin data.bin         ; => 41 42 43
-        incbin "data.bin"       ; => 41 42 43
-#insert "missing.bin"   ; => error: not found
-#insert "data.bin       ; => error: string is missing end quote
-```
+the three bytes.
 
 #### Inserting text
 
@@ -393,63 +292,6 @@ Hi
 #endinsert
     db 1                ; => 01
 ```
-
-To see what a section produces, look at its size. This one is `abc` (3 bytes), a
-newline, `de` (2), a newline, and an empty line, which is just its newline, so
-3 + 1 + 2 + 1 + 1 = 8 bytes:
-
-```asm
-start:
-#insert
-abc
-de
-
-#endinsert
-    db $-start          ; => 08
-```
-
-Both marker lines can be indented. Since any line that's `#endinsert` ends the
-section, the text can't include one. Here the text is `x` and its newline, 2
-bytes:
-
-```asm
-start:
-    #insert
-x
-    #endinsert
-    db $-start          ; => 02
-```
-
-The marker can have a comment after it. A `#endinsert` with no `#insert` is an
-error, and so is a section that's never closed, which is reported on its
-`#insert` line:
-
-```asm
-#endinsert              ; => error: #endinsert without #insert
-#insert                 ; => error: missing #endinsert
-text
-```
-
-The text in the section can be anything, including lines that look like
-directives, since it isn't looked at. In particular a `#include` in it isn't done:
-
-```asm
-start:
-#insert
-    #include "defs.asm"
-#endinsert
-    db $-start          ; => 18
-```
-
-(That's the 23 characters of the `#include` line and its newline.)
-
-The IDE uses the section's boundaries to show its contents as plain data instead
-of source, and to turn off auto-complete inside it. The assembled lines in the
-section have `insideInsert` set, and the two marker lines don't.
-
-Each character becomes a byte equal to its character code. A character with a
-code above 255, such as the euro sign, doesn't fit in a byte, so it's an error
-on its line.
 
 ### Local scopes
 
@@ -467,26 +309,14 @@ temp equ 4              ; => nothing
     ld a,temp           ; => error: unknown identifier
 ```
 
-The same name can be defined in separate scopes, each time with its own value:
-
-```asm
-#local
-count equ 1
-    ld a,count          ; => 3E 01
-#endlocal
-#local
-count equ 2
-    ld a,count          ; => 3E 02
-#endlocal
-```
-
-This also works for labels:
+This is especially handy for the label `loop`:
 
 ```asm
 #local
 loop: nop
     jp loop             ; => C3 00 00
 #endlocal
+
 #local
 loop: nop
     jp loop             ; => C3 04 00
@@ -569,17 +399,6 @@ after it:
     one                 ; => 01
 ```
 
-#### Unbalanced scopes
-
-An `#endlocal` with no `#local` is an error. So is a `#local` that's never closed,
-which is reported on the `#local` line:
-
-```asm
-#endlocal               ; => error: #endlocal without #local
-#local                  ; => error: missing #endlocal
-    nop
-```
-
 ### Paths
 
 Every path in `#include` and `#insert` (and their other spellings, such as `include`,
@@ -587,13 +406,6 @@ Every path in `#include` and `#insert` (and their other spellings, such as `incl
 directive. It isn't relative to the main file or to the directory where the
 assembler was run, so a file can include its neighbors by name, wherever it's
 included from.
-
-The assembler works out the full name by putting the directive's path after the
-directory of the current file, with `/` as the separator. A path that starts with
-`/` is used as is, and starts over. The assembler doesn't simplify `..` or `.`; it passes
-the result to the host's file system. That means the host decides what a
-path like `../common/defs.asm` or an absolute path means. (`import` does simplify them,
-but only to decide whether two paths name the same file.)
 
 Here's how the two programs that use this assembler provide the files:
 
@@ -610,6 +422,3 @@ Here's how the two programs that use this assembler provide the files:
   `#insert`, which needs no file, works. To share code between programs, use
   `trs80-tool`.
 
-When the main file has no directory, as in the examples in this manual, the
-assembler treats its directory as `.`, so a relative path comes out as `./name`.
-You'll see that in messages like `cannot read file ./missing.asm`.
