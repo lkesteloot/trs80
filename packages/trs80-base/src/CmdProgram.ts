@@ -475,6 +475,41 @@ export class CmdProgram extends AbstractTrs80File {
 }
 
 /**
+ * Whether the bytes from offset on are whole CMD records that load something: every record
+ * complete, at least one load block, up to a transfer address or the end of the file. Used to tell
+ * a 0x03 chunk that ends the file from one that is only a comment. A transfer address with no load
+ * block before it isn't enough, because data files can happen to parse as a few short records
+ * ending in a 0x02.
+ */
+function wholeRecordsFollow(binary: Uint8Array, offset: number): boolean {
+    let loads = 0;
+    while (offset < binary.length) {
+        const type = binary[offset];
+        if (type > CMD_MAX_TYPE || offset + 1 >= binary.length) {
+            return false;
+        }
+        if (type === CMD_TRANSFER_ADDRESS) {
+            // The loaders read the two address bytes, whatever the length byte says, and stop.
+            return loads > 0 && offset + 4 <= binary.length;
+        }
+        let length = binary[offset + 1];
+        if ((type === CMD_LOAD_BLOCK || type === CMD_YANKED_LOAD_BLOCK) && length <= 2) {
+            length += 256;
+        } else if (length === 0) {
+            length = 256;
+        }
+        if (offset + 2 + length > binary.length) {
+            return false;
+        }
+        if (type === CMD_LOAD_BLOCK) {
+            loads++;
+        }
+        offset += 2 + length;
+    }
+    return loads > 0;
+}
+
+/**
  * Decodes a CMD program from the binary. If the binary is not at all a CMD
  * program, returns undefined. If it's a CMD program with decoding errors, returns
  * partially-decoded binary and sets the "error" field.
@@ -580,7 +615,16 @@ export function decodeCmdProgram(binary: Uint8Array): CmdProgram | undefined {
         chunks.push(chunk);
 
         // Just saw jump? There's typically junk after this and it can make it seem like there's an error.
-        if (chunk.type === CMD_TRANSFER_ADDRESS || chunk.type === CMD_END_OF_FILE) {
+        if (chunk.type === CMD_TRANSFER_ADDRESS) {
+            break;
+        }
+
+        // An end-of-file chunk ends the program only if nothing loadable follows it. The DOS loaders
+        // (TRSDOS 2.3's SYS0, NEWDOS/80's 4C28H, LS-DOS 6.3's LOADER) skip a 0x03 record like any
+        // other type below 0x20 and keep loading, so a 0x03 followed by whole records is a comment.
+        // Some cracked programs open with one that holds the cracker's credit, and some patched
+        // programs turn their 0x02 into a 0x03 so that the loader goes on to a module appended after it.
+        if (chunk.type === CMD_END_OF_FILE && !wholeRecordsFollow(binary, b.addr())) {
             break;
         }
     }

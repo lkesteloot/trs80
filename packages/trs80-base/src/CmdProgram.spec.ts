@@ -47,6 +47,25 @@ describe("cmd program", () => {
         const withTransfer = decodeCmdProgram(new Uint8Array([...loadBlock, 0x02, 0x02, 0x00, 0x50]));
         expect(withTransfer?.entryPointAddress).to.equal(0x5000);
     });
+    it("loads past an end-of-file chunk that whole records follow", () => {
+        const comment = [0x03, 0x05, 0x5A, 0x4F, 0x52, 0x52, 0x4F];
+        const program = decodeCmd([...comment, 0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x02, 0x00, 0x50]);
+        expect(program.error).to.be.undefined;
+        expect(program.chunks.map(chunk => chunk.type)).to.eql([0x03, 0x01, 0x02]);
+        expect(program.entryPointAddress).to.equal(0x5000);
+    });
+    it("stops at an end-of-file chunk that only junk follows", () => {
+        const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x03, 0x02, 0xE5, 0xE5, 0xE5]);
+        expect(program.error).to.be.undefined;
+        expect(program.chunks.map(chunk => chunk.type)).to.eql([0x01, 0x03]);
+        expect(program.entryPointAddress).to.be.undefined;
+    });
+    it("stops at an end-of-file chunk that only a transfer address follows", () => {
+        const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x03, 0x01, 0x00, 0x02, 0x02, 0x07, 0x02]);
+        expect(program.error).to.be.undefined;
+        expect(program.chunks.map(chunk => chunk.type)).to.eql([0x01, 0x03]);
+        expect(program.entryPointAddress).to.be.undefined;
+    });
     it("takes the transfer address from the first two bytes of a longer chunk", () => {
         const program = decodeCmd([0x01, 0x04, 0x00, 0x50, 0xC9, 0x00, 0x02, 0x03, 0x01, 0x50, 0xE5]);
         expect(program.entryPointAddress).to.equal(0x5001);
