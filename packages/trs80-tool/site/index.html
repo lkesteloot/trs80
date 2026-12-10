@@ -981,7 +981,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
-            <h3 id="2026-12-08">December 8, 2026</h3>
+            <h3 id="2026-12-10">December 10, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.7.0:
                     <ul>
@@ -989,6 +989,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                             DOSPLUS 4.0, DOSPLUS IV, NEWDOS+ 2.2, NEWDOS/86, NEWDOS/90, DoubleDOS, MultiDOS 2.10
                             through 6.20, Esoteric, and RAPIDOS disks, and to Model I double-density MultiDOS
                             disks.</li>
+                        <li>Reads and writes CP/M 3 directory labels and date stamps.</li>
                         <li><a href="disk.html#create"><code>disk create</code></a> and <code>format</code> make
                             double-density LDOS 5.3 data disks for the Model I.</li>
                         <li><a href="#extract"><code>extract</code></a> and <code>disk extract</code> have a new
@@ -998,12 +999,14 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                             MultiDOS 2.10 and later and of NEWDOS/86 and NEWDOS/90, finds the partitions of
                             MultiDOS hard disks (read-only), and reads Series I EDTASM and EDIT-80 source
                             files.</li>
-                        <li>Reads disks about three times faster, and more robustly reads damaged and freshly
-                            formatted disk images.</li>
+                        <li>Reads disks about three times faster, more robustly reads damaged and freshly
+                            formatted disk images, and loads more unusual <code>CMD</code> files the way the DOS
+                            does.</li>
                     </ul>
                 </li>
                 <li>The assembler has 18 bug fixes, 14 compatibility fixes for code written for zmac and
-                    zasm, and 12 improvements to its error checking and messages.</li>
+                    zasm, and 12 improvements to its error checking and messages. It has a new
+                    <a href="https://lkesteloot.github.io/trs80/assembler/">reference manual</a>.</li>
                 <li>The emulator boots VTOS 3.0 system disks.</li>
             </ul>
 
