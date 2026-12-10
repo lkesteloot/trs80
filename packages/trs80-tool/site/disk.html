@@ -1260,12 +1260,19 @@ Deleted partition 1 (HARDA). Its space (cylinders 0-139, heads 0-5) is free. The
             Model II. A CP/M disk doesn’t say what its layout is, so
             the tool works it out from the directory; if two layouts read the disk equally well, or the directory
             is damaged, the disk is refused unless you give <code>--force</code> (and it’s refused for good if
-            the layout isn’t one of those, or a directory sector can’t be read, or the directory has CP/M 3 entries).
+            the layout isn’t one of those, or a directory sector can’t be read, or the directory has CP/M 3 entries
+            that aren’t as CP/M 3 makes them).
             Every other CP/M disk is read but not written yet. Files you add go in user 0. <code>kill</code>,
             <code>rename</code> and <code>attrib</code> find files of every user by name, and a name that belongs to
             files of more than one user is an error that names the users. CP/M names are 1 to 8 characters and
             an extension of 0 to 3, and CP/M records sizes in whole 128-byte records. CP/M 2.2 has no dates,
-            passwords or protection levels, and <code>label</code> and <code>repair</code> don’t apply to it. You can remove a CP/M
+            passwords or protection levels, and <code>label</code> and <code>repair</code> don’t apply to it.
+            CP/M 3 (CP/M Plus) can have a directory label, date stamps (after INITDIR) and passwords, and the tool
+            keeps them as CP/M 3 does: a new file’s first entry gets the date that <code>--date</code> gives (or that
+            a file copied from another disk brings) as its create or access stamp and its update stamp, as far as the
+            label turns those on, <code>kill</code> and <code>rename</code> remove or rename the file’s
+            password entry with it, and <code>add --overwrite</code> keeps the file’s password. <code>dir</code> shows the stamps, and <code>info --verbose</code> the
+            label. You can remove a CP/M
             disk’s last file, and add to it again. A Montezuma disk with no files, whether it was just formatted or
             had its files removed, is recognized when it’s opened, from its geometry, its sectors numbered from 1,
             and its first sector, as long as nothing else recognizes it first. If more than one layout fits, which

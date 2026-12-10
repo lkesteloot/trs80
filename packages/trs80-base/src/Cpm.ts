@@ -411,6 +411,23 @@ export function decodeCpm3Stamp(bytes: Uint8Array): Date | undefined {
 }
 
 /**
+ * Encode a date as one of CP/M 3's date stamps (see decodeCpm3Stamp()), to the minute.
+ *
+ * @param date the date, in local time.
+ * @returns the four bytes, or undefined if the date is before 1978 or too late for the day number.
+ */
+export function encodeCpm3Stamp(date: Date): Uint8Array | undefined {
+    const days = Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(1978, 0, 1))/
+        (24*60*60*1000));
+    const day = days + 1;
+    if (day < 1 || day > 0xFFFF) {
+        return undefined;
+    }
+    const bcd = (value: number): number => (Math.floor(value/10) << 4) | (value % 10);
+    return new Uint8Array([day & 0xFF, day >> 8, bcd(date.getHours()), bcd(date.getMinutes())]);
+}
+
+/**
  * The 10-byte field of a date stamp entry that belongs to a directory slot: the entry in the last slot of the
  * slot's group of four, if it's a date stamp entry (user 0x21). Its bytes 0-3 are the create or access stamp,
  * 4-7 the update stamp, and 8 the password mode.
@@ -1074,18 +1091,13 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     }
 
     /**
-     * Whether any directory slot has a user byte that CP/M 3 uses for something other than a file
-     * (16 to 0x21: passwords, the disk label, and date stamps).
+     * Whether files written to the disk get dates: the directory has CP/M 3 date stamp entries, and the label turns
+     * on create, access, or update stamps.
      */
-    public hasCpm3Entries(): boolean {
-        const dir = this.readDirectoryBytes();
-        for (let i = 0; i < this.dirEntryCount; i++) {
-            const user = dir[i*DIR_ENTRY_SIZE];
-            if (user > MAX_FILE_USER && user <= MAX_OTHER_USER) {
-                return true;
-            }
-        }
-        return false;
+    public get recordsDates(): boolean {
+        const label = this.label;
+        return this.hasDateStamps && label !== undefined &&
+            (label.createStamps || label.accessStamps || label.updateStamps);
     }
 
     /**

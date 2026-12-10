@@ -702,7 +702,8 @@ export interface AddFileSource {
     conversion?: Pick<ImportOptions, "binary" | "sourceBasic"> | undefined;
     /**
      * The file's own date, recorded when options.date is undefined, and only if the DOS can store it as it is
-     * (otherwise the file gets none, without a warning, since the user didn't ask for a date). Ignored on CP/M.
+     * (otherwise the file gets none, without a warning, since the user didn't ask for a date). On CP/M, only a CP/M 3
+     * disk that keeps date stamps records it.
      */
     date?: Date | undefined;
     /** Whether the file is a system file, in addition to the options' system. On CP/M this means SYS. */
@@ -737,7 +738,10 @@ export interface AddOptions {
     invisible: boolean;
     /** Replace files that are already on the disk (--overwrite). */
     overwrite: boolean;
-    /** The date to record on the files (--date). CP/M 2.2 records none, so it's refused there. */
+    /**
+     * The date to record on the files (--date). CP/M 2.2 records none, so it's refused there, and so is it on a CP/M 3
+     * disk without date stamp entries or a label that turns stamps on.
+     */
     date?: Date | undefined;
 }
 
@@ -811,8 +815,9 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
             throw new DiskError("--ascii doesn't apply to CP/M disks, where .bas files are text unless they're " +
                 "tokenized; use --binary to copy a file as it is");
         }
-        if (options.date !== undefined) {
-            throw new DiskError("--date doesn't apply to CP/M disks: CP/M 2.2 records no dates");
+        if (options.date !== undefined && !fileSystem.recordsDates) {
+            throw new DiskError("--date doesn't apply to this CP/M disk: CP/M 2.2 records no dates, and CP/M 3 " +
+                "records them only when INITDIR has made date stamp entries and the label turns stamps on");
         }
     }
     // The existing files whose names a new one can collide with: CP/M adds to user 0 only.
@@ -1045,10 +1050,12 @@ function addCpmFiles(session: DiskSession, plan: AddPlanItem[], options: AddOpti
             const existing = writer.findFiles(filename).find(file => file.user === 0);
             const system = options.system || options.invisible || item.source.system === true ||
                 item.source.invisible === true ? true : undefined;
+            // A CP/M 3 disk that keeps stamps gets --date, or else the date the file brings (from another disk).
+            const date = writer.cpm.recordsDates ? options.date ?? item.source.date : undefined;
             let result: CpmAddResult;
             let replaced: boolean;
             if (existing === undefined) {
-                result = writer.addFile(filename, contents, {system});
+                result = writer.addFile(filename, contents, {system, date});
                 replaced = false;
             } else {
                 if (!options.overwrite) {
@@ -1057,7 +1064,7 @@ function addCpmFiles(session: DiskSession, plan: AddPlanItem[], options: AddOpti
                         " is already on the disk (use --overwrite to replace it)");
                 }
                 // Only the flags that were given change; the new copy keeps the rest of the old file's.
-                result = writer.replaceFile(existing, contents, {system});
+                result = writer.replaceFile(existing, contents, {system, date});
                 replaced = true;
             }
             files.push({

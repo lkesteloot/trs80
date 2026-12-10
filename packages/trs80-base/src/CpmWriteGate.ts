@@ -303,8 +303,8 @@ export enum CpmWriteBlockerKind {
     UNSUPPORTED_LAYOUT,
 
     /**
-     * The directory has CP/M 3 entries (passwords, a label, or date stamps), which we don't maintain.
-     * Not forceable.
+     * The directory has CP/M 3 entries (passwords, a label, or date stamps) that aren't as CP/M 3 makes them, so
+     * we can't keep them right. Not forceable.
      */
     CPM3_ENTRIES,
 
@@ -697,6 +697,47 @@ export interface CpmWriteGateOptions {
 }
 
 /**
+ * What's wrong with a directory's CP/M 3 entries for the writer, which keeps them the way CP/M 3 does (see "CP/M 3
+ * labels and date stamps" in FLOPPY_FORMATS.md): a date stamp entry only in the last slot of a group of four, at
+ * most one label, and password entries (users 16 to 31) and stamps only with a label, since elsewhere those users
+ * can be another system's files and the stamps another system's (Z-System's, on a CP/M 2.2 disk).
+ *
+ * @returns a short description of the first problem, or undefined if there's none (or no CP/M 3 entries).
+ */
+export function findCpm3EntryProblem(cpm: Cpm): string | undefined {
+    const directory = cpm.readDirectoryBytes();
+    let labelCount = 0;
+    let passwordCount = 0;
+    let stampedCount = 0;
+    for (let slot = 0; slot < cpm.dirEntryCount; slot++) {
+        const user = directory[slot*DIR_ENTRY_SIZE];
+        if (user === 0x21 && slot % 4 !== 3) {
+            return `a date stamp entry in slot ${slot}, where CP/M 3 doesn't put one`;
+        }
+        const fields = directory.subarray(slot*DIR_ENTRY_SIZE + 1, (slot + 1)*DIR_ENTRY_SIZE);
+        if (user === 0x21 && fields.some(b => b !== 0)) {
+            stampedCount += 1;
+        }
+        if (user === 0x20) {
+            labelCount += 1;
+        } else if (user >= 0x10 && user <= 0x1F) {
+            passwordCount += 1;
+        }
+    }
+    if (labelCount > 1) {
+        return `${labelCount} labels`;
+    }
+    if (passwordCount > 0 && labelCount === 0) {
+        return "user numbers 16 to 31 without a label, which may be another system's files rather than passwords";
+    }
+    if (stampedCount > 0 && labelCount === 0) {
+        // CP/M 3 stamps only when a label turns stamping on, and otherwise leaves the fields zero.
+        return "date stamps without a label, which CP/M 3 doesn't write, so they may be another system's";
+    }
+    return undefined;
+}
+
+/**
  * Decide whether we'll write to a CP/M disk, and what blocks us otherwise. Ranks the layouts of
  * the disk itself (to look for doubts), reads the directory, and changes nothing.
  *
@@ -718,10 +759,12 @@ export function evaluateCpmWriteGate(cpm: Cpm, options: CpmWriteGateOptions = {}
         });
     }
 
-    if (cpm.hasCpm3Entries()) {
+    const cpm3Problem = findCpm3EntryProblem(cpm);
+    if (cpm3Problem !== undefined) {
         blockers.push({
             kind: CpmWriteBlockerKind.CPM3_ENTRIES,
-            message: "The directory has CP/M 3 entries (passwords, a label, or date stamps), which can't be written yet.",
+            message: `The directory has CP/M 3 entries that aren't as CP/M 3 makes them (${cpm3Problem}), ` +
+                `so they can't be kept right.`,
             forceable: false,
         });
     }

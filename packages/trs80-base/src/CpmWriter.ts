@@ -1,4 +1,4 @@
-import {type Cpm, CpmExtent, CpmFile, decodeCpmWithLayout} from "./Cpm.js";
+import {type Cpm, CpmExtent, CpmFile, decodeCpmWithLayout, encodeCpm3Stamp, getCpm3StampField} from "./Cpm.js";
 import {cpmFilenameToString, type CpmFilename} from "./CpmFilename.js";
 import type {SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
@@ -52,6 +52,19 @@ const RECORD_COUNT_OFFSET = 15;
 const POINTERS_OFFSET = 16;
 
 /**
+ * The first user byte of a CP/M 3 password entry (16 plus the file's user), and where its password mode is. See
+ * "CP/M 3 labels and date stamps" in FLOPPY_FORMATS.md.
+ */
+const PASSWORD_USER_BASE = 0x10;
+const PASSWORD_ENTRY_MODE_OFFSET = 12;
+
+/**
+ * Where the update stamp and the password mode are in a date stamp field (see getCpm3StampField() in Cpm.ts).
+ */
+const UPDATE_STAMP_OFFSET = 4;
+const PASSWORD_MODE_OFFSET = 8;
+
+/**
  * A change to a CP/M disk was refused, or didn't verify. The message is suitable for showing to a user. If it
  * comes from {@link CpmWriter.flush}, the overlay holds a change that didn't verify and the caller must discard it.
  */
@@ -92,6 +105,12 @@ export interface CpmAddOptions {
 
     /** Whether the file is read-only (R/O). */
     readOnly?: boolean | undefined;
+
+    /**
+     * The date to stamp the file with, on a CP/M 3 disk whose label turns on create (or access) and update stamps
+     * and whose directory has date stamp entries. Without one, or on other disks, the file gets no stamps.
+     */
+    date?: Date | undefined;
 }
 
 /**
@@ -420,10 +439,11 @@ export class CpmWriter {
      * @param nameHighBits the high bits to keep on the first 8 bytes of the name (0 or 0x80 each), or undefined for none.
      * @param readOnly whether the file is R/O.
      * @param system whether the file is SYS.
+     * @param date the date to stamp the file with on a CP/M 3 disk that keeps stamps, or undefined for none.
      * @throws CpmWriteError if the user has a file of that name, or there's no room.
      */
     private addFileForUser(user: number, filename: CpmFilename, contents: Uint8Array, nameHighBits: Uint8Array | undefined,
-                           readOnly: boolean, system: boolean): CpmAddResult {
+                           readOnly: boolean, system: boolean, date: Date | undefined): CpmAddResult {
 
         const cpm = this.cpm;
         const name = cpmFilenameToString(filename);
@@ -490,6 +510,7 @@ export class CpmWriter {
             });
             this.directory.set(bytes, slots[k]*DIR_ENTRY_SIZE);
             this.touchedSlots.add(slots[k]);
+            this.setNewEntryStamps(slots[k], k === 0 ? date : undefined);
             extents.push(new CpmExtent(user, filename.name, filename.extension, readOnly, system, false,
                 extentNumber, entryRecordCount, entryBlocks, slots[k]));
         }
@@ -526,14 +547,15 @@ export class CpmWriter {
     public addFile(filename: CpmFilename, contents: Uint8Array, options: CpmAddOptions = {}): CpmAddResult {
         this.checkNotFlushed();
         return this.addFileForUser(0, filename, contents, undefined, options.readOnly === true,
-            options.system === true);
+            options.system === true, options.date);
     }
 
     /**
      * Replace a file's contents: delete it, then add it again under the same user and name, with the same R/O and
      * SYS attributes unless the options say otherwise. The blocks and slots that the delete frees may be reused,
-     * so the new copy takes the lowest ones. The archive bit isn't kept, since the file is new. If this throws,
-     * the writer is as it was before the call.
+     * so the new copy takes the lowest ones. The archive bit isn't kept, since the file is new. On a CP/M 3 disk the
+     * file keeps its password entry, and its date stamp field gets the password mode again, as SET puts it there;
+     * its stamps are only what the options give. If this throws, the writer is as it was before the call.
      *
      * @param file the file, from {@link getFiles} or {@link findFiles}.
      * @param contents the new bytes.
@@ -553,9 +575,17 @@ export class CpmWriter {
 
         const before = this.snapshot();
         try {
-            this.deleteFile(current);
-            return this.addFileForUser(current.user, filename, contents, nameHighBits,
-                options.readOnly ?? current.isReadOnly(), options.system ?? current.isSystemFile());
+            this.removeEntry(entry, true);
+            const result = this.addFileForUser(current.user, filename, contents, nameHighBits,
+                options.readOnly ?? current.isReadOnly(), options.system ?? current.isSystemFile(), options.date);
+            const passwordSlot = this.findPasswordSlot(current);
+            const newFirstSlot = this.files[this.files.length - 1].file.extents[0].slot;
+            const field = passwordSlot === undefined ? undefined : getCpm3StampField(this.directory, newFirstSlot);
+            if (passwordSlot !== undefined && field !== undefined) {
+                field[PASSWORD_MODE_OFFSET] = this.directory[passwordSlot*DIR_ENTRY_SIZE + PASSWORD_ENTRY_MODE_OFFSET];
+                this.touchedSlots.add(newFirstSlot | 3);
+            }
+            return result;
         } catch (e) {
             this.restore(before);
             throw e;
@@ -563,18 +593,41 @@ export class CpmWriter {
     }
 
     /**
-     * Delete a file: set the user byte of each of its slots to 0xE5, as CP/M's ERA does and nothing else, so its blocks
-     * become free (CP/M has no map to update). Nothing reaches the overlay until {@link flush}.
+     * Delete a file: set the user byte of each of its slots to 0xE5, as CP/M's ERA does, so its blocks become free
+     * (CP/M has no map to update). On a CP/M 3 disk, ERA also erases the file's password entry and clears the
+     * password mode in its date stamp field, and so does this. Nothing reaches the overlay until {@link flush}.
      *
      * @param file the file, from {@link getFiles} or {@link findFiles}.
      * @throws CpmWriteError if the file isn't on the disk.
      */
     public deleteFile(file: CpmFile): void {
         this.checkNotFlushed();
-        const entry = this.findEntry(file);
+        this.removeEntry(this.findEntry(file), false);
+    }
+
+    /**
+     * Remove a file's entries, as {@link deleteFile} describes.
+     *
+     * @param entry the file's entry in {@link files}.
+     * @param keepPassword whether to keep the file's CP/M 3 password entry, for a file that's being replaced.
+     */
+    private removeEntry(entry: WriterFile, keepPassword: boolean): void {
         for (const extent of entry.file.extents) {
             this.directory[extent.slot*DIR_ENTRY_SIZE] = UNUSED_USER;
             this.touchedSlots.add(extent.slot);
+        }
+        // CP/M 3's ERA also clears the password mode in the first entry's date stamp field (the stamps stay) and
+        // erases the file's password entry.
+        const firstSlot = entry.file.extents[0].slot;
+        const field = this.cpm.label === undefined ? undefined : getCpm3StampField(this.directory, firstSlot);
+        if (field !== undefined) {
+            field[PASSWORD_MODE_OFFSET] = 0;
+            this.touchedSlots.add(firstSlot | 3);
+        }
+        const passwordSlot = keepPassword ? undefined : this.findPasswordSlot(entry.file);
+        if (passwordSlot !== undefined) {
+            this.directory[passwordSlot*DIR_ENTRY_SIZE] = UNUSED_USER;
+            this.touchedSlots.add(passwordSlot);
         }
         for (const record of entry.records) {
             this.pendingRecords.delete(record);
@@ -583,9 +636,10 @@ export class CpmWriter {
     }
 
     /**
-     * Rename a file, in every one of its slots. Each byte of the name keeps its high bit (the attributes, and
-     * CP/M's interface attributes f1' to f8'), and only the low 7 bits change. Renaming a file to its own name
-     * changes nothing. Nothing reaches the overlay until {@link flush}. If this throws, the writer is as it was.
+     * Rename a file, in every one of its slots, and in its password entry on a CP/M 3 disk, as REN does. Each byte of
+     * the name keeps its high bit (the attributes, and CP/M's interface attributes f1' to f8'), and only the low 7
+     * bits change. Renaming a file to its own name changes nothing. Nothing reaches the overlay until
+     * {@link flush}. If this throws, the writer is as it was.
      *
      * @param file the file, from {@link getFiles} or {@link findFiles}.
      * @param newFilename the new name, which must not belong to another file of the same user (case doesn't matter).
@@ -602,12 +656,18 @@ export class CpmWriter {
         }
 
         const text = newFilename.name.padEnd(8, " ") + newFilename.extension.padEnd(3, " ");
-        for (const extent of current.extents) {
-            const base = extent.slot*DIR_ENTRY_SIZE + NAME_OFFSET;
+        // CP/M 3's REN renames the file's password entry too.
+        const passwordSlot = this.findPasswordSlot(current);
+        const slots = current.extents.map(extent => extent.slot);
+        if (passwordSlot !== undefined) {
+            slots.push(passwordSlot);
+        }
+        for (const slot of slots) {
+            const base = slot*DIR_ENTRY_SIZE + NAME_OFFSET;
             for (let i = 0; i < 11; i++) {
                 this.directory[base + i] = (this.directory[base + i] & ATTRIBUTE_BIT) | text.charCodeAt(i);
             }
-            this.touchedSlots.add(extent.slot);
+            this.touchedSlots.add(slot);
         }
 
         const extents = current.extents.map(extent => new CpmExtent(extent.user, newFilename.name,
@@ -647,6 +707,58 @@ export class CpmWriter {
             changes.readOnly ?? extent.readOnly, changes.system ?? extent.system, extent.archived,
             extent.extentNumber, extent.recordCount, extent.blocks, extent.slot));
         entry.file = new CpmFile(extents, undefined);
+    }
+
+    /**
+     * Write the date stamp field of a slot that just got a new entry, as CP/M 3's BDOS does: a file's first entry
+     * gets a create (or access) stamp and an update stamp if the label turns them on, and every other new entry,
+     * and a first entry without a date, gets zeros, which clears what an erased file left there.
+     *
+     * @param slot the new entry's slot.
+     * @param date the date for a file's first entry, or undefined for none (and for the other entries).
+     */
+    private setNewEntryStamps(slot: number, date: Date | undefined): void {
+        const field = getCpm3StampField(this.directory, slot);
+        if (field === undefined) {
+            return;
+        }
+        field.fill(0);
+        const label = this.cpm.label;
+        const stamp = date === undefined ? undefined : encodeCpm3Stamp(date);
+        if (stamp !== undefined && label !== undefined) {
+            if (label.createStamps || label.accessStamps) {
+                field.set(stamp, 0);
+            }
+            if (label.updateStamps) {
+                field.set(stamp, UPDATE_STAMP_OFFSET);
+            }
+        }
+        this.touchedSlots.add(slot | 3);
+    }
+
+    /**
+     * The slot of a file's CP/M 3 password entry (user 16 plus the file's, and the file's name), or undefined if it
+     * has none. Only a disk with a label has them: elsewhere users 16 to 31 aren't passwords.
+     */
+    private findPasswordSlot(file: CpmFile): number | undefined {
+        if (this.cpm.label === undefined) {
+            return undefined;
+        }
+        const name = file.name.padEnd(8, " ") + file.extension.padEnd(3, " ");
+        for (let slot = 0; slot < this.cpm.dirEntryCount; slot++) {
+            const base = slot*DIR_ENTRY_SIZE;
+            if (this.directory[base] !== PASSWORD_USER_BASE + file.user) {
+                continue;
+            }
+            let same = true;
+            for (let i = 0; i < 11 && same; i++) {
+                same = (this.directory[base + NAME_OFFSET + i] & 0x7F) === name.charCodeAt(i);
+            }
+            if (same) {
+                return slot;
+            }
+        }
+        return undefined;
     }
 
     /**

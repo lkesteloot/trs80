@@ -337,7 +337,6 @@ describe("Cpm layout helpers", () => {
         }
         expect(() => cpm.getDirSlotLocation(128)).to.throw();
         expect(cpm.dirSectorsReadable()).to.equal(true);
-        expect(cpm.hasCpm3Entries()).to.equal(false);
     });
 
     it("keeps the Holmes format's four reserved blocks", () => {

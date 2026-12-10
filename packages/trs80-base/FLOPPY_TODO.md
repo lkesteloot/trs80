@@ -554,8 +554,10 @@ In planned order. People on a TRS-80 Discord asked for all of these after the
       - Banners on the reserved tracks that we don't read yet, from Ira's notes:
         Omikron (`OMIKRON CP/M VERS 2.2`), Speed Z80 (`Speed Z80 - 56k CP/m
         V2.2`), and the CP/M Plus loader (`CP/M V3.0 Loader`).
-      - CP/M 3 date stamps are read (see "CP/M 3 labels and date stamps" in
-        `FLOPPY_FORMATS.md`), but a disk with CP/M 3 entries still can't be written.
+      - CP/M 3 labels, date stamps and passwords are read and kept when writing (see
+        "CP/M 3 labels and date stamps" in `FLOPPY_FORMATS.md`). Not done: making or
+        changing a label, passwords, or stamps of existing files (`attrib --date`),
+        and stamps on a file added without a date.
       - Model II CP/M (see "Model II CP/M" in `FLOPPY_FORMATS.md`):
         CP/M Plus's 1024-byte format with
         four reserved tracks isn't in the table. FMG CP/M 2.21 (26 × 256,

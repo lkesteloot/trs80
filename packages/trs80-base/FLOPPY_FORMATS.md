@@ -3930,6 +3930,40 @@ SHOW [LABEL]:
   (`rsds2233.dsk` in Matthew Reed's test set) has 0x21 entries in the same slots
   whose fields hold two-byte day numbers at other offsets (0x13D0 is November
   1991), and no label; read as CP/M 3's they would give dates such as 2114.
+- Creating a file (PIP) writes the date stamp field of every new entry: the
+  first entry (extent 0) gets the create (or access) and update stamps that the
+  label turns on, and the others, and a first entry when stamping is off, get
+  zeros, which clears what an erased file left there. A password entry made by
+  SET doesn't touch its slot's field.
+- ERA sets the user byte to 0xE5 as CP/M 2.2 does, erases the file's password
+  entry, and clears the password mode in its field; the stamps stay. REN renames
+  the password entry too. Opening a file with access stamps on writes its access
+  stamp.
+- A password entry: user 16 plus the file's user, the file's name, the mode in
+  byte 12 (0x80 read, 0x40 write, 0x20 delete), in 13 the low byte of the sum of
+  the eight space-padded password bytes, and in 16-23 the password XORed with
+  that byte and reversed. Users 16 to 31 are passwords only on a disk with a
+  label: elsewhere they can be another system's files.
+
+The writer does the same (`CpmWriter`): new entries take the lowest free slots,
+which INITDIR's entries never are, a new file's first entry gets the stamps that
+the label turns on when the file has a date (`--date`, or the date of a file
+copied from another disk) and zeros otherwise, and `kill` and `rename` treat the
+password entry and the field as ERA and REN do. Replacing a file (`add
+--overwrite`) keeps its password entry, and puts the entry's mode back in the new
+first entry's field, as SET does; what CP/M does when PIP overwrites a protected
+file hasn't been measured. It never makes or changes a
+label, a password entry, or a stamp on a file it doesn't create. A directory
+whose CP/M 3 entries aren't as CP/M 3 makes them (a date stamp entry outside the
+last slot of a group of four, two labels, or users 16 to 31 or stamps without a
+label) is refused. Checked under Radio Shack CP/M Plus 01.00.00 (banked BIOS, 128 KB) in our
+emulator, on a disk with a label (passwords, create and update stamps on),
+INITDIR's entries and a password-protected file: the tool removed that file and
+another, renamed one, added ten (one of 40,000 bytes, four with `--date`); DIR
+[FULL] showed the dates, SHOW gave the same free space, and PIP [V] copied
+every file to another disk byte for byte. CP/M's own ERA, REN and PIP on that
+disk, and then the tool's rename of a delete-protected file, an overwrite and an
+add, gave the same; ERA then refused the renamed file without its password.
 
 **Model II CP/M** (8" disks). Measured on the 30 CP/M images in Pete's Model II
 archive (see "IMD"). Every vendor reserves two tracks (cylinder 0, FM 26 × 128,

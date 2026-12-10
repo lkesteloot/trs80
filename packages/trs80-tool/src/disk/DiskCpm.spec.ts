@@ -380,9 +380,40 @@ describe("disk commands on a CP/M disk", () => {
             const before = fs.readFileSync(imagePathname);
             const host = hostFile("b.txt", "text\n");
             await expect(runDisk("add", host, "--ascii")).rejects.toThrow(/--ascii doesn't apply to CP\/M/);
-            await expect(runDisk("add", host, "--date", "2001-02-03")).rejects.toThrow(/--date doesn't apply to CP\/M/);
+            await expect(runDisk("add", host, "--date", "2001-02-03")).rejects.toThrow(/--date doesn't apply to this CP\/M disk/);
             await expect(runDisk("add", host, "--as", "bad name.txt")).rejects.toThrow(/isn't a CP\/M file name/);
             expect(fs.readFileSync(imagePathname)).to.eql(before);
+        });
+
+        it("stamps a file on a CP/M 3 disk whose label turns stamps on, and removes a password entry", async () => {
+            // A label (create and update stamps, passwords) in slot 4, INITDIR's date stamp entries in every
+            // fourth slot, and B.BIN's password entry in slot 5.
+            const label = new Uint8Array(32);
+            label[0] = 0x20;
+            label.set(ENCODER.encode("TESTDISK   "), 1);
+            label[12] = 0xB1;
+            const password = new Uint8Array(32);
+            password[0] = 0x10;
+            password.set(ENCODER.encode("B       BIN"), 1);
+            password[12] = 0x20;
+            const rawEntries = [{slot: 4, bytes: label}, {slot: 5, bytes: password}];
+            for (let slot = 3; slot < 64; slot += 4) {
+                const stamps = new Uint8Array(32);
+                stamps[0] = 0x21;
+                rawEntries.push({slot, bytes: stamps});
+            }
+            const cpm3 = CPM_VERIFIED_LAYOUTS.find(layout => layout.id === "cpm3-system")!;
+            fs.writeFileSync(imagePathname, makeCpmTestDisk(cpm3, standardFiles(), {rawEntries}).binary);
+
+            await runDisk("--cpm-format", "cpm3-system", "kill", "B.BIN", ":",
+                "add", hostFile("new.txt", "text\n"), "--date", "1983-07-04");
+            const cpm = openCpm();
+            const added = cpm.getDirEntries(true).find(file => file.getFilename(".") === "NEW.TXT")!;
+            expect(added.getDate()?.toString()).to.equal(new Date(1983, 6, 4).toString());
+            expect(added.getCreateDate()?.toString()).to.equal(new Date(1983, 6, 4).toString());
+            const directory = cpm.readDirectoryBytes();
+            expect(directory[5*32]).to.equal(0xE5);
+            expect(cpm.label?.getFullName()).to.equal("TESTDISK");
         });
 
         it("fails when the disk is full, and changes nothing", async () => {
