@@ -21,22 +21,26 @@ class MemoryFloppyDisk extends FloppyDisk {
 
     /**
      * @param cylinderCount the number of cylinders in the image.
-     * @param sectorSizes the sizes of the sectors on every track, which are numbered from 1.
+     * @param sectorSizes the sizes of the sectors on every track.
+     * @param firstSectorNumbers the number of the first sector on each side, which also gives the number of sides.
      */
     constructor(cylinderCount = CYLINDER_COUNT,
-                sectorSizes: readonly number[] = new Array<number>(SECTORS_PER_TRACK).fill(SECTOR_SIZE)) {
+                sectorSizes: readonly number[] = new Array<number>(SECTORS_PER_TRACK).fill(SECTOR_SIZE),
+                firstSectorNumbers: readonly number[] = [1]) {
 
         super(new Uint8Array(0), undefined, []);
 
         const sectorInfos: SectorInfo[] = [];
         for (let cylinder = 0; cylinder < cylinderCount; cylinder++) {
-            for (let i = 0; i < sectorSizes.length; i++) {
-                const position = SectorPosition.make(cylinder, 0, i + 1);
-                sectorInfos.push(new SectorInfo(position, Density.DOUBLE, sectorSizes[i]));
-                this.sectors.set(position.key(), new Uint8Array(sectorSizes[i]).fill(0xE5));
+            for (let side = 0; side < firstSectorNumbers.length; side++) {
+                for (let i = 0; i < sectorSizes.length; i++) {
+                    const position = SectorPosition.make(cylinder, side, firstSectorNumbers[side] + i);
+                    sectorInfos.push(new SectorInfo(position, Density.DOUBLE, sectorSizes[i]));
+                    this.sectors.set(position.key(), new Uint8Array(sectorSizes[i]).fill(0xE5));
+                }
             }
         }
-        this.geometry = FloppyDiskGeometry.make(cylinderCount, 1, sectorInfos)!;
+        this.geometry = FloppyDiskGeometry.make(cylinderCount, firstSectorNumbers.length, sectorInfos)!;
     }
 
     /**
@@ -504,5 +508,116 @@ describe("cpm", () => {
         const disk = new MemoryFloppyDisk();
         writeBlocks(disk, 0, makeDirEntry(0, "WRONG.TXT", 0, 3, [2, 3]));
         expect(decodeCpm(disk)).to.be.undefined;
+    });
+});
+
+/**
+ * The layout of a test disk for the Lobo and Genie III tests: every track has the same sectors, numbered from
+ * firstSectorNumbers[side], and on two sides the sides alternate track by track.
+ */
+interface TestLayout {
+    cylinderCount: number;
+    sectorsPerTrack: number;
+    sectorSize: number;
+    // The number of the first sector on each side, which also gives the number of sides.
+    firstSectorNumbers: number[];
+    reservedTracks: number;
+    blockSize: number;
+    dirEntryCount: number;
+}
+
+/**
+ * Make a blank disk in the layout.
+ */
+function makeLayoutDisk(layout: TestLayout): MemoryFloppyDisk {
+    return new MemoryFloppyDisk(layout.cylinderCount,
+        new Array<number>(layout.sectorsPerTrack).fill(layout.sectorSize), layout.firstSectorNumbers);
+}
+
+/**
+ * Write bytes to consecutive blocks of a disk in the layout, starting at the given one, worked out
+ * independently of the decoder: no skew, tracks after the reserved ones, and on two sides the sides
+ * alternate track by track.
+ */
+function writeLayoutBlocks(disk: MemoryFloppyDisk, layout: TestLayout, firstBlock: number, bytes: Uint8Array): void {
+    const sideCount = layout.firstSectorNumbers.length;
+    const sectorsPerBlock = layout.blockSize/layout.sectorSize;
+    for (let offset = 0; offset < bytes.length; offset += layout.sectorSize) {
+        const sectorIndex = firstBlock*sectorsPerBlock + offset/layout.sectorSize;
+        const track = layout.reservedTracks + Math.floor(sectorIndex/layout.sectorsPerTrack);
+        const side = track % sideCount;
+        const position = SectorPosition.make(Math.floor(track/sideCount), side,
+            layout.firstSectorNumbers[side] + sectorIndex % layout.sectorsPerTrack);
+        disk.getSectorData(position).set(bytes.subarray(offset, offset + layout.sectorSize));
+    }
+}
+
+/**
+ * Make a disk in the layout with two files, a small one in the first data block and one of 30 records
+ * after it, and check that the decoder finds the layout and reads both back.
+ *
+ * @param blockCount the DSM + 1 that the layout's DPB gives.
+ * @param name the name that the decoder should give the disk.
+ * @param banner text to put on the first reserved sector, if any.
+ */
+function checkLayout(layout: TestLayout, blockCount: number, name: string, banner?: string): void {
+    const disk = makeLayoutDisk(layout);
+    const firstDataBlock = layout.dirEntryCount*32/layout.blockSize;
+    const small = makeContents(3*128, 1);
+    const big = makeContents(30*128, 2);
+    const bigBlocks = range(firstDataBlock + 1, Math.ceil(big.length/layout.blockSize));
+    writeLayoutBlocks(disk, layout, firstDataBlock, small);
+    writeLayoutBlocks(disk, layout, firstDataBlock + 1, big);
+    writeLayoutBlocks(disk, layout, 0, concat(
+        makeDirEntry(0, "SMALL.DAT", 0, 3, [firstDataBlock]),
+        makeDirEntry(0, "BIG.COM", 0, 30, bigBlocks)));
+    if (banner !== undefined) {
+        const first = SectorPosition.make(0, 0, layout.firstSectorNumbers[0]);
+        disk.getSectorData(first).set([...banner].map(c => c.charCodeAt(0)), 16);
+    }
+
+    const cpm = decodeCpm(disk);
+    expect(cpm).to.not.be.undefined;
+    expect(cpm!.nameAndVersion).to.equal(name);
+    expect(cpm!.reservedTrackCount).to.equal(layout.reservedTracks);
+    expect(cpm!.blockCount).to.equal(blockCount);
+    const files = cpm!.getDirEntries(true);
+    expect(files.map(file => file.getFilename("."))).to.eql(["SMALL.DAT", "BIG.COM"]);
+    expect(cpm!.readFile(files[0])).to.eql(small);
+    expect(cpm!.readFile(files[1])).to.eql(big);
+}
+
+describe("Lobo MAX-80 and Genie III CP/M", () => {
+    // Lobo's "DDSS 40" DPB: SPT 36, BSH 3, DSM 165, DRM 63, OFF 3.
+    const LOBO_256: TestLayout = {
+        cylinderCount: 40, sectorsPerTrack: 18, sectorSize: 256, firstSectorNumbers: [0],
+        reservedTracks: 3, blockSize: 1024, dirEntryCount: 64,
+    };
+
+    // Lobo's "40T SS512" DPB: SPT 40, BSH 3, DSM 184, DRM 63, OFF 3.
+    const LOBO_512: TestLayout = {
+        cylinderCount: 40, sectorsPerTrack: 10, sectorSize: 512, firstSectorNumbers: [0],
+        reservedTracks: 3, blockSize: 1024, dirEntryCount: 64,
+    };
+
+    // The Genie III's disks number side 1's sectors 18 to 35.
+    const GENIE: TestLayout = {
+        cylinderCount: 80, sectorsPerTrack: 18, sectorSize: 256, firstSectorNumbers: [0, 18],
+        reservedTracks: 6, blockSize: 4096, dirEntryCount: 128,
+    };
+
+    it("reads Lobo's 18-sector layout, and names Lobo's CP/M 2.2 from its banner", () => {
+        checkLayout(LOBO_256, 166, "Lobo Systems CP/M");
+        checkLayout(LOBO_256, 166, "Lobo CP/M 2.20",
+            "*MAX-80 \x00\x00K CP/M VERS 2.20\r\n(c) LOBO SYSTEMS - [10-January-1983]\r\n");
+    });
+
+    it("reads Lobo's 10-sector layout of CP/M Plus", () => {
+        checkLayout(LOBO_512, 185, "Lobo Systems CP/M");
+    });
+
+    it("reads the Genie III's layout, whose side 1 sectors are numbered from 18", () => {
+        // 77 data cylinders of 9K, in 4K blocks.
+        checkLayout(GENIE, 173, "Genie III CP/M");
     });
 });

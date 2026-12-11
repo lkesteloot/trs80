@@ -85,6 +85,8 @@ const CPM_BANNERS: readonly DosBanner[] = [
     {pattern: /TPM SYSTEM FOR TRS-80 - \d+K V(\d\.\d+)/, name: m => `TPM ${m[1]}`},
     // LNW's CP/M is 2.2, so its version is the BIOS's.
     {pattern: /LNW-II ver (\d\.\d+)/, name: m => `LNW CP/M ${m[1]}`},
+    // Lobo Systems' CP/M 2.2 for the MAX-80 ("60K CP/M VERS 2.20", with the size patched in).
+    {pattern: /K CP\/M VERS (\d\.\d+)\r\n\(c\) LOBO SYSTEMS/, name: m => `Lobo CP/M ${m[1]}`},
 ];
 
 /**
@@ -120,6 +122,9 @@ export interface CpmFormat {
     // The number of blocks that the directory's allocation bitmap (the DPB's AL0 and AL1) reserves,
     // when that's more than the directory fills. Absent means the directory's blocks.
     readonly reservedBlockCount?: number;
+    // The number of the first sector on side 1, when it isn't firstSectorNumber, as on the Genie III's
+    // disks, whose side 1 continues side 0's numbering (sectors 18 to 35 after 0 to 17).
+    readonly sideOneFirstSectorNumber?: number;
 }
 
 /**
@@ -261,6 +266,35 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         blockSize: 2048,
         dirEntryCount: 128,
         doubleSidedDirEntryCount: 192,
+    },
+    // Lobo Systems' CP/M 2.2 and CP/M Plus for the MAX-80, 5¼" single-sided 40-track disks, from the
+    // DPBs in Lobo's CP/M Plus BIOS source (XFDC.MAC, "DDSS 40" and "40T SS512"; see FLOPPY_FORMATS.md):
+    // 18 sectors of 256 bytes or 10 of 512, numbered from 0 and interleaved physically, three system
+    // tracks, 1K blocks and 64 entries. The BIOS's other 5¼" layouts (two sides, 80 tracks) have 2K
+    // blocks and 128 entries, and aren't here yet (see FLOPPY_TODO.md).
+    {
+        name: "Lobo Systems",
+        sectorSizes: [256, 512],
+        sectorsPerTrack: [18, 10],
+        firstSectorNumber: 0,
+        skew: 1,
+        reservedTrackCounts: [3],
+        blockSize: 1024,
+        dirEntryCount: 64,
+    },
+    // CP/M 2.2 for the Genie III (Lowe Electronics), 80 cylinders on two sides, measured (see
+    // FLOPPY_FORMATS.md): 18 sectors of 256 bytes numbered from 0 on side 0 and from 18 on side 1, no skew, the sides
+    // alternating track by track, three system cylinders (six tracks), 4K blocks and 128 entries.
+    {
+        name: "Genie III",
+        sectorSizes: [256],
+        sectorsPerTrack: [18],
+        firstSectorNumber: 0,
+        sideOneFirstSectorNumber: 18,
+        skew: 1,
+        reservedTrackCounts: [6],
+        blockSize: 4096,
+        dirEntryCount: 128,
     },
     // Montezuma Micro's "Super Data" format for 5¼" double density, measured from the disks
     // (see FLOPPY_FORMATS.md): five sectors of 1024 bytes and one of 512 on every track, since
@@ -886,8 +920,11 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     public getRecordLocation(record: number): {position: SectorPosition, offset: number} {
         const track = this.reservedTrackCount + Math.floor(record/this.recordsPerTrack);
         const location = this.recordLocations[record % this.recordsPerTrack];
-        const position = SectorPosition.make(Math.floor(track/this.allocationSides), track % this.allocationSides,
-            location.sectorNumber);
+        const side = track % this.allocationSides;
+        const sideOneOffset = side === 1 && this.format.sideOneFirstSectorNumber !== undefined ?
+            this.format.sideOneFirstSectorNumber - this.format.firstSectorNumber : 0;
+        const position = SectorPosition.make(Math.floor(track/this.allocationSides), side,
+            location.sectorNumber + sideOneOffset);
         return {position, offset: location.offset};
     }
 

@@ -4067,6 +4067,34 @@ entries are found either way, so the tie would go to Montezuma, the earlier
 entry, and every file would come out scrambled. The track lengths keep each
 format to its own disks.
 
+**Lobo Systems (MAX-80).** Lobo's CP/M Plus BIOS source is on the set's disk 5
+(`XFDC.MAC`, 12/23/83), and its DPBs give the layouts. The two we have disks of
+are single-sided 5¼" 40-track: "DDSS 40" (`36,0,3,07,0,165,0,063,0,0C0H,0,16,0,3,0,1,1`),
+18 sectors of 256 bytes, on Lobo's CP/M 2.2 system disk ("60K CP/M VERS 2.20",
+"(c) LOBO SYSTEMS - [10-January-1983]"), and "40T SS512" (`40,0,3,07,0,184,0,063,0,0C0H,0,16,0,3,0,2,3`),
+10 sectors of 512 bytes, on the six CP/M Plus disks. Both have three system
+tracks, 1K blocks and 64 entries. Sectors are numbered from 0, and the DPHs have
+no translation table, so there's no skew (also measured from the text files,
+`CHARSET.ASM` and the BIOS sources). The BIOS divides the track by two for the
+cylinder on double-sided drives, so two sides alternate track by track; those
+layouts ("DDDS 40", "40T DS512" and the 80-track ones) have 2K blocks and 128
+entries, and aren't in `CPM_FORMATS`, since we have no disks of them.
+
+**Genie III (Lowe Electronics).** Measured from one 80-cylinder double-sided
+disk: cylinder 0 has a single-density side 0 and nine 512-byte sectors on side 1,
+and the rest have 18 sectors of 256 bytes, numbered 0-17 on side 0 and 18-35 on
+side 1 (`CpmFormat.sideOneFirstSectorNumber`). Three system cylinders (six
+tracks), the sides alternating, no skew, 4K blocks (`PIP.COM`, 58 records, has
+two) and 128 entries. All 58 files read whole, the dBASE II `.CMD` and `.TXT`
+files line by line, and the highest block in the directory is 172, the last of
+173.
+
+**HBN Computeur's CP/M 3.0 for the Genie ("Le Guepard")**, not in `CPM_FORMATS`:
+the one image is side 0 of what its `GUEP80DF.COM` ("double face") suggests is
+a two-sided disk. Single-density track 0, then 18 sectors of 256 bytes from 0,
+five system tracks, no skew, 4K blocks and 128 entries; eight of its 44 files
+point at blocks 84-104, past the 84 that one side holds.
+
 ### Naming CP/M disks
 
 The format (the DPB) names a vendor, but vendors share formats: FMG's and TPM's

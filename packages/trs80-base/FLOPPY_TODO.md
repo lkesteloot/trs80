@@ -562,6 +562,16 @@ In planned order. People on a TRS-80 Discord asked for all of these after the
         CP/M Plus's 1024-byte format with
         four reserved tracks isn't in the table. FMG CP/M 2.21 (26 × 256,
         interleave 1, 10, 19; `FMG221.IMD` in Pete's archive) doesn't decode.
+      - Lobo's MAX-80 BIOS (see "Lobo Systems (MAX-80)" in `FLOPPY_FORMATS.md`)
+        has double-sided and 80-track 5¼" layouts, with 2K blocks and 128
+        entries, and 8" ones. Only the single-sided 40-track ones are in the
+        table, since we have no disks of the others; `CpmFormat` would also
+        need a block size per side count. Read-only, as is the Genie III's.
+      - HBN Computeur's CP/M 3.0 for the Genie ("Le Guepard") is described
+        in `FLOPPY_FORMATS.md`, but the one image (Ira's) holds only side 0
+        of a two-sided disk. Add it when a complete image turns up.
+      - None of the Lobo or Genie III disks are in the regression suite.
+        Ira has been asked for samples (issue #172).
       - `peter/104 Elephant ... CP-M 2.2 ...` is far shorter than its header
         says (39,184 bytes of a promised 287,248), and its six tracks have no
         sectors, so there's nothing to read.
