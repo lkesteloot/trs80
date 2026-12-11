@@ -343,6 +343,7 @@ async function main(): Promise<void> {
         .option("--listing <filename>", "generate listing file")
         .option("--model <model>", "which model (1, 3, 4), defaults to 3")
         .option("--edtasm", "read the source as EDTASM's (the default for a file saved by EDTASM)")
+        .addHelpText("after", "\nAssembler manual: https://lkesteloot.github.io/trs80/assembler/")
         .action((infile, outfile, options) => {
             const speed = parseBaud(options.baud) ?? CassetteSpeed.LOW;
             const modelName = options.model ?? "3";
