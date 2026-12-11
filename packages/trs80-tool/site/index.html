@@ -1003,6 +1003,25 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-11">December 11, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.8.0:
+                    <ul>
+                        <li><a href="#asm"><code>asm</code></a> assembles source files saved by EDTASM.</li>
+                        <li><a href="#info"><code>info --json</code></a> gives a disk’s DOS family and versions,
+                            whether it’s a system disk or a data disk, and the model it’s for.</li>
+                        <li><a href="disk.html#boot"><code>disk boot</code></a> runs RAPIDOS disks on the model
+                            their boot sector is for, Esoteric disks on a Model 4, Percom MicroDOS disks on a
+                            Model I, and OS/80 III disks on a Model III.</li>
+                        <li>Reads Lobo MAX-80, Genie III, and Le Guepard single-sided CP/M disks.</li>
+                        <li>Recognizes <code>DIR/SYS</code> files and FreHD boot floppies, and names Percom
+                            MicroDOS and OS/80 III disks that have no directory it can read.</li>
+                    </ul>
+                </li>
+                <li>The assembler has an EDTASM mode (<code>--edtasm</code>) for source from EDTASM, EDAS, and MRAS.
+                    <a href="https://lkesteloot.github.io/trs80/assembler/#edtasm-mode">Learn more</a></li>
+            </ul>
+
             <h3 id="2026-12-10">December 10, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.7.0:
@@ -1029,12 +1048,6 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <li>The assembler has 18 bug fixes, 14 compatibility fixes for code written for zmac and
                     zasm, and 12 improvements to its error checking and messages. It has a new
                     <a href="https://lkesteloot.github.io/trs80/assembler/">reference manual</a>.</li>
-                <li>The assembler has an EDTASM mode (<code>--edtasm</code>) for source from EDTASM, EDAS, and MRAS.
-                    In it, a value that doesn’t fit in a byte or word is cut without an error, a macro call can
-                    leave out its last arguments (<code>%%</code> is the number given), and <code>COM</code> puts
-                    a copyright notice in the <code>CMD</code> file. <code>*INC</code> is a spelling of
-                    <code>*INCLUDE</code>. A source file saved on a TRS-80 is read up to its first
-                    <code>1Ah</code> byte, and its bytes <code>80h</code> to <code>FFh</code> are kept.</li>
                 <li>The emulator boots VTOS 3.0 system disks.</li>
             </ul>
 
