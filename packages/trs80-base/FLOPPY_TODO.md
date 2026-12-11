@@ -599,8 +599,9 @@ In planned order. People on a TRS-80 Discord asked for all of these after the
         `CpmFormat` has one block size, and `Cpm` alternates sides track by
         track, which these disks don't seem to.
       - Lobo's CP/M 2.20 and CP/M Plus and the Genie III's CP/M 2.2 are in the
-        regression suite (`ira/issue-175`). Lobo's double-sided and 80-track
-        layouts still have no disks (issue #175).
+        regression suite (`ira/issue-175`). No disks of Lobo's double-sided and
+        80-track layouts, or of a complete two-sided Le Guepard disk, turned up
+        for issue #175.
       - `peter/104 Elephant ... CP-M 2.2 ...` is far shorter than its header
         says (39,184 bytes of a promised 287,248), and its six tracks have no
         sectors, so there's nothing to read.
@@ -968,10 +969,9 @@ What's left (GitHub issue #63):
 
 ## Regression suite housekeeping
 
-- [ ] **Disks we've asked for** are listed in issue #175 ("Test disks wanted"):
-      features added without real images (Lobo and Genie III CP/M, RAPIDOS
-      boot sectors). Add the disks to the suite as they arrive, tick them off
-      there, and add new requests to that issue rather than to closed ones.
+- [x] **Disks we asked for** in issue #175 ("Test disks wanted") are in the
+      suite (`ira/issue-175`), except the Lobo and Le Guepard ones above, which
+      nobody has. Ask for new ones in a new issue, since #175 is closed.
 
 - [ ] The five `newdos80/` disks with PDRIVE sidecars decode to exactly their
       PDRIVE settings with every file clean, so they're ready for facts.
