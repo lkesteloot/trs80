@@ -66,6 +66,16 @@ describe("EDTASM files", () => {
         expect(file?.asAscii()).to.equal("00010         ORG     7000H\n00020         END\n");
     });
 
+    it("reads a file with no header and a space after each line number", () => {
+        const binary = new Uint8Array([
+            ...lineNumber(10), ...bytes(" \tORG\t7000H\r"), ...lineNumber(20), ...bytes(" \tEND\r"), 0x1A]);
+        expect(isEdtasmProgram(binary)).to.be.true;
+        const file = decodeEdtasmFile(binary);
+        expect(file?.name).to.equal("");
+        expect(file?.error).to.be.undefined;
+        expect(file?.asAscii()).to.equal("00010         ORG     7000H\n00020         END\n");
+    });
+
     it("gives the lines without their line numbers, labels in the first column", () => {
         const file = decodeEdtasmFile(new Uint8Array([...HEADER,
             ...lineNumber(10), ...bytes(" START\tORG\t7000H\r"), ...lineNumber(20), ...bytes("\t\tRET\r"),
@@ -83,8 +93,9 @@ describe("EDTASM files", () => {
         // Line-number bytes and a tab, then something that isn't a second line.
         expect(isEdtasmProgram(new Uint8Array([...lineNumber(10), 0x09, 0x41, 0x0D, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05])))
             .to.be.false;
-        // A space after the number, which only the files with a header have.
-        expect(isEdtasmProgram(new Uint8Array([...lineNumber(10), ...bytes(" END\r"), 0x1A]))).to.be.false;
+        // A space after the number, then something that isn't a second line.
+        expect(isEdtasmProgram(new Uint8Array([...lineNumber(10), 0x20, 0x41, 0x0D, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05])))
+            .to.be.false;
         expect(isEdtasmProgram(new Uint8Array([0x01, 0x02, 0x00, 0x52]))).to.be.false;
         // A first line that never ends.
         expect(isEdtasmProgram(new Uint8Array([...lineNumber(10), ...bytes("\tNOP NOP NOP")]))).to.be.false;

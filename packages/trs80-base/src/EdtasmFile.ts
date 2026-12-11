@@ -53,9 +53,8 @@ export function isEdtasmProgram(binary: Uint8Array): boolean {
  *
  * @param binary the file.
  * @param pos where the line would start.
- * @param tabOnly whether only a tab may follow the number, as in a file with no header.
  */
-function isLineStart(binary: Uint8Array, pos: number, tabOnly: boolean): boolean {
+function isLineStart(binary: Uint8Array, pos: number): boolean {
     if (pos + LINE_NUMBER_LENGTH >= binary.length) {
         return false;
     }
@@ -65,13 +64,14 @@ function isLineStart(binary: Uint8Array, pos: number, tabOnly: boolean): boolean
         }
     }
     const separator = binary[pos + LINE_NUMBER_LENGTH];
-    return separator === TAB || (!tabOnly && separator === SPACE);
+    return separator === TAB || separator === SPACE;
 }
 
 /**
  * How many bytes of header the EDTASM file has: 7 for the usual 0xD3 and six-character name, then a line
- * whose number is followed by a space or a tab; 0 for a file with no header whose first line number is
- * followed by a tab, as the Series I EDTASM and EDIT-80 save them; or undefined if it isn't an EDTASM file.
+ * whose number is followed by a space or a tab; 0 for a file with no header, as the disk versions save them
+ * (a tab after the number from the Series I EDTASM and EDIT-80, a space from others); or undefined if it
+ * isn't an EDTASM file.
  * With no magic number to go by, a file with no header must end its first line with a CR, and have a second
  * line, the end of the program, or the end of the file right after it.
  */
@@ -85,9 +85,9 @@ function edtasmHeaderLength(binary: Uint8Array | null | undefined): number | und
                 return undefined;
             }
         }
-        return isLineStart(binary, HEADER_LENGTH, false) ? HEADER_LENGTH : undefined;
+        return isLineStart(binary, HEADER_LENGTH) ? HEADER_LENGTH : undefined;
     }
-    if (!isLineStart(binary, 0, true)) {
+    if (!isLineStart(binary, 0)) {
         return undefined;
     }
 
@@ -103,7 +103,7 @@ function edtasmHeaderLength(binary: Uint8Array | null | undefined): number | und
         return 0;
     }
     pos++;
-    const followedByLine = pos >= binary.length || binary[pos] === END_OF_PROGRAM || isLineStart(binary, pos, true);
+    const followedByLine = pos >= binary.length || binary[pos] === END_OF_PROGRAM || isLineStart(binary, pos);
     return followedByLine ? 0 : undefined;
 }
 
