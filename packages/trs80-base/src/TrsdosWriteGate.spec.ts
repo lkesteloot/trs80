@@ -249,6 +249,15 @@ describe("the gate's DOS rules", () => {
         expect(named.ruleSet).to.equal(TrsdosRuleSet.DOSPLUS);
     });
 
+    it("treats FreHD's boot floppy like a disk that doesn't say", () => {
+        const name = makeDosName(DosFamily.FREHD_BOOT);
+        const blocked = evaluateTrsdosWriteGate(withName(decode(), name));
+        expect(kinds(blocked.blockers)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const named = evaluateTrsdosWriteGate(withName(decode(), name), TrsdosRuleSet.LDOS_5);
+        expect(named.blockers).to.eql([]);
+        expect(named.ruleSet).to.equal(TrsdosRuleSet.LDOS_5);
+    });
+
     it("blocks a DOS that we have no rules for", () => {
         const gate = evaluateTrsdosWriteGate(withName(decode(), makeDosName(DosFamily.TRSDOS, "3.0")));
         expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);

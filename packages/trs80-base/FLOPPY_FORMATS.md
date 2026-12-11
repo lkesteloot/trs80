@@ -1716,6 +1716,7 @@ named by the disk's banner or GAT unless noted:
 | Percom MicroDOS | `FE 00 31 FC 41 CD C9 01 01 00 43 11 EC 37` | 17 |
 | Percom OS-80 III (sector 1) | `FE 00 3E D0 D3 F0 3E C3 32 49 40 21 7C 43` | 5 |
 | Big Five's BFLOADER (no DOS) | `00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42` | 8 |
+| FreHD's boot floppy (no DOS) | `00 FE xx ED 56 CD C9 01 3E 01 D3 C5 DB C4` | 3 |
 
 The exceptions: the empty DOSPLUS boot sector is also on two Kim Watt Super Utility disks
 (with 0x22 at 0xCB), and the NEWDOS/80 2.x prefixes are on two disks named TRSDOS 2.x and
@@ -1753,6 +1754,14 @@ boot track text and GAT 0xCB, as above):
   Model III loader that reads one from cylinder 18 on). It's on all four `Defense Command`
   disks, all three `Stellar Escort` disks and `Weerd`, which were named "TRSDOS 1.x" or
   "MultiDOS", and are now "Big Five BFLOADER", a name we don't write to.
+- **FreHD's boot floppy** holds no DOS either: its boot sector asks the FreHD (ports 0xC4
+  and 0xC5) for `FREHD.ROM` on the SD card, which boots the hard disk ("Loading FREHD.ROM
+  ...", and "FREHD.ROM not found." with four things to check). Ira's three (single density
+  with a double density boot track, one-sided and two-sided double density, named
+  `FreHD134` and dated 10/18/22 or 09/13/23) list only BOOT/SYS and DIR/SYS, have 0xFF at
+  GAT 0xCB and DIR/SYS passwords (`D7 2D`, `D5 52`) that no DOS of ours writes, and were
+  "Unknown DOS". They're "FreHD boot floppy" now, which like Super Utility+'s names says
+  nothing about the DOS that formatted them, so they're still written only under `--dos`.
 - **DOSPLUS 3.4 with 0x40 at 0xCB** (DOSPLUS 3.4a): its own boot sector. The empty
   DOSPLUS boot sector with 0x40 could be 3.4a or 4.0. With 0x60 the empty one or DOSPLUS
   IV's system boot sector makes DOSPLUS IV rather than TRSDOS 6.0.

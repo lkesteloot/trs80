@@ -494,6 +494,7 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             // DOSPLUS II is another machine's; SuperDOS and DOS500, on the TRSDOS 1.3 layout, have
             // rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
             // a MultiDOS release; the rest we haven't written rules for.

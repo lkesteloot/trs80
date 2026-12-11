@@ -199,6 +199,7 @@ function writesPartialLumps(family: DosFamily): boolean {
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             return false;
 
         default:
@@ -497,6 +498,8 @@ export enum BootSectorDos {
     RAPIDOS_4,
     // Big Five Software's BFLOADER, which boots a game without a DOS.
     BFLOADER,
+    // FreHD's boot floppy, which loads FREHD.ROM from the FreHD's SD card.
+    FREHD_BOOT,
 }
 
 /**
@@ -590,6 +593,8 @@ export function bootSectorDosToString(bootSectorDos: BootSectorDos): string {
 
         case BootSectorDos.BFLOADER:
             return "Big Five BFLOADER";
+        case BootSectorDos.FREHD_BOOT:
+            return "FreHD boot floppy";
 
         default:
             assertNever(bootSectorDos);
@@ -665,6 +670,8 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
     {dos: BootSectorDos.RAPIDOS_4, prefix: "00 FE xx 21 11 43 11 00 3C 01 11 00 ED B0 C3 0E 43"},
     // Big Five's game loader, on game disks with no DOS.
     {dos: BootSectorDos.BFLOADER, prefix: "00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42"},
+    // FreHD's boot floppy, which asks the FreHD (ports 0xC4 and 0xC5) for FREHD.ROM.
+    {dos: BootSectorDos.FREHD_BOOT, prefix: "00 FE xx ED 56 CD C9 01 3E 01 D3 C5 DB C4"},
     // Last, since it's mostly zeros.
     {dos: BootSectorDos.DOSPLUS_EMPTY, prefix: "00 FE xx 00 00 00 00 00 00 00 00 00 00 00 00 00"},
 ];
@@ -733,6 +740,7 @@ function isLdosLineBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.BFLOADER:
+        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -781,6 +789,7 @@ function isMultiDosBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.BFLOADER:
+        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -829,6 +838,7 @@ function isTrsdos27BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.BFLOADER:
+        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -4031,6 +4041,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         // Big Five's loader boots a game with no DOS, whatever layout its directory fits.
         if (bootSectorDos === BootSectorDos.BFLOADER) {
             return makeDosName(DosFamily.BFLOADER);
+        }
+
+        // FreHD's boot floppy holds no DOS: it loads FREHD.ROM, which boots the hard disk.
+        if (bootSectorDos === BootSectorDos.FREHD_BOOT) {
+            return makeDosName(DosFamily.FREHD_BOOT);
         }
 
         switch (this.version) {

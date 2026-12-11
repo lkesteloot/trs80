@@ -45,6 +45,8 @@ export enum DosFamily {
     SUPER_UTILITY_PLUS,
     // Big Five's BFLOADER, which boots a game with no DOS.
     BFLOADER,
+    // FreHD's boot floppy, which loads FREHD.ROM from the FreHD's SD card and holds no DOS.
+    FREHD_BOOT,
 }
 
 /**
@@ -104,6 +106,8 @@ export function dosFamilyToString(family: DosFamily): string {
             return "Super Utility+";
         case DosFamily.BFLOADER:
             return "Big Five BFLOADER";
+        case DosFamily.FREHD_BOOT:
+            return "FreHD boot floppy";
         default:
             assertNever(family);
     }
@@ -246,6 +250,7 @@ export function dosNameToString(name: DosName): string {
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             text = joinWords(familyText, joinAlternatives(versionTexts));
             break;
 
@@ -265,14 +270,16 @@ function joinWords(...words: string[]): string {
 
 /**
  * Whether the name says nothing about the DOS: it's {@link UNKNOWN_DOS_NAME}, or it names only the
- * utility that formatted the disk. Such a disk can be written only under a DOS that the user names.
- * A name with {@link DosName.or} is unknown only if every candidate is.
+ * utility that formatted the disk or the loader on its boot sector. Such a disk can be written only
+ * under a DOS that the user names. A name with {@link DosName.or} is unknown only if every candidate is.
  */
 export function isUnknownDosName(name: DosName): boolean {
     let unknown: boolean;
     switch (name.family) {
         case DosFamily.UNKNOWN:
         case DosFamily.SUPER_UTILITY_PLUS:
+        // FreHD's boot floppy names the loader on its boot sector, not the DOS that formatted it.
+        case DosFamily.FREHD_BOOT:
             unknown = true;
             break;
 
@@ -346,6 +353,7 @@ export function isTrsdos6Line(name: DosName): boolean {
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             isTrsdos6 = false;
             break;
 
@@ -392,6 +400,7 @@ export function isNewdos80Line(name: DosName): boolean {
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             isNewdos80 = false;
             break;
 
@@ -438,6 +447,7 @@ export function isNewdosBeforeNewdos80(name: DosName): boolean {
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             isNewdos = false;
             break;
 

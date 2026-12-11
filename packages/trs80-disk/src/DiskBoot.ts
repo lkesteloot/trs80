@@ -81,6 +81,7 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
         case DosFamily.BFLOADER:
+        case DosFamily.FREHD_BOOT:
             return undefined;
 
         default:

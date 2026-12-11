@@ -30,6 +30,7 @@ describe("dosNameToString", () => {
         expect(dosNameToString(UNKNOWN_DOS_NAME)).to.equal("Unknown DOS");
         expect(dosNameToString(makeDosName(DosFamily.DOSPLUS_IV))).to.equal("DOSPLUS IV");
         expect(dosNameToString(makeDosName(DosFamily.BFLOADER))).to.equal("Big Five BFLOADER");
+        expect(dosNameToString(makeDosName(DosFamily.FREHD_BOOT))).to.equal("FreHD boot floppy");
     });
 
     it("lists the releases a disk could be from", () => {
@@ -57,6 +58,8 @@ describe("isUnknownDosName", () => {
         expect(isUnknownDosName({...UNKNOWN_DOS_NAME, or: makeDosName(DosFamily.SUPER_UTILITY_PLUS, "2.2")})).to.equal(true);
         expect(isUnknownDosName({...UNKNOWN_DOS_NAME, or: makeDosName(DosFamily.LDOS, "5.3")})).to.equal(false);
         expect(isUnknownDosName(makeDosName(DosFamily.MULTIDOS))).to.equal(false);
+        // FreHD's boot floppy names its loader, not the DOS that formatted it, so --dos still picks the rules.
+        expect(isUnknownDosName(makeDosName(DosFamily.FREHD_BOOT))).to.equal(true);
     });
 });
 

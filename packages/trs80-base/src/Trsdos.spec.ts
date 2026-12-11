@@ -624,6 +624,7 @@ describe("Trsdos DOS name from the boot sector", () => {
     const NEWDOS_80_2_BOOT = [...NEWDOS_80_3_BOOT.slice(0, 15), 0x45, 0x43];
     const BFLOADER_BOOT = [0x00, 0xFE, 0x11, 0x31, 0xFC, 0x41, 0xCD, 0xC9, 0x01, 0xF3, 0x21, 0xEC, 0x37, 0x36, 0xD0,
         0xCD, 0xA5, 0x42];
+    const FREHD_BOOT = [0x00, 0xFE, 0x11, 0xED, 0x56, 0xCD, 0xC9, 0x01, 0x3E, 0x01, 0xD3, 0xC5, 0xDB, 0xC4];
 
     it("tells TRSDOS 2.2 and 2.3 data disks by boot byte 0x7D", () => {
         expect(nameOf(TRSDOS_2_BOOT, 0x21, 0, bytesAt(0x7D, [0xB6]))).to.eql("TRSDOS 2.2 or 2.3");
@@ -696,6 +697,11 @@ describe("Trsdos DOS name from the boot sector", () => {
 
     it("names Big Five's loader, which isn't a DOS", () => {
         expect(nameOf(BFLOADER_BOOT, 0x21)).to.eql("Big Five BFLOADER");
+    });
+
+    it("names FreHD's boot floppy, which isn't a DOS", () => {
+        // FreHD's floppies leave 0xFF in the GAT's version byte.
+        expect(nameOf(FREHD_BOOT, 0xFF)).to.eql("FreHD boot floppy");
     });
 
     it("doesn't take a fill of MULTIDOS on the boot track for MultiDOS", () => {
