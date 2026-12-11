@@ -114,7 +114,7 @@ const PSEUDO_END = new Set(["end"]);
 
 // Include another source file, without the "#". "*include" and "*get" are only recognized in the
 // first column (MRAS spellings), and "maclib" adds ".lib" to the name (from Digital Research's MAC).
-const PSEUDO_INCLUDE = new Set(["include", "read", "*include", "*get", "maclib"]);
+const PSEUDO_INCLUDE = new Set(["include", "read", "*include", "*get", "*inc", "maclib"]);
 
 // The ones in PSEUDO_INCLUDE that append ".lib" to the filename.
 const PSEUDO_MACLIB = new Set(["maclib"]);
@@ -124,6 +124,10 @@ const PSEUDO_IMPORT = new Set(["import"]);
 
 // Insert a binary file, like "#insert" with a filename.
 const PSEUDO_INCBIN = new Set(["incbin"]);
+
+// EDAS and MRAS put a copyright notice into the CMD file. A directive only in EDTASM mode, so it isn't
+// in PSEUDO_WORDS, which hold the directives of every mode.
+const PSEUDO_COM = new Set(["com"]);
 
 // Every directive spelled as a word, to catch one in the first column, where it would be a label,
 // and as a macro name.
@@ -688,6 +692,9 @@ export class AssembledLine {
     // Whether this line sits between #insert (filename-less) and #endinsert markers.
     // The marker lines themselves are not flagged.
     public insideInsert = false;
+    // The text of the copyright notice that a "com" directive on this line puts in the CMD file, in
+    // EDTASM mode, or undefined if the line has no such directive. The line itself makes no bytes.
+    public copyrightText: string | undefined = undefined;
 
     constructor(fileInfo: FileInfo, lineNumber: number | undefined, line: string) {
         this.fileInfo = fileInfo;
@@ -1606,6 +1613,7 @@ class LineParser {
         this.assembledLine.insideInsert = false;
         // Forget any next address from a previous pass, in case this line no longer sets one.
         this.assembledLine.clearNextAddress();
+        this.assembledLine.copyrightText = undefined;
 
         // See if we're #inserting.
         if (this.pass.insertLine !== undefined && !ENDINSERT_RE.test(this.assembledLine.line)) {
@@ -1838,6 +1846,8 @@ class LineParser {
                 // takes quotes, parentheses, or nothing, and a printed listing's options aren't ours.
                 this.readRawText = true;
                 this.tokenizer.readToEndOfLine();
+            } else if (this.edtasm && PSEUDO_COM.has(mnemonic)) {
+                this.parseCom();
             } else if (PSEUDO_LIST.has(mnemonic)) {
                 this.parseList(mnemonic);
             } else if (PSEUDO_RSYM.has(mnemonic)) {
@@ -2087,6 +2097,58 @@ class LineParser {
     }
 
     /**
+     * Handles "com", in EDTASM mode: EDAS and MRAS's copyright notice for the CMD file. The text is the
+     * rest of the line, read as it is, without a comment after a ";" that's outside quotes. It can be
+     * written as '<text>', <text>, 'text' (where '' is a quote), or bare text. The line makes no bytes;
+     * the text is saved in the line's copyrightText.
+     */
+    private parseCom(): void {
+        this.readRawText = true;
+        const rest = this.tokenizer.readToEndOfLine();
+
+        // Drop a comment.
+        let inQuote = false;
+        let end = rest.length;
+        for (let i = 0; i < rest.length; i++) {
+            const ch = rest.charAt(i);
+            if (ch === "'") {
+                inQuote = !inQuote;
+            } else if (ch === ";" && !inQuote) {
+                end = i;
+                break;
+            }
+        }
+        let text = rest.substring(0, end).trim();
+
+        // Unquote, turning '' into '. Without a closing quote, take the rest.
+        if (text.startsWith("'")) {
+            let unquoted = "";
+            let i = 1;
+            while (i < text.length) {
+                if (text.charAt(i) !== "'") {
+                    unquoted += text.charAt(i);
+                    i++;
+                } else if (text.charAt(i + 1) === "'") {
+                    unquoted += "'";
+                    i += 2;
+                } else {
+                    break;
+                }
+            }
+            text = unquoted.trim();
+        }
+        if (text.startsWith("<") && text.endsWith(">")) {
+            text = text.substring(1, text.length - 1).trim();
+        }
+
+        if (text === "") {
+            this.assembledLine.error = "com needs the text";
+        } else {
+            this.assembledLine.copyrightText = text;
+        }
+    }
+
+    /**
      * Handles "list" and "nolist". The line itself is always listed, so that a reader sees where
      * the listing stops and starts. As in zmac, "list" takes an optional expression, where a positive
      * value turns the listing on, a negative one turns it off, and 0 leaves it as it was. Unlike
@@ -2275,7 +2337,7 @@ class LineParser {
             if (kind !== undefined) {
                 // It could be defined, but a call would read it as a register or flag.
                 this.assembledLine.error = "\"" + name + "\" is a " + kind + ", so it can't be a macro name";
-            } else if (isInstruction || directiveName(name) !== undefined) {
+            } else if (isInstruction || directiveName(name) !== undefined || (this.edtasm && PSEUDO_COM.has(name))) {
                 // A macro named after an instruction would replace it everywhere after, and one
                 // named after a directive could never be called.
                 this.assembledLine.error = "\"" + name + "\" is " +
@@ -2912,7 +2974,15 @@ class LineParser {
                     return;
                 }
 
-                // Make sure we got the right number.
+                // Make sure we got the right number. EDTASM mode lets a call leave out trailing
+                // arguments, which are empty, and "%%" in the body is the number given.
+                const argCount = args.length;
+                if (this.edtasm && args.length < macro.params.length) {
+                    args = [...args];
+                    while (args.length < macro.params.length) {
+                        args.push("");
+                    }
+                }
                 if (args.length < macro.params.length) {
                     // Give name of argument as hint to what to type next.
                     this.assembledLine.error = "macro missing \"" + macro.params[args.length] + "\" argument";
@@ -2947,7 +3017,7 @@ class LineParser {
                 // Insert the macro, expanding the parameters.
                 const assembledLines = macro.lines.map((line) => {
                     const a = new AssembledLine(this.assembledLine.fileInfo, undefined,
-                        this.performMacroSubstitutions(line, macro, args, labels));
+                        this.performMacroSubstitutions(line, macro, args, argCount, labels));
                     a.expandedFrom = this.assembledLine;
                     this.assembledLine.expandedTo.push(a);
                     return a;
@@ -3289,7 +3359,8 @@ class LineParser {
      * Whether the name, in lower case, is a Z80 instruction or a directive.
      */
     private isMnemonicOrDirective(name: string): boolean {
-        return getAsmInstructionTrie().tokens.has(name) || PSEUDO_WORDS.has(name);
+        return getAsmInstructionTrie().tokens.has(name) || PSEUDO_WORDS.has(name) ||
+            (this.edtasm && PSEUDO_COM.has(name));
     }
 
     /**
@@ -3349,15 +3420,26 @@ class LineParser {
     }
 
     /**
-     * Substitute macro parameters.
+     * Substitute macro parameters. Like the parameters, the argument count is replaced everywhere in
+     * the line, including inside quoted strings.
+     *
+     * @param line the line of the macro's body.
+     * @param macro the macro.
+     * @param args the arguments, one per parameter (empty strings for the ones a call left out).
+     * @param argCount how many arguments the call actually gave, which "%%" is replaced by in EDTASM mode.
+     * @param labels the unique labels for the macro's "?" names.
      */
-    private performMacroSubstitutions(line: string, macro: Macro, args: string[], labels: string[]): string {
+    private performMacroSubstitutions(line: string, macro: Macro, args: string[], argCount: number,
+                                      labels: string[]): string {
         const parts: string[] = [];
 
         let i = 0;
         while (i < line.length) {
             const ch = line.charAt(i);
-            if (ch === macro.tag || ch === "?") {
+            if (this.edtasm && ch === "%" && line.charAt(i + 1) === "%") {
+                parts.push(String(argCount));
+                i += 2;
+            } else if (ch === macro.tag || ch === "?") {
                 const beginName = i + 1;
                 let endName = beginName;
                 while (endName < line.length && isLegalIdentifierCharacter(line.charAt(endName), endName === beginName)) {
@@ -3840,16 +3922,25 @@ class LineParser {
     }
 
     /**
-     * Check that a value fits in a byte, signed or unsigned (-128 to 255).
+     * Check that a value fits in a byte, signed or unsigned (-128 to 255). In EDTASM mode there's no
+     * check, since EDTASM keeps the low eight bits without an error. That includes the characters of a
+     * string, where a code above 255 can't come from a TRS-80 file, so it makes no difference.
      */
     private checkByte(value: number): void {
+        if (this.edtasm) {
+            return;
+        }
         this.checkRange(value, BYTE_MIN, BYTE_MAX, "a byte");
     }
 
     /**
-     * Check that a value fits in a word, signed or unsigned (-32768 to 65535).
+     * Check that a value fits in a word, signed or unsigned (-32768 to 65535). In EDTASM mode there's no
+     * check, since EDTASM keeps the low sixteen bits without an error.
      */
     private checkWord(value: number): void {
+        if (this.edtasm) {
+            return;
+        }
         this.checkRange(value, WORD_MIN, WORD_MAX, "a word");
     }
 

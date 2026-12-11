@@ -513,6 +513,27 @@ comparison in one.
 An argument can be empty, with `<>` or just by leaving it out between commas. It
 counts as an argument, and the macro text is pasted with nothing in its place.
 
+In [EDTASM mode](#edtasm-mode), as in MRAS, a call can also leave out the last
+arguments, which are then empty, and `%%` in the macro's body is the number of
+arguments that the call gave. A macro like this one pushes as many registers
+as it's given. Too many arguments is still an error.
+
+```asm edtasm
+rpush   macro   #p1,#p2,#p3
+        push    #p1
+        ifgt    %%,1
+        push    #p2
+        endif
+        ifgt    %%,2
+        push    #p3
+        endif
+        endm
+        rpush   bc              ; => C5
+        rpush   bc,de           ; => C5 D5
+        rpush   bc,de,hl        ; => C5 D5 E5
+        rpush   bc,de,hl,af     ; => error: macro got too many arguments (4 instead of 3)
+```
+
 #### Labels in macros
 
 If you call a macro twice, a label in its body is defined twice, at two

@@ -28,6 +28,7 @@ export const CMD_PATCH_NAME_HEADER = 0x07;
 export const CMD_ISAM_DIRECTORY_ENTRY = 0x08;
 export const CMD_PDS_DIRECTORY_ENTRY = 0x0C;
 export const CMD_YANKED_LOAD_BLOCK = 0x10;
+export const CMD_COPYRIGHT = 0x1F;
 export const CMD_MAX_TYPE = 0x1F;
 
 /**
@@ -44,6 +45,12 @@ export const CMD_RELOCATED_WORD_FLAG = 0x0F;
 export const RELOCATABLE_MODULE_DEFAULT_ADDRESS = 0x8000;
 
 export const MAX_CMD_CHUNK_DATA_SIZE = 256;
+
+/**
+ * The most text that we write in a copyright block. Its length byte could say 256 as 0, but a length
+ * that fits in a byte is the safe one.
+ */
+export const MAX_CMD_COPYRIGHT_SIZE = 255;
 
 /**
  * A friendly (not so technical) name for the block type.
@@ -67,7 +74,7 @@ export const CMD_CHUNK_TYPE_NAME = new Map<number, string>([
     [CMD_PDS_DIRECTORY_ENTRY, "PDS directory entry"],
     [0x0E, "end of PDS directory"],
     [CMD_YANKED_LOAD_BLOCK, "yanked load block"],
-    [0x1F, "copyright block"],
+    [CMD_COPYRIGHT, "copyright block"],
 ]);
 
 /**
@@ -197,6 +204,35 @@ export class CmdLoadModuleHeaderChunk extends CmdAbstractChunk {
 }
 
 /**
+ * A copyright block (type 1Fh), whose data is a text notice that nothing loads or shows. EDAS and MRAS
+ * write one for their "com" directive, right after the header.
+ */
+export class CmdCopyrightChunk extends CmdAbstractChunk {
+    public readonly className = "CmdCopyrightChunk";
+    public readonly type = CMD_COPYRIGHT;
+    public readonly text: string;
+
+    constructor(offset: number, data: Uint8Array) {
+        super(offset, data);
+        // One byte per character, so that every byte is some character.
+        this.text = String.fromCharCode(...data);
+    }
+
+    /**
+     * Make a chunk from the notice's text, with one byte per character (the low eight bits of its
+     * code). Text over MAX_CMD_COPYRIGHT_SIZE characters is cut to fit.
+     */
+    public static fromText(text: string): CmdCopyrightChunk {
+        const data = new Uint8Array([...text.substring(0, MAX_CMD_COPYRIGHT_SIZE)].map(c => c.charCodeAt(0) & 0xFF));
+        return new CmdCopyrightChunk(0, data);
+    }
+
+    public override fillAnnotations(annotations: ProgramAnnotation[], addr: number): void {
+        annotations.push(new ProgramAnnotation("Text (" + this.text + ")", addr, addr + this.rawData.length));
+    }
+}
+
+/**
  * Not sure what this is, seems embedded between data chunks in SYS6 of VTOS. Has names like "SYS6C2".
  */
 export class CmdPatchNameHeaderChunk extends CmdAbstractChunk {
@@ -269,6 +305,7 @@ export type CmdChunk = CmdLoadBlockChunk |
     CmdTransferAddressChunk |
     CmdLoadModuleHeaderChunk |
     CmdPatchNameHeaderChunk |
+    CmdCopyrightChunk |
     CmdIsamDirectoryEntryChunk |
     CmdUnknownChunk;
 
@@ -462,6 +499,7 @@ export class CmdProgram extends AbstractTrs80File {
 
                 case "CmdTransferAddressChunk":
                 case "CmdLoadModuleHeaderChunk":
+                case "CmdCopyrightChunk":
                 case "CmdUnknownChunk":
                     // Drop it.
                     break;
@@ -599,6 +637,10 @@ export function decodeCmdProgram(binary: Uint8Array): CmdProgram | undefined {
 
             case CMD_PATCH_NAME_HEADER:
                 chunk = new CmdPatchNameHeaderChunk(offset, data);
+                break;
+
+            case CMD_COPYRIGHT:
+                chunk = new CmdCopyrightChunk(offset, data);
                 break;
 
             case CMD_ISAM_DIRECTORY_ENTRY:

@@ -63,7 +63,11 @@ and bytes. `--model` (1, 3, or 4) chooses the machine whose ROM labels and
 The source file can be text, with any computer's line endings, including the
 TRS-80's carriage return, or a file that EDTASM saved, with a line number at
 the start of each line. The tool skips the line numbers, and assembles such a
-file in EDTASM mode, without `--edtasm`.
+file in EDTASM mode, without `--edtasm`. A text file saved on a TRS-80 ends at
+its first `1Ah` byte, so the tool stops there and ignores the bytes after it,
+which are left over from an older version of the file. If the file isn't valid
+UTF-8, as when a string holds the TRS-80's graphics characters (`80h` to `FFh`),
+each byte is one character, with that code.
 
 The `list` and `nolist` directives control the listing: it leaves out every line
 after a `nolist` until the next `list`, and the two directives' own lines are
@@ -114,13 +118,16 @@ one in the source, which isn't always the lowest address.
 #### CMD files
 
 A `.cmd` file is a sequence of blocks, each with a type byte and a length. The
-IDE writes three kinds, in this order:
+IDE writes these kinds, in this order:
 
 1. A header block with the program name, in upper case. The name isn't
    shortened or padded.
-2. One load block for each run of consecutive bytes, sorted by load address.
+2. In [EDTASM mode](#edtasm-mode), one copyright block for each [`com`](#com)
+   line, with its text, one byte per character. Text over 255 characters is
+   cut.
+3. One load block for each run of consecutive bytes, sorted by load address.
    A block holds at most 256 bytes of code, so a longer run is split.
-3. A transfer block with the entry address.
+4. A transfer block with the entry address.
 
 A run is broken wherever your code leaves a gap (see [Gaps and several
 blocks](#gaps-and-several-blocks)).

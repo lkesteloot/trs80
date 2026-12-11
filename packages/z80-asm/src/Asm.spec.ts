@@ -934,6 +934,11 @@ describe("include spellings", () => {
         const files = {"main.asm": ["    *include x.asm", "    *get x.asm"], "x.asm": ["    db 1"]};
         expect(assembleFiles(files).errors.length).to.equal(2);
     });
+    it("*inc is *include, as MRAS spells it", () => {
+        const {bytes, errors} = assembleFiles({"main.asm": ["*inc x.asm", "    db 2"], "x.asm": ["    db 1"]});
+        expect(errors).to.deep.equal([]);
+        expect(bytes).to.deep.equal([1, 2]);
+    });
     it("a comment starting with * is still an error", () => {
         expect(assembleFiles({"main.asm": ["* includes stuff"]}).errors.length).to.equal(1);
         expect(assembleFiles({"main.asm": ["*included x.asm"]}).errors.length).to.equal(1);
@@ -3153,6 +3158,83 @@ describe("EDTASM mode", () => {
         const files = {"main.asm": ["*GET LIB", "    db 2", "    end"], "LIB.ASM": ["    db 1", "    end", "    db 9"]};
         expect(assembleFilesWithListing(files, EDTASM)).to.deep.equal({bytes: [1, 2], errors: []});
         expect(assembleFilesWithListing(files)).to.deep.equal({bytes: [1], errors: []});
+    });
+    it("matches the bytes that Radio Shack's Series I Disk EDTASM 1.0 made", () => {
+        // Each line's bytes were measured by assembling it with the real EDTASM in an emulator.
+        const cases: [string, number[]][] = [
+            ["defw 4&1+3", [0x03, 0x00]],
+            ["defw 8<1+1", [0x11, 0x00]],
+            ["defw 256<-1", [0x80, 0x00]],
+            ["defw 1-2-3", [0xFC, 0xFF]],
+            ["defw 'A'+1", [0x42, 0x00]],
+            ["defw 17q", [0x0F, 0x00]],
+            ["defw 17o", [0x0F, 0x00]],
+            ["defw 0-1&255", [0xFF, 0x00]],
+            ["defw 1+2-3+4", [0x04, 0x00]],
+            ["defw 0ffffh+2", [0x01, 0x00]],
+            ["defb -1", [0xFF]],
+            ["defb 300", [0x2C]],
+            ["ld (ix+127),a", [0xDD, 0x77, 0x7F]],
+            ["ld (ix-1),a", [0xDD, 0x77, 0xFF]],
+            ["ld (ix+128),a", [0xDD, 0x77, 0x80]],
+            ["ld (ix+255),a", [0xDD, 0x77, 0xFF]],
+        ];
+        for (const [source, expected] of cases) {
+            expect(assembleEdtasm(["    org 7000h", "    " + source]), source).to.deep.equal({bytes: expected, errors: []});
+        }
+        // $ is the address of the instruction.
+        expect(assembleEdtasm(["    org 700ah", "    defw $+2"]).bytes).to.deep.equal([0x0C, 0x70]);
+    });
+    it("keeps the low bits of a value that doesn't fit, without an error", () => {
+        expectModes(["    defb 300", "    db -129", "    defw 65537, -32769"], [0x2C, 0x7F, 1, 0, 0xFF, 0x7F], undefined);
+        expect(assembleEdtasm(["    db 'A'+256"])).to.deep.equal({bytes: [0x41], errors: []});
+        // A long still checks its range, and so does an index offset.
+        expect(assembleEdtasm(["    dl 4294967296"]).errors).to.have.length(1);
+        expect(assembleEdtasm(["    ld a,(ix+256)"]).errors).to.have.length(1);
+    });
+    it("lets a macro call leave out trailing arguments, and gives %% as the count", () => {
+        const rpush = [
+            "RPUSH   MACRO   #P1,#P2,#P3",
+            "        PUSH    #P1",
+            "        IFGT    %%,1",
+            "        PUSH    #P2",
+            "        ENDIF",
+            "        IFGT    %%,2",
+            "        PUSH    #P3",
+            "        ENDIF",
+            "        ENDM",
+        ];
+        expect(assembleEdtasm([...rpush, "    RPUSH BC"])).to.deep.equal({bytes: [0xC5], errors: []});
+        expect(assembleEdtasm([...rpush, "    RPUSH BC,DE"])).to.deep.equal({bytes: [0xC5, 0xD5], errors: []});
+        expect(assembleEdtasm([...rpush, "    RPUSH BC,DE,HL"]))
+            .to.deep.equal({bytes: [0xC5, 0xD5, 0xE5], errors: []});
+        expect(assembleEdtasm([...rpush, "    RPUSH BC,DE,HL,AF"]).errors)
+            .to.deep.equal(["macro got too many arguments (4 instead of 3)"]);
+        // The count is of the arguments given, and a missing one is empty.
+        expect(assembleEdtasm(["two macro #a,#b", "    db %%,#a", "    endm", "    two 7"]))
+            .to.deep.equal({bytes: [1, 7], errors: []});
+        // Outside EDTASM mode, every argument is needed, and %% isn't special.
+        expect(assembleEdtasm([...rpush, "    RPUSH BC"], false).errors).to.deep.equal(["macro missing \"p2\" argument"]);
+    });
+    it("has a com directive for the CMD file's copyright notice", () => {
+        const texts = (lines: string[]) =>
+            assembleBytesAndErrors(lines, EDTASM).asm.assembledLines.flatMap(line => line.copyrightText ?? []);
+        expect(texts(["    com '<(c) 1995 by A. Person>'"])).to.deep.equal(["(c) 1995 by A. Person"]);
+        expect(texts(["    com <(c) 1995>"])).to.deep.equal(["(c) 1995"]);
+        expect(texts(["    COM 'it''s mine'"])).to.deep.equal(["it's mine"]);
+        expect(texts(["    com   bare text  ; a comment"])).to.deep.equal(["bare text"]);
+        expect(texts(["    com 'a;b' ; c"])).to.deep.equal(["a;b"]);
+        expect(texts(["    com 'one'", "    nop", "    com two"])).to.deep.equal(["one", "two"]);
+        // It makes no bytes.
+        expect(assembleEdtasm(["    com 'x'", "    nop"])).to.deep.equal({bytes: [0], errors: []});
+        // A label named COM still works when an instruction follows.
+        expect(assembleEdtasm(["COM nop", "    jp COM"])).to.deep.equal({bytes: [0, 0xC3, 0, 0], errors: []});
+        expect(assembleEdtasm(["    com"]).errors).to.deep.equal(["com needs the text"]);
+        expect(assembleEdtasm(["    com ; nothing"]).errors).to.deep.equal(["com needs the text"]);
+        expect(assembleEdtasm(["    com ''"]).errors).to.deep.equal(["com needs the text"]);
+        // Outside EDTASM mode it's not a directive.
+        expect(assembleEdtasm(["    com 'x'"], false).errors).to.have.length(1);
+        expect(assembleEdtasm(["COM nop"], false)).to.deep.equal({bytes: [0], errors: []});
     });
     it("splits MRAS operators out of names in the tokenizer", () => {
         const tokens = (line: string, edtasm: boolean) => new AsmTokenizer(line, edtasm).tokens.map(token => token.text);

@@ -854,6 +854,30 @@ nothing here, and are accepted so that zmac programs assemble.
 zmac's `rsym`, which reads such a symbol file, isn't supported, since every
 symbol it provided would then be undefined.
 
+### COM
+
+```asm-untested
+com 'text'
+```
+
+Only in [EDTASM mode](#edtasm-mode). Puts a copyright notice into the `.cmd`
+file, as EDAS and MRAS do. The rest of the line is the text, read as it is,
+without a `;` comment outside the quotes. The text can be written as
+`'<text>'`, `<text>`, `'text'` (where `''` is a quote), or with nothing around
+it. Spaces around the text are dropped. The line makes no bytes, and no text
+is an error. Outside EDTASM mode, `com` is not a directive.
+
+```asm edtasm
+        com '<(c) 1995 by A. Person>'   ; => nothing
+        com 'It''s mine'                ; => nothing
+        com <Second notice>             ; => nothing
+        com                             ; => error: com needs the text
+```
+
+Each `com` line becomes one copyright block in the `.cmd` file, after its
+header and before the code (see [CMD files](#cmd-files)). The other output
+formats don't hold it.
+
 ### #TARGET
 
 ```asm-untested
@@ -904,13 +928,14 @@ include "filename"
 read "filename"
 *include filename
 *get filename
+*inc filename
 maclib name
 #include library "directory"
 ```
 
 Assembles the lines of another file at this point, as if they were pasted
-here. The quotes are optional. `include`, `read`, `*include`, and `*get` (the last
-two only in the first column) are other spellings, and `maclib name` includes
+here. The quotes are optional. `include`, `read`, `*include`, `*get`, and `*inc` (the last
+three only in the first column) are other spellings, and `maclib name` includes
 `name.lib`. A file that isn't found is also looked for by its TRS-80 name, so
 `*get DEFS/ASM` can include `defs.asm` (see [Including files](#including-files)). The `library` form includes the files of a directory that define symbols
 the program has used but hasn't defined. The path is relative to the file that

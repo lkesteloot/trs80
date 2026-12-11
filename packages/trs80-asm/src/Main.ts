@@ -1,5 +1,6 @@
 
 import {
+    CmdCopyrightChunk,
     CmdLoadModuleHeaderChunk,
     CmdProgramBuilder,
     CmdTransferAddressChunk, encodeCmdProgram, encodeSystemProgram,
@@ -28,8 +29,13 @@ function addAsmToBuilder(asm: Asm, builder: ProgramBuilder): void {
 export function asmToCmdBinary(name: string, entryPoint: number, asm: Asm): Uint8Array {
     const builder = new CmdProgramBuilder();
     addAsmToBuilder(asm, builder);
+    // A "com" directive's text, one copyright block each, in source order.
+    const copyrightChunks = asm.assembledLines
+        .filter(line => line.copyrightText !== undefined)
+        .map(line => CmdCopyrightChunk.fromText(line.copyrightText ?? ""));
     const chunks = [
         CmdLoadModuleHeaderChunk.fromFilename(name),
+        ... copyrightChunks,
         ... builder.getChunks(),
         CmdTransferAddressChunk.fromEntryPointAddress(entryPoint),
     ]

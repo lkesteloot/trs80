@@ -46,7 +46,7 @@ tab, or comma, and it can have any characters, so `../lib/defs.asm` works.
 ```
 
 Other assemblers' spellings work too, with or without quotes and without the `#`.
-`include` and `read` are the same as `#include`. `*include` and `*get` are too, but only
+`include` and `read` are the same as `#include`. `*include`, `*get`, and `*inc` are too, but only
 in the first column (so `*include defs.asm` includes a file).
 `maclib name` includes `name.lib`, adding the `.lib` itself. A label
 on the line is defined at the current address, as on any other line, and the

@@ -86,6 +86,12 @@ the same text without it:
 * After each `*MOD`, a `?` in a name stands for a letter: `A` after the first,
   then `B`, and so on, so that each module can have its own `LOOP?`.
 * An `end` in an included file ends only that file.
+* A value that doesn't fit in a byte or a word is cut to its low bits, without
+  an error, as EDTASM did: `DEFB 300` is `2C`. A long, three-byte value, or index
+  offset that doesn't fit is still an error.
+* A macro call can leave out the last arguments, and `%%` in the body is the
+  number of arguments given (see [Calling a macro](#calling-a-macro)).
+* `com` puts a copyright notice into the `.cmd` file (see [COM](#com)).
 
 ```asm edtasm
         db 2+3*4        ; Left to right => 14
@@ -109,8 +115,7 @@ hi      equ 1000h       ; => nothing
 LOOP?   djnz LOOP?      ; LOOPA => 10 FE
 ```
 
-EDTASM mode doesn't have MRAS's macros, its `COM` directive, or relocatable
-output.
+EDTASM mode doesn't have relocatable output.
 
 Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.

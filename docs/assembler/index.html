@@ -82,6 +82,7 @@ own data, so they can&#39;t go out of date.</p>
 <li><a href="#page">PAGE</a></li>
 <li><a href="#elist">ELIST</a></li>
 <li><a href="#pragma">PRAGMA</a></li>
+<li><a href="#com">COM</a></li>
 <li><a href="#hash-target">#TARGET</a></li>
 <li><a href="#hash-code">#CODE</a></li>
 <li><a href="#hash-include">#INCLUDE</a></li>
@@ -880,7 +881,7 @@ of assembling to Z80 opcodes.</p>
 <tr><td><a href="#ifdef"><code>ifdef</code> <code>ifndef</code></a></td><td>If a symbol is defined above (ifdef) or not (ifndef).</td></tr>
 <tr><td><a href="#ifeq"><code>ifeq</code> <code>ifgt</code> <code>iflt</code> <code>ifne</code></a></td><td>If two values are equal (ifeq), unequal (ifne), less (iflt), or greater (ifgt).</td></tr>
 <tr><td><a href="#import"><code>import</code></a></td><td>Include an assembly file unless it was already brought in.</td></tr>
-<tr><td><a href="#hash-include"><code>#include</code> <code>*get</code> <code>*include</code> <code>include</code> <code>maclib</code> <code>read</code></a></td><td>Include an assembly file or library directory.</td></tr>
+<tr><td><a href="#hash-include"><code>#include</code> <code>*get</code> <code>*inc</code> <code>*include</code> <code>include</code> <code>maclib</code> <code>read</code></a></td><td>Include an assembly file or library directory.</td></tr>
 <tr><td><a href="#hash-insert"><code>#insert</code> <code>incbin</code></a></td><td>Insert a binary file.</td></tr>
 <tr><td><a href="#list"><code>list</code> <code>nolist</code></a></td><td>Turn the listing on or off.</td></tr>
 <tr><td><a href="#org"><code>.loc</code> <code>.org</code> <code>org</code></a></td><td>Specify address of next instruction.</td></tr>
@@ -1448,6 +1449,21 @@ its relocatable output, and <code>wsym</code> writes its symbol table to a file.
 nothing here, and are accepted so that zmac programs assemble.</p>
 <p>zmac&#39;s <code>rsym</code>, which reads such a symbol file, isn&#39;t supported, since every
 symbol it provided would then be undefined.</p>
+<h3 id="com">COM</h3>
+<pre><code>com 'text'</code></pre>
+<p>Only in <a href="#edtasm-mode">EDTASM mode</a>. Puts a copyright notice into the <code>.cmd</code>
+file, as EDAS and MRAS do. The rest of the line is the text, read as it is,
+without a <code>;</code> comment outside the quotes. The text can be written as
+<code>&#39;&lt;text&gt;&#39;</code>, <code>&lt;text&gt;</code>, <code>&#39;text&#39;</code> (where <code>&#39;&#39;</code> is a quote), or with nothing around
+it. Spaces around the text are dropped. The line makes no bytes, and no text
+is an error. Outside EDTASM mode, <code>com</code> is not a directive.</p>
+<pre><code>        com '&lt;(c) 1995 by A. Person&gt;'   ; =&gt; nothing
+        com 'It''s mine'                ; =&gt; nothing
+        com &lt;Second notice&gt;             ; =&gt; nothing
+        com                             ; =&gt; error: com needs the text</code></pre>
+<p>Each <code>com</code> line becomes one copyright block in the <code>.cmd</code> file, after its
+header and before the code (see <a href="#cmd-files">CMD files</a>). The other output
+formats don&#39;t hold it.</p>
 <h3 id="hash-target">#TARGET</h3>
 <pre><code>#target bin
 #target rom</code></pre>
@@ -1481,11 +1497,12 @@ include &quot;filename&quot;
 read &quot;filename&quot;
 *include filename
 *get filename
+*inc filename
 maclib name
 #include library &quot;directory&quot;</code></pre>
 <p>Assembles the lines of another file at this point, as if they were pasted
-here. The quotes are optional. <code>include</code>, <code>read</code>, <code>*include</code>, and <code>*get</code> (the last
-two only in the first column) are other spellings, and <code>maclib name</code> includes
+here. The quotes are optional. <code>include</code>, <code>read</code>, <code>*include</code>, <code>*get</code>, and <code>*inc</code> (the last
+three only in the first column) are other spellings, and <code>maclib name</code> includes
 <code>name.lib</code>. A file that isn&#39;t found is also looked for by its TRS-80 name, so
 <code>*get DEFS/ASM</code> can include <code>defs.asm</code> (see <a href="#including-files">Including files</a>). The <code>library</code> form includes the files of a directory that define symbols
 the program has used but hasn&#39;t defined. The path is relative to the file that
@@ -1904,6 +1921,23 @@ and is pasted without the angle brackets:</p>
 comparison in one.</p>
 <p>An argument can be empty, with <code>&lt;&gt;</code> or just by leaving it out between commas. It
 counts as an argument, and the macro text is pasted with nothing in its place.</p>
+<p>In <a href="#edtasm-mode">EDTASM mode</a>, as in MRAS, a call can also leave out the last
+arguments, which are then empty, and <code>%%</code> in the macro&#39;s body is the number of
+arguments that the call gave. A macro like this one pushes as many registers
+as it&#39;s given. Too many arguments is still an error.</p>
+<pre><code>rpush   macro   #p1,#p2,#p3
+        push    #p1
+        ifgt    %%,1
+        push    #p2
+        endif
+        ifgt    %%,2
+        push    #p3
+        endif
+        endm
+        rpush   bc              ; =&gt; C5
+        rpush   bc,de           ; =&gt; C5 D5
+        rpush   bc,de,hl        ; =&gt; C5 D5 E5
+        rpush   bc,de,hl,af     ; =&gt; error: macro got too many arguments (4 instead of 3)</code></pre>
 <h4 id="labels-in-macros">Labels in macros</h4>
 <p>If you call a macro twice, a label in its body is defined twice, at two
 different addresses. That&#39;s an error on the second call, as it would be for any
@@ -1983,7 +2017,7 @@ tab, or comma, and it can have any characters, so <code>../lib/defs.asm</code> w
 <pre><code>#include defs.asm
     ld a,five           ; =&gt; 3E 05</code></pre>
 <p>Other assemblers&#39; spellings work too, with or without quotes and without the <code>#</code>.
-<code>include</code> and <code>read</code> are the same as <code>#include</code>. <code>*include</code> and <code>*get</code> are too, but only
+<code>include</code> and <code>read</code> are the same as <code>#include</code>. <code>*include</code>, <code>*get</code>, and <code>*inc</code> are too, but only
 in the first column (so <code>*include defs.asm</code> includes a file).
 <code>maclib name</code> includes <code>name.lib</code>, adding the <code>.lib</code> itself. A label
 on the line is defined at the current address, as on any other line, and the
@@ -4532,7 +4566,11 @@ and bytes. <code>--model</code> (1, 3, or 4) chooses the machine whose ROM label
 <p>The source file can be text, with any computer&#39;s line endings, including the
 TRS-80&#39;s carriage return, or a file that EDTASM saved, with a line number at
 the start of each line. The tool skips the line numbers, and assembles such a
-file in EDTASM mode, without <code>--edtasm</code>.</p>
+file in EDTASM mode, without <code>--edtasm</code>. A text file saved on a TRS-80 ends at
+its first <code>1Ah</code> byte, so the tool stops there and ignores the bytes after it,
+which are left over from an older version of the file. If the file isn&#39;t valid
+UTF-8, as when a string holds the TRS-80&#39;s graphics characters (<code>80h</code> to <code>FFh</code>),
+each byte is one character, with that code.</p>
 <p>The <code>list</code> and <code>nolist</code> directives control the listing: it leaves out every line
 after a <code>nolist</code> until the next <code>list</code>, and the two directives&#39; own lines are
 shown. A line with an error is always shown, with its error. This keeps an
@@ -4565,10 +4603,13 @@ address of the first line in the listing that produced bytes. That is the first
 one in the source, which isn&#39;t always the lowest address.</p>
 <h4 id="cmd-files">CMD files</h4>
 <p>A <code>.cmd</code> file is a sequence of blocks, each with a type byte and a length. The
-IDE writes three kinds, in this order:</p>
+IDE writes these kinds, in this order:</p>
 <ol>
 <li>A header block with the program name, in upper case. The name isn&#39;t
 shortened or padded.</li>
+<li>In <a href="#edtasm-mode">EDTASM mode</a>, one copyright block for each <a href="#com"><code>com</code></a>
+line, with its text, one byte per character. Text over 255 characters is
+cut.</li>
 <li>One load block for each run of consecutive bytes, sorted by load address.
 A block holds at most 256 bytes of code, so a longer run is split.</li>
 <li>A transfer block with the entry address.</li>
@@ -4780,6 +4821,12 @@ lone <code>$</code> is still the current address.</li>
 <li>After each <code>*MOD</code>, a <code>?</code> in a name stands for a letter: <code>A</code> after the first,
 then <code>B</code>, and so on, so that each module can have its own <code>LOOP?</code>.</li>
 <li>An <code>end</code> in an included file ends only that file.</li>
+<li>A value that doesn&#39;t fit in a byte or a word is cut to its low bits, without
+an error, as EDTASM did: <code>DEFB 300</code> is <code>2C</code>. A long, three-byte value, or index
+offset that doesn&#39;t fit is still an error.</li>
+<li>A macro call can leave out the last arguments, and <code>%%</code> in the body is the
+number of arguments given (see <a href="#calling-a-macro">Calling a macro</a>).</li>
+<li><code>com</code> puts a copyright notice into the <code>.cmd</code> file (see <a href="#com">COM</a>).</li>
 </ul>
 <pre><code>        db 2+3*4        ; Left to right =&gt; 14
         db 1&lt;3          ; Shift left =&gt; 08
@@ -4800,8 +4847,7 @@ hi      equ 1000h       ; =&gt; nothing
         list on         ; =&gt; nothing
 *MOD                    ; =&gt; nothing
 LOOP?   djnz LOOP?      ; LOOPA =&gt; 10 FE</code></pre>
-<p>EDTASM mode doesn&#39;t have MRAS&#39;s macros, its <code>COM</code> directive, or relocatable
-output.</p>
+<p>EDTASM mode doesn&#39;t have relocatable output.</p>
 <p>Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.</p>
 <h3 id="m80">M80</h3>

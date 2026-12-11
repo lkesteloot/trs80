@@ -55,15 +55,27 @@ class FileSystemImpl implements FileSystem {
 
 /**
  * The lines of a source file: an EDTASM file's lines without their line numbers, or else the file as UTF-8
- * text, whose lines may end in LF, CRLF, or the TRS-80's bare CR. The error is the EDTASM decoder's, for a
- * damaged file, which is read as far as it goes.
+ * text, whose lines may end in LF, CRLF, or the TRS-80's bare CR. A text file saved on a TRS-80 ends at its
+ * first 1Ah byte (anything after that is left over from an older version of the file), so reading stops
+ * there. The bytes are decoded as UTF-8, or if they aren't valid UTF-8 (the TRS-80 has graphics characters
+ * in 80h to FFh), one byte per character, so that byte B becomes the character with code B. The error is
+ * the EDTASM decoder's, for a damaged file, which is read as far as it goes.
  */
 export function sourceLines(binary: Uint8Array): { lines: string[], error: string | undefined } {
     const edtasmFile = decodeEdtasmFile(binary);
     if (edtasmFile !== undefined) {
         return { lines: edtasmFile.asSourceLines(), error: edtasmFile.error };
     }
-    return { lines: Buffer.from(binary).toString("utf-8").split(/\r\n|\r|\n/), error: undefined };
+    const endIndex = binary.indexOf(0x1A);
+    const text = endIndex === -1 ? binary : binary.subarray(0, endIndex);
+    let decoded: string;
+    try {
+        decoded = new TextDecoder("utf-8", {fatal: true}).decode(text);
+    } catch (e) {
+        // Not UTF-8, so one byte per character (Latin-1).
+        decoded = Buffer.from(text).toString("latin1");
+    }
+    return { lines: decoded.split(/\r\n|\r|\n/), error: undefined };
 }
 
 /**

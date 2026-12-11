@@ -744,7 +744,9 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                         spaces around them, comparisons give −1 for true, a name can have a
                         <code>?</code>, <code>$BEEF</code> is a name rather than a hex number, an
                         index offset of 128 to 255 is its signed byte, as in <code>(IX+0FFH)</code>,
-                        and <code>LIST</code> takes <code>ON</code> or <code>OFF</code>. Without this
+                        <code>LIST</code> takes <code>ON</code> or <code>OFF</code>, a value too big for a
+                        byte or word is cut without an error, a macro call can leave out its last
+                        arguments, and <code>COM</code> writes a copyright block. Without this
                         option, the same source may assemble to different bytes without an error.
                         It’s the default for a file saved by EDTASM.</td>
                 </tr>
@@ -1027,6 +1029,12 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <li>The assembler has 18 bug fixes, 14 compatibility fixes for code written for zmac and
                     zasm, and 12 improvements to its error checking and messages. It has a new
                     <a href="https://lkesteloot.github.io/trs80/assembler/">reference manual</a>.</li>
+                <li>The assembler has an EDTASM mode (<code>--edtasm</code>) for source from EDTASM, EDAS, and MRAS.
+                    In it, a value that doesn’t fit in a byte or word is cut without an error, a macro call can
+                    leave out its last arguments (<code>%%</code> is the number given), and <code>COM</code> puts
+                    a copyright notice in the <code>CMD</code> file. <code>*INC</code> is a spelling of
+                    <code>*INCLUDE</code>. A source file saved on a TRS-80 is read up to its first
+                    <code>1Ah</code> byte, and its bytes <code>80h</code> to <code>FFh</code> are kept.</li>
                 <li>The emulator boots VTOS 3.0 system disks.</li>
             </ul>
 
