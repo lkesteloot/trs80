@@ -587,11 +587,15 @@ In planned order. People on a TRS-80 Discord asked for all of these after the
         entries, and 8" ones. Only the single-sided 40-track ones are in the
         table, since we have no disks of the others; `CpmFormat` would also
         need a block size per side count. Read-only, as is the Genie III's.
-      - HBN Computeur's CP/M 3.0 for the Genie ("Le Guepard") is described
-        in `FLOPPY_FORMATS.md`, but the one image (Ira's) holds only side 0
-        of a two-sided disk. Add it when a complete image turns up.
-      - None of the Lobo or Genie III disks are in the regression suite.
-        Ira has been asked for samples (issue #175).
+      - Le Guepard, HBN Computeur's CP/M 3 for the Genie (see `FLOPPY_FORMATS.md`),
+        isn't in the table. Its single-sided layout (2K blocks, 64 entries) is
+        complete on six disks in `ira/issue-175` and could be added now. Its
+        two-sided one (4K blocks, 128 entries) needs a complete image to show
+        how side 1 continues; we have only side 0 of six disks. Like Lobo's,
+        the two need a block size per side count, if they're one entry.
+      - Lobo's CP/M 2.20 and CP/M Plus and the Genie III's CP/M 2.2 are in the
+        regression suite (`ira/issue-175`). Lobo's double-sided and 80-track
+        layouts still have no disks (issue #175).
       - `peter/104 Elephant ... CP-M 2.2 ...` is far shorter than its header
         says (39,184 bytes of a promised 287,248), and its six tracks have no
         sectors, so there's nothing to read.
@@ -774,8 +778,10 @@ are read (see "Hard disk images" in `FLOPPY_FORMATS.md`). What's left:
       - Formatted heads that no slot names (heads 6 and 7 of `m3-newdos80v25.hdv`)
         are skipped. They're empty on every sample.
 - [x] **MultiDOS on hard disks** are read (see "MultiDOS on hard disks" in
-      `FLOPPY_FORMATS.md`; #75). The thirteen sample images aren't in the suite:
-      the synthetic disk of `MultidosTestHardDisk.ts` is all that tests them here.
+      `FLOPPY_FORMATS.md`; #75). The thirteen sample images aren't in the suite,
+      but two MultiDOS 5.10 FreHD images from Ira are (`ira/issue-175/MULTI02A.HDV.gz`
+      and `MULTI02H.HDV.gz`: six and four partitions, the first a system partition
+      with 54 files). Here, the synthetic disk of `MultidosTestHardDisk.ts` tests them.
       Still to do:
       - Writing, and adding, deleting or formatting partitions, are refused.
         Writing needs a GAT that can run into 0xCB, and tests under MultiDOS on

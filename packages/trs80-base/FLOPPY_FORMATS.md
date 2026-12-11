@@ -4100,11 +4100,32 @@ two) and 128 entries. All 58 files read whole, the dBASE II `.CMD` and `.TXT`
 files line by line, and the highest block in the directory is 172, the last of
 173.
 
-**HBN Computeur's CP/M 3.0 for the Genie ("Le Guepard")**, not in `CPM_FORMATS`:
-the one image is side 0 of what its `GUEP80DF.COM` ("double face") suggests is
-a two-sided disk. Single-density track 0, then 18 sectors of 256 bytes from 0,
-five system tracks, no skew, 4K blocks and 128 entries; eight of its 44 files
-point at blocks 84-104, past the 84 that one side holds.
+**HBN Computeur's CP/M 3 for the Genie ("Le Guepard")**, not in `CPM_FORMATS`.
+Measured from the directories of twelve one-sided 80-cylinder DMK images (Ira,
+December 2026); we have no DPB. All have a single-density track 0, then 18
+sectors of 256 bytes numbered from 0, five system tracks, and no skew. The
+block size and directory size split them in two, each confirmed by every
+entry's block count against its extent and record count:
+
+- **2K blocks and 64 entries** (the directory is block 0, and `CCP.COM` starts
+  at block 1): six disks of CP/M programs (BASCOM, dBASE II, KBASIC,
+  SuperCalc2, WordStar 3.00). One side holds 168 blocks, and the highest used
+  is 135, so these are whole single-sided disks. Text files (`DEMO.BAS`, a
+  WordStar word list) read cleanly across tracks. Probably the layout that
+  `GUEP80SF.COM` ("simple face") sets up.
+- **4K blocks and 128 entries**: HBN's CP/M 3.0 system disk, COBOL80/FORTRAN80,
+  MBASIC, and three Multiplan disks. One side holds 84 blocks, and four of
+  the six point past it (HBN's to 104, COBOL's to 90, and two
+  Multiplans' to 98), so these images are side 0 of two-sided disks
+  (`GUEP80DF.COM`, "double face"). Files below block 84 read cleanly from side
+  0 alone, across tracks (Multiplan's `MPKEY.DOC` at block 64), so side 0 is
+  filled first, not alternating track by track with side 1. How side 1
+  continues (its numbering, and whether it runs outward or back inward) needs
+  a complete two-sided image.
+
+One Multiplan disk has three entries (`MP.HLP`, `MP.COD`, `INSTALL.LD`) whose
+extent number is 0 although they hold more blocks than one 16K logical extent;
+another copy of the same disk has them with extent numbers that match.
 
 ### Naming CP/M disks
 
