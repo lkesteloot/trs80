@@ -432,6 +432,26 @@ ends with them, grouped by message.
       with no files, or a way to report a DOS without one. Telling which DOS is easy
       once that exists: MicroDOS's and OS-80 III's boot sectors match Ira's prefixes on
       all 17 and 5 of ours (see "Boot sector code by DOS" in `FLOPPY_FORMATS.md`).
+- [ ] **A boot loader apart from the DOS name** (deferred until more disks need it).
+      Some disks have a DOS directory but a boot sector that loads something else, so
+      the DOS name says who formatted the disk but not what booting it does.
+      `frehddisk/` (TJBChris's FreHDDisk) has four: a TRSDOS 2.x disk and three
+      LDOS 5.3 disks whose boot sectors load `FREHD.ROM` from the FreHD (Model I:
+      `00 FE 11 CD C9 01 21 BA 42 … D3 C5 DB C4`, III and 4:
+      `00 FE 14 21 B7 43 01 00 3C CD 34 43 3E 38 32 10 42 D3 EC 3E xx D3 C5 DB C4`).
+      They don't match `BootSectorDos.FREHD_BOOT`, and adding them there would make
+      them unknown (written only under `--dos`) when we know their DOS. The idea is a
+      separate loader on `Trsdos`, set from the boot sector, shown by `info` as
+      "LDOS 5.3, boots FreHD", with write rules still from the formatting DOS. A
+      FreHD134 disk would be an unknown DOS that boots FreHD, and the
+      `DosFamily.FREHD_BOOT` and `DosFamily.BFLOADER` names could become loaders. A scan
+      of the suite's boot sectors in December 2026 found only about 20 such disks out
+      of 1,768: these four, the 8 BFLOADER disks, 5 "Unknown DOS" disks with what looks
+      like an Electric Pencil loader (`00 FE 11 F3 CD C9 01 31 FC 42`), Moon Rover
+      `[Dual Boot]` (LDOS 5.1 with a MultiDOS-like boot sector), and
+      `willus/K0-320.dmk`. A loader can't be told in general, since most DOS boot
+      sectors (MultiDOS, DOSPLUS, NEWDOS/80) have no prefix either, so each would still
+      need its own.
 
 ## Unresolved disks
 
