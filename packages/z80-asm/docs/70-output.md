@@ -58,12 +58,12 @@ source file without its extension.
 500 the default). `--listing` also writes a listing with each line's address
 and bytes. `--model` (1, 3, or 4) chooses the machine whose ROM labels and
 `__MODEL__` constants the program sees; it doesn't change the output formats.
-`--edtasm` assembles in [EDTASM mode](#edtasm-mode).
+The `--edtasm` flag assembles in [EDTASM mode](#edtasm-mode).
 
 The source file can be text, with any computer's line endings, including the
 TRS-80's carriage return, or a file that EDTASM saved, with a line number at
 the start of each line. The tool skips the line numbers, and assembles such a
-file in EDTASM mode, without `--edtasm`. A text file saved on a TRS-80 ends at
+file in EDTASM mode automatically. A text file saved on a TRS-80 ends at
 its first `1Ah` byte, so the tool stops there and ignores the bytes after it,
 which are left over from an older version of the file. If the file isn't valid
 UTF-8, as when a string holds the TRS-80's graphics characters (`80h` to `FFh`),

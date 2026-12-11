@@ -749,7 +749,7 @@ end [entry]
 ```
 
 Stops the assembly. All lines after it are ignored. (In [EDTASM mode](#edtasm-mode), an
-`end` in an included file only ends that file, as in zmac.) The optional operand is an expression (usually a label) that gives
+`end` in an included file only ends that file.) The optional operand is an expression (usually a label) that gives
 the program's entry address. See [Entry address and load
 address](#entry-address-and-load-address) for how the IDE and `trs80-tool` use
 it, and what happens without one.
@@ -782,7 +782,7 @@ on, a negative value turns it off, and 0 leaves it as it was. Without one,
 `list` turns it on. The directives do nothing on a line that a false `if` skips.
 They don't change the bytes.
 
-As in MRAS and zmac's `--mras` mode, `*list on` and `*list off`, in the first
+`*list on` and `*list off`, in the first
 column, turn the listing on and off. In [EDTASM mode](#edtasm-mode), so do
 `list on` and `list off`.
 
@@ -797,7 +797,6 @@ column, turn the listing on and off. In [EDTASM mode](#edtasm-mode), so do
     nolist 1                ; => error
 *list on                    ; => nothing
 *LIST OFF                   ; => nothing
-*list maybe                 ; => error: list takes on or off
 ```
 
 ### PAGE
@@ -812,14 +811,7 @@ Page layout for a printed listing: `page` and `eject` start a new page, and
 `space` leaves blank lines. This assembler's listing has no pages, so they do
 nothing. They can also be written with a `*` in the first column, as TRS-80
 assemblers wrote them, and so can `title` and `subttl`; so can `*mod`, which
-does nothing outside [EDTASM mode](#edtasm-mode). Any other word after a `*` is
-an error, since `*` doesn't start a comment.
-
-```asm
-*EJECT                      ; => nothing
-*MOD                        ; => nothing
-*FOO                        ; => error
-```
+does nothing outside [EDTASM mode](#edtasm-mode).
 
 ### ELIST
 

@@ -1378,7 +1378,7 @@ endc</code></pre>
 <h3 id="end">END</h3>
 <pre><code>end [entry]</code></pre>
 <p>Stops the assembly. All lines after it are ignored. (In <a href="#edtasm-mode">EDTASM mode</a>, an
-<code>end</code> in an included file only ends that file, as in zmac.) The optional operand is an expression (usually a label) that gives
+<code>end</code> in an included file only ends that file.) The optional operand is an expression (usually a label) that gives
 the program&#39;s entry address. See <a href="#entry-address-and-load-address">Entry address and load
 address</a> for how the IDE and <code>trs80-tool</code> use
 it, and what happens without one.</p>
@@ -1401,7 +1401,7 @@ on.</p>
 on, a negative value turns it off, and 0 leaves it as it was. Without one,
 <code>list</code> turns it on. The directives do nothing on a line that a false <code>if</code> skips.
 They don&#39;t change the bytes.</p>
-<p>As in MRAS and zmac&#39;s <code>--mras</code> mode, <code>*list on</code> and <code>*list off</code>, in the first
+<p><code>*list on</code> and <code>*list off</code>, in the first
 column, turn the listing on and off. In <a href="#edtasm-mode">EDTASM mode</a>, so do
 <code>list on</code> and <code>list off</code>.</p>
 <pre><code>    list                    ; =&gt; nothing
@@ -1413,8 +1413,7 @@ column, turn the listing on and off. In <a href="#edtasm-mode">EDTASM mode</a>, 
     .nolist                 ; =&gt; nothing
     nolist 1                ; =&gt; error
 *list on                    ; =&gt; nothing
-*LIST OFF                   ; =&gt; nothing
-*list maybe                 ; =&gt; error: list takes on or off</code></pre>
+*LIST OFF                   ; =&gt; nothing</code></pre>
 <h3 id="page">PAGE</h3>
 <pre><code>page [operands]
 eject [operands]
@@ -1423,11 +1422,7 @@ space [count]</code></pre>
 <code>space</code> leaves blank lines. This assembler&#39;s listing has no pages, so they do
 nothing. They can also be written with a <code>*</code> in the first column, as TRS-80
 assemblers wrote them, and so can <code>title</code> and <code>subttl</code>; so can <code>*mod</code>, which
-does nothing outside <a href="#edtasm-mode">EDTASM mode</a>. Any other word after a <code>*</code> is
-an error, since <code>*</code> doesn&#39;t start a comment.</p>
-<pre><code>*EJECT                      ; =&gt; nothing
-*MOD                        ; =&gt; nothing
-*FOO                        ; =&gt; error</code></pre>
+does nothing outside <a href="#edtasm-mode">EDTASM mode</a>.</p>
 <h3 id="elist">ELIST</h3>
 <pre><code>elist [operands]
 flist [operands]
@@ -4562,11 +4557,11 @@ source file without its extension.</p>
 500 the default). <code>--listing</code> also writes a listing with each line&#39;s address
 and bytes. <code>--model</code> (1, 3, or 4) chooses the machine whose ROM labels and
 <code>__MODEL__</code> constants the program sees; it doesn&#39;t change the output formats.
-<code>--edtasm</code> assembles in <a href="#edtasm-mode">EDTASM mode</a>.</p>
+The <code>--edtasm</code> flag assembles in <a href="#edtasm-mode">EDTASM mode</a>.</p>
 <p>The source file can be text, with any computer&#39;s line endings, including the
 TRS-80&#39;s carriage return, or a file that EDTASM saved, with a line number at
 the start of each line. The tool skips the line numbers, and assembles such a
-file in EDTASM mode, without <code>--edtasm</code>. A text file saved on a TRS-80 ends at
+file in EDTASM mode automatically. A text file saved on a TRS-80 ends at
 its first <code>1Ah</code> byte, so the tool stops there and ignores the bytes after it,
 which are left over from an older version of the file. If the file isn&#39;t valid
 UTF-8, as when a string holds the TRS-80&#39;s graphics characters (<code>80h</code> to <code>FFh</code>),
@@ -4798,9 +4793,7 @@ way, EDTASM reads <code>2+3*4</code> as 20, and this assembler as 14.</p>
         ld a,(2+3)*4    ; EDTASM's order =&gt; 3E 14</code></pre>
 <h4 id="edtasm-mode">EDTASM mode</h4>
 <p><code>trs80-tool asm --edtasm</code> reads the source as EDTASM read it, and as its
-relatives EDAS and MRAS, Misosys&#39;s assemblers for the TRS-80, did. It follows
-zmac&#39;s <code>--mras</code> mode, which zmac describes as compatibility with MRAS and
-EDAS, and its expressions give the same bytes as the Series I EDTASM&#39;s. It&#39;s
+relatives EDAS and MRAS, Misosys&#39;s assemblers for the TRS-80, did. It&#39;s
 on without the option for a file that EDTASM saved. Several of its rules give different bytes from
 the same text without it:</p>
 <ul>
@@ -4820,8 +4813,7 @@ around it, <code>?</code> is still the <a href="#operators">conditional operator
 lone <code>$</code> is still the current address.</li>
 <li>An index offset from 128 to 255 is the signed byte it&#39;s written as, so
 <code>(IX+0C0H)</code> is <code>(IX-64)</code>.</li>
-<li><code>hi</code> and <code>lo</code> are names, not operators, since zmac doesn&#39;t have them.
-<code>high</code> and <code>low</code> are still operators.</li>
+<li><code>hi</code> and <code>lo</code> are names, not operators. <code>high</code> and <code>low</code> are still operators.</li>
 <li><code>list</code> takes <code>on</code> or <code>off</code>.</li>
 <li>After each <code>*MOD</code>, a <code>?</code> in a name stands for a letter: <code>A</code> after the first,
 then <code>B</code>, and so on, so that each module can have its own <code>LOOP?</code>.</li>
@@ -4886,7 +4878,7 @@ the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
 </thead>
 <tbody><tr>
 <td><code>DC</code> with a string</td>
-<td>Assembles differently if the original&#39;s <code>DC</code> is a spelling of <code>DEFM</code>, as the book gives it. Here, as in M80 and zmac, it sets the high bit of the string&#39;s last character. If the original&#39;s strings don&#39;t have that bit set, change to <code>db</code>. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
+<td>Assembles differently if the original&#39;s <code>DC</code> is a spelling of <code>DEFM</code>, as the book gives it. Here, as in M80, it sets the high bit of the string&#39;s last character. If the original&#39;s strings don&#39;t have that bit set, change to <code>db</code>. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
 </tr>
 <tr>
 <td><code>MACRO</code> and <code>ENDM</code>, with dummy parameters</td>
@@ -5098,7 +5090,7 @@ a.b:    nop             ; =&gt; 00
 </tr>
 <tr>
 <td>MRAS dot operators, such as <code>.and.</code></td>
-<td>Change to <code>and</code>, or use <a href="#edtasm-mode">EDTASM mode</a>, which follows zmac&#39;s <code>--mras</code> mode.</td>
+<td>Change to <code>and</code>, or use <a href="#edtasm-mode">EDTASM mode</a>.</td>
 </tr>
 </tbody></table>
 <pre><code>        macro put value
@@ -5166,7 +5158,7 @@ and <code>#code</code> works like <code>org</code>.</p>
 </tr>
 <tr>
 <td><code>defs</code>, <code>ds</code>, <code>.ds</code>, <code>.block</code>, <code>.blkb</code> without a fill value</td>
-<td>Assembles differently: zasm writes zeros (FFh for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped, as in zmac. Add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a>.</td>
+<td>Assembles differently: zasm writes zeros (FFh for <code>#target rom</code>). Here no bytes are written, and the addresses are skipped. Add the fill value, as in <code>ds n,0</code>. See <a href="#defs">DEFS</a>.</td>
 </tr>
 <tr>
 <td>A macro parameter used without a tag</td>
@@ -5330,9 +5322,9 @@ offsets</a>.</p>
 <p>A few expression rules differ from other assemblers, and they change a result
 without an error:</p>
 <ul>
-<li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C and
-zmac, but unlike many other assemblers. See <a href="#operators">Operators</a>.</li>
-<li>A <code>$</code> followed directly by a word is one word, as in zmac, so write <code>$ and</code>,
+<li>The comparison operators bind tighter than <code>&amp;</code>, <code>^</code>, and <code>|</code>, as in C,
+but unlike many other assemblers. See <a href="#operators">Operators</a>.</li>
+<li>A <code>$</code> followed directly by a word is one word, so write <code>$ and</code>,
 not <code>$and</code>. See <a href="#special-symbols">Special symbols</a>.</li>
 <li>A trailing apostrophe on an identifier isn&#39;t ignored. See <a href="#alternate-registers">Alternate
 registers</a>.</li>

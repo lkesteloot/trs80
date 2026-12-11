@@ -60,9 +60,7 @@ way, EDTASM reads `2+3*4` as 20, and this assembler as 14.
 #### EDTASM mode
 
 `trs80-tool asm --edtasm` reads the source as EDTASM read it, and as its
-relatives EDAS and MRAS, Misosys's assemblers for the TRS-80, did. It follows
-zmac's `--mras` mode, which zmac describes as compatibility with MRAS and
-EDAS, and its expressions give the same bytes as the Series I EDTASM's. It's
+relatives EDAS and MRAS, Misosys's assemblers for the TRS-80, did. It's
 on without the option for a file that EDTASM saved. Several of its rules give different bytes from
 the same text without it:
 
@@ -82,8 +80,7 @@ the same text without it:
   lone `$` is still the current address.
 * An index offset from 128 to 255 is the signed byte it's written as, so
   `(IX+0C0H)` is `(IX-64)`.
-* `hi` and `lo` are names, not operators, since zmac doesn't have them.
-  `high` and `low` are still operators.
+* `hi` and `lo` are names, not operators. `high` and `low` are still operators.
 * `list` takes `on` or `off`.
 * After each `*MOD`, a `?` in a name stands for a letter: `A` after the first,
   then `B`, and so on, so that each module can have its own `LOOP?`.
@@ -149,7 +146,7 @@ the book doesn't mention is not listed here, even if M80 has it.
 
 | M80 feature | What to do here |
 | --- | --- |
-| `DC` with a string | Assembles differently if the original's `DC` is a spelling of `DEFM`, as the book gives it. Here, as in M80 and zmac, it sets the high bit of the string's last character. If the original's strings don't have that bit set, change to `db`. See [`dc` with a string](#dc-with-a-string). |
+| `DC` with a string | Assembles differently if the original's `DC` is a spelling of `DEFM`, as the book gives it. Here, as in M80, it sets the high bit of the string's last character. If the original's strings don't have that bit set, change to `db`. See [`dc` with a string](#dc-with-a-string). |
 | `MACRO` and `ENDM`, with dummy parameters | Change: put a tag before each use of a parameter in the body, `\name`, or `&name` when the macro's name is the label. A bare name isn't replaced. See [Parameters and tags](#parameters-and-tags). |
 | `LOCAL` | Change: declare the labels as `?name` parameters, after the first ordinary one. See [Labels in macros](#labels-in-macros). |
 | `EXITM`, `NUL` | Not supported. Structure the macro with `if`, `else`, and `endif`. |
@@ -277,7 +274,7 @@ alias   equ hl          ; => error
 | Local labels in a macro, written with `?` | Change: declare them as `?name` parameters after an ordinary parameter. See [Labels in macros](#labels-in-macros). |
 | `local` (the M80 form) | Change to `?name` parameters. |
 | `exitm`, `nul`, `rept`, `irp`, `irpc` | Not supported. |
-| MRAS dot operators, such as `.and.` | Change to `and`, or use [EDTASM mode](#edtasm-mode), which follows zmac's `--mras` mode. |
+| MRAS dot operators, such as `.and.` | Change to `and`, or use [EDTASM mode](#edtasm-mode). |
 
 ```asm
         macro put value
@@ -315,7 +312,7 @@ and `#code` works like `org`.
 | `#if`, `#elif`, `#else`, `#endif` | Change to `if`, `else`, and `endif`. There is no `elif`: nest an `if` inside the `else`. |
 | `#define`, `#assert`, `#charset`, `#compress`, `#cpath`, `#cflags` | Not supported. |
 | `.local`, `.endlocal` | Change to `#local` and `#endlocal`. |
-| `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | Assembles differently: zasm writes zeros (FFh for `#target rom`). Here no bytes are written, and the addresses are skipped, as in zmac. Add the fill value, as in `ds n,0`. See [DEFS](#defs). |
+| `defs`, `ds`, `.ds`, `.block`, `.blkb` without a fill value | Assembles differently: zasm writes zeros (FFh for `#target rom`). Here no bytes are written, and the addresses are skipped. Add the fill value, as in `ds n,0`. See [DEFS](#defs). |
 | A macro parameter used without a tag | Change: here each use of a parameter needs a tag. See [Parameters and tags](#parameters-and-tags). |
 | `rept`, `.rept`, `dup`, `.dup`, `edup`, `.edup` | Not supported. |
 | `.phase` and `.dephase` | Not supported. |
@@ -468,9 +465,9 @@ offsets](#index-register-offsets).
 A few expression rules differ from other assemblers, and they change a result
 without an error:
 
-* The comparison operators bind tighter than `&`, `^`, and `|`, as in C and
-  zmac, but unlike many other assemblers. See [Operators](#operators).
-* A `$` followed directly by a word is one word, as in zmac, so write `$ and`,
+* The comparison operators bind tighter than `&`, `^`, and `|`, as in C,
+  but unlike many other assemblers. See [Operators](#operators).
+* A `$` followed directly by a word is one word, so write `$ and`,
   not `$and`. See [Special symbols](#special-symbols).
 * A trailing apostrophe on an identifier isn't ignored. See [Alternate
   registers](#alternate-registers).
