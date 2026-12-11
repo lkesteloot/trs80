@@ -296,6 +296,20 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         blockSize: 4096,
         dirEntryCount: 128,
     },
+    // HBN Computeur's CP/M 3 for the Genie ("Le Guepard"), single-sided 80-track disks, measured from
+    // their directories (see FLOPPY_FORMATS.md): a single-density track 0, then 18 sectors of 256 bytes
+    // numbered from 0, no skew, five system tracks, 2K blocks and 64 entries. Its two-sided layout has 4K
+    // blocks and 128 entries, and isn't here, since we don't know how side 1 continues (see FLOPPY_TODO.md).
+    {
+        name: "Le Guepard",
+        sectorSizes: [256],
+        sectorsPerTrack: [18],
+        firstSectorNumber: 0,
+        skew: 1,
+        reservedTrackCounts: [5],
+        blockSize: 2048,
+        dirEntryCount: 64,
+    },
     // Montezuma Micro's "Super Data" format for 5¼" double density, measured from the disks
     // (see FLOPPY_FORMATS.md): five sectors of 1024 bytes and one of 512 on every track, since
     // six 1K sectors don't fit, for 5.5K a track. No reserved tracks, so 40 tracks make 220K.

@@ -4100,7 +4100,8 @@ two) and 128 entries. All 58 files read whole, the dBASE II `.CMD` and `.TXT`
 files line by line, and the highest block in the directory is 172, the last of
 173.
 
-**HBN Computeur's CP/M 3 for the Genie ("Le Guepard")**, not in `CPM_FORMATS`.
+**HBN Computeur's CP/M 3 for the Genie ("Le Guepard")**. Only its single-sided
+layout is in `CPM_FORMATS` ("Le Guepard").
 Measured from the directories of twelve one-sided 80-cylinder DMK images (Ira,
 December 2026); we have no DPB. All have a single-density track 0, then 18
 sectors of 256 bytes numbered from 0, five system tracks, and no skew. The

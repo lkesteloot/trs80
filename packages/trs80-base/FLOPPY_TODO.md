@@ -587,12 +587,13 @@ In planned order. People on a TRS-80 Discord asked for all of these after the
         entries, and 8" ones. Only the single-sided 40-track ones are in the
         table, since we have no disks of the others; `CpmFormat` would also
         need a block size per side count. Read-only, as is the Genie III's.
-      - Le Guepard, HBN Computeur's CP/M 3 for the Genie (see `FLOPPY_FORMATS.md`),
-        isn't in the table. Its single-sided layout (2K blocks, 64 entries) is
-        complete on six disks in `ira/issue-175` and could be added now. Its
-        two-sided one (4K blocks, 128 entries) needs a complete image to show
-        how side 1 continues; we have only side 0 of six disks. Like Lobo's,
-        the two need a block size per side count, if they're one entry.
+      - Le Guepard, HBN Computeur's CP/M 3 for the Genie (see `FLOPPY_FORMATS.md`):
+        only its single-sided layout (2K blocks, 64 entries) is in the table.
+        Its two-sided one (4K blocks, 128 entries) needs a complete image to
+        show how side 1 continues; we have only side 0 of six disks, which
+        stay undecoded. It can't share the single-sided entry, since
+        `CpmFormat` has one block size, and `Cpm` alternates sides track by
+        track, which these disks don't seem to.
       - Lobo's CP/M 2.20 and CP/M Plus and the Genie III's CP/M 2.2 are in the
         regression suite (`ira/issue-175`). Lobo's double-sided and 80-track
         layouts still have no disks (issue #175).

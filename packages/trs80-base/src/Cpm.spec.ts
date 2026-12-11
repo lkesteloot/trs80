@@ -512,7 +512,7 @@ describe("cpm", () => {
 });
 
 /**
- * The layout of a test disk for the Lobo and Genie III tests: every track has the same sectors, numbered from
+ * The layout of a test disk for the Lobo, Genie III, and Le Guepard tests: every track has the same sectors, numbered from
  * firstSectorNumbers[side], and on two sides the sides alternate track by track.
  */
 interface TestLayout {
@@ -587,7 +587,7 @@ function checkLayout(layout: TestLayout, blockCount: number, name: string, banne
     expect(cpm!.readFile(files[1])).to.eql(big);
 }
 
-describe("Lobo MAX-80 and Genie III CP/M", () => {
+describe("Lobo MAX-80, Genie III, and Le Guepard CP/M", () => {
     // Lobo's "DDSS 40" DPB: SPT 36, BSH 3, DSM 165, DRM 63, OFF 3.
     const LOBO_256: TestLayout = {
         cylinderCount: 40, sectorsPerTrack: 18, sectorSize: 256, firstSectorNumbers: [0],
@@ -606,6 +606,12 @@ describe("Lobo MAX-80 and Genie III CP/M", () => {
         reservedTracks: 6, blockSize: 4096, dirEntryCount: 128,
     };
 
+    // HBN Computeur's CP/M 3 for the Genie ("Le Guepard"), single-sided, measured from its disks' directories.
+    const LE_GUEPARD: TestLayout = {
+        cylinderCount: 80, sectorsPerTrack: 18, sectorSize: 256, firstSectorNumbers: [0],
+        reservedTracks: 5, blockSize: 2048, dirEntryCount: 64,
+    };
+
     it("reads Lobo's 18-sector layout, and names Lobo's CP/M 2.2 from its banner", () => {
         checkLayout(LOBO_256, 166, "Lobo Systems CP/M");
         checkLayout(LOBO_256, 166, "Lobo CP/M 2.20",
@@ -619,5 +625,10 @@ describe("Lobo MAX-80 and Genie III CP/M", () => {
     it("reads the Genie III's layout, whose side 1 sectors are numbered from 18", () => {
         // 77 data cylinders of 9K, in 4K blocks.
         checkLayout(GENIE, 173, "Genie III CP/M");
+    });
+
+    it("reads Le Guepard's single-sided layout", () => {
+        // 75 data tracks of 4.5K, in 2K blocks.
+        checkLayout(LE_GUEPARD, 168, "Le Guepard CP/M");
     });
 });
