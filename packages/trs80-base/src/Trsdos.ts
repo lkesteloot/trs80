@@ -482,6 +482,8 @@ export enum BootSectorDos {
     ULTRADOS_4_1,
     // RAPIDOS 1.3 for the Model III.
     RAPIDOS_3,
+    // The data-disk stub of RAPIDOS 1.3 for the Model III.
+    RAPIDOS_3_STUB,
     // TRSDOS 2.7DD's and 2.8's system disks, for Tandy's and Percom's doublers.
     TRSDOS_2_7,
     // The data-disk stub of TRSDOS 2.7DD and 2.8.
@@ -496,6 +498,8 @@ export enum BootSectorDos {
     DOUBLEDOS_STUB,
     // RAPIDOS 1.3, 1.5 and 2.0 for the Model 4.
     RAPIDOS_4,
+    // The data-disk stub of RAPIDOS 1.3, 1.5 and 2.0 for the Model 4.
+    RAPIDOS_4_STUB,
     // Big Five Software's BFLOADER, which boots a game without a DOS.
     BFLOADER,
     // FreHD's boot floppy, which loads FREHD.ROM from the FreHD's SD card.
@@ -570,6 +574,9 @@ export function bootSectorDosToString(bootSectorDos: BootSectorDos): string {
         case BootSectorDos.RAPIDOS_3:
             return "RAPIDOS (Model III)";
 
+        case BootSectorDos.RAPIDOS_3_STUB:
+            return "RAPIDOS (Model III) data disks";
+
         case BootSectorDos.TRSDOS_2_7:
             return "TRSDOS 2.7 and 2.8";
 
@@ -590,6 +597,9 @@ export function bootSectorDosToString(bootSectorDos: BootSectorDos): string {
 
         case BootSectorDos.RAPIDOS_4:
             return "RAPIDOS (Model 4)";
+
+        case BootSectorDos.RAPIDOS_4_STUB:
+            return "RAPIDOS (Model 4) data disks";
 
         case BootSectorDos.BFLOADER:
             return "Big Five BFLOADER";
@@ -652,7 +662,7 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
     {dos: BootSectorDos.ULTRADOS_4_1, prefix: "00 FE xx F3 31 00 42 CD C9 01 01 00 4D"},
     // RAPIDOS for the Model III: system disks, then data disks.
     {dos: BootSectorDos.RAPIDOS_3, prefix: "FE xx AF 32 EB 43"},
-    {dos: BootSectorDos.RAPIDOS_3, prefix: "FE xx 21 10 43 11 00 3C 01 11 00 ED B0 C3 0D 43"},
+    {dos: BootSectorDos.RAPIDOS_3_STUB, prefix: "FE xx 21 10 43 11 00 3C 01 11 00 ED B0 C3 0D 43"},
     // TRSDOS 2.7 and 2.8, with Tandy's doubler.
     {dos: BootSectorDos.TRSDOS_2_7, prefix: "FE xx 3E 81 32 EE 37"},
     // With Percom's.
@@ -667,7 +677,7 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
     {dos: BootSectorDos.DOUBLEDOS_STUB, prefix: "21 10 42 7E CD 33 00 23 FE 0D 20 F7 CD 40 00 76"},
     // RAPIDOS for the Model 4: system disks, then data disks.
     {dos: BootSectorDos.RAPIDOS_4, prefix: "00 FE xx 3E 82 D3 84"},
-    {dos: BootSectorDos.RAPIDOS_4, prefix: "00 FE xx 21 11 43 11 00 3C 01 11 00 ED B0 C3 0E 43"},
+    {dos: BootSectorDos.RAPIDOS_4_STUB, prefix: "00 FE xx 21 11 43 11 00 3C 01 11 00 ED B0 C3 0E 43"},
     // Big Five's game loader, on game disks with no DOS.
     {dos: BootSectorDos.BFLOADER, prefix: "00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42"},
     // FreHD's boot floppy, which asks the FreHD (ports 0xC4 and 0xC5) for FREHD.ROM.
@@ -732,6 +742,7 @@ function isLdosLineBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.MULTIDOS_ESOTERIC:
         case BootSectorDos.ULTRADOS_4_1:
         case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.RAPIDOS_3_STUB:
         case BootSectorDos.TRSDOS_2_7:
         case BootSectorDos.TRSDOS_2_7_STUB:
         case BootSectorDos.TRSDOS_2_7_SD:
@@ -739,6 +750,7 @@ function isLdosLineBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS:
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.RAPIDOS_4_STUB:
         case BootSectorDos.BFLOADER:
         case BootSectorDos.FREHD_BOOT:
             return false;
@@ -781,6 +793,7 @@ function isMultiDosBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.MULTIDOS_ESOTERIC:
         case BootSectorDos.ULTRADOS_4_1:
         case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.RAPIDOS_3_STUB:
         case BootSectorDos.TRSDOS_2_7:
         case BootSectorDos.TRSDOS_2_7_STUB:
         case BootSectorDos.TRSDOS_2_7_SD:
@@ -788,6 +801,7 @@ function isMultiDosBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS:
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.RAPIDOS_4_STUB:
         case BootSectorDos.BFLOADER:
         case BootSectorDos.FREHD_BOOT:
             return false;
@@ -833,10 +847,114 @@ function isTrsdos27BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.MULTIDOS_ESOTERIC:
         case BootSectorDos.ULTRADOS_4_1:
         case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.RAPIDOS_3_STUB:
         case BootSectorDos.ULTRADOS_4_2:
         case BootSectorDos.DOUBLEDOS:
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.RAPIDOS_4_STUB:
+        case BootSectorDos.BFLOADER:
+        case BootSectorDos.FREHD_BOOT:
+            return false;
+
+        default:
+            assertNever(bootSectorDos);
+    }
+}
+
+/**
+ * Whether the boot sector is the Model III RAPIDOS's, system disk or data-disk stub. Undefined (no boot
+ * sector we recognize) isn't.
+ */
+function isRapidos3BootSectorDos(bootSectorDos: BootSectorDos | undefined): boolean {
+    if (bootSectorDos === undefined) {
+        return false;
+    }
+
+    switch (bootSectorDos) {
+        case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.RAPIDOS_3_STUB:
+            return true;
+
+        case BootSectorDos.TRSDOS_1:
+        case BootSectorDos.TRSDOS_2:
+        case BootSectorDos.VTOS_3:
+        case BootSectorDos.LDOS:
+        case BootSectorDos.TRSDOS_6:
+        case BootSectorDos.TRSDOS_6_0_STUB:
+        case BootSectorDos.TRSDOS_6_1_STUB:
+        case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.DOSPLUS_3:
+        case BootSectorDos.DOSPLUS_EMPTY:
+        case BootSectorDos.DOSPLUS_IV:
+        case BootSectorDos.NEWDOS_80:
+        case BootSectorDos.NEWDOS_80_3:
+        case BootSectorDos.MULTIDOS_1_0:
+        case BootSectorDos.MULTIDOS_1_0_STUB:
+        case BootSectorDos.MULTIDOS_1_5_STUB:
+        case BootSectorDos.MULTIDOS_1_7_STUB:
+        case BootSectorDos.MULTIDOS_II:
+        case BootSectorDos.MULTIDOS_ESOTERIC:
+        case BootSectorDos.ULTRADOS_4_1:
+        case BootSectorDos.TRSDOS_2_7:
+        case BootSectorDos.TRSDOS_2_7_STUB:
+        case BootSectorDos.TRSDOS_2_7_SD:
+        case BootSectorDos.ULTRADOS_4_2:
+        case BootSectorDos.DOUBLEDOS:
+        case BootSectorDos.DOUBLEDOS_STUB:
+        case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.RAPIDOS_4_STUB:
+        case BootSectorDos.BFLOADER:
+        case BootSectorDos.FREHD_BOOT:
+            return false;
+
+        default:
+            assertNever(bootSectorDos);
+    }
+}
+
+/**
+ * Whether the boot sector is the Model 4 RAPIDOS's, system disk or data-disk stub. Undefined (no boot
+ * sector we recognize) isn't.
+ */
+function isRapidos4BootSectorDos(bootSectorDos: BootSectorDos | undefined): boolean {
+    if (bootSectorDos === undefined) {
+        return false;
+    }
+
+    switch (bootSectorDos) {
+        case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.RAPIDOS_4_STUB:
+            return true;
+
+        case BootSectorDos.TRSDOS_1:
+        case BootSectorDos.TRSDOS_2:
+        case BootSectorDos.VTOS_3:
+        case BootSectorDos.LDOS:
+        case BootSectorDos.TRSDOS_6:
+        case BootSectorDos.TRSDOS_6_0_STUB:
+        case BootSectorDos.TRSDOS_6_1_STUB:
+        case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.DOSPLUS_3:
+        case BootSectorDos.DOSPLUS_EMPTY:
+        case BootSectorDos.DOSPLUS_IV:
+        case BootSectorDos.NEWDOS_80:
+        case BootSectorDos.NEWDOS_80_3:
+        case BootSectorDos.MULTIDOS_1_0:
+        case BootSectorDos.MULTIDOS_1_0_STUB:
+        case BootSectorDos.MULTIDOS_1_5_STUB:
+        case BootSectorDos.MULTIDOS_1_7_STUB:
+        case BootSectorDos.MULTIDOS_II:
+        case BootSectorDos.MULTIDOS_ESOTERIC:
+        case BootSectorDos.ULTRADOS_4_1:
+        case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.RAPIDOS_3_STUB:
+        case BootSectorDos.TRSDOS_2_7:
+        case BootSectorDos.TRSDOS_2_7_STUB:
+        case BootSectorDos.TRSDOS_2_7_SD:
+        case BootSectorDos.ULTRADOS_4_2:
+        case BootSectorDos.DOUBLEDOS:
+        case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.BFLOADER:
         case BootSectorDos.FREHD_BOOT:
             return false;
@@ -4066,7 +4184,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                     return makeDosName(DosFamily.TRSDOS, match[1]);
                 }
                 // The Model III's RAPIDOS is 1.3, with the TRSDOS 1.3 layout and its own boot sector.
-                if (bootSectorDos === BootSectorDos.RAPIDOS_3) {
+                if (isRapidos3BootSectorDos(bootSectorDos)) {
                     return makeDosName(DosFamily.RAPIDOS, "1.3");
                 }
                 return this.decodeTrsdos1Release(bootSector);
@@ -4134,7 +4252,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
             return this.decodeUltraDosRelease(bootTrack, bootSectorDos, ultraDosGatText);
         }
-        if (bootTrack.includes("RAPIDOS") || bootSectorDos === BootSectorDos.RAPIDOS_4) {
+        if (bootTrack.includes("RAPIDOS") || isRapidos4BootSectorDos(bootSectorDos)) {
             const match = bootTrack.match(/Version (\d\.\d)/);
             if (match !== null) {
                 return makeDosName(DosFamily.RAPIDOS, match[1]);
@@ -4602,6 +4720,34 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
+     * The DOS whose FORMAT wrote this disk's boot sector, as far as its opening bytes can tell, or
+     * undefined if there's no boot sector or we don't recognize it.
+     */
+    public getBootSectorDos(): BootSectorDos | undefined {
+        return this.getBootSector()?.dos;
+    }
+
+    /**
+     * Whether this is a system disk, which holds its DOS's own files, rather than a data disk. A disk is a
+     * system disk if its directory (including system files) has a file whose name ends in /SYS, other than
+     * BOOT/SYS and DIR/SYS, which every DOS's FORMAT puts on data disks too. RAPIDOS is the exception: it keeps its
+     * system on the boot track, with only BOOT/SYS in the directory, so a RAPIDOS disk is a system disk
+     * unless its boot sector is the data-disk stub that RAPIDOS's FORMAT writes. See "System disks and data
+     * disks" in FLOPPY_FORMATS.md.
+     */
+    public isSystemDisk(): boolean {
+        if (this.dosName.family === DosFamily.RAPIDOS) {
+            const bootSectorDos = this.getBootSectorDos();
+            return bootSectorDos !== BootSectorDos.RAPIDOS_3_STUB && bootSectorDos !== BootSectorDos.RAPIDOS_4_STUB;
+        }
+
+        return this.getDirEntries(true).some(entry => {
+            const name = entry.getFilename("/").toUpperCase();
+            return name.endsWith("/SYS") && name !== "BOOT/SYS" && name !== "DIR/SYS";
+        });
+    }
+
+    /**
      * The boot sector's contents and the DOS whose FORMAT wrote it, if we recognize it. This looks
      * at the boot track's first sector, then at cylinder 0 sector 1 on the same side, since the
      * Model III and 4 ROMs boot that one. Undefined if there's no boot track, the sectors can't
@@ -4710,7 +4856,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             return false;
         }
         const bootSector = this.getBootSector();
-        return bootSector !== undefined && bootSector.dos === BootSectorDos.RAPIDOS_3 &&
+        return bootSector !== undefined && isRapidos3BootSectorDos(bootSector.dos) &&
             bootSector.data[1] === this.dirLumpNumber;
     }
 

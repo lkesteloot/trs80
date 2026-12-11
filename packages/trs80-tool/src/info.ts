@@ -10,7 +10,8 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, dosFamilyToString} from "trs80-base";
+import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
     captureLogs, type ContentType, contentTypeOf, floppyFormatOf, type FloppyFormat, type InfileJson,
@@ -362,6 +363,18 @@ export interface OsInfoJson {
     name: string;
     /** Number of files, not counting the operating system's own. */
     fileCount: number;
+    /** TRSDOS-family disks only: the DOS's family, such as "LDOS" or "NEWDOS/80", without the version. */
+    family?: string;
+    /**
+     * TRSDOS-family disks only: the releases the disk could be from, as alternatives, such as ["5.1.2", "5.1.3"].
+     * Empty if the disk doesn't say.
+     */
+    versions?: string[];
+    /**
+     * TRSDOS-family disks only: whether the DOS's own system files are on the disk (a system disk), rather than
+     * it being a data disk.
+     */
+    systemDisk?: boolean;
     /** With "--verbose" and for this file system only: details. At most one of these is present. */
     trsdos?: TrsdosInfoJson;
     /** See trsdos. */
@@ -381,11 +394,17 @@ export interface OsInfoJson {
 /**
  * What "info --json" says about a floppy.
  */
-interface FloppyInfoJson {
+export interface FloppyInfoJson {
     /** The format of the image file. */
     format: FloppyFormat;
     /** The operating system, or null if we didn't recognize one. */
     os: OsInfoJson | null;
+    /**
+     * TRSDOS-family disks only: the TRS-80 model the disk is for, as "boot" chooses it, and why. "guessed" is true
+     * when only the disk's density chose it (double density is taken as a Model III), false when the DOS or its boot
+     * sector settles it.
+     */
+    model?: {number: BootModel, reason: string, guessed: boolean};
     /** With "--verbose": the layout of the disk. */
     geometry?: GeometryInfoJson;
 }
@@ -571,7 +590,7 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
  * @param verbose whether to include the layout of the disk and the details of the file system.
  * @param cpmFormat the layout named with --cpm-format, or undefined to detect it.
  */
-function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmFormat: CpmVerifiedLayout | undefined):
+export function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmFormat: CpmVerifiedLayout | undefined):
     FloppyInfoJson {
 
     const fileSystem = decodeInfoFileSystem(floppy, cpmFormat);
@@ -579,6 +598,10 @@ function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmFormat: CpmV
         format: floppyFormatOf(floppy),
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
     };
+    if (fileSystem instanceof Trsdos) {
+        const choice = chooseBootModel(fileSystem, floppy);
+        json.model = {number: choice.model, reason: choice.reason, guessed: choice.guessed};
+    }
     if (verbose) {
         json.geometry = floppyGeometryToJson(floppy);
     }
@@ -617,6 +640,11 @@ export function osToJson(fileSystem: KnownFloppyFileSystem, withDetails: boolean
         // Users don't care about system files.
         fileCount: fileSystem.getDirEntries(false).length,
     };
+    if (fileSystem instanceof Trsdos) {
+        os.family = dosFamilyToString(fileSystem.dosName.family);
+        os.versions = fileSystem.dosName.versions.map(version => version.text);
+        os.systemDisk = fileSystem.isSystemDisk();
+    }
     if (withDetails) {
         Object.assign(os, fileSystemDetailsToJson(fileSystem));
     }

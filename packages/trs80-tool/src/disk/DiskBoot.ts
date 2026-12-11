@@ -118,7 +118,7 @@ export const BOOT_COMMAND: DiskCommand = {
         const floppy = session.floppy;
         const choice: BootModelChoice = modelText === undefined ?
             chooseBootModel(session.fileSystem, floppy) :
-            { model: Number(modelText) as BootModel, reason: "--model says so" };
+            { model: Number(modelText) as BootModel, reason: "--model says so", guessed: false };
         const config = Config.makeDefault().edit()
             .withModelType(bootModelToModelType(choice.model))
             .withBasicLevel(BasicLevel.LEVEL2)

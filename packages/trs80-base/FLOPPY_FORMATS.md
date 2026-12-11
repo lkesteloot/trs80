@@ -250,6 +250,17 @@ The manuals add:
   copies it into its drive table, and re-reads the boot sector when a directory
   read returns an ordinary data mark, which it takes to mean the disk was changed.
 
+## System disks and data disks
+
+A TRSDOS-family disk is a system disk if its directory, system files included, has a file ending in `/SYS`
+other than BOOT/SYS and DIR/SYS, because every DOS's FORMAT puts those two on data disks as well. RAPIDOS is
+the exception: it keeps its system on the boot track and lists only BOOT/SYS, so a RAPIDOS disk is a system
+disk unless its boot sector is the data-disk stub that RAPIDOS's FORMAT writes (the second prefix of each
+RAPIDOS pair in "Boot sector code by DOS"). Over 896 TRSDOS-family images, the 75 that this rule calls data
+disks all were: LDOS XTRA and HDOS utility disks, NEWDOS/86 and NEWDOS/90 help, manual, and utility disks,
+VTOS 3.0 data disks, MultiDOS and Esoteric add-on disks, FreHD boot floppies, and TRSDOS 1.3 patch disks.
+RAPIDOS's five system disks needed the boot sector exception.
+
 ## The HIT
 
 The hash is 11 characters, the 8-character name and 3-character extension, both

@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
-    Density, DosFamily, type DosName, dosNameToString, type FloppyDisk, type KnownFloppyFileSystem, makeDosName,
+    BootSectorDos, Density, DosFamily, type DosName, dosNameToString, type FloppyDisk, type KnownFloppyFileSystem, makeDosName,
     SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
@@ -149,8 +149,12 @@ describe("chooseBootModel", () => {
      * Make a fake TRSDOS-family file system with this DOS and layout, and a fake floppy with this density, for
      * the DOSes that we have no disk image of.
      */
-    function choose(dosName: DosName, version: TrsdosVersion, density: Density) {
-        const fileSystem = Object.assign(Object.create(Trsdos.prototype), {dosName, version}) as Trsdos;
+    function choose(dosName: DosName, version: TrsdosVersion, density: Density, bootSectorDos?: BootSectorDos) {
+        const fileSystem = Object.assign(Object.create(Trsdos.prototype), {
+            dosName,
+            version,
+            getBootSectorDos: () => bootSectorDos,
+        }) as Trsdos;
         const floppy = { getGeometry: () => ({ modalDataDensity: density }) } as unknown as FloppyDisk;
         return chooseBootModel(fileSystem, floppy);
     }
@@ -183,9 +187,43 @@ describe("chooseBootModel", () => {
         }
     });
 
+    it("says the model isn't a guess when the DOS settles it", () => {
+        expect(choose(makeDosName(DosFamily.TRSDOS, "2.3"), TrsdosVersion.V2_3, Density.SINGLE).guessed).to.equal(false);
+        expect(choose(makeDosName(DosFamily.TRSDOS, "2.7DD"), TrsdosVersion.V2_7, Density.DOUBLE).guessed).to.equal(false);
+        expect(choose(makeDosName(DosFamily.TRSDOS, "1.3"), TrsdosVersion.V1_3, Density.DOUBLE).guessed).to.equal(false);
+        expect(choose(makeDosName(DosFamily.TRSDOS, "6.2"), TrsdosVersion.V2_3, Density.DOUBLE).guessed).to.equal(false);
+        expect(choose(makeDosName(DosFamily.DOSPLUS_IV), TrsdosVersion.V2_3, Density.DOUBLE).guessed).to.equal(false);
+    });
+
+    it("says the model is a guess when only the density decides it", () => {
+        const name = makeDosName(DosFamily.LDOS, "5.3");
+        expect(choose(name, TrsdosVersion.V2_3, Density.SINGLE).guessed).to.equal(true);
+        expect(choose(name, TrsdosVersion.V2_3, Density.DOUBLE).guessed).to.equal(true);
+    });
+
+    it("picks the Model 4 for Esoteric", () => {
+        const choice = choose(makeDosName(DosFamily.ESOTERIC, "3.20"), TrsdosVersion.V2_3, Density.SINGLE);
+        expect(choice.model).to.equal(4);
+        expect(choice.guessed).to.equal(false);
+    });
+
+    it("picks the model that a RAPIDOS boot sector names", () => {
+        const rapidos = makeDosName(DosFamily.RAPIDOS, "1.3");
+        const cases: [BootSectorDos, number][] = [
+            [BootSectorDos.RAPIDOS_3, 3], [BootSectorDos.RAPIDOS_3_STUB, 3],
+            [BootSectorDos.RAPIDOS_4, 4], [BootSectorDos.RAPIDOS_4_STUB, 4],
+        ];
+        for (const [bootSectorDos, model] of cases) {
+            const choice = choose(rapidos, TrsdosVersion.V2_3, Density.SINGLE, bootSectorDos);
+            expect(choice.model, BootSectorDos[bootSectorDos]).to.equal(model);
+            expect(choice.guessed, BootSectorDos[bootSectorDos]).to.equal(false);
+        }
+    });
+
     it("picks the Model III when there is no TRSDOS-family file system", () => {
         const floppy = { getGeometry: () => ({ modalDataDensity: Density.SINGLE }) } as unknown as FloppyDisk;
         expect(chooseBootModel(undefined, floppy).model).to.equal(3);
+        expect(chooseBootModel(undefined, floppy).guessed).to.equal(true);
         const cpm = { nameAndVersion: "Montezuma CP/M" } as unknown as KnownFloppyFileSystem;
         expect(chooseBootModel(cpm, floppy).model).to.equal(3);
     });

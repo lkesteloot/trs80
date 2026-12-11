@@ -1,5 +1,5 @@
 import {
-    Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, Trsdos, TrsdosVersion,
+    BootSectorDos, Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -11,6 +11,22 @@ import {assertNever} from "z80-base";
 export type BootModel = 1 | 3 | 4;
 
 /**
+ * The model's name, such as "Model III", for showing to the user.
+ */
+export function bootModelToString(model: BootModel): string {
+    switch (model) {
+        case 1:
+            return "Model I";
+        case 3:
+            return "Model III";
+        case 4:
+            return "Model 4";
+        default:
+            assertNever(model);
+    }
+}
+
+/**
  * The model that "boot" runs, and why.
  */
 export interface BootModelChoice {
@@ -18,6 +34,11 @@ export interface BootModelChoice {
     model: BootModel;
     /** A short reason, such as "TRSDOS 1.3 is a Model III DOS", for showing to the user. */
     reason: string;
+    /**
+     * True when only the disk's density or the default decided the model, so it may be wrong. False when the
+     * DOS (or its boot sector) settles it.
+     */
+    guessed: boolean;
 }
 
 /**
@@ -31,17 +52,17 @@ export interface BootModelChoice {
 function chooseModelByDensity(name: string, density: Density): BootModelChoice {
     switch (density) {
         case Density.SINGLE:
-            return { model: 1, reason: name + " on a single-density disk is for a Model I" };
+            return { model: 1, reason: name + " on a single-density disk is for a Model I", guessed: true };
         case Density.DOUBLE:
-            return { model: 3, reason: name + " on a double-density disk is for a Model III" };
+            return { model: 3, reason: name + " on a double-density disk is for a Model III", guessed: true };
         default:
             assertNever(density);
     }
 }
 
 /**
- * The model that a DOS is for, when its name alone says: 4 for TRSDOS 6, LS-DOS 6 and DOSPLUS IV, 1
- * for TRSDOS 2.x, and undefined for the others, whose disks say it only by their layout or density.
+ * The model that a DOS is for, when its name alone says: 4 for TRSDOS 6, LS-DOS 6, DOSPLUS IV and Esoteric
+ * (a Model 4 release), 1 for TRSDOS 2.x, and undefined for the others, whose disks say it only by their layout or density.
  */
 function modelOfDos(dosName: DosName): BootModel | undefined {
     if (isTrsdos6Line(dosName)) {
@@ -50,6 +71,7 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
 
     switch (dosName.family) {
         case DosFamily.DOSPLUS_IV:
+        case DosFamily.ESOTERIC:
             return 4;
 
         case DosFamily.TRSDOS: {
@@ -73,7 +95,6 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
         case DosFamily.DOUBLEDOS:
         case DosFamily.MULTIDOS:
         case DosFamily.MULTIDOS_II:
-        case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
@@ -90,9 +111,59 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
 }
 
 /**
+ * The model that a boot sector is for, when it says: RAPIDOS's boot sectors (system disk or data-disk stub)
+ * name their model, and undefined for the others.
+ */
+function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
+    switch (dos) {
+        case BootSectorDos.RAPIDOS_3:
+        case BootSectorDos.RAPIDOS_3_STUB:
+            return 3;
+
+        case BootSectorDos.RAPIDOS_4:
+        case BootSectorDos.RAPIDOS_4_STUB:
+            return 4;
+
+        case BootSectorDos.TRSDOS_1:
+        case BootSectorDos.TRSDOS_2:
+        case BootSectorDos.VTOS_3:
+        case BootSectorDos.LDOS:
+        case BootSectorDos.TRSDOS_6:
+        case BootSectorDos.TRSDOS_6_0_STUB:
+        case BootSectorDos.TRSDOS_6_1_STUB:
+        case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.DOSPLUS_3:
+        case BootSectorDos.DOSPLUS_EMPTY:
+        case BootSectorDos.DOSPLUS_IV:
+        case BootSectorDos.NEWDOS_80:
+        case BootSectorDos.NEWDOS_80_3:
+        case BootSectorDos.MULTIDOS_1_0:
+        case BootSectorDos.MULTIDOS_1_0_STUB:
+        case BootSectorDos.MULTIDOS_1_5_STUB:
+        case BootSectorDos.MULTIDOS_1_7_STUB:
+        case BootSectorDos.MULTIDOS_II:
+        case BootSectorDos.MULTIDOS_ESOTERIC:
+        case BootSectorDos.ULTRADOS_4_1:
+        case BootSectorDos.TRSDOS_2_7:
+        case BootSectorDos.TRSDOS_2_7_STUB:
+        case BootSectorDos.TRSDOS_2_7_SD:
+        case BootSectorDos.ULTRADOS_4_2:
+        case BootSectorDos.DOUBLEDOS:
+        case BootSectorDos.DOUBLEDOS_STUB:
+        case BootSectorDos.BFLOADER:
+        case BootSectorDos.FREHD_BOOT:
+            return undefined;
+
+        default:
+            assertNever(dos);
+    }
+}
+
+/**
  * Choose the TRS-80 model to boot a disk on, from the DOS that the disk has:
  *
- * - TRSDOS 6 and LS-DOS 6 (and DOSPLUS IV) are Model 4 DOSes.
+ * - TRSDOS 6 and LS-DOS 6 (and DOSPLUS IV and Esoteric) are Model 4 DOSes.
+ * - A boot sector that names its model (RAPIDOS's) settles it.
  * - TRSDOS 1.3 is a Model III DOS.
  * - TRSDOS 2.x, including Tandy's 2.7 and 2.8, are Model I DOSes.
  * - Any other DOS of the TRSDOS family (LDOS 5, DOSPLUS, NEWDOS/80, and the ones we don't recognize) is a
@@ -106,25 +177,32 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     if (!(fileSystem instanceof Trsdos)) {
         const what = fileSystem === undefined ? "No DOS was recognized on the disk" :
             fileSystem.nameAndVersion + " isn't a TRSDOS-family disk";
-        return { model: 3, reason: what + ", so the default is a Model III" };
+        return { model: 3, reason: what + ", so the default is a Model III", guessed: true };
     }
 
     const name = fileSystem.nameAndVersion;
     const dosModel = modelOfDos(fileSystem.dosName);
     if (dosModel === 4) {
-        return { model: 4, reason: name + " is a Model 4 DOS" };
+        return { model: 4, reason: name + " is a Model 4 DOS", guessed: false };
+    }
+
+    const bootSectorDos = fileSystem.getBootSectorDos();
+    const bootSectorModel = bootSectorDos === undefined ? undefined : modelOfBootSectorDos(bootSectorDos);
+    if (bootSectorModel !== undefined) {
+        return { model: bootSectorModel, reason: name + " has a " + bootModelToString(bootSectorModel) + " boot sector",
+            guessed: false };
     }
 
     switch (fileSystem.version) {
         case TrsdosVersion.V1_3:
-            return { model: 3, reason: name + " is a Model III DOS" };
+            return { model: 3, reason: name + " is a Model III DOS", guessed: false };
 
         case TrsdosVersion.V2_7:
-            return { model: 1, reason: name + " is a Model I DOS" };
+            return { model: 1, reason: name + " is a Model I DOS", guessed: false };
 
         case TrsdosVersion.V2_3:
             if (dosModel === 1) {
-                return { model: 1, reason: name + " is a Model I DOS" };
+                return { model: 1, reason: name + " is a Model I DOS", guessed: false };
             }
             return chooseModelByDensity(name, floppy.getGeometry().modalDataDensity);
 
