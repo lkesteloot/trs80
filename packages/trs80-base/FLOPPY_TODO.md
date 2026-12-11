@@ -591,7 +591,7 @@ In planned order. People on a TRS-80 Discord asked for all of these after the
         in `FLOPPY_FORMATS.md`, but the one image (Ira's) holds only side 0
         of a two-sided disk. Add it when a complete image turns up.
       - None of the Lobo or Genie III disks are in the regression suite.
-        Ira has been asked for samples (issue #172).
+        Ira has been asked for samples (issue #175).
       - `peter/104 Elephant ... CP-M 2.2 ...` is far shorter than its header
         says (39,184 bytes of a promised 287,248), and its six tracks have no
         sectors, so there's nothing to read.
@@ -956,6 +956,11 @@ What's left (GitHub issue #63):
       every entry with bit 7 set, so a killed one of those disks isn't found.
 
 ## Regression suite housekeeping
+
+- [ ] **Disks we've asked for** are listed in issue #175 ("Test disks wanted"):
+      features added without real images (Lobo and Genie III CP/M, RAPIDOS
+      boot sectors). Add the disks to the suite as they arrive, tick them off
+      there, and add new requests to that issue rather than to closed ones.
 
 - [ ] The five `newdos80/` disks with PDRIVE sidecars decode to exactly their
       PDRIVE settings with every file clean, so they're ready for facts.
