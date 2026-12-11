@@ -4749,11 +4749,11 @@ how.</p>
 <h3 id="edtasm">EDTASM</h3>
 <p>EDTASM is Radio Shack&#39;s Editor/Assembler for the Model I and III, a cassette
 program that keeps the whole source in memory. The facts below are from
-Barden&#39;s book on it (&quot;More TRS-80 Assembly-Language Programming&quot;) and the
-Level II ROM manual, which describe the Editor/Assembler itself but are not a
-complete reference. EDTASM has only a handful of directives (<code>ORG</code>, <code>END</code>,
-<code>EQU</code>, <code>DEFL</code>, <code>DEFB</code>, <code>DEFW</code>, <code>DEFM</code>, and <code>DEFS</code>), and they all work here
-unchanged.</p>
+Barden&#39;s book on it (&quot;More TRS-80 Assembly-Language Programming&quot;), the Level
+II ROM manual, and running the disk version of Radio Shack&#39;s Series I
+Editor/Assembler 1.0 to compare its bytes with these. EDTASM has only a
+handful of directives (<code>ORG</code>, <code>END</code>, <code>EQU</code>, <code>DEFL</code>, <code>DEFB</code>, <code>DEFW</code>, <code>DEFM</code>,
+and <code>DEFS</code>), and they all work here unchanged.</p>
 <p><code>trs80-tool asm</code> reads a source file that EDTASM saved, with its line
 numbers, and assembles it in <a href="#edtasm-mode">EDTASM mode</a>, which takes care of
 most of this table. The IDE doesn&#39;t have EDTASM mode.</p>
@@ -4769,8 +4769,12 @@ most of this table. The IDE doesn&#39;t have EDTASM mode.</p>
 <td>Change: delete them, or assemble the file that EDTASM saved with <code>trs80-tool asm</code>, which skips them. See <a href="#line-numbers">Line numbers</a>.</td>
 </tr>
 <tr>
-<td><code>&lt;</code> in expressions, which Barden says shifts</td>
+<td><code>&lt;</code> in expressions, which shifts</td>
 <td>Assembles differently, except in EDTASM mode: here <code>&lt;</code> is &quot;less than&quot;. Change to <code>shl</code> or <code>shr</code>.</td>
+</tr>
+<tr>
+<td>Expressions evaluated strictly left to right</td>
+<td>Assembles differently, except in EDTASM mode: here operators have <a href="#operators">precedence</a>. Add parentheses.</td>
 </tr>
 <tr>
 <td><code>*GET NAME/EXT</code> and <code>*LIST ON</code> or <code>OFF</code>, in the first column</td>
@@ -4786,17 +4790,18 @@ most of this table. The IDE doesn&#39;t have EDTASM mode.</p>
 </tr>
 </tbody></table>
 <p>Without EDTASM mode, if your source has <code>1&lt;3</code> and it meant &quot;shift 1 left 3
-times&quot;, the line assembles without an error but loads 1, not 8. The EDTASM
-book doesn&#39;t say how EDTASM orders its operators, so parenthesize any
-expression that mixes several and compare the bytes (see
-<a href="#operators">Operators</a>).</p>
+times&quot;, the line assembles without an error but loads 1, not 8. In the same
+way, EDTASM reads <code>2+3*4</code> as 20, and this assembler as 14.</p>
 <pre><code>        ld a,1&lt;3        ; The comparison =&gt; 3E 01
-        ld a,1 shl 3    ; The shift =&gt; 3E 08</code></pre>
+        ld a,1 shl 3    ; The shift =&gt; 3E 08
+        ld a,2+3*4      ; Precedence =&gt; 3E 0E
+        ld a,(2+3)*4    ; EDTASM's order =&gt; 3E 14</code></pre>
 <h4 id="edtasm-mode">EDTASM mode</h4>
-<p><code>trs80-tool asm --edtasm</code> reads the source as EDTASM&#39;s relatives wrote it,
-following zmac&#39;s <code>--mras</code> mode, which zmac describes as compatibility with
-MRAS and EDAS, Misosys&#39;s assemblers for the TRS-80. It&#39;s on without the option
-for a file that EDTASM saved. Several of its rules give different bytes from
+<p><code>trs80-tool asm --edtasm</code> reads the source as EDTASM read it, and as its
+relatives EDAS and MRAS, Misosys&#39;s assemblers for the TRS-80, did. It follows
+zmac&#39;s <code>--mras</code> mode, which zmac describes as compatibility with MRAS and
+EDAS, and its expressions give the same bytes as the Series I EDTASM&#39;s. It&#39;s
+on without the option for a file that EDTASM saved. Several of its rules give different bytes from
 the same text without it:</p>
 <ul>
 <li>Expressions are evaluated strictly left to right, so <code>2+3*4</code> is 20. The
@@ -4848,6 +4853,20 @@ hi      equ 1000h       ; =&gt; nothing
 *MOD                    ; =&gt; nothing
 LOOP?   djnz LOOP?      ; LOOPA =&gt; 10 FE</code></pre>
 <p>EDTASM mode doesn&#39;t have relocatable output.</p>
+<p>Microsoft&#39;s Editor/Assembler Plus (EDTASM-PLUS) isn&#39;t supported. It orders
+its operators neither left to right nor like this assembler. From highest
+to lowest:</p>
+<ol>
+<li><code>&lt;</code></li>
+<li><code>*</code>, <code>/</code>, <code>.MOD.</code>, and <code>.DIV.</code></li>
+<li><code>&amp;</code> and <code>.AND.</code></li>
+<li><code>.OR.</code></li>
+<li><code>+</code> and <code>-</code></li>
+<li><code>.EQU.</code> and <code>.NEQ.</code></li>
+</ol>
+<p>So <code>3+4&amp;1</code> is 3 there, but 1 here in either mode. Its source files look like
+EDTASM&#39;s, so <code>trs80-tool asm</code> assembles them in EDTASM mode. Add parentheses
+to any expression that mixes operators, and compare the bytes.</p>
 <p>Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.</p>
 <h3 id="m80">M80</h3>

@@ -27,11 +27,11 @@ how.
 
 EDTASM is Radio Shack's Editor/Assembler for the Model I and III, a cassette
 program that keeps the whole source in memory. The facts below are from
-Barden's book on it ("More TRS-80 Assembly-Language Programming") and the
-Level II ROM manual, which describe the Editor/Assembler itself but are not a
-complete reference. EDTASM has only a handful of directives (`ORG`, `END`,
-`EQU`, `DEFL`, `DEFB`, `DEFW`, `DEFM`, and `DEFS`), and they all work here
-unchanged.
+Barden's book on it ("More TRS-80 Assembly-Language Programming"), the Level
+II ROM manual, and running the disk version of Radio Shack's Series I
+Editor/Assembler 1.0 to compare its bytes with these. EDTASM has only a
+handful of directives (`ORG`, `END`, `EQU`, `DEFL`, `DEFB`, `DEFW`, `DEFM`,
+and `DEFS`), and they all work here unchanged.
 
 `trs80-tool asm` reads a source file that EDTASM saved, with its line
 numbers, and assembles it in [EDTASM mode](#edtasm-mode), which takes care of
@@ -40,28 +40,30 @@ most of this table. The IDE doesn't have EDTASM mode.
 | EDTASM feature | What to do here |
 | --- | --- |
 | Line numbers at the start of each source line (listings show five digits) | Change: delete them, or assemble the file that EDTASM saved with `trs80-tool asm`, which skips them. See [Line numbers](#line-numbers). |
-| `<` in expressions, which Barden says shifts | Assembles differently, except in EDTASM mode: here `<` is "less than". Change to `shl` or `shr`. |
+| `<` in expressions, which shifts | Assembles differently, except in EDTASM mode: here `<` is "less than". Change to `shl` or `shr`. |
+| Expressions evaluated strictly left to right | Assembles differently, except in EDTASM mode: here operators have [precedence](#operators). Add parentheses. |
 | `*GET NAME/EXT` and `*LIST ON` or `OFF`, in the first column | Works as it is: `*GET` finds `NAME.EXT`, or `NAME.ASM` for a name with no extension. See [Including files](#including-files). |
 | Names with `@` or `$`, such as `@KEY` and `KFLAG$` | Works as it is. See [Symbols](#symbols). |
 | Assembling with the `A` command and its `/NO`, `/WE`, and `/LP` switches, with the object file written to cassette | Not needed: the IDE assembles as you type. Use File > Export > Cassette Program (.cas) or Diskette Program (.cmd). See [Exporting](#exporting). |
 
 Without EDTASM mode, if your source has `1<3` and it meant "shift 1 left 3
-times", the line assembles without an error but loads 1, not 8. The EDTASM
-book doesn't say how EDTASM orders its operators, so parenthesize any
-expression that mixes several and compare the bytes (see
-[Operators](#operators)).
+times", the line assembles without an error but loads 1, not 8. In the same
+way, EDTASM reads `2+3*4` as 20, and this assembler as 14.
 
 ```asm
         ld a,1<3        ; The comparison => 3E 01
         ld a,1 shl 3    ; The shift => 3E 08
+        ld a,2+3*4      ; Precedence => 3E 0E
+        ld a,(2+3)*4    ; EDTASM's order => 3E 14
 ```
 
 #### EDTASM mode
 
-`trs80-tool asm --edtasm` reads the source as EDTASM's relatives wrote it,
-following zmac's `--mras` mode, which zmac describes as compatibility with
-MRAS and EDAS, Misosys's assemblers for the TRS-80. It's on without the option
-for a file that EDTASM saved. Several of its rules give different bytes from
+`trs80-tool asm --edtasm` reads the source as EDTASM read it, and as its
+relatives EDAS and MRAS, Misosys's assemblers for the TRS-80, did. It follows
+zmac's `--mras` mode, which zmac describes as compatibility with MRAS and
+EDAS, and its expressions give the same bytes as the Series I EDTASM's. It's
+on without the option for a file that EDTASM saved. Several of its rules give different bytes from
 the same text without it:
 
 * Expressions are evaluated strictly left to right, so `2+3*4` is 20. The
@@ -116,6 +118,21 @@ LOOP?   djnz LOOP?      ; LOOPA => 10 FE
 ```
 
 EDTASM mode doesn't have relocatable output.
+
+Microsoft's Editor/Assembler Plus (EDTASM-PLUS) isn't supported. It orders
+its operators neither left to right nor like this assembler. From highest
+to lowest:
+
+1. `<`
+2. `*`, `/`, `.MOD.`, and `.DIV.`
+3. `&` and `.AND.`
+4. `.OR.`
+5. `+` and `-`
+6. `.EQU.` and `.NEQ.`
+
+So `3+4&1` is 3 there, but 1 here in either mode. Its source files look like
+EDTASM's, so `trs80-tool asm` assembles them in EDTASM mode. Add parentheses
+to any expression that mixes operators, and compare the bytes.
 
 Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.
