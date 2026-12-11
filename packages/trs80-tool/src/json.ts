@@ -125,6 +125,8 @@ export type ContentType =
     "edtasm" |
     /** The first sector of a floppy, as a file. */
     "bootSector" |
+    /** The directory of a TRSDOS-family disk, as its own file (DIR/SYS). */
+    "directory" |
     /** A dump of a hi-res graphics board's screen (.HR, .HRG, .HRX, .CHR, or .SHR). */
     "hiResScreen" |
     /** Bytes that we couldn't decode as anything else. */
@@ -147,6 +149,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "Level1Program": return "level1Program";
         case "EdtasmFile": return "edtasm";
         case "BootSector": return "bootSector";
+        case "TrsdosDirectoryFile": return "directory";
         case "HiResScreen": return "hiResScreen";
         case "RawBinaryFile": return "binary";
         case "Cassette": return "cassette";

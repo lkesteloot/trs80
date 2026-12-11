@@ -178,6 +178,7 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
         case "RawBinaryFile":
             return looksLikeText(binary) ? FileKind.TEXT : FileKind.DATA;
         case "BootSector":
+        case "TrsdosDirectoryFile":
         case "Cassette":
         case "Jv1FloppyDisk":
         case "Jv3FloppyDisk":

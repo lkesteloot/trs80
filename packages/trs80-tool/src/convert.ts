@@ -166,6 +166,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "HdvHardDisk":
             case "Cassette":
             case "BootSector":
+            case "TrsdosDirectoryFile":
                 throw new ToolError("Files of type \"" + infile.trs80File.getDescription() + "\" are not yet supported");
 
             case "HiResScreen": {
@@ -357,6 +358,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "HdvHardDisk":
                     case "Cassette":
                     case "BootSector":
+                    case "TrsdosDirectoryFile":
                         // Shouldn't happen, we split up archives.
                         throw new ToolError(`Can't put ${inFile.trs80File.getDescription()} into a ${outExt.toUpperCase()} file`);
                     case "CmdProgram": {

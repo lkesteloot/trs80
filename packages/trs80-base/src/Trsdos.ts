@@ -312,7 +312,7 @@ export function hashTrsdosPassword(password: string): number {
 }
 
 // The raw name of the directory's own file, as the directory stores it (8 + 3 characters).
-const DIR_SYS_RAW_FILENAME = "DIR     SYS";
+export const DIR_SYS_RAW_FILENAME = "DIR     SYS";
 // DEC of DIR/SYS's fixed directory slot in the 2.3 family.
 const DIR_SYS_HIT_INDEX = 0x01;
 // DEC of DIR/SYS's slot under Percom DoubleDOS, which lists no BOOT/SYS and puts DIR/SYS first.
@@ -339,8 +339,18 @@ function isOldDirSysHash(version: TrsdosVersion, hitIndex: number, rawFilename: 
  */
 export function isOldDirSysHashInAnySlot(version: TrsdosVersion, rawFilename: string, hitHash: number): boolean {
     return version === TrsdosVersion.V2_3 &&
-        rawFilename === "DIR     SYS" &&
+        rawFilename === DIR_SYS_RAW_FILENAME &&
         hitHash === OLD_DIR_SYS_HASH;
+}
+
+/**
+ * Whether a HIT byte is one that a directory stores for its own DIR/SYS entry: the hash of the
+ * name, or the old wrong hash (see isOldDirSysHash()). With no disk at hand there's no version
+ * to check, so this accepts the old hash from any DOS, which is specific enough to tell a
+ * DIR/SYS file from other data.
+ */
+export function isDirSysHitHash(hitHash: number): boolean {
+    return hitHash === hashForFilename(DIR_SYS_RAW_FILENAME) || hitHash === OLD_DIR_SYS_HASH;
 }
 
 /**
@@ -1735,6 +1745,16 @@ export function trsdosCountsLastSector(version: TrsdosVersion, lastSectorIsCount
 }
 
 /**
+ * The full filename for a raw filename (8 + 3 characters, padded with spaces), without its
+ * spaces. If the file has an extension, it's preceded by the specified separator.
+ */
+export function rawFilenameToFilename(rawFilename: string, extensionSeparator: string): string {
+    const basename = rawFilename.substring(0, 8).trim();
+    const extension = rawFilename.substring(8).trim();
+    return basename + (extension === "" ? "" : extensionSeparator + extension);
+}
+
+/**
  * Single (valid) directory entry for a file.
  */
 export class TrsdosDirEntry implements FloppyDirEntry {
@@ -1930,8 +1950,7 @@ export class TrsdosDirEntry implements FloppyDirEntry {
      * file has an extension, it will be preceded by the specified separator.
      */
     public getFilename(extensionSeparator: string): string {
-        const extension = this.getExtension();
-        return this.getBasename() + (extension === "" ? "" : extensionSeparator + extension);
+        return rawFilenameToFilename(this.rawFilename, extensionSeparator);
     }
 
     /**

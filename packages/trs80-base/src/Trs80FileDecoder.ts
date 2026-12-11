@@ -13,6 +13,7 @@ import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
 import {decodeBootSector, BootSector} from "./BootSector.js";
+import {decodeTrsdosDirectoryFile, TrsdosDirectoryFile} from "./TrsdosDirectoryFile.js";
 import {type FloppyDecodeOptions} from "./FloppyDisk.js";
 import {decodeHdvHardDisk, HdvHardDisk} from "./HdvHardDisk.js";
 import {decodeHiResScreen, HiResScreen, isHiResScreenExtension} from "./HiResScreen.js";
@@ -46,6 +47,7 @@ export type Trs80File = BasicProgram |
     Level1Program |
     EdtasmFile |
     BootSector |
+    TrsdosDirectoryFile |
     HiResScreen;
 
 const CLASS_NAME_TO_EXTENSION = {
@@ -64,6 +66,7 @@ const CLASS_NAME_TO_EXTENSION = {
     Level1Program: ".L1",
     EdtasmFile: ".ASM",
     BootSector: ".SYS",
+    TrsdosDirectoryFile: ".SYS",
     HiResScreen: ".HR",
 };
 
@@ -281,7 +284,13 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
         if (bootSector !== undefined) {
             return bootSector;
         }
-        // Not a boot sector, we'll later check if it's a CMD file.
+
+        // DIR/SYS, the file that a TRSDOS 2.3 layout disk lists its own directory as.
+        const directoryFile = decodeTrsdosDirectoryFile(binary);
+        if (directoryFile !== undefined) {
+            return directoryFile;
+        }
+        // Not a boot sector or a directory, we'll later check if it's a CMD file.
     }
 
     // Hard disk images come with other names, or none, as FreHD's "hard4-0". Their magic number

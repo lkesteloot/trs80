@@ -10,7 +10,8 @@ const BOOT_SECTOR_ORG = 0x4200;
 const BOOT_SECTOR_ENTRY_POINT = 0x4203;
 
 /**
- * The first sector of a floppy (and sometimes the whole granule).
+ * BOOT/SYS, the file that a disk lists its boot sector as. The boot sector is the first sector of
+ * a floppy, and the file is sometimes longer, as much as the whole granule.
  */
 export class BootSector extends AbstractTrs80File {
     public readonly className = "BootSector";
@@ -21,8 +22,11 @@ export class BootSector extends AbstractTrs80File {
         super(binary, undefined, annotations);
     }
 
+    /**
+     * Calls it a file, as the DOS lists it, since BOOT/SYS can be longer than the boot sector.
+     */
     public getDescription(): string {
-        return "Boot sector";
+        return "Boot file";
     }
 }
 
