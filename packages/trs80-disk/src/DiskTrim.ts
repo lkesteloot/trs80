@@ -661,7 +661,7 @@ export interface TrimRequest {
  * system's own space) is there, or, where we can't tell, if the tracks hold data that isn't filler
  * (unless forced). Either way it refuses to drop a track that shows signs of copy protection, even when
  * forced. The result must decode as the same file system with the same files, or nothing changes. Works
- * on DMK, JV1 and JV3 images.
+ * on DMK, JV1, and JV3 images.
  *
  * @param session the session, whose disk is a floppy.
  * @param options what to drop.

@@ -45,7 +45,7 @@ export const TRIM_COMMAND: DiskCommand = {
      * kept the others. With --cylinders N or --side 0, drops what was asked for, but refuses if a file (or, on
      * TRSDOS, the file system's own space) is there, or, where we can't tell, if the tracks hold data that isn't
      * filler (unless --force). It never drops tracks with signs of copy protection. The result must decode as the
-     * same file system with the same files, or nothing changes. Works on DMK, JV1 and JV3 images.
+     * same file system with the same files, or nothing changes. Works on DMK, JV1, and JV3 images.
      */
     run(session, command, globalOptions, out) {
         const options = command.options;

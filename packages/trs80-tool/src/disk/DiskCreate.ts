@@ -214,7 +214,7 @@ export const CREATE_COMMAND: DiskCommand = {
         extraHelp: [
             { title: "DOS is one of:", style: "command", items: formatDosItems(TRSDOS_FORMAT_DOSES, true) },
             "With --system the disk is a copy of the DOS's own (TRSDOS 2.3, TRSDOS 1.3, LDOS 5.3.1, TRSDOS 6.2.1, " +
-            "LS-DOS 6.3.1, or Montezuma Micro CP/M BIOS 2.32), which fixes its shape: --cylinders, --sides and " +
+            "LS-DOS 6.3.1, or Montezuma Micro CP/M BIOS 2.32), which fixes its shape: --cylinders, --sides, and " +
             "--density must match it.",
             "With cpm the disk is a Montezuma Micro CP/M 2.2 floppy in one of the layouts that \"help cpm-format\" " +
             "lists, a data format (mm-data, 10 x 512, 40 tracks, one side) unless --sides 2, --cylinders 80, or " +
@@ -230,7 +230,7 @@ export const CREATE_COMMAND: DiskCommand = {
             "disk is blank, with no partitions (\"partition --add\" makes them). With ldos-5.3 or lsdos-6.3 (the " +
             "only DOSes with hard disk support here) it also gets --partitions equal partitions split by cylinder, " +
             "each of 35 to 203 cylinders, named HARDA, HARDB, and so on, with any leftover cylinders free. --model " +
-            "and --date apply to all of them, and --name only when there's one. --sides, --density and --system " +
+            "and --date apply to all of them, and --name only when there's one. --sides, --density, and --system " +
             "don't apply. An HDV file has no partition table, so this prints the settings that the DOS's hard disk " +
             "driver must be configured with to find the partitions.",
         ],
@@ -376,9 +376,9 @@ export const FORMAT_COMMAND: DiskCommand = {
             "--keep-system keeps the disk's own instead, when the new layout is the disk's own, and --system-from " +
             "IMAGE copies another disk's, which must read as the new layout. --name, --date, and --model don't apply to cpm.",
             "On a hard disk this formats the chosen partition (see \"partition\") again in the same place, with " +
-            "the same cylinders, heads and granules. It keeps the partition's name unless --name is given, and " +
+            "the same cylinders, heads, and granules. It keeps the partition's name unless --name is given, and " +
             "takes today's date unless --date is. The DOS must be ldos-5.3 or lsdos-6.3, and --force is needed if " +
-            "the partition has files. --cylinders, --sides and --density don't apply.",
+            "the partition has files. --cylinders, --sides, and --density don't apply.",
         ],
     },
 

@@ -586,7 +586,7 @@ describe("disk trim", () => {
 
             const error = await runDiskExpectingError(pathname, "trim");
 
-            expect(error.message).to.eql("trim works on DMK, JV1 and JV3 images, not on Floppy disk (IMD)");
+            expect(error.message).to.eql("trim works on DMK, JV1, and JV3 images, not on Floppy disk (IMD)");
         });
     });
 

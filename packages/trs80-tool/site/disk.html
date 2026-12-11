@@ -22,8 +22,10 @@
             can then work on it in the same run.</p>
             <div><pre><code>% trs80-tool disk games.dmk create ldos-5.3 : add *.bas</code></pre>
             </div>
-            <p>Most commands only read the disk; <code>add</code>, <code>import</code>, <code>kill</code>, <code>unkill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>,
-            <code>create</code> and <code>format</code> change it. Commands that change the disk do
+            <p>Most commands only read the disk; <code>add</code>, <code>import</code>, <code>kill</code>,
+            <code>unkill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>, <code>protect</code>,
+            <code>partition</code>, <code>repair</code>, <code>create</code>, <code>format</code>, <code>trim</code>,
+            and <code>boot</code> can change it. Commands that change the disk do
             so in memory, and the image is written once, after the last command: if any
             command in the chain or any line of a script fails, nothing is saved.</p>
             <p>An image whose name ends in <code>.gz</code> (<code>games.dmk.gz</code>) is gzipped: it’s read
@@ -32,21 +34,11 @@
             given to <code>add</code>, which is added decompressed under its name without <code>.gz</code>
             (<code>add hello.bas.gz</code> adds <code>HELLO/BAS</code>). See
             <a href="index.html#gzip">Gzipped files</a>.</p>
-            <p>Only some disks can be changed: floppies of the TRSDOS family whose DOS is TRSDOS 2.x,
-            TRSDOS 1.3, LDOS 5, TRSDOS 6 / LS-DOS 6, DOSPLUS 3, DOSPLUS IV, TRSDOS 2.7 / 2.8, NEWDOS/80 version 2 (and 1.0, single density and single sided only), or MultiDOS 1.x
-            to 6.20 and Esoteric, and LDOS 5 and LS-DOS 6 partitions of
-            hard disks, as long as <code>check</code> finds no problem with the
-            file system. NEWDOS/80 disks are written but not created or formatted, and are refused when
-            their GAT, HIT and PDRIVE table disagree about the layout, or when they have more than 96 lumps, no
-            PDRIVE table, and a GAT that doesn't prove the disk's size. MultiDOS and Esoteric disks (including MultiDOS 1.x’s “P” density ones) are written but not created or
-            formatted, and are refused, even with <code>--force</code>, when GAT bytes 0xCC and 0xCD don’t describe
-            the image or a smaller disk, when the image has cylinders past the end of the disk that GAT describes
-            and they aren’t provably empty (an imager’s re-reads, unformatted, or holding only FORMAT’s filler), or
-            when the image has two sides but the disk isn’t one volume over both (MultiDOS also makes
-            disks with a directory on each side). MultiDOS II, and a MultiDOS disk that doesn’t say which release
-            made it, aren’t written. <code>--dos</code> and <code>--force</code> below
-            can relax the requirements on the disk when the tool is unsure. DOSPLUS IV disks are written but not
-            created or formatted.</p>
+            <p>Only some disks can be changed: those whose DOS the <a href="index.html#limitations">Limitations</a>
+            list as read and written, as long as <code>check</code> finds no problem with the file system. A disk
+            whose layout records disagree with each other or with the image is refused, and <code>check</code> and
+            <code>info</code> say why. <code>--dos</code> and <code>--force</code> below can relax the requirements
+            on the disk when the tool is unsure.</p>
 
             <h2>Table of contents</h2>
 
@@ -175,7 +167,7 @@
             <p>Copy files to your computer, as the top-level
             <a href="./#extract"><code>extract</code></a> command does, with the same
             names and wildcards. A wildcard never matches a system file; to copy one, give its name.
-            <code>extract "*"</code> copies them all. Also called <code>get</code>.</p>
+            <code>extract "*"</code> copies them all. Also called <code>get</code> and <code>export</code>.</p>
 
             <table class="flags">
                 <tr>
@@ -190,6 +182,11 @@
                 <tr>
                     <td><code>--lowercase</code></td>
                     <td>Write the files with lowercase names.</td>
+                </tr>
+                <tr>
+                    <td><code>--text</code>, <code>--crlf</code>, <code>--lf</code></td>
+                    <td>Write text files with this computer’s line endings, as the top-level
+                        <a href="./#extract"><code>extract</code></a> does.</td>
                 </tr>
                 <tr>
                     <td><code>--mark-damaged</code></td>
@@ -261,8 +258,7 @@
             (<code class="wrap">Can’t add HUGE/DAT: not enough room: the file needs 9 granules and the disk has 3 free; skipped it.</code>),
             and the rest are added, so that a file that doesn’t fit doesn’t stop the smaller ones after it. The command
             then succeeds even though it skipped files, and one <a href="#undo"><code>undo</code></a> takes back the
-            whole add. A file that would
-            need more than four fragments of free space can’t be added yet. Also called
+            whole add. Also called
             <code>put</code>. (To copy files from another disk image, use
             <a href="#import"><code>import</code></a>.)</p>
             <p>On a CP/M disk the files are converted differently. A <code>.bas</code> file is text, and is copied
@@ -494,7 +490,7 @@
             LS-DOS 6. An unknown name lists the ones that fit the disk.</p>
 
             <h3 id="label"><code>label</code></h3>
-            <p>Show or change the disk’s name, date, master password and AUTO command. (CP/M 2.2 disks have none
+            <p>Show or change the disk’s name, date, master password, and AUTO command. (CP/M 2.2 disks have none
             of these, so it’s an error on them.) With no
             options it shows them, and needs no write access: the name, the date as the disk
             stores it, whether the master password is <code>PASSWORD</code> (the usual one), blank,
@@ -529,7 +525,7 @@
             the system information sector of the boot track. A TRSDOS 6 disk that has no such sector
             (one that another program formatted) can’t be given an AUTO command. Changing the
             name or date doesn’t change the DOS release banner that TRSDOS 6 keeps in that sector. On NEWDOS/80 disks
-            the name, date, password and AUTO command are in the GAT, and an unused AUTO field is filled with 0xFF,
+            the name, date, password, and AUTO command are in the GAT, and an unused AUTO field is filled with 0xFF,
             as NEWDOS/80 does; the PDRIVE table in cylinder 0 is left alone. On MultiDOS disks the name keeps its
             case, and the AUTO command can’t be changed, since MultiDOS’s AUTO commands start with a flag
             character that we haven’t worked out.</p>
@@ -540,7 +536,7 @@
             <p>Show the image’s write-protect flag, or turn it on or off. The flag is in the image
             file, and emulators honor it the way a drive honors the tab on a real floppy; the
             commands that change files refuse a write-protected disk unless you give
-            <code>--force</code>. DMK, JV3 and HFE floppies and HDV hard disks have the flag. JV1 and
+            <code>--force</code>. DMK, JV3, and HFE floppies and HDV hard disks have the flag. JV1 and
             IMD images have nowhere to keep one, so <code>protect</code> explains that instead.</p>
 
             <h3 id="info"><code>info</code></h3>
@@ -763,13 +759,13 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             <code>FORMAT</code> leaves one (or, with <code>--system</code>, a bootable system disk). It works when the image doesn’t exist yet (the disk is
             saved under that name at the end), or with <code>--force</code> to replace in memory the
             disk that the image has. The image is a DMK one, so a name ending in
-            <code>.jv1</code>, <code>.jv3</code>, <code>.dsk</code>, <code>.hfe</code> or <code>.imd</code> is
+            <code>.jv1</code>, <code>.jv3</code>, <code>.dsk</code>, <code>.hfe</code>, or <code>.imd</code> is
             refused; a name ending in <code>.hdv</code> makes a hard disk image instead, as described
             <a href="#hard-disk-create">below</a>. The disk can be used by later commands in the same run, and a
             <code>quit</code> or the end of the run saves it.</p>
             <p>The DOS to make the disk for is required, and comes first. It is one of
             <code>trsdos-2.3</code>, <code>trsdos-1.3</code>, <code>ldos-5.3</code>,
-            <code>trsdos-6.2</code> and <code>lsdos-6.3</code>, or <code>cpm</code> for a Montezuma Micro CP/M 2.2
+            <code>trsdos-6.2</code>, and <code>lsdos-6.3</code>, or <code>cpm</code> for a Montezuma Micro CP/M 2.2
             disk, described <a href="#create-cpm">below</a>; <code>help create</code>, and the error for
             a missing or unknown DOS, list them with what each makes. (This is not the
             <code>--dos</code> option that goes before the first command.)</p>
@@ -866,13 +862,13 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             <code>--cylinders 80</code>, or <code>mm-80-ds-data</code> with both. <code>--cpm-format</code> names any
             layout, and then <code>--sides</code> and <code>--cylinders</code> must agree with it. Every sector is
             0xE5, so the directory is empty, as Montezuma’s FORMAT leaves it. <code>--density</code> may only be
-            double, and <code>--name</code>, <code>--date</code>, <code>--model</code> and <code>--minimal</code> are errors,
+            double, and <code>--name</code>, <code>--date</code>, <code>--model</code>, and <code>--minimal</code> are errors,
             since CP/M disks have none of those. The layout counts as named, so later commands in the same run can write
             to the disk, and when the saved disk wouldn’t be recognized as that layout the next time it’s opened (as
             with the skew-4 layouts <code>mm-1.26-system</code> and <code>mm-1.26-ds-system</code>, and
             <code>mm-1.42-ds-system</code>), saving says to give <code>--cpm-format</code> again.</p>
             <p>A layout with reserved tracks is a system format, and gets system tracks. The four 18 × 256
-            layouts of BIOS 2.x (<code>mm-system</code>, <code>mm-ds-system</code>, <code>mm-80-system</code> and
+            layouts of BIOS 2.x (<code>mm-system</code>, <code>mm-ds-system</code>, <code>mm-80-system</code>, and
             <code>mm-80-ds-system</code>) get the two system tracks of a BIOS 2.32 system, with an
             empty directory, as SYSGEN leaves a disk. Montezuma’s BIOS takes each drive’s sides and tracks, and each
             logical drive’s format, from the configuration stored in its system tracks and not from the disk, so each of
@@ -884,8 +880,8 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             copies another disk’s system tracks instead, which needs a disk of the same layout, because the system holds
             the drive configuration.</p>
             <p><code>create cpm --system</code> copies the whole BIOS 2.32 system disk, with its 22 files (CONFIG,
-            MOVCPM, SYSGEN, PIP and so on). It is <code>mm-system</code>, so <code>--cpm-format</code>,
-            <code>--sides</code> and <code>--cylinders</code> must agree with that, and <code>--system-from</code> can’t
+            MOVCPM, SYSGEN, PIP, and so on). It is <code>mm-system</code>, so <code>--cpm-format</code>,
+            <code>--sides</code>, and <code>--cylinders</code> must agree with that, and <code>--system-from</code> can’t
             be given.</p>
 
             <h3 id="format"><code>format</code></h3>
@@ -900,9 +896,9 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
             for an image of another kind give <code>-o NEW.dmk</code> to save it under a new name.
             Like everything else it changes the disk in memory, and nothing is saved until the end.</p>
             <p>On a hard disk it formats the chosen partition again, in the same place with the same cylinders,
-            heads and granules, keeping the partition’s name unless <code>--name</code> is given and taking today’s
+            heads, and granules, keeping the partition’s name unless <code>--name</code> is given and taking today’s
             date unless <code>--date</code> is. The DOS defaults to the partition’s own and must be
-            <code>ldos-5.3</code> or <code>lsdos-6.3</code>. <code>--cylinders</code>, <code>--sides</code> and
+            <code>ldos-5.3</code> or <code>lsdos-6.3</code>. <code>--cylinders</code>, <code>--sides</code>, and
             <code>--density</code> don’t apply.</p>
             <p><code>format cpm</code> formats the disk as a Montezuma Micro CP/M 2.2 floppy, as
             <a href="#create-cpm"><code>create cpm</code></a> makes one. The layout is the one named with
@@ -938,18 +934,18 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
             <h3 id="trim"><code>trim</code></h3>
             <p>Drop tracks that the disk doesn’t use from the image, which wastes space and confuses
             other tools: an 80-cylinder image of a 40-cylinder disk, or a blank second side. It works on
-            DMK, JV1 and JV3 images, rebuilding the image without those tracks, and checks that the result
+            DMK, JV1, and JV3 images, rebuilding the image without those tracks, and checks that the result
             decodes as the same file system with every file reading the same; if not, nothing changes.
             With no options it errs on the side of leaving the image alone, and drops a cylinder only
             when it can prove the cylinder is outside the disk:</p>
 
             <ul>
-                <li>The DOS’s own records put it past the disk’s end: GAT byte 0xCC on LDOS, TRSDOS 6 and
+                <li>The DOS’s own records put it past the disk’s end: GAT byte 0xCC on LDOS, TRSDOS 6, and
                     LS-DOS (checked against the media block, where there is one) and DOSPLUS; the PDRIVE table
                     of a NEWDOS/80 system disk; GAT bytes 0xCC and 0xCD on MultiDOS and Esoteric, when they
                     describe the disk’s layout on no more cylinders than the image has; or the fixed 35 cylinders of
                     TRSDOS 2.x, NEWDOS 2.1, and NEWDOS 3.0 (or more, if the GAT covers more) and 40 of TRSDOS 1.x. No
-                    file, directory, free space or boot sector pointer is on it. A disk whose DOS we can’t name, or that
+                    file, directory, free space, or boot sector pointer is on it. A disk whose DOS we can’t name, or that
                     doesn’t record its size this way (CP/M, NEWDOS+ 2.2 and others), has nothing
                     dropped.</li>
                 <li>Each of its tracks is an imager’s re-read of an earlier cylinder (every ID names that
@@ -1006,7 +1002,7 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
             <table class="flags">
                 <tr>
                     <td><code>--model 1|3|4</code></td>
-                    <td>Boot on this model, instead of the one chosen as above.</td>
+                    <td>Boot on this model, instead of the one the disk’s DOS is for.</td>
                 </tr>
                 <tr>
                     <td><code>--write-protected</code></td>
@@ -1078,11 +1074,11 @@ Type "help" for a list of commands, and "quit" to leave.
       "command": "create ldos-5.3",
       "name": "create",
       "messages": [
-        "Created games.dmk: Floppy disk (DMK), LDOS 5.3, 0 files, 174 KB free"
+        "Created games.dmk: Floppy disk (DMK), LDOS 5.3.1, 0 files, 174 KB free"
       ],
       "warnings": [],
       "result": {
-        "description": "games.dmk: Floppy disk (DMK), LDOS 5.3, 0 files, 174 KB free",
+        "description": "games.dmk: Floppy disk (DMK), LDOS 5.3.1, 0 files, 174 KB free",
         "replaced": false
       }
     },
@@ -1105,7 +1101,8 @@ Type "help" for a list of commands, and "quit" to leave.
               "Tokenized hello.bas."
             ]
           }
-        ]
+        ],
+        "skipped": []
       }
     },
     {
@@ -1119,7 +1116,9 @@ Type "help" for a list of commands, and "quit" to leave.
         "unit": "granule",
         "freeGranules": 115,
         "granuleBytes": 1536,
-        "freeBytes": 176640
+        "freeBytes": 176640,
+        "missingGranules": 0,
+        "pastEndGranules": 0
       }
     }
   ],
@@ -1160,10 +1159,8 @@ Type "help" for a list of commands, and "quit" to leave.
             <h2 id="hard-disks">Hard disks</h2>
             <p><code>disk</code> opens HDV hard disk images (the format of xtrs, sdltrs, and FreHD) and works on
             their LDOS 5 and LS-DOS 6 (TRSDOS 6) partitions, with the same commands, checks, and safeguards as a
-            floppy: <code>dir</code>, <code>extract</code>, <code>list</code>, <code>add</code>, <code>kill</code>,
-            <code>unkill</code>, <code>rename</code>, <code>attrib</code>, <code>label</code>, <code>info</code>, <code>free</code>,
-            <code>check</code>, <code>repair</code>, <code>undo</code>, <code>redo</code>, <code>revert</code>, and
-            <code>save</code>. Changes are made in memory, checked by decoding the partition again, and written once at the
+            floppy, except <code>trim</code> and <code>boot</code>. It also reads DOSPLUS 3, NEWDOS/80, and
+            MultiDOS partitions. Changes are made in memory, checked by decoding the partition again, and written once at the
             end (or to <code>--output</code>, or not at all with <code>--dry-run</code>), and only the sectors of the
             partition that the change needs are altered.</p>
             <div><pre><code>% trs80-tool disk hard.hdv partition
@@ -1209,9 +1206,11 @@ Added partition 2, HARDB: cylinders 140-279, heads 0-5, LDOS 5.3, directory on c
 >partition 1
 Working on partition 1 (HARDA).
 HARDA>format --force
+Formatted partition 1 (HARDA) as an empty LS-DOS 6.3 partition (cylinders 0-139, heads 0-5); nothing is saved until quit.
 HARDA>partition --delete --force
 Deleted partition 1 (HARDA). Its space (cylinders 0-139, heads 0-5) is free. The partitions after it are renumbered.
->quit</code></pre>
+>quit
+Saved new.hdv.</code></pre>
             </div>
             <p>The same, in one line, makes the six 140-cylinder partitions of a common LS-DOS layout:</p>
             <div><pre><code>% trs80-tool disk new.hdv create lsdos-6.3 --heads 6 --cylinders 840 --partitions 6</code></pre>
@@ -1238,20 +1237,22 @@ Deleted partition 1 (HARDA). Its space (cylinders 0-139, heads 0-5) is free. The
             booting from a floppy. <code>partition --delete</code> and <code>format</code> zero every sector of the
             partition, so no stale boot sector or GAT is left to be found.</p>
 
-            <p>What isn’t supported: TRSDOS 2.3, TRSDOS 1.3 and TRSDOS 6.2 hard disks (the first two have no hard disk
+            <p>What isn’t supported: TRSDOS 2.3, TRSDOS 1.3, and TRSDOS 6.2 hard disks (the first two have no hard disk
             support, and we have no sample of a TRSDOS 6.2 hard disk partition to check against);
             <code>trim</code> and <code>boot</code>, which work on floppy images and say so; DOSPLUS 3 partitions, which are read but never written, because their GAT doesn’t record how many
             granules each cylinder has; NEWDOS/80 hard disks, whose partitions (one for each head that its PDRIVE
-            table names) are read but never written, and can’t be added, deleted or formatted; CP/M hard disks, which
+            table names) are read but never written, and can’t be added, deleted, or formatted; MultiDOS
+            partitions, which are read but never written; CP/M hard disks, which
             aren’t read at all yet; and the HDV
             version 2 format. A write-protected HDV (its header’s flag) can be written only with <code>--force</code>,
             and the saved image keeps its flag.</p>
 
             <h2 id="cpm">CP/M disks</h2>
-            <p><a href="#add"><code>add</code></a>, <a href="#kill"><code>kill</code></a>, <a href="#rename"><code>rename</code></a>,
-            <a href="#attrib"><code>attrib</code></a> and <a href="#free"><code>free</code></a> work on CP/M disks in the layouts whose disk parameters
+            <p><a href="#add"><code>add</code></a>, <a href="#import"><code>import</code></a>, <a href="#kill"><code>kill</code></a>,
+            <a href="#rename"><code>rename</code></a>, <a href="#attrib"><code>attrib</code></a>, and
+            <a href="#free"><code>free</code></a> work on CP/M disks in the layouts whose disk parameters
             were checked against a real system: Montezuma Micro CP/M 2.2’s (the 12 formats that Montezuma’s PROBE
-            program describes, its 1.26, 1.30, 1.42 and 1.44 formats, and Super Data), and one or two formats each of
+            program describes, its 1.26, 1.30, 1.42, and 1.44 formats, and Super Data), and one or two formats each of
             Lifeboat CP/M 1.4, Holmes Engineering CP/M 2.2, Radio Shack CP/M Plus, and Lifeboat and Aton CP/M 2.2 for the
             Model II. A CP/M disk doesn’t say what its layout is, so
             the tool works it out from the directory; if two layouts read the disk equally well, or the directory
@@ -1259,10 +1260,10 @@ Deleted partition 1 (HARDA). Its space (cylinders 0-139, heads 0-5) is free. The
             the layout isn’t one of those, or a directory sector can’t be read, or the directory has CP/M 3 entries
             that aren’t as CP/M 3 makes them).
             Every other CP/M disk is read but not written yet. Files you add go in user 0. <code>kill</code>,
-            <code>rename</code> and <code>attrib</code> find files of every user by name, and a name that belongs to
+            <code>rename</code>, and <code>attrib</code> find files of every user by name, and a name that belongs to
             files of more than one user is an error that names the users. CP/M names are 1 to 8 characters and
             an extension of 0 to 3, and CP/M records sizes in whole 128-byte records. CP/M 2.2 has no dates,
-            passwords or protection levels, and <code>label</code> and <code>repair</code> don’t apply to it.
+            passwords, or protection levels, and <code>label</code> and <code>repair</code> don’t apply to it.
             CP/M 3 (CP/M Plus) can have a directory label, date stamps (after INITDIR) and passwords, and the tool
             keeps them as CP/M 3 does: a new file’s first entry gets the date that <code>--date</code> gives (or that
             a file copied from another disk brings) as its create or access stamp and its update stamp, as far as the

@@ -311,8 +311,9 @@ const UNKILL_COMMAND: DiskCommand = {
         summary: "restore deleted files whose data is still there",
         options: [],
         extraHelp: [
-            "\"dir --deleted\" lists the deleted files and shows which can be restored. Where several deleted files " +
-            "have one name, add \"@\" and the directory slot that \"dir --deleted --json\" shows, as in HELLO/BAS@37.",
+            "The top-level command \"trs80-tool dir --deleted IMAGE\" lists the deleted files and shows which can be " +
+            "restored. Where several deleted files have one name, add \"@\" and the directory slot that its --json " +
+            "shows, as in HELLO/BAS@37.",
             "A name must be of a file that can be restored. A wildcard restores the files it matches that can be, " +
             "skips the others and says why, and never matches a system file.",
         ],
@@ -707,7 +708,7 @@ const LABEL_COMMAND: DiskCommand = {
         name: "label",
         aliases: [],
         args: "",
-        summary: "show or change the disk's name, date, master password and AUTO command",
+        summary: "show or change the disk's name, date, master password, and AUTO command",
         options: [
             {
                 name: "--name",

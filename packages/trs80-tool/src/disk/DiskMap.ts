@@ -73,7 +73,8 @@ export const MAP_COMMAND: DiskCommand = {
             "A file is a run of \"─\" that starts with its name, in a color of its own, and the name repeats " +
                 "at the start of each cylinder (but not when a file runs from side 0 to side 1). The directory and " +
                 "the boot granule are drawn the same way. Free sectors are \"·\", locked-out granules \"x\", and " +
-                "sectors that the file system doesn't cover are blank.",
+                "sectors that the file system doesn't cover are blank. A free granule that new files never get is " +
+                "\"_\" if the image doesn't fully hold it, and \">\" if it's past the disk's end (see \"free\").",
             "With patterns, only the files that match get names and colors, and the others are shown as a plain " +
                 "\"─\"; the matching files are listed below the map. A wildcard never matches a system file; to " +
                 "show one, give its name.",

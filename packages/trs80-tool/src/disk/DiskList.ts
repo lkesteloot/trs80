@@ -268,7 +268,7 @@ export const LIST_COMMAND: DiskCommand = {
         extraHelp: [
             "A pattern that matches several files shows each, under a header line with its name.",
             "A wildcard never matches a system file; to show one, give its name.",
-            "Text is a file with no NUL bytes and almost all printable characters (CR, CRLF and LF end its lines).",
+            "Text is a file with no NUL bytes and almost all printable characters (CR, CRLF, or LF ends its lines).",
         ],
     },
 

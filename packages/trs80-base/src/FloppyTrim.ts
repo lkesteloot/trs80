@@ -12,7 +12,7 @@ import {Jv3FloppyDisk, trimJv3FloppyDisk} from "./Jv3FloppyDisk.js";
 /**
  * The image formats that {@link trimFloppy} can rebuild, for messages.
  */
-export const TRIMMABLE_FLOPPY_FORMATS = "DMK, JV1 and JV3";
+export const TRIMMABLE_FLOPPY_FORMATS = "DMK, JV1, and JV3";
 
 /**
  * Whether {@link trimFloppy} can rebuild a floppy's image format.

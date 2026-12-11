@@ -329,7 +329,7 @@ async function main(): Promise<void> {
         .description("display an annotated hexdump of infile", {
             infile: "any TRS-80 file",
         })
-        .option("--no-collapse", "collapse consecutive identical lines")
+        .option("--no-collapse", "show every line, instead of collapsing identical ones")
         .action(paged((infile, options) => {
             hexdump(expandInputPattern(infile), options.collapse);
         }));
@@ -339,11 +339,12 @@ async function main(): Promise<void> {
             infile: "ASM file",
             outfile: "CMD, 3BN, CAS, WAV, BIN, or HEX file",
         })
-        .option("--baud <baud>", "baud rate for CAS and WAV file (250, 500, 1500), defaults to 500")
+        .option("--baud <baud>", "baud rate for CAS and WAV files (250, 500, or 1500), defaults to 500")
         .option("--listing <filename>", "generate listing file")
-        .option("--model <model>", "which model (1, 3, 4), defaults to 3")
-        .option("--edtasm", "read the source as EDTASM's (the default for a file saved by EDTASM)")
-        .addHelpText("after", "\nAssembler manual: https://lkesteloot.github.io/trs80/assembler/")
+        .option("--model <model>", "which model (1, 3, or 4), defaults to 3")
+        .option("--edtasm", "read the source as EDTASM's (the default for a file saved by EDTASM; see EDTASM mode below)")
+        .addHelpText("after", "\nAssembler manual: https://lkesteloot.github.io/trs80/assembler/\n" +
+            "EDTASM mode:      https://lkesteloot.github.io/trs80/assembler/#edtasm-mode")
         .action((infile, outfile, options) => {
             const speed = parseBaud(options.baud) ?? CassetteSpeed.LOW;
             const modelName = options.model ?? "3";
@@ -358,7 +359,7 @@ async function main(): Promise<void> {
         .description("disassemble a program", {
             infile: "CMD, 3BN, ROM, or BIN",
         })
-        .option("--listing", "generate listing file instead of assembly")
+        .option("--listing", "generate a listing instead of assembly language")
         .option('--org <address>', "where to assume the binary is loaded, or to relocate a relocatable module")
         .option("--entry <addresses>", "add entry points of binary (comma-separated)")
         .option("--no-labels", "do not generate labels for jump targets")
@@ -391,7 +392,7 @@ async function main(): Promise<void> {
         .description("run a TRS-80 emulator", {
             program: "optional program file to run"
         })
-        .option("--model <model>", "which model (1, 3, 4), defaults to 3")
+        .option("--model <model>", "which model (1, 3, or 4), defaults to 3")
         .option("--level <level>", "which level (1 or 2), defaults to 2")
         .option("--mount <files...>", "cassettes or floppies to mount")
         .option("--writable", "let the emulator write to floppies, saving changes to their files")

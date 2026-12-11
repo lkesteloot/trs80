@@ -18,7 +18,7 @@ export const PROTECT_COMMAND: DiskCommand = {
                 "sets or clears the mark. The mark is in the image file itself, and emulators honor it as a real " +
                 "drive honors the tab on a floppy; this command and the others refuse to change a write-protected " +
                 "disk's files unless you give --force.",
-            "DMK, JV3 and HFE floppies and HDV hard disks have the flag. JV1 and IMD images have nowhere to keep " +
+            "DMK, JV3, and HFE floppies and HDV hard disks have the flag. JV1 and IMD images have nowhere to keep " +
                 "one, so they can't be marked.",
         ],
     },

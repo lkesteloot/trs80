@@ -17,8 +17,9 @@
  * redirect console output to stderr below.
  *
  * When you add, remove, or change a tool, update the user documentation to match:
- * the "mcp" section of site/index.html lists every tool with a one-line description,
- * and the change log at the bottom of that page should mention the change.
+ * the "mcp" section of site/index.html says in a few words what the assistant can do
+ * (it doesn't list the tools), and the change log at the bottom of that page should
+ * mention the change.
  *
  * Adding a tool: add an entry to TOOLS with a description written for the model that
  * will call it, a JSON schema for its arguments, and a run() that returns text (or a

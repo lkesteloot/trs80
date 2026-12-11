@@ -88,7 +88,7 @@ export const PARTITION_COMMAND: DiskCommand = {
         name: "partition",
         aliases: ["part"],
         args: "[N|NAME|DOS]",
-        summary: "list, choose, add or delete the partitions of a hard disk",
+        summary: "list, choose, add, or delete the partitions of a hard disk",
         options: [
             {
                 name: "--add",
