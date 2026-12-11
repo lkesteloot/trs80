@@ -3,6 +3,7 @@ import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyFileContents} from "./FileDamage.js";
 import {decodeTrsdos, Trsdos} from "./Trsdos.js";
 import {Cpm, type CpmLayout, decodeCpm, decodeCpmWithLayout} from "./Cpm.js";
+import {BootTrackDos, decodeBootTrackDos} from "./BootTrackDos.js";
 import {decodeBlankCpm} from "./CpmWriteGate.js";
 import {decodeMicroDos, MicroDos} from "./MicroDos.js";
 import {decodeModelIITrsdos, ModelIITrsdos} from "./ModelIITrsdos.js";
@@ -82,7 +83,8 @@ export interface FloppyFileSystem<T extends FloppyDirEntry = FloppyDirEntry> {
 /**
  * One of the floppy file systems that decodeFloppyFileSystem() recognizes.
  */
-export type KnownFloppyFileSystem = Trsdos | Cpm | MicroDos | ModelIITrsdos | TrsdosII | UcsdPascal | XenixTar;
+export type KnownFloppyFileSystem = Trsdos | Cpm | MicroDos | ModelIITrsdos | TrsdosII | UcsdPascal | XenixTar |
+    BootTrackDos;
 
 /**
  * What a caller of decodeFloppyFileSystem() can tell it about the disk.
@@ -116,7 +118,8 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
     // directory-like sector on their disks. Then TRSDOS, because CP/M disks don't fool its
     // decoder, but its disks could conceivably have something that looks like a CP/M directory.
     // Xenix tar, MicroDOS, and UCSD Pascal next: their data is at a fixed place, so we rely on
-    // their decoders being strict. A CP/M disk with a blank directory goes after all of them. Its only evidence
+    // their decoders being strict. Then a disk that we know only from its boot track, which has no files. A CP/M
+    // disk with a blank directory goes after all of them. Its only evidence
     // is that nothing else fits (a blank directory is just 0xE5, which every operating system's formatted
     // disk has), so it must never win over a decoder that found something.
     return decodeTrsdosII(disk) ??
@@ -126,5 +129,6 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
         decodeXenixTar(disk) ??
         decodeMicroDos(disk) ??
         decodeUcsdPascal(disk) ??
+        decodeBootTrackDos(disk) ??
         decodeBlankCpm(disk, cpmWholeRecords);
 }

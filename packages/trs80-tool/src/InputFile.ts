@@ -5,7 +5,7 @@ import {
     CassetteSpeed,
     FileDamage,
     Trs80File,
-    Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
+    BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
@@ -1186,6 +1186,8 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
         for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
             inFiles.push(new XenixTarInputFile(fileSystem, file));
         }
+    } else if (fileSystem instanceof BootTrackDos) {
+        // A DOS known only from its boot track: there are no files that we can read.
     } else {
         assertNever(fileSystem);
     }

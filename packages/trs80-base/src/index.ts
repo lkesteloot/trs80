@@ -48,6 +48,7 @@ export * from "./CpmWriteGate.js";
 export * from "./CpmCreate.js";
 export * from "./CpmWriter.js";
 export * from "./CpmTestDisk.js";
+export * from "./BootTrackDos.js";
 export * from "./MicroDos.js";
 export * from "./ModelIITrsdos.js";
 export * from "./TrsdosII.js";

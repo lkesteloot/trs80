@@ -4,6 +4,8 @@ import {
     Cpm,
     CpmFile,
     decodeCpm,
+    decodeBootTrackDos,
+    BootTrackDos,
     decodeMicroDos,
     decodeModelIITrsdos,
     decodeTrs80File,
@@ -644,6 +646,12 @@ function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): v
         return;
     }
 
+    const bootTrackDos = decodeBootTrackDos(disk);
+    if (bootTrackDos !== undefined) {
+        reportBootTrackDos(bootTrackDos, report);
+        return;
+    }
+
     report.os = null;
 }
 
@@ -717,6 +725,19 @@ function reportMicroDos(microDos: MicroDos, report: Omit<DiskReport, "warnings">
     };
 
     report.files = microDos.getDirEntries(true).map(file => reportMicroDosFile(microDos, file));
+}
+
+/**
+ * Report on a DOS that we know only from its boot track, which has no files that we can read.
+ */
+function reportBootTrackDos(bootTrackDos: BootTrackDos, report: Omit<DiskReport, "warnings">): void {
+    report.os = {
+        name: bootTrackDos.nameAndVersion,
+        sideCount: bootTrackDos.sideCount,
+        sectorsPerTrack: bootTrackDos.sectorsPerTrack,
+    };
+
+    report.files = [];
 }
 
 /**

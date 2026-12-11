@@ -1,5 +1,5 @@
 import {
-    BootSectorDos, Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, Trsdos, TrsdosVersion,
+    BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -168,12 +168,21 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
  * - TRSDOS 2.x, including Tandy's 2.7 and 2.8, are Model I DOSes.
  * - Any other DOS of the TRSDOS family (LDOS 5, DOSPLUS, NEWDOS/80, and the ones we don't recognize) is a
  *   Model I's if its disk is single density, and a Model III's if double.
+ * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and a DOS known only from its boot track
+ *   (Percom OS/80 III, or MicroDOS) runs on the model that its kind says.
  * - A disk with another kind of file system, or none we recognize, gets a Model III, the most common.
  *
  * @param fileSystem the disk's file system, or undefined if none was recognized.
  * @param floppy the disk, for its density.
  */
 export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, floppy: FloppyDisk): BootModelChoice {
+    if (fileSystem instanceof BootTrackDos) {
+        return { model: fileSystem.model, reason: fileSystem.nameAndVersion + " is a " +
+            bootModelToString(fileSystem.model) + " DOS", guessed: false };
+    }
+    if (fileSystem instanceof MicroDos) {
+        return { model: 1, reason: fileSystem.nameAndVersion + " is a Model I DOS", guessed: false };
+    }
     if (!(fileSystem instanceof Trsdos)) {
         const what = fileSystem === undefined ? "No DOS was recognized on the disk" :
             fileSystem.nameAndVersion + " isn't a TRSDOS-family disk";

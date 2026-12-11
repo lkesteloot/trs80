@@ -2,8 +2,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
-    BootSectorDos, Density, DosFamily, type DosName, dosNameToString, type FloppyDisk, type KnownFloppyFileSystem, makeDosName,
-    SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
+    BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, dosNameToString, type FloppyDisk, type KnownFloppyFileSystem, makeDosName,
+    MicroDos, SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
     BasicLevel, CassettePlayer, Config, getScreenModeDimensions, Keyboard, ModelType, model1ScreenCodeToModel3, SilentSoundPlayer, Trs80, Trs80Screen,
@@ -163,6 +163,23 @@ describe("chooseBootModel", () => {
         expect(choose(makeDosName(DosFamily.TRSDOS, "2.3"), TrsdosVersion.V2_3, Density.SINGLE).model).to.equal(1);
         expect(choose(makeDosName(DosFamily.TRSDOS, "2.x"), TrsdosVersion.V2_3, Density.DOUBLE).model).to.equal(1);
         expect(choose(makeDosName(DosFamily.TRSDOS, "2.7DD"), TrsdosVersion.V2_7, Density.DOUBLE).model).to.equal(1);
+    });
+
+    it("picks the DOS's own model for a Percom disk", () => {
+        const floppy = { getGeometry: () => ({ modalDataDensity: Density.SINGLE }) } as unknown as FloppyDisk;
+        const bootTrackDos = Object.assign(Object.create(BootTrackDos.prototype),
+            { nameAndVersion: "Percom OS/80 III 2.10", model: 3 }) as BootTrackDos;
+        const bootTrackChoice = chooseBootModel(bootTrackDos, floppy);
+        expect(bootTrackChoice.model).to.equal(3);
+        expect(bootTrackChoice.guessed).to.equal(false);
+        expect(bootTrackChoice.reason).to.equal("Percom OS/80 III 2.10 is a Model III DOS");
+
+        const microDos = Object.assign(Object.create(MicroDos.prototype),
+            { nameAndVersion: "Percom MicroDOS 1.15" }) as MicroDos;
+        const microDosChoice = chooseBootModel(microDos, floppy);
+        expect(microDosChoice.model).to.equal(1);
+        expect(microDosChoice.guessed).to.equal(false);
+        expect(microDosChoice.reason).to.equal("Percom MicroDOS 1.15 is a Model I DOS");
     });
 
     it("picks the Model III for TRSDOS 1.3", () => {

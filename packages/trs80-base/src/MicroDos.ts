@@ -59,6 +59,14 @@ const MICRODOS_BANNERS: readonly DosBanner[] = [
 ];
 
 /**
+ * The name and version of the MicroDOS on the disk's boot track, or just "Percom MicroDOS" if the boot track
+ * doesn't give a version.
+ */
+export function findMicroDosName(disk: FloppyDisk): string {
+    return findDosBanner(MICRODOS_BANNERS, [disk.getBootTrackText()]) ?? "Percom MicroDOS";
+}
+
+/**
  * The type letter of a MicroDOS file.
  */
 export enum MicroDosFileType {
@@ -200,7 +208,7 @@ export class MicroDos implements FloppyFileSystem<MicroDosFile> {
         this.disk = disk;
         this.files = files;
 
-        this.nameAndVersion = findDosBanner(MICRODOS_BANNERS, [disk.getBootTrackText()]) ?? "Percom MicroDOS";
+        this.nameAndVersion = findMicroDosName(disk);
     }
 
     /**

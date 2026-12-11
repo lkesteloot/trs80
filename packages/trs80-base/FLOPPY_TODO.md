@@ -220,8 +220,8 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       `FLOPPY_FORMATS.md`: G-DOS's and H-DOS's versions (2.1b and 2.3c by Ira; not in our
       G-DOS disk's files), NEWDOS/80 2.1b by the directory cylinder, HIT 0-1 `A2 C4` as
       TRSDOS 1.5, and MultiDOS by HIT bytes. Declined: naming the formatter and the system
-      separately, and the "(bare data disk)" and model qualifiers. Percom OS-80 III needs
-      a directory decoder first (see "Percom disks with no directory").
+      separately, and the "(bare data disk)" and model qualifiers. Percom OS-80 III is named
+      from its banner on cylinder 1 (see "Percom disks with no directory").
 - [ ] **Ira's naming rules that no disk of ours exercises** (see "What each
       FORMAT writes, from Ira's bare disks" in `FLOPPY_FORMATS.md`): MultiDOS
       1.0's Model I boot sector (1.0 or 1.2D by the GAT's data mark), the 1.0-1.4
@@ -426,12 +426,15 @@ The boot check of `ira/all-dos` (see "Booting as ground truth" in
 so the suite's fact failures are this list's evidence: `node regress.ts run`
 ends with them, grouped by message.
 
-- [ ] **Percom disks with no directory** (OS-80 III, MicroDOS 2.10 for the Model
-      III, and the hacked MicroDOS 1.12; see "Unresolved disks" below) fail their `os`
-      facts because nothing decodes them. Naming them would need a file system
-      with no files, or a way to report a DOS without one. Telling which DOS is easy
-      once that exists: MicroDOS's and OS-80 III's boot sectors match Ira's prefixes on
-      all 17 and 5 of ours (see "Boot sector code by DOS" in `FLOPPY_FORMATS.md`).
+- [x] **Percom disks with no directory** (OS-80 III, MicroDOS 2.10 for the Model
+      III, the hacked MicroDOS 1.12, and the four Model I turnkey disks) are named
+      by `BootTrackDos.ts` (December 2026): a file system with no files, recognized
+      by the boot sector's code and the geometry, with the version from the
+      MicroDOS resident's banner or from OS-80 III's banner on cylinder 1 (see
+      "Percom MicroDOS" in `FLOPPY_FORMATS.md`). `info`, `dir`, and the report show
+      the DOS and no files, and `chooseBootModel()` gives these disks, and MicroDOS
+      ones, their own model. Still not read: the hacked disk's directory, and the
+      Model III disks' files.
 - [ ] **A boot loader apart from the DOS name** (deferred until more disks need it).
       Some disks have a DOS directory but a boot sector that loads something else, so
       the DOS name says who formatted the disk but not what booting it does.
@@ -482,7 +485,8 @@ more.
   including four applications on Percom-formatted disks, plus the MicroDOS
   manual disk in `ira/lk-341-set-1`): the 12 Model I disks with a directory
   are decoded (`MicroDos.ts`; see `FLOPPY_FORMATS.md`, "Percom MicroDOS"). What's
-  left has no MicroDOS directory. Four Model I disks (Electric Crayon,
+  left has no MicroDOS directory, and is named by `BootTrackDos.ts` from the
+  boot sector but lists no files. Four Model I disks (Electric Crayon,
   Letter Generator, Paymaster, WORP-1) hold turnkey programs at fixed sectors,
   and the four Model III disks (OS-80 III, MicroDOS 2.10) are addressed by
   absolute sector from BASIC. Those could only be shown as raw sector ranges,

@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, dosFamilyToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -288,6 +288,14 @@ export interface CpmInfoJson {
 }
 
 /**
+ * Details of a DOS known only from its boot track, for "info --json --verbose".
+ */
+export interface BootTrackDosInfoJson {
+    /** The kind of DOS, such as "Percom OS/80 III", without a version. */
+    kind: string;
+}
+
+/**
  * Details of a Percom MicroDOS file system, for "info --json --verbose".
  */
 export interface MicroDosInfoJson {
@@ -389,6 +397,8 @@ export interface OsInfoJson {
     trsdosII?: TrsdosIIInfoJson;
     /** See trsdos. */
     xenixTar?: XenixTarInfoJson;
+    /** See trsdos. */
+    bootTrackDos?: BootTrackDosInfoJson;
 }
 
 /**
@@ -400,9 +410,9 @@ export interface FloppyInfoJson {
     /** The operating system, or null if we didn't recognize one. */
     os: OsInfoJson | null;
     /**
-     * TRSDOS-family disks only: the TRS-80 model the disk is for, as "boot" chooses it, and why. "guessed" is true
-     * when only the disk's density chose it (double density is taken as a Model III), false when the DOS or its boot
-     * sector settles it.
+     * TRSDOS-family and Percom disks only: the TRS-80 model the disk is for, as "boot" chooses it, and why.
+     * "guessed" is true when only the disk's density chose it (double density is taken as a Model III), false when the
+     * DOS or its boot sector settles it.
      */
     model?: {number: BootModel, reason: string, guessed: boolean};
     /** With "--verbose": the layout of the disk. */
@@ -488,7 +498,8 @@ function trackGeometryToJson(trackGeometry: TrackGeometry): TrackGeometryInfoJso
  * @param fileSystem the file system.
  */
 function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
-    Pick<OsInfoJson, "trsdos" | "cpm" | "microDos" | "ucsdPascal" | "modelIITrsdos" | "trsdosII" | "xenixTar"> {
+    Pick<OsInfoJson, "trsdos" | "cpm" | "microDos" | "ucsdPascal" | "modelIITrsdos" | "trsdosII" | "xenixTar" |
+        "bootTrackDos"> {
 
     if (fileSystem instanceof Trsdos) {
         const gatInfo = fileSystem.getGatInfo();
@@ -578,6 +589,8 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
                 skippedMemberCount: fileSystem.skippedMemberCount,
             },
         };
+    } else if (fileSystem instanceof BootTrackDos) {
+        return { bootTrackDos: { kind: bootTrackDosKindToString(fileSystem.kind) } };
     } else {
         assertNever(fileSystem);
     }
@@ -598,7 +611,7 @@ export function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmForma
         format: floppyFormatOf(floppy),
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
     };
-    if (fileSystem instanceof Trsdos) {
+    if (fileSystem instanceof Trsdos || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos) {
         const choice = chooseBootModel(fileSystem, floppy);
         json.model = {number: choice.model, reason: choice.reason, guessed: choice.guessed};
     }

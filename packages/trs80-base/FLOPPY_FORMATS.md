@@ -4228,6 +4228,22 @@ OS-80 1.5, and the manual disk. The rest don't have one:
   system disk: `PERCOM MICRODOS SYSTEM DISK VERSION 1.21`. The two differ: the
   1.21 and 1.22 system disks run MicroDOS 1.12, and the "1.15" disks with menu
   2.15 run 2.15 (October 2026). We name the DOS's.
+- **OS-80 III's version** is on cylinder 1, side 0, sector 0, after the count byte
+  (`FF`) and four `JP`s: `Percom OS/80 III Version 2.10` CR `Copyright`. The boot
+  track has no text. It says 2.02 on both "v2.02" disks and 2.10 on the "v1.0" disk
+  and on "MicroDOS v2.10"; the boot screens' "SYSTEM DISK VERSION 1.00" is the
+  menu's, printed from a BASIC variable. We name the DOS's: "Percom OS/80 III 2.10".
+- **Disks with no readable directory** (the four Model III disks, the four Model I
+  turnkey disks, and the hacked 1.12 disk) are named by `BootTrackDos.ts` from
+  their boot sectors alone, and have no files. MicroDOS's boot sector is cylinder 0
+  sector 0 and starts `FE 00 31 FC 41 CD C9 01 01 00 43 11 EC 37` (single density,
+  10 sectors); OS-80 III's is cylinder 0 sector **1** and starts `FE 00 3E D0 D3 F0
+  3E C3 32 49 40 21 7C 43` (double density, 18 sectors). The MicroDOS name comes from
+  the resident's banner when the boot track has one (the hacked disk, Electric
+  Crayon, and Letter Generator do; Paymaster and WORP-1 don't). A disk with a
+  MicroDOS directory still decodes as `MicroDos`, because that decoder runs first.
+  MicroDOS is a Model I DOS and OS-80 III a Model III one, which `chooseBootModel()`
+  uses.
 
 ## Model II TRSDOS
 
