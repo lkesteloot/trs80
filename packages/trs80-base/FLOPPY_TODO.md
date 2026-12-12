@@ -234,19 +234,6 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       sector, DoubleDOS's FORMAT stub, RAPIDOS's Model III stub and "1.3 or 1.5" from 0x60,
       and DOSPLUS from 0x40 with `96 42` (all in the code, from Ira's bytes). Add disks when
       they turn up.
-- [ ] **Changes that only Ira's archive has tested, owed a suite disk soon.** These are in the code, from
-      Ira's patches, but no disk in the regression suite changes with them, so nothing would notice if they
-      broke. #191 asks Ira for the disks. When they come, add them to the suite, check that each change
-      shows (revert it and see the snapshot differ), and delete the line here.
-      - TRSDOS 2.3A written under TRSDOS 2.x's rules (#188): any Fortran-80 3.4 disk (RS 26-2200 or
-        26-2201). The suite has no 2.3A disk.
-      - A user file's text on the boot track doesn't make a disk MultiDOS (#182): `PowerMail v1.10 (1982)(Kim
-        Watt-Breeze Computing)[M1][Data Disk 3][JV3].dsk` (LDOS 5.1), and `The Alternate Source Public Domain
-        Disk 02 [M1][Disk 2 of 2]` (NEWDOS/80). Only the unit test covers it.
-      - ZIPCOPY (#178): any of Ira's 111 ZIPCOPY disks, such as a Computer News 80 Symphony-90 disk (#191
-        asks for disks for #176 to #182). Only the unit tests cover it.
-      - Also asked for in #191, for things we support with no disk: H-DOS, an SCP image of any disk, TRSDOS
-        2.0C, 2.2C, and 2.3C (if they exist), and writable MultiDOS 1.5K and 1.7D disks.
 - [ ] **Our TRSDOS 2.3 data disks have the system disk's boot sector.** The
       formatter's template is TRSDOS 2.3's system boot sector, with 0xE1 at 0x7D,
       but 2.3's FORMAT writes 0xB6 there (Ira, and `issue-1/m1-trsdos-blank.dmk`),

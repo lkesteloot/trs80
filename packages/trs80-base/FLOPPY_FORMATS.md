@@ -2106,8 +2106,7 @@ Model III ROM boots), and doesn't depend on what the GAT says.
   can use the disk, which must not name the DOS (see MULTIDOS_WORD, under "MultiDOS, Z'DOS and Esoteric").
   The disks are 40-cylinder double-density LDOS-type data disks with the directory on cylinder 20, three
   granules of six sectors per cylinder, and `00 05 C2` at GAT 0xCB to 0xCD. Ira has 111, among them Computer
-  News 80's Symphony-90 library. (Ira, #178, December 2026.) The suite has none; the unit tests are the only
-  coverage.
+  News 80's Symphony-90 library. (Ira, #178, December 2026.) Symphony-90 Library Disk 001 is in the suite.
 
   The directory on these disks is LDOS 5's, on the TRSDOS 2.3 layout, so for an unknown DOS SuperMOVE, the
   File Transfer Utility, and ZIPCOPY give LDOS 5's rules. ZIPCOPY says the disk suits LDOS-type DOSes on the
