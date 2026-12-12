@@ -4259,8 +4259,14 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         // with "MULTIDOS" over and over, and that fill is left on disks that other DOSes and game
         // loaders formatted later, so it doesn't count. See "MultiDOS, Z'DOS and Esoteric" in
         // FLOPPY_FORMATS.md.
-        const bootTrackWithoutFill = bootTrack.replace(/(?:MULTIDOS){2,}/g, "");
-        const isMultiDos = /MULTIDOS|Cosmopolitan|C\.E\.C\.|\(c\) CEC/.test(bootTrackWithoutFill) ||
+        // Nor does text in a user file's sectors, which the DOS may have given to files like any others (see
+        // "MultiDOS, Z'DOS and Esoteric"). Finding those sectors takes the whole directory, so only when the
+        // text is there at all.
+        const namesMultiDos = (text: string) =>
+            /MULTIDOS|Cosmopolitan|C\.E\.C\.|\(c\) CEC/.test(text.replace(/(?:MULTIDOS){2,}/g, ""));
+        const bootTrackTextNamesMultiDos = namesMultiDos(bootTrack) &&
+            namesMultiDos(this.getBootTrackTextOutsideUserFiles());
+        const isMultiDos = bootTrackTextNamesMultiDos ||
             this.bootSectorStartsWith(0x3B, 0xFE) || isMultiDosBootSectorDos(bootSectorDos);
         if (isMultiDos || bootSectorDos === BootSectorDos.MULTIDOS_ESOTERIC) {
             return this.decodeMultiDosVersion(bootSectorDos, gatInfo.osVersion) ?? decodeMultiDos1Resident(bootTrack) ??
@@ -4697,6 +4703,35 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         return loadBlocks.length > 0
             ? loadBlocks.map(chunk => bytesToText(chunk.loadData)).join("")
             : bytesToText(binary);
+    }
+
+    /**
+     * The boot track's text, as from getBootTrackText(), but without the sectors that user (non-system) files
+     * own. On DOSes that let files use the boot track's free granules, as LDOS and NEWDOS/80 do, a file's data
+     * there is the user's, not the DOS's, and may name another DOS. System files stay in, since MultiDOS's own
+     * resident is one on some disks. See "MultiDOS, Z'DOS and Esoteric" in FLOPPY_FORMATS.md.
+     */
+    private getBootTrackTextOutsideUserFiles(): string {
+        const bootTrack = this.geometry.bootTrack;
+        if (bootTrack === undefined) {
+            return "";
+        }
+        const owned = new Set<string>();
+        for (const dirEntry of this.getDirEntries(false)) {
+            for (const position of this.getFileSectorPositions(dirEntry)) {
+                owned.add(position.key());
+            }
+        }
+        let text = "";
+        for (const sectorPosition of bootTrack.sectorPositions()) {
+            const data = owned.has(sectorPosition.key()) ? undefined : this.disk.readSector(sectorPosition)?.data;
+            if (data !== undefined) {
+                for (const b of data) {
+                    text += String.fromCharCode(b);
+                }
+            }
+        }
+        return text;
     }
 
     /**

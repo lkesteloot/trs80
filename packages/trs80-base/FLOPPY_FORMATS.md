@@ -2119,6 +2119,12 @@ of the banner as text beside it. All three keep it in the resident system file:
 - **"MULTIDOS" over and over** fills unused sectors on some disks that other DOSes and
   loaders formatted later (two DOSPLUS 3.3 `LOAD-80` disks, and `Defense Command`), so
   runs of it on the boot track don't make a disk MultiDOS.
+- **Nor does a user file's text on the boot track.** LDOS and NEWDOS/80 give the boot track's free granules to
+  files like any others, and a file's data there can name MultiDOS or its publisher: a PowerMail 1.10 data disk
+  (LDOS 5.1) has a mailing list there with a dealer "Cosmopolitan Elec.", and two Alternate Source public domain
+  disks (NEWDOS/80) have CLRDIR/CMD there saying "Model I/III MULTIDOS 1.x required." So the boot track's text
+  counts only outside the sectors that user files own. System files stay in, since MultiDOS's own resident
+  (SYSRES/SYS on the Model I double-density disks) is one (Ira, #182, December 2026).
 - **`DOS/SYS` isn't all loaded.** Before 1.7 it's a 75-byte CMD loader, then a
   transfer address, then the resident itself (about 7K), which the boot sector
   reads directly. So the banner is past the transfer address, where for other

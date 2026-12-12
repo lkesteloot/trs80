@@ -8,7 +8,7 @@ import {
 import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {Density, SectorData, SectorPosition} from "./FloppyDisk.js";
 import type {DmkFloppyDisk} from "./DmkFloppyDisk.js";
-import {makeTrsdos23TestDisk, TRSDOS_23B_BOOT_CODE} from "./TrsdosTestDisk.js";
+import {makeTrsdos23TestDisk, type TestFile, TRSDOS_23B_BOOT_CODE} from "./TrsdosTestDisk.js";
 import {DosFamily, isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 
 /**
@@ -708,6 +708,25 @@ describe("Trsdos DOS name from the boot sector", () => {
         // In the boot track's second granule, outside BOOT/SYS, whose text is searched for banners.
         const fill = (binary: Uint8Array) => binary.set([..."MULTIDOS".repeat(32)].map(c => c.charCodeAt(0)), 7*256);
         expect(nameOf(TRSDOS_2_BOOT, 0x33, 0, fill)).to.eql("DOSPLUS 3.3");
+    });
+
+    it("doesn't take a user file's text on the boot track for MultiDOS's", () => {
+        // A data file in the boot track's free granule that names MultiDOS's publisher doesn't make the disk
+        // MultiDOS's. The same text outside any file still does.
+        const text = new Uint8Array([..."Cosmopolitan Elec.P.O. Box 234"].map(c => c.charCodeAt(0)));
+        const nameWith = (files: TestFile[]) => {
+            const disk = makeTrsdos23TestDisk(files);
+            const binary = disk.binary;
+            const dirCylinder = binary[2];
+            binary.set(TRSDOS_2_BOOT, 0);
+            binary[2] = dirCylinder;
+            binary[GAT_OFFSET + 0xCB] = 0x33;
+            binary.set(text, 7*256);
+            return decodeTrsdos(disk)!.nameAndVersion;
+        };
+        expect(nameWith([{name: "DATA/ML", extents: [{lump: 0, granuleOffset: 1, granuleCount: 1}], size: 1280}]))
+            .to.eql("DOSPLUS 3.3");
+        expect(nameWith([])).to.eql("MultiDOS");
     });
 
     it("gives MultiDOS data disks a version from their stub", () => {
