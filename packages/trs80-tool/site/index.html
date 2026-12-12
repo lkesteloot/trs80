@@ -312,9 +312,10 @@
 
             <p>The <code>info</code> command takes a list of filenames and displays a one-line
             description of the contents of the file, such as its type (system
-            program, Basic program) and, if known, the embedded filename. For a hard disk,
-            it also lists each partition, with its name, operating system, and number
-            of files.</p>
+            program, Basic program) and, if known, the embedded filename. For a floppy, it names the
+            operating system and, if the disk boots something other than a DOS (such as FreHD’s loader or
+            ZIPCOPY), that too. For a hard disk, it also lists each partition, with its name, operating system,
+            and number of files.</p>
 
             <div><pre><code>% trs80-tool info in1.cmd in2.bas in3.cas in4.wav in5.dmk</code></pre></div>
 
