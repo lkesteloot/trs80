@@ -3366,6 +3366,28 @@ Measured on Ira's 25 VTOS 3.0 disks and checked under VTOS 3.0.1, 3.0, and 3.0.0
   them, and on the 3.0.1 disk an AUTO command and disk name set with `label` were used at the next boot. (The
   emulator boots VTOS 3.0's system disks only since it reads the WD1771's non-IBM sectors.)
 
+### Writing TRSDOS 3.0
+
+Tandy's Model I TRSDOS 3.0 (1981; "TRSDOS - DISK OPERATING SYSTEM VER 3.0", FORMAT "VER 3.0") is written under
+TRSDOS 2.x's rules (`TrsdosRuleSet.TRSDOS_2`). Measured on Ira's four TRSDOS 3.0 system disks and checked under
+TRSDOS 3.0 on a Model I (December 2026):
+
+- **Layout.** TRSDOS 2.3's: single density, 10 sectors of 256 bytes, 35 cylinders, the directory on cylinder 17,
+  5 sectors per granule, the name and date at GAT 0xD0 and 0xD8, the master password's hash at 0xCE and AUTO at
+  0xE0. FORMAT fills the lockout table on through 0xCD with 0xFC, so 0xCB is 0xFC (see "Identifying the DOS"), and
+  writes `FF FF FF FF` as BOOT/SYS's and DIR/SYS's passwords. A data disk has only those two entries.
+- **Entries.** All 67 in-use entries have bytes 1 and 2 zero (no dates) apart from one FXDE, which holds its
+  primary entry's DEC there as in TRSDOS 2.3; user files have blank passwords (`96 42 96 42`). System files
+  (SYS0-SYS10) sit only in entries 0 and 1 of the first eight directory sectors. TRSDOS 3.0's own COPY writes a new
+  entry byte for byte as the writer does (`10 00 00 43 00` for 67 bytes, `10 00 00 B8 00` with 12 sectors for
+  3,000), and its KILL zeroes the whole entry. It puts a new entry in the last directory sector first.
+- **Under the DOS.** On a data disk from TRSDOS 3.0's FORMAT, the writer added three files, then added, killed and
+  renamed a fourth; `DIR :1` listed them with the right sizes, LIST read the text file, Disk BASIC ran a program the
+  writer had tokenized, and COPY to and from drive 0 gave byte-identical files, after which DIR's free granules
+  matched our count. A file added to each of the four system disks was listed and read, and the free granules
+  agreed. A name and AUTO command set with `label` were used at the next boot. (A COPY from drive 1 to drive 1 is a
+  one-drive copy that asks for disk swaps, so it isn't a test of anything here.)
+
 ### Writing RAPIDOS
 
 RAPIDOS (Rapidynamic Software, 1984) needs no rule set of its own: the Model 4's 1.3, 1.5 and 2.0 are written under

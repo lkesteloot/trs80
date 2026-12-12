@@ -394,7 +394,6 @@ const RAPIDOS_VERSIONS = ["1.3", "1.5", "2.0"];
  * The rule set that one release of a family follows, or undefined if we have none. Among the
  * releases that have none on purpose:
  *
- * - TRSDOS 3.0, a later rewrite.
  * - DOSPLUS with no version, which is 4.0 or 3.4a. (DOSPLUS 4.0 itself, the Model I and III hard disk
  *   release, follows DOSPLUS 3's rules; DOSPLUS IV, the Model 4 DOSPLUS, is a family of its own.)
  *
@@ -413,6 +412,10 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
                     return isOneOf(TRSDOS_2_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 :
                         isOneOf(TRSDOS_2_3B_VERSIONS) ? TrsdosRuleSet.TRSDOS_2_3B :
                         isOneOf(TRSDOS_2_7_VERSIONS) ? TrsdosRuleSet.TRSDOS_2_7 : undefined;
+                case 3:
+                    // Tandy's Model I TRSDOS 3.0 (1981) keeps TRSDOS 2.3's directory, entries and reserved slots
+                    // (see "Writing TRSDOS 3.0" in FLOPPY_FORMATS.md).
+                    return version.is("3.0") ? TrsdosRuleSet.TRSDOS_2 : undefined;
                 case 6:
                     return TrsdosRuleSet.TRSDOS_6;
                 default:
