@@ -122,6 +122,10 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.VTOS, "3.0"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.VTOS, "3.0.1"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.VTOS, "3.0", "3.0.0", "3.0.1"), TrsdosRuleSet.TRSDOS_2],
+    // UltraDOS 4.1 and 4.2, system and data disks, TRSDOS 2.x's rules.
+    [makeDosName(DosFamily.ULTRADOS, "4.1"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.ULTRADOS, "4.2"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.ULTRADOS), undefined],
     // The Model 4's RAPIDOS; its FORMAT's data disks are "1.3 or 1.5".
     [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_6],
     [makeDosName(DosFamily.RAPIDOS, "1.5"), TrsdosRuleSet.TRSDOS_6],

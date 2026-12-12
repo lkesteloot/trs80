@@ -3388,6 +3388,31 @@ TRSDOS 3.0 on a Model I (December 2026):
   agreed. A name and AUTO command set with `label` were used at the next boot. (A COPY from drive 1 to drive 1 is a
   one-drive copy that asks for disk swaps, so it isn't a test of anything here.)
 
+### Writing UltraDOS
+
+UltraDOS 4.1 and 4.2 (Level IV Products, 1980-81; 4.2 by Vernon Hester) are written under TRSDOS 2.x's rules
+(`TrsdosRuleSet.TRSDOS_2`). Measured on Ira's twelve UltraDOS disks and checked under UltraDOS 4.1 and 4.2 on a
+Model I (December 2026):
+
+- **Layout.** Single density, 10 sectors of 256 bytes, 5 sectors per granule, TRSDOS 2.3's GAT and HIT. GAT
+  0xCB-0xCD is "U41" or "U42" (ASCII) on disks FORMAT made, or 0x55 0x05 0x01 on some 4.2 disks; the name and
+  date at 0xD0 and 0xD8, the master password's hash at 0xCE, and the AUTO command at 0xE0. 4.2's FORMAT ("Formatter
+  Program - Version 1.3") asks for the track count (2 to 96) and puts the directory on any track from 1 up, which
+  boot sector byte 2 names; a data disk has `SYSFF/SYS` (the boot sector's granule) at DEC 0 and DIR/SYS, and no
+  BOOT/SYS.
+- **Entries.** All 320 in-use entries have bytes 1 and 2 zero and blank passwords (`96 42 96 42`). System files
+  sit only in entries 0 and 1 of the first eight directory sectors, TRSDOS 2.x's reserved slots, and no user file is
+  in any of them on a system disk. UltraDOS's own COPY writes a new entry byte for byte as the writer does (`10 00
+  00 43 00` for a 67-byte text file). On a data disk its COPY may use entry 1 of the first sector, which the writer
+  keeps free; its KILL clears byte 0 and leaves the rest.
+- **Under the DOS.** On a data disk from 4.2's FORMAT with the directory on cylinder 20, the writer added three
+  files, then added, killed and renamed one; `DIR :1` listed them, LIST read the text file, Super BASIC 4.4 ran a
+  program the writer had tokenized, and UltraDOS's COPY made a byte-identical copy, after which FREE agreed with our
+  count. A file added to copies of the 4.1, 4.2 and 4.2 80-track system disks and of a Business Financial Package
+  program disk was listed and read, under 4.2 copied from drive 1 to drive 0, and FREE agreed with our count each
+  time. A name and AUTO command set with `label` were used at the next boot under 4.1 and 4.2. The writer pads the
+  AUTO field with 0xFF after the 0x0D, UltraDOS with spaces.
+
 ### Writing RAPIDOS
 
 RAPIDOS (Rapidynamic Software, 1984) needs no rule set of its own: the Model 4's 1.3, 1.5 and 2.0 are written under

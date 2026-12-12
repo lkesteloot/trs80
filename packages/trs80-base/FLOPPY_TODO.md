@@ -318,7 +318,7 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
 - [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for
-      UltraDOS, DOSPLUS II, SuperDOS, DOS500, or RAPIDOS, and nothing writes CP/M, RS-DOS, Model II
+      DOSPLUS II, SuperDOS, or DOS500, and nothing writes CP/M, RS-DOS, Model II
       TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal files. **Decided** (December 2026, #30, #58): not until
       someone asks for a particular one. What Ira's notes add, for whoever picks one up (unverified unless the
       DOS's own section of FLOPPY_FORMATS.md says so):
@@ -332,7 +332,8 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - NEWDOS 2.1 allocates one granule at a time where TRSDOS 2.1 and 2.2 take at least two, uses 255 bytes
         of a sector as 2.1 does, and keeps SYS13 in a fixed place. (It's written under TRSDOS 2.x's rules today;
         see the item above.)
-      - UltraDOS's system files are `SYS00/SYS` to `SYSFE/SYS`. It patches its track count and step rate into
+      - UltraDOS 4.1 and 4.2 are written under TRSDOS 2.x's rules (see "Writing UltraDOS" in FLOPPY_FORMATS.md).
+        Its system files are `SYS00/SYS` to `SYSFE/SYS`. It patches its track count and step rate into
         cylinder 0 sector 6, bytes 97h-98h (step 18h-1Bh for 5, 10, 20, and 40 ms; tracks 23h, 28h, 4Dh, or
         50h).
 - [ ] **Creating and formatting TRSDOS 2.3B data disks.** Writing them works (`TrsdosRuleSet.TRSDOS_2_3B`),

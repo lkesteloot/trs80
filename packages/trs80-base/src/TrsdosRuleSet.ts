@@ -390,6 +390,10 @@ const NEWDOS_PLUS_VERSIONS = ["2.1"];
 // FLOPPY_FORMATS.md.
 const RAPIDOS_VERSIONS = ["1.3", "1.5", "2.0"];
 
+// UltraDOS's releases (Level IV Products, 1980-81; 4.2 by Vernon Hester): TRSDOS 2.x's directory, entries and
+// reserved slots. See "Writing UltraDOS" in FLOPPY_FORMATS.md.
+const ULTRADOS_VERSIONS = ["4.1", "4.2"];
+
 /**
  * The rule set that one release of a family follows, or undefined if we have none. Among the
  * releases that have none on purpose:
@@ -478,6 +482,12 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             // Percom's DoubleDOS 4.20 to 4.24: TRSDOS 2.x's directory on 10-sector lumps counted from cylinder 1.
             return TrsdosRuleSet.TRSDOS_2;
 
+        case DosFamily.ULTRADOS:
+            // UltraDOS 4.1 and 4.2 keep TRSDOS 2.x's entries (bytes 1 and 2 zero, no dates) and its system
+            // file slots, entries 0 and 1 of the first eight directory sectors (see "Writing UltraDOS" in
+            // FLOPPY_FORMATS.md).
+            return isOneOf(ULTRADOS_VERSIONS) ? TrsdosRuleSet.TRSDOS_2 : undefined;
+
         case DosFamily.VTOS:
             // VTOS 3.0, 3.0.0, and 3.0.1 write their entries as TRSDOS 2.x does (no dates, bytes 1 and 2 zero; see
             // "Writing VTOS 3.0" in FLOPPY_FORMATS.md). VTOS 4.0, 4.0.1, and 4.0.2, LDOS 5's predecessor, keep LDOS
@@ -493,7 +503,6 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.H_DOS:
         case DosFamily.MULTIDOS_II:
         case DosFamily.Z_DOS:
-        case DosFamily.ULTRADOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
