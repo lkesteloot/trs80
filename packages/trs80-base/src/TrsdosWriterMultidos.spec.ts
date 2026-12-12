@@ -570,6 +570,27 @@ describe("MultiDOS system disks without a banner", () => {
         return trsdos;
     }
 
+    /**
+     * Boot code (from byte 3) that holds a Model III MultiDOS 1.x resident's notice with this year.
+     */
+    function bootWithNotice(year: number): number[] {
+        const notice = `* - MULTIDOS - ** (c),(p) ${year} ** Cosmopolitan **  Electronics ** Corporation. *`;
+        return [0x4D, ...[...notice].map(c => c.charCodeAt(0))];
+    }
+
+    it("names MultiDOS 1.x from the Model III resident's notice, and writes it", () => {
+        const trsdos = makeSystemFixture(bootWithNotice(1983), [0xFF, 0xFF, 0xFF, 0xFF]);
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS 1.x");
+        expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.equal(TrsdosRuleSet.MULTIDOS);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
+    it("doesn't name a release from a notice dated after 1.x", () => {
+        const trsdos = makeSystemFixture(bootWithNotice(1986), [0xFF, 0xFF, 0xFF, 0xFF]);
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS");
+        expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.be.undefined;
+    });
+
     it("names the release from the boot sector when DIR/SYS's passwords agree, and writes it", () => {
         const trsdos = makeSystemFixture(BOOT_1_6S, [0x89, 0xAB, 0xCD, 0xEF]);
         expect(trsdos.nameAndVersion).to.equal("MultiDOS 1.6");

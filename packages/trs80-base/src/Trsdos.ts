@@ -987,6 +987,18 @@ function multiDosOrEsoteric(multiDosVersion?: string, esotericVersion?: string):
 }
 
 /**
+ * MultiDOS 1.x for the Model III, from the resident's notice on the boot track, for system disks whose
+ * system files name no release. From 1.1 to 1.6d (1982-1984) the Model III releases put
+ * "* - MULTIDOS - ** (c),(p) 1983 ** Cosmopolitan **  Electronics ** Corporation. *" there, with the year
+ * and no release; 2.00 (1986) and later don't. All of them write by the rules of 1.x and 2.00
+ * (TrsdosRuleSet.MULTIDOS), so the release doesn't matter for writing.
+ */
+function decodeMultiDos1Resident(bootTrack: string): DosName | undefined {
+    return /\* - MULTIDOS - \*\* \(c\),\(p\) 198[2-4] \*\* Cosmopolitan/.test(bootTrack) ?
+        makeDosName(DosFamily.MULTIDOS, "1.x") : undefined;
+}
+
+/**
  * The DIR/SYS passwords (directory entry bytes 0x10 on) that copying the system of a MultiDOS
  * release from 4.01 on, or of an Esoteric release, writes, and the releases that write them. Two
  * releases can share them. Only the ones that the disks we have confirm. See "MultiDOS, Z'DOS and
@@ -4237,7 +4249,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             // "MultiDOS" with no version is also what the AUTO text that MultiDOS's FORMAT
             // leaves in the GAT (inside DIR/SYS) gives, so let its stub give the version.
             if (banner.family === DosFamily.MULTIDOS && banner.versions.length === 0) {
-                return this.decodeMultiDosVersion(bootSectorDos, gatInfo.osVersion) ?? banner;
+                return this.decodeMultiDosVersion(bootSectorDos, gatInfo.osVersion) ??
+                    decodeMultiDos1Resident(bootTrack) ?? banner;
             }
             return banner;
         }
@@ -4250,7 +4263,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const isMultiDos = /MULTIDOS|Cosmopolitan|C\.E\.C\.|\(c\) CEC/.test(bootTrackWithoutFill) ||
             this.bootSectorStartsWith(0x3B, 0xFE) || isMultiDosBootSectorDos(bootSectorDos);
         if (isMultiDos || bootSectorDos === BootSectorDos.MULTIDOS_ESOTERIC) {
-            return this.decodeMultiDosVersion(bootSectorDos, gatInfo.osVersion) ??
+            return this.decodeMultiDosVersion(bootSectorDos, gatInfo.osVersion) ?? decodeMultiDos1Resident(bootTrack) ??
                 (isMultiDos ? makeDosName(DosFamily.MULTIDOS) : multiDosOrEsoteric());
         }
         // UltraDOS's FORMAT writes "U" and the version in ASCII at 0xCB-0xCD ("U41").

@@ -2392,6 +2392,13 @@ release group: the boot sector, and DIR/SYS's passwords (bytes 16 to 19 of its e
   can't be told apart. 1.7 to 2.10 carry `MULTIDOS!` from byte 3 (`00 FE xx 4D 55 4C 54 49 44 4F 53 21`), and 4.01
   on `MULTIDOS3`. Ira also has a 1.71, 2.00 and 2.10 boot sector starting `xx FE xx ED 56 3A 04 43 FE 56 C2 00 00`,
   which none of our images has.
+- **The Model III 1.x resident's notice.** From 1.1 to 1.6d the Model III resident on the boot track carries
+  `* - MULTIDOS - ** (c),(p) 1983 ** Cosmopolitan **  Electronics ** Corporation. *`, with a year from 1982 to 1984
+  and no release. Across Ira's 8,540 disks it's only on MultiDOS 1.x for the Model III (49 disks with a versioned
+  banner, all with the `01 82 11 4D` boot sector) and on nine program disks with no banner; 2.00 and later don't
+  have it. Those nine have password hashes, not 2.10's time stamps, in bytes 16 to 19 of their entries. So the
+  notice names "MultiDOS 1.x", which is enough for the rules, when nothing else gives the release (Ira, #180,
+  December 2026).
 
 `Trsdos` uses these only when no banner or data-disk stub names the release, and only when the boot sector and the
 passwords agree (`MULTIDOS_SYSTEM_BOOT_SECTORS` in `Trsdos.ts`). It names the group, such as "MultiDOS 1.6", which
