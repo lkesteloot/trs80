@@ -34,6 +34,31 @@ export function findDosBanner<Name>(banners: readonly DosBanner<Name>[], texts: 
 }
 
 /**
+ * A byte pattern, written as space-separated hex with "xx" for a byte that can be anything (see
+ * {@link parseHexPattern}), as its bytes with undefined for each "xx".
+ */
+export type HexPattern = readonly (number | undefined)[];
+
+/**
+ * Parse a byte pattern written as space-separated hex, such as "00 FE xx 31", where "xx" stands for a
+ * byte that can be anything.
+ */
+export function parseHexPattern(hex: string): HexPattern {
+    return hex.split(" ").map(b => b === "xx" ? undefined : parseInt(b, 16));
+}
+
+/**
+ * Whether the bytes starting at the offset match the pattern. False if the data ends first.
+ *
+ * @param data the bytes to look at.
+ * @param pattern the pattern, from {@link parseHexPattern}.
+ * @param offset where in the data the pattern starts.
+ */
+export function matchesHexPattern(data: Uint8Array, pattern: HexPattern, offset = 0): boolean {
+    return pattern.every((b, i) => b === undefined || data[offset + i] === b);
+}
+
+/**
  * Bytes as Latin-1 text, one character per byte. Not String.fromCharCode(... bytes), which
  * throws on arrays of more than about 100K, and not TextDecoder("latin1"), which browsers
  * treat as Windows-1252, changing bytes 0x80-0x9F.

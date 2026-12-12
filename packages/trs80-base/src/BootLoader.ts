@@ -1,5 +1,6 @@
 import {assertNever} from "z80-base";
 import {DosVersion} from "./DosName.js";
+import {type HexPattern, matchesHexPattern, parseHexPattern} from "./DiskUtils.js";
 
 /**
  * A program that a disk's boot sector starts, when that program isn't the DOS that laid out the
@@ -56,7 +57,7 @@ export interface BootLoaderName {
 
     /**
      * The releases of the loader that the disk could be from, as decoded. Empty if the disk doesn't
-     * say, as for both loaders that we know so far.
+     * say. Of the loaders we know, only ZIPCOPY gives one, in its sign-on.
      */
     readonly versions: readonly DosVersion[];
 
@@ -103,11 +104,8 @@ const BOOT_LOADER_PREFIX_SOURCES: readonly {loader: BootLoader, prefix: string}[
 /**
  * The boot loader prefixes parsed, with undefined for each byte to ignore.
  */
-const BOOT_LOADER_PREFIXES: readonly {loader: BootLoader, bytes: (number | undefined)[]}[] =
-    BOOT_LOADER_PREFIX_SOURCES.map(({loader, prefix}) => ({
-        loader,
-        bytes: prefix.split(" ").map(b => b === "xx" ? undefined : parseInt(b, 16)),
-    }));
+const BOOT_LOADER_PREFIXES: readonly {loader: BootLoader, pattern: HexPattern}[] =
+    BOOT_LOADER_PREFIX_SOURCES.map(({loader, prefix}) => ({loader, pattern: parseHexPattern(prefix)}));
 
 /**
  * FreHD's handshake: `OUT (C5h),A` (the model byte, or a command), `IN A,(C4h)`, and `CP FEh`. See
@@ -139,8 +137,8 @@ function findFrehdHandshake(sector: Uint8Array): number | undefined {
  * @param sector the boot sector's contents.
  */
 export function matchBootLoader(sector: Uint8Array): BootLoaderName | undefined {
-    for (const {loader, bytes} of BOOT_LOADER_PREFIXES) {
-        if (bytes.every((b, i) => b === undefined || sector[i] === b)) {
+    for (const {loader, pattern} of BOOT_LOADER_PREFIXES) {
+        if (matchesHexPattern(sector, pattern)) {
             return makeBootLoaderName(loader);
         }
     }

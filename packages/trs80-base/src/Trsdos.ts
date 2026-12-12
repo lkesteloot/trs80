@@ -15,7 +15,7 @@ import {TRS80_BASE_LOGGER} from "z80-logger";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {CmdLoadBlockChunk, decodeCmdProgram} from "./CmdProgram.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
-import {bytesToText, type DosBanner, findDosBanner} from "./DiskUtils.js";
+import {bytesToText, type DosBanner, findDosBanner, type HexPattern, matchesHexPattern, parseHexPattern} from "./DiskUtils.js";
 import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line,
     isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 import {ruleSetForDisk, TrsdosRuleSet} from "./TrsdosRuleSet.js";
@@ -711,19 +711,16 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
 /**
  * The boot sector prefixes parsed, with undefined for each byte to ignore.
  */
-const BOOT_SECTOR_PREFIXES: readonly {dos: BootSectorDos, bytes: (number | undefined)[]}[] =
-    BOOT_SECTOR_PREFIX_SOURCES.map(({dos, prefix}) => ({
-        dos,
-        bytes: prefix.split(" ").map(b => b === "xx" ? undefined : parseInt(b, 16)),
-    }));
+const BOOT_SECTOR_PREFIXES: readonly {dos: BootSectorDos, pattern: HexPattern}[] =
+    BOOT_SECTOR_PREFIX_SOURCES.map(({dos, prefix}) => ({dos, pattern: parseHexPattern(prefix)}));
 
 /**
  * Find the DOS whose FORMAT wrote a boot sector, from its opening bytes, or undefined if
  * we don't recognize it.
  */
 export function matchBootSectorDos(sector: Uint8Array): BootSectorDos | undefined {
-    for (const {dos, bytes} of BOOT_SECTOR_PREFIXES) {
-        if (bytes.every((b, i) => b === undefined || sector[i] === b)) {
+    for (const {dos, pattern} of BOOT_SECTOR_PREFIXES) {
+        if (matchesHexPattern(sector, pattern)) {
             return dos;
         }
     }
@@ -981,7 +978,7 @@ function isRapidos4BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
  * matches any byte. False if there are no bytes.
  */
 function hexBytesAt(data: Uint8Array | undefined, offset: number, hex: string): boolean {
-    return data !== undefined && hex.split(" ").every((b, i) => b === "xx" || data[offset + i] === parseInt(b, 16));
+    return data !== undefined && matchesHexPattern(data, parseHexPattern(hex), offset);
 }
 
 /**
@@ -4755,9 +4752,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         for (const sectorPosition of bootTrack.sectorPositions()) {
             const data = owned.has(sectorPosition.key()) ? undefined : this.disk.readSector(sectorPosition)?.data;
             if (data !== undefined) {
-                for (const b of data) {
-                    text += String.fromCharCode(b);
-                }
+                text += bytesToText(data);
             }
         }
         return text;

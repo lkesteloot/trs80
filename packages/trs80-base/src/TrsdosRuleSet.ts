@@ -597,8 +597,9 @@ export function ruleSetForDosName(name: DosName, layout: TrsdosVersion): TrsdosR
 }
 
 /**
- * What a boot loader says about the rules of a disk whose DOS we can't name. Only used for such
- * disks, since a recognized DOS decides its own rules. See "Boot loaders" in FLOPPY_FORMATS.md.
+ * What a boot loader says about a disk's rules. Rules it gives apply only when the disk's DOS is unknown, since a
+ * recognized DOS decides its own, but a refusal applies whatever the DOS (see {@link loaderThatDecidesRules}). See
+ * "Boot loaders" in FLOPPY_FORMATS.md.
  *
  * @param loader the loader the disk boots.
  * @returns the rule set that the loader's disks follow; "refuse" if the loader's disks can't be written
@@ -652,7 +653,9 @@ export function loaderThatDecidesRules(dosName: DosName,
  * The rule set for a disk, from its DOS and its boot loader, on a layout. Every caller that needs a
  * disk's rules uses this: a recognized DOS gives its own rules (unless the loader refuses, which
  * makes the disk unwritable), and an unknown DOS gets its loader's, if the loader gives any and they
- * fit the layout.
+ * fit the layout. A Super Utility+ data disk gets none here, since its DOS is unknown; only the write
+ * gate writes it by TRSDOS 2.x's rules (see evaluateDosRules() in TrsdosWriteGate.ts), so that trim and
+ * the GAT checks don't take it for a TRSDOS 2.x disk.
  *
  * @param dosName the DOS the disk names ({@link Trsdos.dosName}).
  * @param bootLoader the disk's boot loader ({@link Trsdos.bootLoader}), if any.
