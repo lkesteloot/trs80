@@ -2125,6 +2125,14 @@ of the banner as text beside it. All three keep it in the resident system file:
   disks (NEWDOS/80) have CLRDIR/CMD there saying "Model I/III MULTIDOS 1.x required." So the boot track's text
   counts only outside the sectors that user files own. System files stay in, since MultiDOS's own resident
   (SYSRES/SYS on the Model I double-density disks) is one (Ira, #182, December 2026).
+- **Nor does "MULTIDOS" in a list of DOSes, or glued to other text.** Programs shipped on disks that any DOS
+  can read say so in their notes ("LDOS, DOSPLUS, MULTIDOS use COPY" in SuperMOVE; "such as MULTIDOS, DOSPLUS,
+  LDOS, and LS-DOS 6" in ZIPCOPY), in their system files and on the boot track, and MultiDOS's fill can be left
+  inside another DOS's DIR/SYS ("MULTIDOSMIN" on ten DOSPLUS-formatted NewScript 7.x disks). So "MULTIDOS" counts
+  only as a word of its own, and not within 24 characters, in the same sentence, of LDOS, TRSDOS, LS-DOS,
+  DOSPLUS, or NEWDOS. MultiDOS's own texts still match: "* - MULTIDOS - ** (c),(p) 1983 ** Cosmopolitan", and
+  "MULTIDOS (c) 1981,1983 C.E.C.". Of Ira's 8,540 disks, 181 were named "MultiDOS" by such text; with the rule,
+  170 are "Unknown DOS", ten DOSPLUS 3.4, and one TRSDOS 6.2 (Ira, #176, December 2026).
 - **`DOS/SYS` isn't all loaded.** Before 1.7 it's a 75-byte CMD loader, then a
   transfer address, then the resident itself (about 7K), which the boot sector
   reads directly. So the banner is past the transfer address, where for other

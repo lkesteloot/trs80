@@ -83,6 +83,18 @@ interface SystemFileBanner extends DosBanner<DosName> {
 }
 
 /**
+ * "MULTIDOS" as a word of its own, and not in a list of DOSes. Not the MULTIDOSMULTIDOS... fill that
+ * MultiDOS's FORMAT leaves in unused sectors (other DOSes' disks keep it, so it says nothing), and not a
+ * program's or publisher's note that a disk can be read "by LDOS, MULTIDOS, AND DOSPLUS" or "by any DOS ...
+ * such as MULTIDOS, DOSPLUS, LDOS", which disks that no MultiDOS made carry in their system files and boot
+ * tracks (file-transfer programs' notes). See "MultiDOS, Z'DOS and Esoteric" in FLOPPY_FORMATS.md.
+ */
+const MULTIDOS_WORD = new RegExp(
+    "(?<!\\b(?:LDOS|TRSDOS|LS-DOS|DOSPLUS|NEWDOS(?:/80)?)\\b[^.\\n]{0,24})" +
+    "\\bMULTIDOS\\b" +
+    "(?![^.\\n]{0,24}\\b(?:LDOS|TRSDOS|LS-DOS|DOSPLUS|NEWDOS)\\b)");
+
+/**
  * Banners that system disks' system files carry, each turned into a DOS name. See
  * "Identifying the DOS" in FLOPPY_FORMATS.md.
  */
@@ -106,8 +118,9 @@ const SYSTEM_BANNERS: readonly SystemFileBanner[] = [
     // copies it to the screen from the end, so this matches the boot track reversed.
     {pattern: /Multidos(?:, [\w-]+)? Disk Operating System, (?:Model III, )?Version (\d\.\d+[A-Z]?)/,
         name: m => makeDosName(DosFamily.MULTIDOS, m[1])},
-    // A MultiDOS disk whose resident we can't read.
-    {pattern: /MULTIDOS|Cosmopolitan Electronics/, name: () => makeDosName(DosFamily.MULTIDOS)},
+    // A MultiDOS disk whose resident we can't read (see MULTIDOS_WORD).
+    {pattern: new RegExp(MULTIDOS_WORD.source + "|Cosmopolitan Electronics"),
+        name: () => makeDosName(DosFamily.MULTIDOS)},
     // W. S. and D. S. Sands's extensions of NEWDOS/80 v2.0, which keep its disk format, so only
     // their system disks can be told apart. Must come before NEWDOS/80's banners, which they keep.
     {pattern: /a NewDos ?(86|90) SYSTEM disk/i, name: m => makeDosName(m[1] === "86" ? DosFamily.NEWDOS_86 : DosFamily.NEWDOS_90)},
@@ -4257,13 +4270,13 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
         // MultiDOS 1.4 through 1.7 boot sectors start with 3B FE. Something fills unused sectors
         // with "MULTIDOS" over and over, and that fill is left on disks that other DOSes and game
-        // loaders formatted later, so it doesn't count. See "MultiDOS, Z'DOS and Esoteric" in
-        // FLOPPY_FORMATS.md.
+        // loaders formatted later, so it doesn't count, and neither does MULTIDOS in a list of DOSes
+        // (see MULTIDOS_WORD). See "MultiDOS, Z'DOS and Esoteric" in FLOPPY_FORMATS.md.
         // Nor does text in a user file's sectors, which the DOS may have given to files like any others (see
         // "MultiDOS, Z'DOS and Esoteric"). Finding those sectors takes the whole directory, so only when the
         // text is there at all.
         const namesMultiDos = (text: string) =>
-            /MULTIDOS|Cosmopolitan|C\.E\.C\.|\(c\) CEC/.test(text.replace(/(?:MULTIDOS){2,}/g, ""));
+            MULTIDOS_WORD.test(text.replace(/(?:MULTIDOS){2,}/g, "")) || /Cosmopolitan|C\.E\.C\.|\(c\) CEC/.test(text);
         const bootTrackTextNamesMultiDos = namesMultiDos(bootTrack) &&
             namesMultiDos(this.getBootTrackTextOutsideUserFiles());
         const isMultiDos = bootTrackTextNamesMultiDos ||

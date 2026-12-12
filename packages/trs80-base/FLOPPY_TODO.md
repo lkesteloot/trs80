@@ -251,11 +251,6 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       so our disks aren't what 2.3's FORMAT makes, and decode as "TRSDOS 2.x"
       rather than "TRSDOS 2.2 or 2.3". Taking the template from a 2.3 FORMAT's disk
       would fix both, if its boot code also works on disks we write.
-- [ ] **A "MULTIDOS" fill in a system file still makes a MultiDOS banner.** The
-      boot track's runs of "MULTIDOS" are ignored, but the banner fallback
-      (`/MULTIDOS|Cosmopolitan Electronics/`) searches every system file,
-      including BOOT/SYS, which covers the boot track on some disks. No disk of
-      ours is named wrongly by it now.
 - [ ] **`TrsdosGatInfo`'s LDOS fields are unused.** With `Trsdos14GatInfo` and
       `generateLdosCandidates()` gone and the report no longer printing them,
       `cylinderCount`, `granulesPerTrack`, `sideCount` and `density` (and the

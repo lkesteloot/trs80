@@ -729,6 +729,24 @@ describe("Trsdos DOS name from the boot sector", () => {
         expect(nameWith([])).to.eql("MultiDOS");
     });
 
+    it("doesn't take MULTIDOS in a list of DOSes, or glued to other text, for MultiDOS's", () => {
+        const nameWith = (note: string) => {
+            const disk = makeTrsdos23TestDisk([]);
+            const binary = disk.binary;
+            const dirCylinder = binary[2];
+            binary.set(TRSDOS_2_BOOT, 0);
+            binary[2] = dirCylinder;
+            binary[GAT_OFFSET + 0xCB] = 0x33;
+            binary.set(new Uint8Array([...note].map(c => c.charCodeAt(0))), 7*256);
+            return decodeTrsdos(disk)!.nameAndVersion;
+        };
+        expect(nameWith("data disk by most popular systems. LDOS, DOSPLUS, MULTIDOS use COPY.")).to.eql("DOSPLUS 3.3");
+        expect(nameWith("such as MULTIDOS, DOSPLUS, LDOS, and LS-DOS 6.")).to.eql("DOSPLUS 3.3");
+        expect(nameWith("N.MULTIDOSQRC")).to.eql("DOSPLUS 3.3");
+        expect(nameWith("* - MULTIDOS - ** (c),(p) 1983 ** Cosmopolitan")).to.eql("MultiDOS 1.x");
+        expect(nameWith("Press ENTER when a MULTIDOS system diskette is in drive zero")).to.eql("MultiDOS");
+    });
+
     it("gives MultiDOS data disks a version from their stub", () => {
         const stub15 = [0x00, 0xFE, 0x11, 0xCD, 0x0B, 0x00, 0x11, 0x2E, 0x00, 0x19, 0x7E, 0x23, 0xB7];
         const stub17 = [0x00, 0xFE, 0x11, 0x3A, 0x03, 0x00, 0xFE, 0x17, 0x28, 0x24, 0xCD, 0x0B, 0x00, 0x11, 0x2F, 0x00];
