@@ -582,6 +582,27 @@ describe("MultiDOS system disks without a banner", () => {
         expect(identifyTrsdosRuleSet(trsdos).ruleSet).to.be.undefined;
     });
 
+    it("names Computer Shack's 1.3CS, whose DIR/SYS is FILES/SYS, and writes it", () => {
+        // 1.3's Model I system boot sector from byte 3 on (byte 0 is 01), with FILES/SYS's passwords.
+        const boot13 = [0x4D, 0x3A, 0x00, 0x42, 0x3D, 0x20, ...[..." (c) CEC"].map(c => c.charCodeAt(0))];
+        const named = makeSystemFixture(boot13, [0x9A, 0xBC, 0xDE, 0xF0]);
+        const entry = entryOf(named, "DIR/SYS");
+        const sector = readBytes(named.disk, entry.position).slice();
+        sector.set([..."FILES   SYS"].map(c => c.charCodeAt(0)), entry.offset + 5);
+        const hit = readBytes(named.disk, named.getHitPosition()).slice();
+        hit[entry.dec] = hashForFilename("FILES   SYS");
+        const boot = readBytes(named.disk, SectorPosition.make(0, 0, 0)).slice();
+        boot[0] = 0x01;
+        const setup = new SectorOverlay(named.disk as FloppyDisk);
+        setup.writeSector(entry.position, sector);
+        setup.writeSector(named.getHitPosition(), hit);
+        setup.writeSector(SectorPosition.make(0, 0, 0), boot);
+        setup.commit();
+        const trsdos = decodeTrsdos(named.disk)!;
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS 1.3CS");
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
     it("tells 2.00 from 2.10, which share a boot sector, by DIR/SYS's passwords", () => {
         expect(makeSystemFixture(BOOT_2_00, [0x52, 0x44, 0x96, 0x42]).nameAndVersion).to.equal("MultiDOS 2.00");
         const later = makeSystemFixture(BOOT_2_00, [0xFF, 0xFF, 0x00, 0x07]);

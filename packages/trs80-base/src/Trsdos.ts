@@ -1000,6 +1000,12 @@ const MULTIDOS_DIR_SYS_PASSWORDS: readonly {passwords: string, name: DosName}[] 
 ];
 
 /**
+ * DIR/SYS's name on Computer Shack's edition of MultiDOS 1.3 (1.3CS), which also renames DOS/SYS and DOS0-6/SYS
+ * to CSN/SYS and CS0-6/SYS.
+ */
+const COMPUTER_SHACK_DIR_SYS_RAW_FILENAME = "FILES   SYS";
+
+/**
  * The boot sectors of MultiDOS 1.x and 2.00 system disks, each with the DIR/SYS passwords (bytes 16 to 19 of
  * its entry) that the same releases' FORMAT writes, and the releases that the two together name. Used only
  * when the disk has no banner left, as after killing its system files, and only when both agree, since
@@ -1012,6 +1018,9 @@ const MULTIDOS_SYSTEM_BOOT_SECTORS: readonly {prefix: string, passwords: string,
     // Model I.
     {prefix: "01 xx xx 4D 32 20 40", passwords: "FF FF FF FF", versions: ["1.0", "1.1", "1.2"]},
     {prefix: "01 xx xx 4D 3A 00 42 3D 20", passwords: "FF FF FF FF", versions: ["1.3"]},
+    // Computer Shack's edition of 1.3 for its own programs ("Version 1.3CS"), which renames DIR/SYS to
+    // FILES/SYS (see COMPUTER_SHACK_DIR_SYS_RAW_FILENAME).
+    {prefix: "01 xx xx 4D 3A 00 42 3D 20", passwords: "9A BC DE F0", versions: ["1.3CS"]},
     {prefix: "xx FE xx 3A 00 42 D6 xx 20", passwords: "FF FF FF FF", versions: ["1.3"]},
     {prefix: "xx FE xx 3A 00 42 D6 xx 20", passwords: "89 AB CD EF", versions: ["1.4"]},
     {prefix: "00 FE xx 3A 00 42 B7 20", passwords: "89 AB CD EF", versions: ["1.4"]},
@@ -4552,7 +4561,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const bootSector = bootTrack === undefined ? undefined :
             this.disk.readSector(bootTrack.firstSectorPosition())?.data;
         // Not getSystemDirEntryBytes(), since from 1.7 on DIR/SYS is in the last directory sector.
-        const dirSysSlot = this.getDirectory().slots.find(slot => slot.dirEntry.rawFilename === DIR_SYS_RAW_FILENAME);
+        const slots = this.getDirectory().slots;
+        const dirSysSlot = slots.find(slot => slot.dirEntry.rawFilename === DIR_SYS_RAW_FILENAME) ??
+            slots.find(slot => slot.dirEntry.rawFilename === COMPUTER_SHACK_DIR_SYS_RAW_FILENAME &&
+                slot.dirEntry.isSystemFile());
         let dirSys: Uint8Array | undefined;
         if (dirSysSlot !== undefined) {
             const {sectorPosition, offset} = this.getDirEntryLocation(dirSysSlot.hitIndex);

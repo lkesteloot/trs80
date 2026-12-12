@@ -2363,7 +2363,8 @@ the system files leaves that text in free granules, and once a new file overwrit
 "MultiDOS", which has no rule set. Ira's measurements (#69) give two things that survive a kill and name the
 release group: the boot sector, and DIR/SYS's passwords (bytes 16 to 19 of its entry).
 
-- **DIR/SYS's passwords:** `FF FF FF FF` on 1.0-1.3, `89 AB CD EF` on Model I 1.4-1.6, `52 44 96 42` on 1.7 to
+- **DIR/SYS's passwords:** `FF FF FF FF` on 1.0-1.3 (but `9A BC DE F0` on Computer Shack's 1.3CS, below),
+  `89 AB CD EF` on Model I 1.4-1.6, `52 44 96 42` on 1.7 to
   2.00, `FF FF 00 07` on 2.10 (one 2.10 disk has `52 44 00 07`), and from 4.01 a value per release (4.01
   `B2 21 00 00`, 5.00 `C4 B6 00 00`, 5.10 `D4 3E 90 00`).
 - **Model I boot sectors**, from byte 0, with byte 2 (the directory cylinder) ignored. From 1.3P to 1.6, bytes 0
@@ -2398,6 +2399,12 @@ is enough to pick the rules. Requiring both keeps out Z'DOS's Model I disks (1.5
 passwords) and 2.10 and later (2.00's boot sector, other passwords), and the Model III 1.x boot sector isn't used
 at all. Of our images that have a banner, the 47 whose boot sector and passwords match a row all name the same
 group by their banner.
+
+Computer Shack's own edition of 1.3 for the Model I, whose banner says "VERSION 1.3CS", renames the system files:
+CSN/SYS for DOS/SYS, CS0/SYS to CS6/SYS for DOS0 to DOS6, and FILES/SYS for DIR/SYS, at DEC 1 with the passwords
+`9A BC DE F0` (the CS files have `FF FF FF FF`). Its boot sector is 1.3's. A program disk on it whose sector 1
+holds the program's sign-on in place of the banner is named by those two, with FILES/SYS standing in when there's
+no DIR/SYS (Ira, #183, December 2026).
 
 Apparat's NEWDOS 2.1 and 3.0 and NEWDOS+ 2.1, built on TRSDOS 2.1, are written under TRSDOS 2.x's rules
 (`TrsdosRuleSet.TRSDOS_2`). Ira measured 26 of his disks with them (19 named NEWDOS 2.1, 6 NEWDOS 3.0 and one
