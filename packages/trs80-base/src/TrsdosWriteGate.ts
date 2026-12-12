@@ -666,6 +666,14 @@ export function evaluateDosRules(dosName: DosName, bootLoader: BootLoaderName | 
         return {ruleSet: givenRuleSet, blockers: []};
     }
 
+    // A data disk that Super Utility+ formatted names no DOS, but every DOS on the 2.3 layout reads TRSDOS 2.x's
+    // entries (no dates, blank passwords, the 16 system slots kept free), so those are written unless --dos says
+    // otherwise, unless a boot loader decides. See "Writing Super Utility+ data disks" in FLOPPY_FORMATS.md.
+    const isSuperUtilityDataDisk = dosName.family === DosFamily.SUPER_UTILITY_PLUS && dosName.or === undefined &&
+        layout === TrsdosVersion.V2_3 && decidingLoader === undefined;
+    if (isSuperUtilityDataDisk) {
+        return {ruleSet: TrsdosRuleSet.TRSDOS_2, blockers: []};
+    }
     if (!recognized) {
         return {
             ruleSet: undefined,

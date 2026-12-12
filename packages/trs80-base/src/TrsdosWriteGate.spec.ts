@@ -249,10 +249,11 @@ describe("the gate's DOS rules", () => {
         expect(gate.ruleSet).to.be.undefined;
     });
 
-    it("treats a Super Utility+ data disk like one that doesn't say", () => {
+    it("writes a Super Utility+ data disk by TRSDOS 2.x's rules, and by any other that --dos names", () => {
         const name = makeDosName(DosFamily.SUPER_UTILITY_PLUS, "3.1");
-        const blocked = evaluateTrsdosWriteGate(withName(decode(), name));
-        expect(kinds(blocked.blockers)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const unnamed = evaluateTrsdosWriteGate(withName(decode(), name));
+        expect(unnamed.blockers).to.eql([]);
+        expect(unnamed.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_2);
         const named = evaluateTrsdosWriteGate(withName(decode(), name), TrsdosRuleSet.DOSPLUS);
         expect(named.blockers).to.eql([]);
         expect(named.ruleSet).to.equal(TrsdosRuleSet.DOSPLUS);
@@ -384,6 +385,28 @@ describe("the gate's DOS rules", () => {
         // The layout mismatch is reported alone, not also as a DOS mismatch.
         const wrongLayout = evaluateDosRules(makeDosName(DosFamily.TRSDOS, "1.3"), undefined, TrsdosVersion.V1_3, TrsdosRuleSet.LDOS_5);
         expect(wrongLayout.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.RULE_SET_LAYOUT_MISMATCH]);
+    });
+
+    it("writes a Super Utility+ data disk by TRSDOS 2.x's rules unless --dos says otherwise", () => {
+        const suPlus = makeDosName(DosFamily.SUPER_UTILITY_PLUS, "3.2");
+        const verdict = evaluateDosRules(suPlus, undefined, TrsdosVersion.V2_3, undefined);
+        expect(verdict.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_2);
+        expect(verdict.blockers).to.eql([]);
+
+        // --dos picks another rule set without a DOS mismatch, since the disk names no DOS.
+        const named = evaluateDosRules(suPlus, undefined, TrsdosVersion.V2_3, TrsdosRuleSet.TRSDOS_6);
+        expect(named.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_6);
+        expect(named.blockers).to.eql([]);
+
+        // Not on another layout, and not when it's only one of the candidates.
+        const otherLayout = evaluateDosRules(suPlus, undefined, TrsdosVersion.V1_3, undefined);
+        expect(otherLayout.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const candidate = evaluateDosRules({...UNKNOWN_DOS_NAME, or: suPlus}, undefined, TrsdosVersion.V2_3, undefined);
+        expect(candidate.ruleSet).to.be.undefined;
+
+        // A boot loader that refuses writes still decides.
+        const bfloader = evaluateDosRules(suPlus, makeBootLoaderName(BootLoader.BFLOADER), TrsdosVersion.V2_3, undefined);
+        expect(bfloader.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
     });
 });
 

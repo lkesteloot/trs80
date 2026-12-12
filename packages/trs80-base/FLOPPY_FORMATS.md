@@ -1704,6 +1704,23 @@ decoding on every file's name and size, but leaves out hidden files, truncates
 sizes to their first digits (12263 as 1226), and calls disks "DOSPLUS" or
 "MULTIDOS" inconsistently, so its DOS column isn't evidence either.
 
+#### Writing Super Utility+ data disks
+
+A Super Utility+ data disk on the 2.3 layout is written under TRSDOS 2.x's rules (`TrsdosRuleSet.TRSDOS_2`) unless
+`--dos` names another rule set; the name still says only "Super Utility+ 3.2 data disk", so no `--dos` is a DOS
+mismatch. Super Utility+ formats for whichever DOS it's set up for, and the disk carries nothing that says which, but
+every DOS on the 2.3 layout reads TRSDOS 2.x's entries: bytes 1 and 2 zero (no date), blank passwords, and the 16
+system file slots left free, which on a data disk hold only BOOT/SYS and DIR/SYS. Measured on Ira's 66 such disks
+(December 2026): of the 1,238 in-use entries on the 65 DMK images, all but one have blank passwords, and their bytes 1 and 2 are zero or a date in
+the LDOS line's form, which LDOS 5, TRSDOS 6, DOSPLUS and TRSDOS 2.3 all read beside an undated entry. Of the 66, 53 are
+written (12 are full, and `Command Reference v2.0`'s GAT is not a GAT), each with only the directory and the new
+file's granule changed. Checked in trs80-tool's emulator, each time with the disk in drive 1: TRSDOS 2.3 (Model I) on a
+2.2 single-density disk, TRSDOS 6 (Model 4) on a 3.2 double-density disk with its directory on cylinder 20, and
+LDOS 5.3.1 (Model I) on a 3.2 single-density disk: each DOS lists and reads the added file, copies it byte for byte,
+and reports the free space we count; TRSDOS 6's and LDOS's COPY write the new entry with the same bytes as the writer
+(`10 00 00 43 00`). A BASIC program goes in with the Model III's tokens unless `--basic 4` says otherwise, which is
+what a Model 4 disk wants.
+
 ### Boot sector code by DOS
 
 Ira's page (see "Sources") lists, for each DOS's FORMAT, the opening bytes of the boot
