@@ -42,7 +42,9 @@ import {
     TrsdosIIFile,
     trsdosIIProtectionLevelToString,
     trsdosProtectionLevelToString,
+    type TrsdosRuleSet,
     trsdosRuleSetToString,
+    type TrsdosWriteAccess,
     trsdosWriteAccessToString,
     trsdosWriteBlockerKindToString,
     UcsdPascal,
@@ -735,18 +737,35 @@ function reportTrsdos(trsdos: Trsdos, report: FileSystemReport): void {
     // Last, so that an exception here leaves the rest of the report.
     try {
         const gate = evaluateTrsdosWriteGate(trsdos);
-        os.write = {
-            access: trsdosWriteAccessToString(gate.access),
-            ...(gate.ruleSet === undefined ? {} : {ruleSet: trsdosRuleSetToString(gate.ruleSet)}),
-            blockers: gate.blockers.map(blocker => ({
-                kind: trsdosWriteBlockerKindToString(blocker.kind),
-                message: blocker.message,
-                forceable: blocker.forceable,
-            })),
-        };
+        os.write = makeWriteReport(gate.access, gate.blockers, trsdosWriteBlockerKindToString, gate.ruleSet);
     } catch (e) {
         os.writeException = exceptionToString(e);
     }
+}
+
+/**
+ * A write gate's verdict as a report. The TRSDOS family's gate and CP/M's give the access and blockers in the
+ * same form, each with its own kinds of blocker.
+ *
+ * @param access the access the gate gives.
+ * @param blockers the gate's blockers, in its order.
+ * @param kindToString the name of one of the gate's kinds of blocker.
+ * @param ruleSet the DOS rules that writes follow (TRSDOS family only), or undefined if none apply.
+ */
+function makeWriteReport<K>(access: TrsdosWriteAccess,
+                            blockers: readonly {kind: K, message: string, forceable: boolean}[],
+                            kindToString: (kind: K) => string,
+                            ruleSet: TrsdosRuleSet | undefined): WriteReport {
+
+    return {
+        access: trsdosWriteAccessToString(access),
+        ...(ruleSet === undefined ? {} : {ruleSet: trsdosRuleSetToString(ruleSet)}),
+        blockers: blockers.map(blocker => ({
+            kind: kindToString(blocker.kind),
+            message: blocker.message,
+            forceable: blocker.forceable,
+        })),
+    };
 }
 
 /**
@@ -775,14 +794,7 @@ function reportCpm(cpm: Cpm, report: Omit<DiskReport, "warnings">): void {
     // "disk" command gives it, and our decoding clips text files.
     try {
         const gate = evaluateCpmWriteGate(decodeCpmWithLayout(cpm.disk, cpm, true));
-        os.write = {
-            access: trsdosWriteAccessToString(gate.access),
-            blockers: gate.blockers.map(blocker => ({
-                kind: cpmWriteBlockerKindToString(blocker.kind),
-                message: blocker.message,
-                forceable: blocker.forceable,
-            })),
-        };
+        os.write = makeWriteReport(gate.access, gate.blockers, cpmWriteBlockerKindToString, undefined);
     } catch (e) {
         os.writeException = exceptionToString(e);
     }
