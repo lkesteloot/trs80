@@ -6,6 +6,7 @@ import {decodeTrsdos, Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {TrsdosFindingKind} from "./TrsdosCheck.js";
 import {formatTrsdosDataDisk, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {BootLoader, type BootLoaderName, makeBootLoaderName} from "./BootLoader.js";
 import {DosFamily, type DosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile} from "./TrsdosTestDisk.js";
 import {
@@ -84,6 +85,14 @@ function kinds(blockers: TrsdosWriteBlocker[]): TrsdosWriteBlockerKind[] {
  */
 function withName(trsdos: Trsdos, dosName: DosName): Trsdos {
     Object.defineProperty(trsdos, "dosName", {value: dosName});
+    return trsdos;
+}
+
+/**
+ * Make the decoded disk claim to boot this loader, since the test disk's boot sector is blank.
+ */
+function withLoader(trsdos: Trsdos, bootLoader: BootLoaderName): Trsdos {
+    Object.defineProperty(trsdos, "bootLoader", {value: bootLoader});
     return trsdos;
 }
 
@@ -249,13 +258,43 @@ describe("the gate's DOS rules", () => {
         expect(named.ruleSet).to.equal(TrsdosRuleSet.DOSPLUS);
     });
 
-    it("treats FreHD's boot floppy like a disk that doesn't say", () => {
-        const name = makeDosName(DosFamily.FREHD_BOOT);
-        const blocked = evaluateTrsdosWriteGate(withName(decode(), name));
+    it("treats an unknown DOS that boots FreHD like one that doesn't say", () => {
+        const frehd = makeBootLoaderName(BootLoader.FREHD);
+        const blocked = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), frehd));
         expect(kinds(blocked.blockers)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
-        const named = evaluateTrsdosWriteGate(withName(decode(), name), TrsdosRuleSet.LDOS_5);
+        const named = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), frehd),
+            TrsdosRuleSet.LDOS_5);
         expect(named.blockers).to.eql([]);
         expect(named.ruleSet).to.equal(TrsdosRuleSet.LDOS_5);
+    });
+
+    it("follows a recognized DOS's rules whatever FreHD's loader says", () => {
+        const frehd = makeBootLoaderName(BootLoader.FREHD);
+        const gate = evaluateTrsdosWriteGate(withLoader(withName(decode(), makeDosName(DosFamily.LDOS, "5.3")), frehd));
+        expect(gate.blockers).to.eql([]);
+        expect(gate.ruleSet).to.equal(TrsdosRuleSet.LDOS_5);
+    });
+
+    it("refuses a disk that boots Big Five's loader, and lets --dos be forced", () => {
+        const bf = makeBootLoaderName(BootLoader.BFLOADER);
+        const refused = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), bf));
+        expect(kinds(refused.blockers)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
+        expect(refused.blockers[0].forceable).to.equal(false);
+        expect(refused.blockers[0].message).to.equal("Writing disks that boot Big Five BFLOADER isn't supported.");
+        expect(refused.ruleSet).to.be.undefined;
+
+        const named = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), bf),
+            TrsdosRuleSet.LDOS_5);
+        expect(kinds(named.blockers)).to.eql([TrsdosWriteBlockerKind.DOS_MISMATCH]);
+        expect(named.blockers[0].forceable).to.equal(true);
+        expect(named.blockers[0].message).to.equal("The disk boots Big Five BFLOADER, not --dos ldos-5.");
+    });
+
+    it("refuses a disk that boots Big Five's loader even if its GAT names a DOS", () => {
+        const bf = makeBootLoaderName(BootLoader.BFLOADER);
+        const gate = evaluateTrsdosWriteGate(withLoader(withName(decode(), makeDosName(DosFamily.TRSDOS, "2.3")), bf));
+        expect(kinds(gate.blockers)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
+        expect(gate.blockers[0].message).to.equal("Writing disks that boot Big Five BFLOADER isn't supported.");
     });
 
     it("blocks a DOS that we have no rules for", () => {
@@ -304,15 +343,15 @@ describe("the gate's DOS rules", () => {
     });
 
     it("decides from the name and layout alone in evaluateDosRules", () => {
-        const verdict = evaluateDosRules(makeDosName(DosFamily.LS_DOS, "6.3"), TrsdosVersion.V2_3, undefined);
+        const verdict = evaluateDosRules(makeDosName(DosFamily.LS_DOS, "6.3"), undefined, TrsdosVersion.V2_3, undefined);
         expect(verdict.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_6);
         expect(verdict.blockers).to.eql([]);
 
-        const named = evaluateDosRules(makeDosName(DosFamily.LS_DOS, "6.3"), TrsdosVersion.V2_3, TrsdosRuleSet.TRSDOS_6);
+        const named = evaluateDosRules(makeDosName(DosFamily.LS_DOS, "6.3"), undefined, TrsdosVersion.V2_3, TrsdosRuleSet.TRSDOS_6);
         expect(named.blockers).to.eql([]);
 
         // The layout mismatch is reported alone, not also as a DOS mismatch.
-        const wrongLayout = evaluateDosRules(makeDosName(DosFamily.TRSDOS, "1.3"), TrsdosVersion.V1_3, TrsdosRuleSet.LDOS_5);
+        const wrongLayout = evaluateDosRules(makeDosName(DosFamily.TRSDOS, "1.3"), undefined, TrsdosVersion.V1_3, TrsdosRuleSet.LDOS_5);
         expect(wrongLayout.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.RULE_SET_LAYOUT_MISMATCH]);
     });
 });

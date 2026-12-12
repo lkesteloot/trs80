@@ -1,4 +1,5 @@
 import {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
+import type {BootLoaderName} from "./BootLoader.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyFileContents} from "./FileDamage.js";
 import {decodeTrsdos, Trsdos} from "./Trsdos.js";
@@ -55,6 +56,12 @@ export interface FloppyFileSystem<T extends FloppyDirEntry = FloppyDirEntry> {
      * Name and version of the operating system, such as "LDOS 5.3.1".
      */
     readonly nameAndVersion: string;
+
+    /**
+     * The program that the boot sector starts, when it isn't the operating system's own (see
+     * {@link BootLoader}), or undefined. Only {@link Trsdos} sets it so far.
+     */
+    readonly bootLoader?: BootLoaderName | undefined;
 
     /**
      * Every file on the disk, optionally leaving out the operating system's own.

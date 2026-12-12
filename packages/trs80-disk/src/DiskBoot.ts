@@ -101,8 +101,6 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
-        case DosFamily.BFLOADER:
-        case DosFamily.FREHD_BOOT:
             return undefined;
 
         default:
@@ -150,8 +148,6 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
         case BootSectorDos.ULTRADOS_4_2:
         case BootSectorDos.DOUBLEDOS:
         case BootSectorDos.DOUBLEDOS_STUB:
-        case BootSectorDos.BFLOADER:
-        case BootSectorDos.FREHD_BOOT:
             return undefined;
 
         default:

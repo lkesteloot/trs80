@@ -2,7 +2,7 @@ import {assertNever} from "z80-base";
 import {Density, type FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import {DosFamily, type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
 import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
-import {ruleSetForDosName, trsdosRuleSetCliName, trsdosRuleSetToString, TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {ruleSetForDisk, trsdosRuleSetCliName, trsdosRuleSetToString, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
 /**
  * The raw name of the entry that MultiDOS 1.x's FORMAT writes where other DOSes put BOOT/SYS, in mixed
@@ -257,7 +257,7 @@ export function multidosLayoutProblem(trsdos: Trsdos, floppy: FloppyDisk,
 
     // The three rule sets fill in an entry's dates and passwords differently, so a disk is written only under
     // its own release's.
-    if (ruleSetForDosName(trsdos.dosName, trsdos.version) !== ruleSet) {
+    if (ruleSetForDisk(trsdos.dosName, trsdos.bootLoader, trsdos.version) !== ruleSet) {
         const says = isUnknownDosName(trsdos.dosName) ? "doesn't say which DOS wrote it" :
             `says it's ${dosNameToString(trsdos.dosName)}`;
         const rules = ruleSet === TrsdosRuleSet.MULTIDOS ? "MultiDOS's rules" : `--dos ${trsdosRuleSetCliName(ruleSet)}`;

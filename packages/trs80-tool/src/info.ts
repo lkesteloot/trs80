@@ -6,7 +6,7 @@ import {pagerYield} from "./pager.js";
 import {decodeNamedCpmFormat} from "./InputFile.js";
 import {AudioFile, Decoder, readWavFile, Tape, WAV_INFO_TAGS} from "trs80-cassette";
 import {
-    Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
+    bootLoaderNameToString, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
@@ -131,6 +131,9 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
                         // Users don't care about system files.
                         description += ", " + name +
                             " with " + pluralizeWithCount(fileSystem.getDirEntries(false).length, "file");
+                        if (fileSystem instanceof Trsdos && fileSystem.bootLoader !== undefined) {
+                            description += ", boots " + bootLoaderNameToString(fileSystem.bootLoader);
+                        }
                     }
 
                     if (verbose) {
@@ -378,6 +381,11 @@ export interface OsInfoJson {
      * Empty if the disk doesn't say.
      */
     versions?: string[];
+    /**
+     * TRSDOS-family disks only, and only when the boot sector starts a program that isn't the DOS's own: the
+     * program's name, such as "FreHD". The name above is still the DOS that laid out the disk.
+     */
+    bootLoader?: string;
     /**
      * TRSDOS-family disks only: whether the DOS's own system files are on the disk (a system disk), rather than
      * it being a data disk.
@@ -656,6 +664,9 @@ export function osToJson(fileSystem: KnownFloppyFileSystem, withDetails: boolean
     if (fileSystem instanceof Trsdos) {
         os.family = dosFamilyToString(fileSystem.dosName.family);
         os.versions = fileSystem.dosName.versions.map(version => version.text);
+        if (fileSystem.bootLoader !== undefined) {
+            os.bootLoader = bootLoaderNameToString(fileSystem.bootLoader);
+        }
         os.systemDisk = fileSystem.isSystemDisk();
     }
     if (withDetails) {

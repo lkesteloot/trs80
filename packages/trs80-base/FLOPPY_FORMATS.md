@@ -1749,8 +1749,6 @@ named by the disk's banner or GAT unless noted:
 | RapidDOS, Model 4, system and data disks | `00 FE xx 3E 82 D3 84` (sector 1); `00 FE xx 21 11 43 11 00 3C 01 11 00 ED B0 C3 0E 43` | 9, 2 |
 | Percom MicroDOS | `FE 00 31 FC 41 CD C9 01 01 00 43 11 EC 37` | 17 |
 | Percom OS-80 III (sector 1) | `FE 00 3E D0 D3 F0 3E C3 32 49 40 21 7C 43` | 5 |
-| Big Five's BFLOADER (no DOS) | `00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42` | 8 |
-| FreHD's boot floppy (no DOS) | `00 FE xx ED 56 CD C9 01 3E 01 D3 C5 DB C4` | 3 |
 
 The exceptions: the empty DOSPLUS boot sector is also on two Kim Watt Super Utility disks
 (with 0x22 at 0xCB), and the NEWDOS/80 2.x prefixes are on two disks named TRSDOS 2.x and
@@ -1783,19 +1781,8 @@ boot track text and GAT 0xCB, as above):
   stubs name "MultiDOS".
 - **NEWDOS/80 2.x data disks** are "NEWDOS/80 v2.0, v2.5 or v2.74", since 2.0, 2.5 and 2.74 write
   the same disk (Ira), and 3.0's Model III boot sector (`CD 47 43`) makes "NEWDOS/80 v3.0".
-- **Big Five's BFLOADER** boots a game with no DOS (Ira: sector 0 seeks to cylinder 2,
-  reads an address, and loads a /CMD-format module; on the dual-boot disks sector 1 is a
-  Model III loader that reads one from cylinder 18 on). It's on all four `Defense Command`
-  disks, all three `Stellar Escort` disks and `Weerd`, which were named "TRSDOS 1.x" or
-  "MultiDOS", and are now "Big Five BFLOADER", a name we don't write to.
-- **FreHD's boot floppy** holds no DOS either: its boot sector asks the FreHD (ports 0xC4
-  and 0xC5) for `FREHD.ROM` on the SD card, which boots the hard disk ("Loading FREHD.ROM
-  ...", and "FREHD.ROM not found." with four things to check). Ira's three (single density
-  with a double density boot track, one-sided and two-sided double density, named
-  `FreHD134` and dated 10/18/22 or 09/13/23) list only BOOT/SYS and DIR/SYS, have 0xFF at
-  GAT 0xCB and DIR/SYS passwords (`D7 2D`, `D5 52`) that no DOS of ours writes, and were
-  "Unknown DOS". They're "FreHD boot floppy" now, which like Super Utility+'s names says
-  nothing about the DOS that formatted them, so they're still written only under `--dos`.
+- **Boot loaders** (Big Five's BFLOADER, FreHD's boot floppy) aren't DOSes, and aren't in the table
+  above: see "Boot loaders" below.
 - **DOSPLUS 3.4 with 0x40 at 0xCB** (DOSPLUS 3.4a): its own boot sector. The empty
   DOSPLUS boot sector with 0x40 could be 3.4a or 4.0. With 0x60 the empty one or DOSPLUS
   IV's system boot sector makes DOSPLUS IV rather than TRSDOS 6.0.
@@ -2055,6 +2042,44 @@ BOOT/SYS and DIR/SYS have `56 78 12 34`, so that pair is FORMAT output there too
 Apparat's passwords `56 78 12 34` on BOOT/SYS and DIR/SYS, and 2.x's TRSDOS's `60 7F 1F B2`
 and `A7 1D F9 E5`, so `56 78 12 34` on a 2.x disk came with the system. TRSDOS 3.0's FORMAT
 writes 0xFC at 0xCB or `FF FF FF FF` as BOOT/SYS's passwords; TRSDOS 2.0's writes 0x20.
+
+### Boot loaders
+
+Some disks have a DOS's directory but a boot sector that starts something else. The DOS name says
+which DOS laid out the disk; the boot loader (`Trsdos.bootLoader`, a `BootLoaderName`) says what
+booting it does. They're two answers: a FreHD boot floppy made by TJBChris's FreHDDisk is "LDOS 5.3,
+boots FreHD", and the DOS's own rules still decide how to write it. Neither of the two loaders so far
+is in `DosFamily` or `BootSectorDos`. Most disks have no loader, since the DOS boots itself.
+
+The loader is found by its boot sector (cylinder 0 side 0, sector 0, or sector 1 for a disk that the
+Model III ROM boots), and doesn't depend on what the GAT says.
+
+- **FreHD's boot floppy** loads `FREHD.ROM` from the FreHD's SD card, which boots the hard disk. Its
+  boot sector shows "Loading FREHD.ROM ..." and, if the FreHD doesn't answer, "FREHD.ROM not found."
+  or (in FreHDDisk) "ERROR LOADING FREHD ROM". The handshake is `OUT (C5h),A`, `IN A,(C4h)`,
+  `CP FEh` (`D3 C5 DB C4 FE FE`), which is in sector 0 of every FreHD floppy that we have, at
+  different offsets, so we look for those six bytes anywhere in the sector. FreHDDisk's source
+  (`src/core.asm`) reads `LD A,MODEL; OUT (197),A; IN A,(FREHD)`, so `3E nn` comes right before the
+  handshake, and `nn` is the model that the loader tells the FreHD: 1, 3, 4, or 5 for the Model 4P.
+  `BootLoaderName.model` holds it when `3E nn` is there. FreHD134's sector 0 has `3E 01` too; its
+  sector 1, the Model III half, works the model out instead. FreHDDisk writes its loader onto a blank
+  LDOS 5.3 disk (Model III, 4, and 4P) or a blank TRSDOS 2.3 disk (Model I), so those four keep their DOS
+  names. The three FreHD134 disks (Ira; dated 10/18/22 or 09/13/23) list only BOOT/SYS and DIR/SYS,
+  have 0xFF at GAT 0xCB, and have DIR/SYS passwords (`D7 2D`, `D5 52`) that no DOS of ours writes, so
+  they're "Unknown DOS" that boots FreHD, and are written only under `--dos`. The older prefix
+  `00 FE xx ED 56 CD C9 01 3E 01 D3 C5 DB C4` matched only FreHD134.
+- **Big Five's BFLOADER** boots a game with no DOS (Ira: sector 0 seeks to cylinder 2, reads an
+  address, and loads a /CMD-format module; on the dual-boot disks sector 1 is a Model III loader that
+  reads one from cylinder 18 on). It's found by the boot sector's opening,
+  `00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42` (the directory cylinder is ignored). The
+  disks' directories are in a layout that some DOS's FORMAT would write, so their DOS names come from the
+  GAT, as for any disk ("TRSDOS 1.x" or "Unknown DOS"), but they aren't that DOS's to write: BFLOADER
+  refuses to be written whatever the DOS says, and `--dos` is a forceable mismatch.
+
+Rules. A recognized DOS decides the rules, whatever FreHD's loader says. An unknown DOS gets its
+loader's: a loader can give a rule set (none do yet), have no opinion (FreHD, so the disk stays an
+unknown DOS and `--dos` works), or refuse (BFLOADER, whatever the DOS). `ruleSetForDisk()` in
+`TrsdosRuleSet.ts` is the one function that applies this.
 
 ### Booting as ground truth
 

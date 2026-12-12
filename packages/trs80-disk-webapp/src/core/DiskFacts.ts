@@ -1,4 +1,6 @@
-import {densityToString, floppyImageFormatOf, floppyImageFormatToString, getFloppyDetails} from "trs80-base";
+import {
+    bootLoaderNameToString, densityToString, floppyImageFormatOf, floppyImageFormatToString, getFloppyDetails, Trsdos,
+} from "trs80-base";
 import {buildDiskMap, DiskError, type DiskSession, type MapFile} from "trs80-disk";
 import {formatNumber} from "./Dom.js";
 import type {OpenDisk} from "./OpenDisk.js";
@@ -160,6 +162,11 @@ export function getDiskDetails(disk: OpenDisk): [string, string][] {
     const details: [string, string][] = [];
     details.push(["File", disk.name]);
     details.push(["DOS", facts.dos]);
+    const fileSystem = needsPartitionChoice(session) ? undefined : session.fileSystem;
+    const bootLoader = fileSystem instanceof Trsdos ? fileSystem.bootLoader : undefined;
+    if (bootLoader !== undefined) {
+        details.push(["Boot loader", bootLoaderNameToString(bootLoader)]);
+    }
     details.push(["Image format", facts.format]);
     details.push(["Image size", formatNumber(session.image.binary.length) + " bytes"]);
 

@@ -1,7 +1,9 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {findCpmVerifiedLayoutById, formatTrsdosDataDisk, makeCpmTestDisk, TrsdosFormatDos} from "trs80-base";
+import {
+    Density, findCpmVerifiedLayoutById, formatTrsdosDataDisk, makeCpmTestDisk, SectorData, TrsdosFormatDos,
+} from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {type DiskReport, infoJson, type ReportOutput} from "./report.js";
 
@@ -56,6 +58,23 @@ describe("info --report's write verdict", () => {
         const write = reportOf("protected.dmk", binary).os?.write;
         expect(write?.access).to.equal("read-only");
         expect(write?.blockers.map(blocker => [blocker.kind, blocker.forceable])).to.eql([["write-protected", true]]);
+    });
+
+    it("names the boot loader apart from the DOS, and leaves it out when the DOS boots itself", () => {
+        const floppy = formatTrsdosDataDisk({dos: TrsdosFormatDos.LDOS_5_3, cylinders: 40, sides: 1});
+        if (typeof floppy === "string") {
+            throw new Error(floppy);
+        }
+        expect(reportOf("plain.dmk", floppy.binary).os).not.to.have.property("bootLoader");
+
+        // FreHD's handshake, after the model byte, in the boot sector.
+        const position = floppy.getGeometry().bootTrack!.firstSectorPosition();
+        const data = floppy.readSector(position)!.data.slice();
+        data.set([0x3E, 0x04, 0xD3, 0xC5, 0xDB, 0xC4, 0xFE, 0xFE], 0x80);
+        floppy.writeSector(position, new SectorData(data, position, Density.DOUBLE));
+        const os = reportOf("frehd.dmk", floppy.binary).os;
+        expect(os?.bootLoader).to.equal("FreHD");
+        expect(os?.name).to.equal("LDOS 5.3");
     });
 
     it("says a CP/M disk is writable, with no rules", () => {

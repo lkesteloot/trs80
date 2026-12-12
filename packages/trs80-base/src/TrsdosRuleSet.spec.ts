@@ -3,6 +3,7 @@ import {decodeTrsdos, type Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {
     identifyTrsdosRuleSet,
     parseTrsdosRuleSet,
+    ruleSetForDisk,
     ruleSetForDosName,
     TRSDOS_RULE_SETS,
     TrsdosRuleSet,
@@ -11,6 +12,7 @@ import {
     trsdosRuleSetToString,
 } from "./TrsdosRuleSet.js";
 import {makeTrsdos23TestDisk} from "./TrsdosTestDisk.js";
+import {BootLoader, makeBootLoaderName} from "./BootLoader.js";
 import {DosFamily, type DosName, dosNameToString, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 
 /**
@@ -82,8 +84,6 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.NEWDOS_80, "1.1"), undefined],
     [makeDosName(DosFamily.NEWDOS_80, "3.0"), TrsdosRuleSet.NEWDOS_80],
     [makeDosName(DosFamily.NEWDOS_80, "3.1"), undefined],
-    [makeDosName(DosFamily.BFLOADER), undefined],
-    [makeDosName(DosFamily.FREHD_BOOT), undefined],
     // NEWDOS 2.1 and 3.0, NEWDOS+ 2.1, and NEWDOS+ 2.2 (which calls itself "NEWDOS - VERSION 2.2") follow
     // TRSDOS 2.x's rules.
     [makeDosName(DosFamily.NEWDOS, "2.1"), TrsdosRuleSet.TRSDOS_2],
@@ -321,5 +321,56 @@ describe("trsdosRuleSetLayout", () => {
                 ruleSet === TrsdosRuleSet.TRSDOS_2_7 ? TrsdosVersion.V2_7 : TrsdosVersion.V2_3;
             expect(trsdosRuleSetLayout(ruleSet)).to.equal(expected);
         }
+    });
+});
+
+describe("ruleSetForDisk", () => {
+    const frehd = makeBootLoaderName(BootLoader.FREHD);
+    const bfloader = makeBootLoaderName(BootLoader.BFLOADER);
+
+    it("gives a recognized DOS its own rules, whatever a loader without rules says", () => {
+        const ldos = makeDosName(DosFamily.LDOS, "5.3");
+        expect(ruleSetForDisk(ldos, frehd, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.LDOS_5);
+        expect(ruleSetForDisk(ldos, undefined, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.LDOS_5);
+    });
+
+    it("gives a disk no rules when its loader refuses, even if the DOS is recognized", () => {
+        expect(ruleSetForDisk(makeDosName(DosFamily.LDOS, "5.3"), bfloader, TrsdosVersion.V2_3)).to.be.undefined;
+        expect(ruleSetForDisk(makeDosName(DosFamily.TRSDOS, "1.3"), bfloader, TrsdosVersion.V1_3)).to.be.undefined;
+    });
+
+    it("gives an unknown DOS no rules under FreHD's loader, which has no opinion", () => {
+        expect(ruleSetForDisk(UNKNOWN_DOS_NAME, frehd, TrsdosVersion.V2_3)).to.be.undefined;
+    });
+
+    it("gives an unknown DOS no rules under Big Five's loader, which refuses", () => {
+        expect(ruleSetForDisk(UNKNOWN_DOS_NAME, bfloader, TrsdosVersion.V2_3)).to.be.undefined;
+    });
+});
+
+describe("identifyTrsdosRuleSet with a boot loader", () => {
+    /**
+     * Decode a test disk and give it this DOS name and loader.
+     */
+    function identify(dosName: DosName, bootLoader: ReturnType<typeof makeBootLoaderName> | undefined) {
+        const disk = decodeTrsdos(makeTrsdos23TestDisk([]))!;
+        Object.defineProperty(disk, "dosName", {value: dosName});
+        Object.defineProperty(disk, "bootLoader", {value: bootLoader});
+        return identifyTrsdosRuleSet(disk);
+    }
+
+    it("leaves an unknown DOS that boots FreHD unrecognized, so --dos works", () => {
+        expect(identify(UNKNOWN_DOS_NAME, makeBootLoaderName(BootLoader.FREHD)))
+            .to.eql({ruleSet: undefined, recognized: false});
+    });
+
+    it("counts an unknown DOS that boots BFLOADER as recognized but without rules", () => {
+        expect(identify(UNKNOWN_DOS_NAME, makeBootLoaderName(BootLoader.BFLOADER)))
+            .to.eql({ruleSet: undefined, recognized: true});
+    });
+
+    it("uses a recognized DOS's rules under FreHD's loader", () => {
+        expect(identify(makeDosName(DosFamily.LDOS, "5.3"), makeBootLoaderName(BootLoader.FREHD)))
+            .to.eql({ruleSet: TrsdosRuleSet.LDOS_5, recognized: true});
     });
 });

@@ -1,4 +1,4 @@
-import {FloppyDisk, FloppyFileSystem, getFloppyDetails} from "trs80-base";
+import {bootLoaderNameToString, FloppyDisk, FloppyFileSystem, getFloppyDetails} from "trs80-base";
 
 /**
  * Make the block of labeled facts at the top of a DOS tab: the file type, the operating system,
@@ -22,6 +22,9 @@ export function makeFloppyInfo(floppy: FloppyDisk, fileSystem: FloppyFileSystem)
 
     addField("File type", floppy.getDescription());
     addField("Operating System", fileSystem.nameAndVersion);
+    if (fileSystem.bootLoader !== undefined) {
+        addField("Boot Loader", bootLoaderNameToString(fileSystem.bootLoader));
+    }
     for (const detail of getFloppyDetails(floppy, fileSystem)) {
         addField(detail.label, detail.value);
     }

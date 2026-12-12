@@ -1,6 +1,7 @@
 import {assertNever} from "z80-base";
 import {BasicDialect} from "./BasicDialect.js";
 import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
+import {BootLoader, type BootLoaderName} from "./BootLoader.js";
 import {DosFamily, type DosName, type DosVersion, isUnknownDosName} from "./DosName.js";
 
 /**
@@ -513,8 +514,6 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
-        case DosFamily.BFLOADER:
-        case DosFamily.FREHD_BOOT:
             // DOSPLUS II is another machine's; SuperDOS and DOS500, on the TRSDOS 1.3 layout, have
             // rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
             // a MultiDOS release; the rest we haven't written rules for.
@@ -592,28 +591,98 @@ export function ruleSetForDosName(name: DosName, layout: TrsdosVersion): TrsdosR
 }
 
 /**
+ * What a boot loader says about the rules of a disk whose DOS we can't name. Only used for such
+ * disks, since a recognized DOS decides its own rules. See "Boot loaders" in FLOPPY_FORMATS.md.
+ *
+ * @param loader the loader the disk boots.
+ * @returns the rule set that the loader's disks follow; "refuse" if the loader's disks can't be written
+ * at all, even under a DOS that the user names; or undefined if the loader has no opinion (the
+ * unknown DOS decides, so the user can name it with --dos).
+ */
+export function bootLoaderRuleSet(loader: BootLoader): TrsdosRuleSet | "refuse" | undefined {
+    switch (loader) {
+        case BootLoader.BFLOADER:
+            // A game loader with no DOS to follow, whose layout we don't write.
+            return "refuse";
+        case BootLoader.FREHD:
+            // FreHD's boot floppy is any DOS's disk, with the loader on its boot sector.
+            return undefined;
+        default:
+            assertNever(loader);
+    }
+}
+
+/**
+ * The loader that decides a disk's rules instead of its DOS, or undefined if the DOS decides. A loader
+ * with no opinion ({@link bootLoaderRuleSet} gives undefined) never decides. One that gives rules decides
+ * only when the disk's DOS is unknown; a recognized DOS decides its own rules. One that refuses
+ * decides whatever the DOS says, because the disk isn't that DOS's to write: the DOS name only comes from
+ * the layout the disk happens to fit.
+ */
+export function loaderThatDecidesRules(dosName: DosName,
+                                       bootLoader: BootLoaderName | undefined): BootLoader | undefined {
+
+    if (bootLoader === undefined) {
+        return undefined;
+    }
+
+    const loaderRuleSet = bootLoaderRuleSet(bootLoader.loader);
+    if (loaderRuleSet === undefined) {
+        return undefined;
+    }
+
+    return loaderRuleSet === "refuse" || isUnknownDosName(dosName) ? bootLoader.loader : undefined;
+}
+
+/**
+ * The rule set for a disk, from its DOS and its boot loader, on a layout. Every caller that needs a
+ * disk's rules uses this: a recognized DOS gives its own rules (unless the loader refuses, which
+ * makes the disk unwritable), and an unknown DOS gets its loader's, if the loader gives any and they
+ * fit the layout.
+ *
+ * @param dosName the DOS the disk names ({@link Trsdos.dosName}).
+ * @param bootLoader the disk's boot loader ({@link Trsdos.bootLoader}), if any.
+ * @param layout the layout the disk was decoded with.
+ * @returns the rule set, or undefined if we have none for the disk.
+ */
+export function ruleSetForDisk(dosName: DosName, bootLoader: BootLoaderName | undefined,
+                               layout: TrsdosVersion): TrsdosRuleSet | undefined {
+
+    const deciding = loaderThatDecidesRules(dosName, bootLoader);
+    if (deciding === undefined) {
+        return ruleSetForDosName(dosName, layout);
+    }
+
+    const loaderRuleSet = bootLoaderRuleSet(deciding);
+    const fits = loaderRuleSet !== "refuse" && loaderRuleSet !== undefined &&
+        trsdosRuleSetLayout(loaderRuleSet) === layout;
+    return fits ? loaderRuleSet : undefined;
+}
+
+/**
  * Which DOS a disk says it belongs to.
  */
 export interface TrsdosDosIdentity {
     /**
-     * The rule set that the disk's DOS follows, or undefined if it's none that we have.
+     * The rule set that the disk follows, or undefined if it's none that we have.
      */
     ruleSet: TrsdosRuleSet | undefined;
 
     /**
-     * Whether the disk names a DOS at all. If this is true and the rule set is undefined, the
-     * disk is from a DOS that we don't write. If false, we can't tell which DOS it is.
+     * Whether the disk names a DOS, or a boot loader that decides its rules, at all. If this is true and the
+     * rule set is undefined, the disk is one that we don't write. If false, we can't tell which DOS it is.
      */
     recognized: boolean;
 }
 
 /**
- * Work out which rules apply to a decoded disk, from the DOS it names.
+ * Work out which rules apply to a decoded disk, from the DOS it names and its boot loader.
  */
 export function identifyTrsdosRuleSet(trsdos: Trsdos): TrsdosDosIdentity {
     return {
-        ruleSet: ruleSetForDosName(trsdos.dosName, trsdos.version),
-        recognized: !isUnknownDosName(trsdos.dosName),
+        ruleSet: ruleSetForDisk(trsdos.dosName, trsdos.bootLoader, trsdos.version),
+        recognized: !isUnknownDosName(trsdos.dosName) ||
+            loaderThatDecidesRules(trsdos.dosName, trsdos.bootLoader) !== undefined,
     };
 }
 

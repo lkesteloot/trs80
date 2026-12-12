@@ -17,6 +17,7 @@ import {
     analyzeFloppyTail, describeTailKeepReason, findNonBlankTailCylinder, TailKeepReason,
 } from "./FloppyTail.js";
 import {readPdriveTable} from "./Pdrive.js";
+import {type BootLoaderName, bootLoaderNameToString} from "./BootLoader.js";
 import {DosFamily, type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
 import {
     checkTrsdos,
@@ -26,7 +27,8 @@ import {
 } from "./TrsdosCheck.js";
 import {
     identifyTrsdosRuleSet,
-    ruleSetForDosName,
+    loaderThatDecidesRules,
+    ruleSetForDisk,
     TrsdosRuleSet,
     trsdosRuleSetLayout,
     trsdosRuleSetCliName,
@@ -618,15 +620,21 @@ export interface TrsdosDosRulesVerdict {
  * its layout has to be the disk's, and the disk may only name that DOS or none.
  *
  * @param dosName the DOS the disk names ({@link Trsdos.dosName}).
+ * @param bootLoader the disk's boot loader ({@link Trsdos.bootLoader}), if any. It decides the rules
+ * when it refuses writes, or when the DOS is unknown and it has rules (see loaderThatDecidesRules()).
  * @param layout the layout the disk was decoded with.
  * @param givenRuleSet the user's choice, if any.
  */
-export function evaluateDosRules(dosName: DosName, layout: TrsdosVersion,
+export function evaluateDosRules(dosName: DosName, bootLoader: BootLoaderName | undefined, layout: TrsdosVersion,
                                  givenRuleSet: TrsdosRuleSet | undefined): TrsdosDosRulesVerdict {
 
-    const identifiedRuleSet = ruleSetForDosName(dosName, layout);
-    const recognized = !isUnknownDosName(dosName);
+    const identifiedRuleSet = ruleSetForDisk(dosName, bootLoader, layout);
+    const decidingLoader = loaderThatDecidesRules(dosName, bootLoader);
+    const recognized = !isUnknownDosName(dosName) || decidingLoader !== undefined;
     const nameAndVersion = dosNameToString(dosName);
+    // What the disk says it is, for the messages: its loader if that decides, else its DOS.
+    const bootsWhat = decidingLoader === undefined || bootLoader === undefined ? undefined :
+        bootLoaderNameToString(bootLoader);
 
     if (givenRuleSet !== undefined) {
         const ruleSetLayout = trsdosRuleSetLayout(givenRuleSet);
@@ -646,7 +654,8 @@ export function evaluateDosRules(dosName: DosName, layout: TrsdosVersion,
                 ruleSet: givenRuleSet,
                 blockers: [{
                     kind: TrsdosWriteBlockerKind.DOS_MISMATCH,
-                    message: `The disk says it's ${nameAndVersion}, not --dos ${trsdosRuleSetCliName(givenRuleSet)}.`,
+                    message: (bootsWhat === undefined ? `The disk says it's ${nameAndVersion}` :
+                        `The disk boots ${bootsWhat}`) + `, not --dos ${trsdosRuleSetCliName(givenRuleSet)}.`,
                     forceable: true,
                 }],
             };
@@ -670,7 +679,8 @@ export function evaluateDosRules(dosName: DosName, layout: TrsdosVersion,
             ruleSet: undefined,
             blockers: [{
                 kind: TrsdosWriteBlockerKind.UNSUPPORTED_DOS,
-                message: `Writing ${nameAndVersion} disks isn't supported yet.`,
+                message: bootsWhat === undefined ? `Writing ${nameAndVersion} disks isn't supported yet.` :
+                    `Writing disks that boot ${bootsWhat} isn't supported.`,
                 forceable: false,
             }],
         };
@@ -726,7 +736,7 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
 
     // The rules are for a layout we can write, as with the sides and the directory size below.
     if (unsupported === undefined) {
-        const verdict = evaluateDosRules(trsdos.dosName, trsdos.version, givenRuleSet);
+        const verdict = evaluateDosRules(trsdos.dosName, trsdos.bootLoader, trsdos.version, givenRuleSet);
         blockers.push(...verdict.blockers);
         ruleSet = verdict.ruleSet;
     }

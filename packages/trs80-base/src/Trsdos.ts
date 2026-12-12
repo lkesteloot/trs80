@@ -18,7 +18,8 @@ import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, type DosBanner, findDosBanner} from "./DiskUtils.js";
 import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line,
     isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
-import {ruleSetForDosName, TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {ruleSetForDisk, TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {type BootLoaderName, matchBootLoader} from "./BootLoader.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
 import {type PdriveHardDiskSlot, type PdriveSettings, PdriveSource, readPdriveTable} from "./Pdrive.js";
 
@@ -211,8 +212,6 @@ function writesPartialLumps(family: DosFamily): boolean {
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
-        case DosFamily.BFLOADER:
-        case DosFamily.FREHD_BOOT:
             return false;
 
         default:
@@ -513,10 +512,6 @@ export enum BootSectorDos {
     RAPIDOS_4,
     // The data-disk stub of RAPIDOS 1.3, 1.5 and 2.0 for the Model 4.
     RAPIDOS_4_STUB,
-    // Big Five Software's BFLOADER, which boots a game without a DOS.
-    BFLOADER,
-    // FreHD's boot floppy, which loads FREHD.ROM from the FreHD's SD card.
-    FREHD_BOOT,
 }
 
 /**
@@ -614,11 +609,6 @@ export function bootSectorDosToString(bootSectorDos: BootSectorDos): string {
         case BootSectorDos.RAPIDOS_4_STUB:
             return "RAPIDOS (Model 4) data disks";
 
-        case BootSectorDos.BFLOADER:
-            return "Big Five BFLOADER";
-        case BootSectorDos.FREHD_BOOT:
-            return "FreHD boot floppy";
-
         default:
             assertNever(bootSectorDos);
     }
@@ -691,10 +681,6 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
     // RAPIDOS for the Model 4: system disks, then data disks.
     {dos: BootSectorDos.RAPIDOS_4, prefix: "00 FE xx 3E 82 D3 84"},
     {dos: BootSectorDos.RAPIDOS_4_STUB, prefix: "00 FE xx 21 11 43 11 00 3C 01 11 00 ED B0 C3 0E 43"},
-    // Big Five's game loader, on game disks with no DOS.
-    {dos: BootSectorDos.BFLOADER, prefix: "00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42"},
-    // FreHD's boot floppy, which asks the FreHD (ports 0xC4 and 0xC5) for FREHD.ROM.
-    {dos: BootSectorDos.FREHD_BOOT, prefix: "00 FE xx ED 56 CD C9 01 3E 01 D3 C5 DB C4"},
     // Last, since it's mostly zeros.
     {dos: BootSectorDos.DOSPLUS_EMPTY, prefix: "00 FE xx 00 00 00 00 00 00 00 00 00 00 00 00 00"},
 ];
@@ -764,8 +750,6 @@ function isLdosLineBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.RAPIDOS_4_STUB:
-        case BootSectorDos.BFLOADER:
-        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -815,8 +799,6 @@ function isMultiDosBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.RAPIDOS_4_STUB:
-        case BootSectorDos.BFLOADER:
-        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -866,8 +848,6 @@ function isTrsdos27BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.RAPIDOS_4_STUB:
-        case BootSectorDos.BFLOADER:
-        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -917,8 +897,6 @@ function isRapidos3BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.DOUBLEDOS_STUB:
         case BootSectorDos.RAPIDOS_4:
         case BootSectorDos.RAPIDOS_4_STUB:
-        case BootSectorDos.BFLOADER:
-        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -968,8 +946,6 @@ function isRapidos4BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.ULTRADOS_4_2:
         case BootSectorDos.DOUBLEDOS:
         case BootSectorDos.DOUBLEDOS_STUB:
-        case BootSectorDos.BFLOADER:
-        case BootSectorDos.FREHD_BOOT:
             return false;
 
         default:
@@ -2229,7 +2205,7 @@ export function trsdosDateFormHasTimes(dateForm: TrsdosDateForm): boolean {
  * says LDOS 5.3 or LS-DOS 6.3. The MultiDOS releases are told apart by the same rule sets that the writer
  * uses, so that the two read an entry the same way.
  *
- * @param ruleSet the rule set of the disk's DOS (see {@link ruleSetForDosName}), or undefined if it has none.
+ * @param ruleSet the rule set of the disk's DOS (see {@link ruleSetForDisk}), or undefined if it has none.
  * @param hasTimeStamps whether the disk is an LDOS 5.3 or LS-DOS 6.3 disk (see {@link Trsdos.hasTimeStamps}).
  * @param multidosPartition whether the volume is a partition of a MultiDOS hard disk (see
  * {@link Trsdos.multidosPartition}). The releases that have hard disks (5.10 on) and Esoteric all keep 4.01's
@@ -2981,6 +2957,12 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     public readonly dosName: DosName;
     /**
+     * The program that the boot sector starts when it isn't the DOS's own, such as FreHD's loader, or
+     * undefined when the DOS boots itself, which is most disks. See {@link BootLoader}. It's separate
+     * from {@link dosName}, which says which DOS laid out the disk.
+     */
+    public readonly bootLoader: BootLoaderName | undefined;
+    /**
      * Which DOS's names this disk's DOS gives the protection levels, from the layout and
      * {@link dosName}. Disks whose DOS we don't know get the LDOS names on the 2.3 layout.
      */
@@ -3041,6 +3023,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.dateForm = dateFormFor(undefined, gatSaysTimeStamps, false, false);
         this.evaluation = this.evaluate(gatInfo);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
+        // Before the DOS name, which the loader doesn't affect but the rules do.
+        this.bootLoader = this.evaluation.score >= 0 ? this.decodeBootLoader() : undefined;
         const decodedDosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
         this.dosName = multidosPartition && this.evaluation.score >= 0 && isUnknownDosName(decodedDosName) ?
             makeDosName(DosFamily.MULTIDOS) : decodedDosName;
@@ -3051,7 +3035,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.hasTimeStamps = gatSaysTimeStamps && !isNewdosBeforeNewdos80(this.dosName) && !multidosPartition;
         const isNewdos86 = this.dosName.family === DosFamily.NEWDOS_86 ||
             this.dosName.family === DosFamily.NEWDOS_90;
-        this.dateForm = dateFormFor(ruleSetForDosName(this.dosName, this.version), this.hasTimeStamps,
+        this.dateForm = dateFormFor(ruleSetForDisk(this.dosName, this.bootLoader, this.version), this.hasTimeStamps,
             multidosPartition, isNewdos86);
         const isTrsdos23B = this.dosName.family === DosFamily.TRSDOS && this.dosName.versions.length > 0 &&
             this.dosName.versions.every(version => version.is("2.3B"));
@@ -4190,16 +4174,6 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const bootSector = this.getBootSector();
         const bootSectorDos = bootSector?.dos;
 
-        // Big Five's loader boots a game with no DOS, whatever layout its directory fits.
-        if (bootSectorDos === BootSectorDos.BFLOADER) {
-            return makeDosName(DosFamily.BFLOADER);
-        }
-
-        // FreHD's boot floppy holds no DOS: it loads FREHD.ROM, which boots the hard disk.
-        if (bootSectorDos === BootSectorDos.FREHD_BOOT) {
-            return makeDosName(DosFamily.FREHD_BOOT);
-        }
-
         switch (this.version) {
             case TrsdosVersion.V2_3:
                 // Check the many DOSes that use this layout below.
@@ -4629,7 +4603,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * DOSPLUS and the releases whose FORMAT gives BOOT/SYS the passwords that this one has, or
      * undefined if they aren't DOSPLUS's. For disks whose GAT byte 0xCB names no DOS. See "Boot
      * sector code by DOS" in FLOPPY_FORMATS.md. The name is marked
-     * {@link DosName.fromPasswordsOnly}, which gets it no rule set in `ruleSetForDosName()`, since
+     * {@link DosName.fromPasswordsOnly}, which gets it no rule set in `ruleSetForDisk()`, since
      * something other than DOSPLUS wrote the GAT.
      *
      * @param bootSys BOOT/SYS's directory entry, if the disk has one.
@@ -4827,22 +4801,50 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * be read, or nothing matches.
      */
     private getBootSector(): {dos: BootSectorDos, data: Uint8Array} | undefined {
-        const bootTrack = this.geometry.bootTrack;
-        if (bootTrack === undefined) {
-            return undefined;
+        for (const data of this.getBootSectorCandidates()) {
+            const dos = matchBootSectorDos(data);
+            if (dos !== undefined) {
+                return {dos, data};
+            }
         }
 
-        // Only sectors that exist, so that disks without a sector 1 log nothing.
+        return undefined;
+    }
+
+    /**
+     * The contents of the sectors that a boot could start from: the boot track's first sector, then
+     * cylinder 0 sector 1 on the same side. Only those that exist and can be read, so that disks
+     * without a sector 1 log nothing.
+     */
+    private getBootSectorCandidates(): Uint8Array[] {
+        const bootTrack = this.geometry.bootTrack;
+        if (bootTrack === undefined) {
+            return [];
+        }
+
         const side = bootTrack.trackPosition.side;
         const sectorPositions = [bootTrack.firstSectorPosition(), SectorPosition.make(0, side, 1)]
             .filter(sectorPosition => this.disk.hasSectorData(sectorPosition));
+        const candidates: Uint8Array[] = [];
         for (const sectorPosition of sectorPositions) {
             const data = this.disk.readSector(sectorPosition)?.data;
             if (data !== undefined) {
-                const dos = matchBootSectorDos(data);
-                if (dos !== undefined) {
-                    return {dos, data};
-                }
+                candidates.push(data);
+            }
+        }
+
+        return candidates;
+    }
+
+    /**
+     * The program that the boot sector starts, if it's one we know that isn't a DOS (see
+     * {@link BootLoader}), or undefined.
+     */
+    private decodeBootLoader(): BootLoaderName | undefined {
+        for (const data of this.getBootSectorCandidates()) {
+            const bootLoader = matchBootLoader(data);
+            if (bootLoader !== undefined) {
+                return bootLoader;
             }
         }
 

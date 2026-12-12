@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as crypto from "crypto";
 import {
+    bootLoaderNameToString,
     Cpm,
     CpmFile,
     cpmWriteBlockerKindToString,
@@ -61,7 +62,7 @@ import {
 
 // Bump when the structure of the report changes in a way that consumers must know about.
 // The trs80-floppy-regress repo keeps a copy of the types below; update it too.
-export const REPORT_VERSION = 9;
+export const REPORT_VERSION = 10;
 
 export type DensityName = "single" | "double";
 
@@ -162,6 +163,9 @@ export interface WriteReport {
 export interface OsReport {
     // Name and version, e.g., "LDOS 5.3".
     name: string;
+    // TRSDOS family only, when the boot sector starts a program that isn't the DOS's own, such as
+    // "FreHD" or "Big Five BFLOADER". The name above is still the DOS that laid out the disk.
+    bootLoader?: string;
     // TRSDOS family only, and Model II TRSDOS (the directory's cylinder).
     dirTrack?: number;
     // Sides the file system uses.
@@ -703,6 +707,9 @@ function reportTrsdos(trsdos: Trsdos, report: FileSystemReport): void {
         dirEntryLength: trsdos.dirEntryLength,
         dirEntriesPerSector: trsdos.dirEntriesPerSector,
     };
+    if (trsdos.bootLoader !== undefined) {
+        os.bootLoader = bootLoaderNameToString(trsdos.bootLoader);
+    }
     report.os = os;
 
     const gatInfo = trsdos.getGatInfo();

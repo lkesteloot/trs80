@@ -9,6 +9,7 @@ import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./Trs
 import {Density, SectorData, SectorPosition} from "./FloppyDisk.js";
 import type {DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {makeTrsdos23TestDisk, type TestFile, TRSDOS_23B_BOOT_CODE} from "./TrsdosTestDisk.js";
+import {BootLoader} from "./BootLoader.js";
 import {DosFamily, isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 
 /**
@@ -624,7 +625,7 @@ describe("Trsdos DOS name from the boot sector", () => {
     const NEWDOS_80_2_BOOT = [...NEWDOS_80_3_BOOT.slice(0, 15), 0x45, 0x43];
     const BFLOADER_BOOT = [0x00, 0xFE, 0x11, 0x31, 0xFC, 0x41, 0xCD, 0xC9, 0x01, 0xF3, 0x21, 0xEC, 0x37, 0x36, 0xD0,
         0xCD, 0xA5, 0x42];
-    const FREHD_BOOT = [0x00, 0xFE, 0x11, 0xED, 0x56, 0xCD, 0xC9, 0x01, 0x3E, 0x01, 0xD3, 0xC5, 0xDB, 0xC4];
+    const FREHD_BOOT = [0x00, 0xFE, 0x11, 0xED, 0x56, 0xCD, 0xC9, 0x01, 0x3E, 0x01, 0xD3, 0xC5, 0xDB, 0xC4, 0xFE, 0xFE];
 
     it("tells TRSDOS 2.2 and 2.3 data disks by boot byte 0x7D", () => {
         expect(nameOf(TRSDOS_2_BOOT, 0x21, 0, bytesAt(0x7D, [0xB6]))).to.eql("TRSDOS 2.2 or 2.3");
@@ -695,13 +696,31 @@ describe("Trsdos DOS name from the boot sector", () => {
             .to.eql("NEWDOS/80 v1.0");
     });
 
-    it("names Big Five's loader, which isn't a DOS", () => {
-        expect(nameOf(BFLOADER_BOOT, 0x21)).to.eql("Big Five BFLOADER");
+    it("finds Big Five's loader, which isn't a DOS, and names the DOS from the GAT", () => {
+        const trsdos = decodeOf(BFLOADER_BOOT, 0x21);
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.BFLOADER);
+        expect(trsdos.nameAndVersion).to.eql("TRSDOS 2.x");
+        expect(nameOf(BFLOADER_BOOT, 0xFF)).to.eql("Unknown DOS");
     });
 
-    it("names FreHD's boot floppy, which isn't a DOS", () => {
+    it("finds FreHD's loader, which isn't a DOS, and names the DOS from the GAT", () => {
         // FreHD's floppies leave 0xFF in the GAT's version byte.
-        expect(nameOf(FREHD_BOOT, 0xFF)).to.eql("FreHD boot floppy");
+        const trsdos = decodeOf(FREHD_BOOT, 0xFF);
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.FREHD);
+        expect(trsdos.bootLoader?.model).to.eql(1);
+        expect(trsdos.nameAndVersion).to.eql("Unknown DOS");
+    });
+
+    it("keeps the LDOS 5.3 name of a disk that boots FreHD", () => {
+        // The handshake is anywhere in sector 0, after LDOS's own boot code, here with Model 4's model byte.
+        const trsdos = decodeOf(LDOS_BOOT, 0x53, 0, bytesAt(0x80, [0x3E, 0x04, 0xD3, 0xC5, 0xDB, 0xC4, 0xFE, 0xFE]));
+        expect(trsdos.nameAndVersion).to.eql("LDOS 5.3");
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.FREHD);
+        expect(trsdos.bootLoader?.model).to.eql(4);
+    });
+
+    it("has no boot loader when the DOS boots itself", () => {
+        expect(decodeOf(LDOS_BOOT, 0x53).bootLoader).to.be.undefined;
     });
 
     it("doesn't take a fill of MULTIDOS on the boot track for MultiDOS", () => {
