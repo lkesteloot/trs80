@@ -20,7 +20,7 @@ import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBefore
     isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 import {ruleSetForDisk, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {
-    BootLoader, type BootLoaderName, findKimWattProgramInSystemFiles, makeBootLoaderName, matchBootLoader,
+    BootLoader, type BootLoaderName, findSystemFileBootLoader, makeBootLoaderName, matchBootLoader,
     textSignsOnKimWattFileTransfer,
 } from "./BootLoader.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
@@ -4885,9 +4885,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     private decodeBootLoader(): BootLoaderName | undefined {
         // A transfer program's sign-on in a system file is the most specific evidence, so it goes first.
         const systemFileTexts = this.getSystemFileTexts().map(({text}) => text);
-        const programInFiles = findKimWattProgramInSystemFiles(systemFileTexts);
+        const programInFiles = findSystemFileBootLoader(systemFileTexts);
         if (programInFiles !== undefined) {
-            return makeBootLoaderName(programInFiles);
+            return programInFiles;
         }
 
         for (const data of this.getBootSectorCandidates()) {

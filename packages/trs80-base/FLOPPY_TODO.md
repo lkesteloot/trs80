@@ -243,6 +243,8 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - A user file's text on the boot track doesn't make a disk MultiDOS (#182): `PowerMail v1.10 (1982)(Kim
         Watt-Breeze Computing)[M1][Data Disk 3][JV3].dsk` (LDOS 5.1), and `The Alternate Source Public Domain
         Disk 02 [M1][Disk 2 of 2]` (NEWDOS/80). Only the unit test covers it.
+      - ZIPCOPY (#178): any of Ira's 111 ZIPCOPY disks, such as a Computer News 80 Symphony-90 disk (#191
+        asks for disks for #176 to #182). Only the unit tests cover it.
       - Also asked for in #191, for things we support with no disk: H-DOS, an SCP image of any disk, TRSDOS
         2.0C, 2.2C, and 2.3C (if they exist), and writable MultiDOS 1.5K and 1.7D disks.
 - [ ] **Our TRSDOS 2.3 data disks have the system disk's boot sector.** The
@@ -444,11 +446,11 @@ ends with them, grouped by message.
       Model III disks' files.
 - [x] **A boot loader apart from the DOS name** (December 2026): `Trsdos.bootLoader` holds
       what the boot sector starts when it isn't the DOS's own: FreHD's loader (found by its
-      handshake, with the model byte), Big Five's BFLOADER, and Kim Watt's SuperMOVE, File
-      Transfer Utility, and boot loader (#177, #179). `info` shows "boots FreHD", and
-      `ruleSetForDisk()` gives each its rules (see "Boot loaders" in `FLOPPY_FORMATS.md`).
+      handshake, with the model byte), Big Five's BFLOADER, Kim Watt's SuperMOVE, File
+      Transfer Utility, and boot loader (#177, #179), and David Goben's ZIPCOPY (#178).
+      `info` shows "boots FreHD", and `ruleSetForDisk()` gives each its rules (see "Boot
+      loaders" in `FLOPPY_FORMATS.md`).
       What's left:
-      - ZIPCOPY (#178), next.
       - Electric Pencil's loader (`00 FE 11 F3 CD C9 01 31 FC 42`, 5 "Unknown DOS" disks).
       - Moon Rover `[Dual Boot]` (LDOS 5.1 with a MultiDOS-like boot sector).
       - `willus/K0-320.dmk`.

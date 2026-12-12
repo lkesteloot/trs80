@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {
-    BootLoader, bootLoaderNameToString, bootLoaderToString, findKimWattProgramInSystemFiles, makeBootLoaderName,
+    BootLoader, bootLoaderNameToString, bootLoaderToString, findSystemFileBootLoader, makeBootLoaderName,
     matchBootLoader, textSignsOnKimWattFileTransfer,
 } from "./BootLoader.js";
 
@@ -76,28 +76,41 @@ describe("bootLoaderToString", () => {
         expect(bootLoaderToString(BootLoader.SUPERMOVE)).to.equal("SuperMOVE");
         expect(bootLoaderToString(BootLoader.KIM_WATT_FILE_TRANSFER)).to.equal("Kim Watt's File Transfer Utility");
         expect(bootLoaderToString(BootLoader.KIM_WATT_BOOT)).to.equal("Kim Watt's boot loader");
+        expect(bootLoaderToString(BootLoader.ZIPCOPY)).to.equal("ZIPCOPY");
         expect(bootLoaderNameToString(makeBootLoaderName(BootLoader.FREHD))).to.equal("FreHD");
         expect(bootLoaderNameToString(makeBootLoaderName(BootLoader.FREHD, "1.0"))).to.equal("FreHD 1.0");
     });
 });
 
-describe("findKimWattProgramInSystemFiles", () => {
+describe("findSystemFileBootLoader", () => {
     it("finds SuperMOVE's sign-on for each model", () => {
         for (const model of ["I", "III"]) {
-            expect(findKimWattProgramInSystemFiles(["x", `...SuperMOVE - Mod ${model} Transfer Utility...`]))
+            expect(findSystemFileBootLoader(["x", `...SuperMOVE - Mod ${model} Transfer Utility...`])?.loader)
                 .to.equal(BootLoader.SUPERMOVE);
         }
     });
 
     it("finds the LDOS File Transfer Utility's sign-on", () => {
-        expect(findKimWattProgramInSystemFiles(["LDOS File Transfer Utility  **  by Kim Watt"]))
+        expect(findSystemFileBootLoader(["LDOS File Transfer Utility  **  by Kim Watt"])?.loader)
             .to.equal(BootLoader.KIM_WATT_FILE_TRANSFER);
     });
 
     it("prefers SuperMOVE when both are there, and finds nothing otherwise", () => {
-        expect(findKimWattProgramInSystemFiles(["LDOS File Transfer Utility ** by Kim Watt",
-            "SuperMOVE - Mod III Transfer Utility"])).to.equal(BootLoader.SUPERMOVE);
-        expect(findKimWattProgramInSystemFiles(["LDOS, DOSPLUS, MULTIDOS use COPY"])).to.be.undefined;
+        expect(findSystemFileBootLoader(["LDOS File Transfer Utility ** by Kim Watt",
+            "SuperMOVE - Mod III Transfer Utility"])?.loader).to.equal(BootLoader.SUPERMOVE);
+        expect(findSystemFileBootLoader(["LDOS, DOSPLUS, MULTIDOS use COPY"])).to.be.undefined;
+    });
+});
+
+describe("findSystemFileBootLoader and ZIPCOPY", () => {
+    it("finds ZIPCOPY with its version", () => {
+        const found = findSystemFileBootLoader(["ZIPCOPY 3.0 - (c) 1991 David Goben  Disk File Transfer Utility"]);
+        expect(found?.loader).to.equal(BootLoader.ZIPCOPY);
+        expect(found && bootLoaderNameToString(found)).to.equal("ZIPCOPY 3.0");
+    });
+
+    it("needs ZIPCOPY's whole sign-on", () => {
+        expect(findSystemFileBootLoader(["ZIPCOPY 3.0 - something else"])).to.be.undefined;
     });
 });
 

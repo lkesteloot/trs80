@@ -609,7 +609,8 @@ export function bootLoaderRuleSet(loader: BootLoader): TrsdosRuleSet | "refuse" 
             return undefined;
         case BootLoader.SUPERMOVE:
         case BootLoader.KIM_WATT_FILE_TRANSFER:
-            // Kim Watt's transfer disks have LDOS 5's directory, which the DOSes that read them with COPY expect.
+        case BootLoader.ZIPCOPY:
+            // The transfer disks have LDOS 5's directory, which the DOSes that read them with COPY expect.
             return TrsdosRuleSet.LDOS_5;
         case BootLoader.KIM_WATT_BOOT:
             // The same boot sector is on Make-80 and on game disks, so it doesn't say whose rules apply.

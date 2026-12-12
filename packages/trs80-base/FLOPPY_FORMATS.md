@@ -2100,8 +2100,18 @@ Model III ROM boots), and doesn't depend on what the GAT says.
     disks. So a boot sector alone gives no rules. (Ira, #179, gave all 24 of his disks the transfer
     rules from the boot sector alone; we leave the ones with no sign-on to `--dos`.)
 
-  The directory on these disks is LDOS 5's, on the TRSDOS 2.3 layout, so for an unknown DOS SuperMOVE and the
-  File Transfer Utility give LDOS 5's rules. A recognized DOS keeps its own. Le Script 1.35, which boots
+- **ZIPCOPY** is David Goben's 1991 disk copier, in ZIPCOPY/SYS. Its sign-on is `ZIPCOPY 3.0 - ... Disk File
+  Transfer Utility` (the version is the first number, and the loader shows as "ZIPCOPY 3.0"), and its note
+  says that any DOS "such as MULTIDOS, DOSPLUS, LDOS, and LS-DOS 6" that reads double-density LDOS-type disks
+  can use the disk, which must not name the DOS (see MULTIDOS_WORD, under "MultiDOS, Z'DOS and Esoteric").
+  The disks are 40-cylinder double-density LDOS-type data disks with the directory on cylinder 20, three
+  granules of six sectors per cylinder, and `00 05 C2` at GAT 0xCB to 0xCD. Ira has 111, among them Computer
+  News 80's Symphony-90 library. (Ira, #178, December 2026.) The suite has none; the unit tests are the only
+  coverage.
+
+  The directory on these disks is LDOS 5's, on the TRSDOS 2.3 layout, so for an unknown DOS SuperMOVE, the
+  File Transfer Utility, and ZIPCOPY give LDOS 5's rules. ZIPCOPY says the disk suits LDOS-type DOSes on the
+  Model III too, and GAT 0xCB is 0, so LDOS 5's rules fit better than TRSDOS 6's. A recognized DOS keeps its own. Le Script 1.35, which boots
   SuperMOVE, is named "DOSPLUS 3.2" on the strength of 0x32 at GAT 0xCB alone: there's no banner, its boot
   sector is Kim Watt's, and its system files' passwords (`96 42 96 42`) and dates (bytes 1 and 2) are in a
   form that LDOS 5 and DOSPLUS share. That's weak evidence, since 0x32-0x34 on LDOS 5.1 disks is also put
@@ -2109,7 +2119,7 @@ Model III ROM boots), and doesn't depend on what the GAT says.
   booting SuperMOVE.
 
 Rules. A recognized DOS decides the rules, whatever the loader says. An unknown DOS gets its
-loader's: a loader can give a rule set (SuperMOVE and the File Transfer Utility give LDOS 5's), have no
+loader's: a loader can give a rule set (SuperMOVE, the File Transfer Utility, and ZIPCOPY give LDOS 5's), have no
 opinion (FreHD and Kim Watt's boot loader, so the disk stays an unknown DOS and `--dos` works), or refuse
 (BFLOADER, whatever the DOS). `ruleSetForDisk()` in
 `TrsdosRuleSet.ts` is the one function that applies this.

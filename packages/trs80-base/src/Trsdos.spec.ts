@@ -805,6 +805,14 @@ describe("Trsdos DOS name from the boot sector", () => {
         expect(trsdos.nameAndVersion).to.eql("Unknown DOS");
     });
 
+    it("finds ZIPCOPY and its version in ZIPCOPY/SYS, without naming a DOS from its note", () => {
+        const trsdos = decodeWithSystemFile("ZIPCOPY/SYS", "ZIPCOPY 3.0 - (c) 1991 David Goben, Disk File Transfer " +
+            "Utility. Use any DOS that reads double-density LDOS-type disks, such as MULTIDOS, DOSPLUS, LDOS, and LS-DOS 6");
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.ZIPCOPY);
+        expect(trsdos.bootLoader?.versions.map(version => version.text)).to.eql(["3.0"]);
+        expect(trsdos.nameAndVersion).to.eql("Unknown DOS");
+    });
+
     it("finds the LDOS File Transfer Utility by its sign-on in a system file", () => {
         const trsdos = decodeWithSystemFile("XFER1/SYS", "LDOS File Transfer Utility  **  by Kim Watt");
         expect(trsdos.bootLoader?.loader).to.eql(BootLoader.KIM_WATT_FILE_TRANSFER);

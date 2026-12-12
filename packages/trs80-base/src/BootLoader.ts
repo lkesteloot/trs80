@@ -18,6 +18,9 @@ export enum BootLoader {
     KIM_WATT_FILE_TRANSFER,
     // One of Kim Watt's boot sectors, found by its opening, with no sign-on to say which program it starts.
     KIM_WATT_BOOT,
+    // David Goben's ZIPCOPY (1991), in ZIPCOPY/SYS, which copies the disk's files to the user's DOS disk. The
+    // loader's name carries its version.
+    ZIPCOPY,
 }
 
 /**
@@ -35,6 +38,8 @@ export function bootLoaderToString(loader: BootLoader): string {
             return "Kim Watt's File Transfer Utility";
         case BootLoader.KIM_WATT_BOOT:
             return "Kim Watt's boot loader";
+        case BootLoader.ZIPCOPY:
+            return "ZIPCOPY";
         default:
             assertNever(loader);
     }
@@ -126,7 +131,7 @@ function findFrehdHandshake(sector: Uint8Array): number | undefined {
 /**
  * Find the boot loader that a boot sector starts, or undefined if it's not one we know (including
  * every DOS's own boot sector). Kim Watt's boot sectors give only {@link BootLoader.KIM_WATT_BOOT}; the
- * program they start is found by {@link findKimWattProgramInSystemFiles} and {@link textSignsOnKimWattFileTransfer}.
+ * program they start is found by {@link findSystemFileBootLoader} and {@link textSignsOnKimWattFileTransfer}.
  *
  * FreHD's loader is found by its handshake anywhere in the sector. When `LD A,n` (3E nn) comes
  * right before it, n is the model that the loader sends to the FreHD.
@@ -163,17 +168,31 @@ const SUPERMOVE_SIGN_ON = /SuperMOVE - Mod I{1,3} Transfer Utility/;
 const LDOS_FILE_TRANSFER_SIGN_ON = /LDOS File Transfer Utility {1,4}\*\* {1,4}by Kim Watt/;
 
 /**
- * Find a Kim Watt transfer program from the text of a disk's system files, or undefined if none of
- * them signs on as one. SuperMOVE is checked before the File Transfer Utility's LDOS edition.
+ * David Goben's ZIPCOPY sign-on, in ZIPCOPY/SYS, with its version in the first group. Its notes list the DOSes
+ * that can read the disk ("such as MULTIDOS, DOSPLUS, LDOS, and LS-DOS 6"), which must not name the disk's DOS.
+ * See "Boot loaders" in FLOPPY_FORMATS.md.
+ */
+const ZIPCOPY_SIGN_ON = /ZIPCOPY (\d\.\d+) -.{0,40}Disk File Transfer Utility/;
+
+/**
+ * Find a transfer program (Kim Watt's SuperMOVE or File Transfer Utility, or ZIPCOPY) from the text of a disk's
+ * system files, or undefined if none of them signs on as one. SuperMOVE is checked first, then the File Transfer
+ * Utility's LDOS edition, then ZIPCOPY.
  *
  * @param texts the text of each system file, in whatever forms (as loaded, as stored) are worth searching.
  */
-export function findKimWattProgramInSystemFiles(texts: readonly string[]): BootLoader | undefined {
+export function findSystemFileBootLoader(texts: readonly string[]): BootLoaderName | undefined {
     if (texts.some(text => SUPERMOVE_SIGN_ON.test(text))) {
-        return BootLoader.SUPERMOVE;
+        return makeBootLoaderName(BootLoader.SUPERMOVE);
     }
     if (texts.some(text => LDOS_FILE_TRANSFER_SIGN_ON.test(text))) {
-        return BootLoader.KIM_WATT_FILE_TRANSFER;
+        return makeBootLoaderName(BootLoader.KIM_WATT_FILE_TRANSFER);
+    }
+    for (const text of texts) {
+        const match = ZIPCOPY_SIGN_ON.exec(text);
+        if (match !== null) {
+            return makeBootLoaderName(BootLoader.ZIPCOPY, match[1]);
+        }
     }
 
     return undefined;

@@ -275,8 +275,8 @@ describe("the gate's DOS rules", () => {
         expect(gate.ruleSet).to.equal(TrsdosRuleSet.LDOS_5);
     });
 
-    it("writes an unknown DOS that boots SuperMOVE or the File Transfer Utility under LDOS 5's rules", () => {
-        for (const loader of [BootLoader.SUPERMOVE, BootLoader.KIM_WATT_FILE_TRANSFER]) {
+    it("writes an unknown DOS that boots SuperMOVE, the File Transfer Utility, or ZIPCOPY under LDOS 5's rules", () => {
+        for (const loader of [BootLoader.SUPERMOVE, BootLoader.KIM_WATT_FILE_TRANSFER, BootLoader.ZIPCOPY]) {
             const gate = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME),
                 makeBootLoaderName(loader)));
             expect(gate.blockers).to.eql([]);

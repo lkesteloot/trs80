@@ -335,7 +335,7 @@ describe("ruleSetForDisk", () => {
     });
 
     it("gives an unknown DOS that boots SuperMOVE or File Transfer LDOS 5's rules, and Kim Watt's boot loader none", () => {
-        for (const loader of [BootLoader.SUPERMOVE, BootLoader.KIM_WATT_FILE_TRANSFER]) {
+        for (const loader of [BootLoader.SUPERMOVE, BootLoader.KIM_WATT_FILE_TRANSFER, BootLoader.ZIPCOPY]) {
             expect(ruleSetForDisk(UNKNOWN_DOS_NAME, makeBootLoaderName(loader), TrsdosVersion.V2_3))
                 .to.equal(TrsdosRuleSet.LDOS_5);
         }
