@@ -2321,19 +2321,23 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
   0xCC must be the lump count for 0xCD's cylinders, and in the LDOS form the density, sides and granules must match.
   The cylinders may be the image's or fewer, never more. A form that gives the image's wins, and two forms giving
   two different smaller sizes count as neither. A smaller size is the disk's size for `trim` too, and the writer
-  then needs every cylinder past it to be provably empty by the tail analysis (see "Tails past the disk's end"):
-  each track a re-read, unformatted, or formatted like the disk with every sector FORMAT's filler, and no file, free
-  space, boot pointer or protection sign on it. Since the GAT has no free space past that end, nothing is ever
-  allocated there. Of the three 1.7 disks imaged with 41 cylinders (`28 28`), `MultiDOS v1.7.0 [M3][Set 4]`'s
-  cylinder 40 is 18 sectors of `6D B6`, the filler of 1.7's free sectors on every Model III 1.7 disk, so it's
-  written. MultiDOS 1.7's own DIR shows that written copy as `39 log 39 phy cyls` (the last cylinder, so 40
-  cylinders), with the free granules we count. The two `MultiDOS v1.7D [M1][DD]` disks' cylinder 40 has its own IDs
-  but holds an earlier format's data (an adventure game's room text), so they're refused. (Their SYSRES/SYS used
-  to read as missing 8 sectors, which aren't damage: see "The resident on a Model I double-density disk" below.)
-  Still refused, 7 of the 1.x and 2.00 disks: two 1.71 disks whose
-  GAT says 40 cylinders on a 35-cylinder image, a 1.3P disk whose GAT says 70 lumps on 35 cylinders, two 1.5K disks
-  with `DD DD`, a 1.3a disk with `28 45`, and a 1.6 disk (`Boss`) whose `12 12` reads as 18 cylinders on a
-  40-cylinder image, with nothing in the GAT past cylinder 17, but a tail too long to call empty.
+  then needs nothing on any cylinder past it to be part of the disk, by the tail analysis (see "Tails past the
+  disk's end"): each track a re-read, unformatted, or formatted like the disk, and no file, free space, boot
+  pointer, protection sign, IDs naming another cylinder or other format on it, and the tail not too long to call
+  leftovers. A track formatted like the disk may hold data an earlier format left: the DOS can't see it, and
+  since the GAT has no free space past that end, nothing is ever allocated there, so a write leaves it as it is.
+  Of the three 1.7 disks imaged with 41 cylinders (`28 28`), `MultiDOS v1.7.0 [M3][Set 4]`'s cylinder 40 is 18
+  sectors of `6D B6`, the filler of 1.7's free sectors on every Model III 1.7 disk, so it's written. MultiDOS 1.7's
+  own DIR shows that written copy as `39 log 39 phy cyls` (the last cylinder, so 40 cylinders), with the free
+  granules we count. The two `MultiDOS v1.7D [M1][DD]` disks' cylinder 40 has its own IDs but holds an earlier
+  format's data (an adventure game's room text in sectors 0-16, the MULTIDOS fill in 17). They were refused until
+  December 2026, when Ira asked why a cylinder the DOS can't see stopped the write: they're written now, and
+  cylinder 40 comes through every write byte for byte. (Their SYSRES/SYS used to read as missing 8 sectors, which
+  aren't damage: see "The resident on a Model I double-density disk" below.) Still refused, 7 of the 1.x and 2.00
+  disks: two 1.71 disks whose GAT says 40 cylinders on a 35-cylinder image, a 1.3P disk whose GAT says 70 lumps on
+  35 cylinders, two 1.5K disks with `DD DD`, a 1.3a disk with `28 45`, and a 1.6 disk (`Boss`) whose `12 12` reads
+  as 18 cylinders on a 40-cylinder image, with nothing in the GAT past cylinder 17, but a tail too long to call
+  empty.
 - **The resident on a Model I double-density disk.** The boot track is single density, 10 sectors, but the resident
   file (SYSRES/SYS, or RESIDENT/SYS on some 1.7 disks) claims all three 6-sector granules of cylinder 0 and two of
   cylinder 1 (26 sectors on 2.10 and 5.x, 30 on 1.7D and 2.00), as if cylinder 0 had 18 sectors. Sectors 10-17 of

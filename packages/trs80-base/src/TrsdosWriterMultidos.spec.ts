@@ -996,12 +996,19 @@ describe("MultiDOS disks with a cylinder past the GAT's end", () => {
             });
         }
 
-        it(`refuses a ${label} disk whose 41st cylinder holds data, even with --force`, () => {
-            const {trsdos} = makeDdFixture(layout, {tail: "data"});
-            expect(layoutBlockers(trsdos)).to.eql([`The image has 41 cylinders, but ${source} says the disk has 40, ` +
-                "and cylinder 40 might not be empty (it holds more than FORMAT's filler, perhaps from an earlier " +
-                "format), so writing it isn't supported."]);
-            expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        it(`writes a ${label} disk whose 41st cylinder holds an earlier format's data, and leaves it as it is`, () => {
+            const {overlay, trsdos, makeWriter} = makeDdFixture(layout, {tail: "data"});
+            expect(layoutBlockers(trsdos)).to.eql([]);
+            expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+            const before = cylinderBytes(overlay, 40);
+            expect(before.size).to.be.greaterThan(0);
+            const writer = makeWriter();
+            const contents = makeContents(3*256);
+            writer.addFile(name("PROBE/TXT"), contents);
+            const newTrsdos = writer.flush();
+            expect(newTrsdos.readFile(getFile(newTrsdos, "PROBE/TXT"))).to.eql(contents);
+            expect(cylinderBytes(overlay, 40)).to.eql(before);
+            expect(problems(newTrsdos)).to.eql([]);
         });
 
         it(`refuses a ${label} disk whose GAT has free space past the end it gives`, () => {

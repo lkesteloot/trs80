@@ -14,7 +14,7 @@ import {newdos80DirectorySizeRecorded, newdos80LayoutProblem} from "./TrsdosNewd
 import {isMultidosRuleSet, multidosLayoutProblem, namesMultidos} from "./TrsdosMultidos.js";
 import {findProtectionSigns} from "./CopyProtection.js";
 import {
-    analyzeFloppyTail, describeTailKeepReason, findNonBlankTailCylinder, TailKeepReason,
+    analyzeFloppyTail, describeTailKeepReason, TailKeepReason,
 } from "./FloppyTail.js";
 import {readPdriveTable} from "./Pdrive.js";
 import {type BootLoaderName, bootLoaderNameToString} from "./BootLoader.js";
@@ -266,12 +266,14 @@ export function trsdosWriteAccessForBlockerKinds(kinds: TrsdosWriteBlockerKind[]
 
 /**
  * Why an image's cylinders past the disk's end keep us from writing it, or undefined if they don't. The
- * DOS's records must prove the disk's size ({@link analyzeFloppyTail}), and every cylinder past it must be
- * provably empty: a re-read, unformatted, or formatted like the disk with nothing but filler, and nothing on
- * it that the DOS or a protection scheme uses (see {@link findNonBlankTailCylinder}). Since a proven size
- * means the GAT has no free space past the end, nothing is ever allocated there. Only MultiDOS's gate uses
- * this, since it's the only one that compares the GAT's size with the image's, and a disk whose GAT gives
- * fewer cylinders than the image would otherwise be refused.
+ * DOS's records must prove the disk's size ({@link analyzeFloppyTail}), and no cylinder past it may hold
+ * anything the DOS or a protection scheme uses: no file or directory, no free space in the GAT, no boot
+ * pointer, no sign of copy protection, no IDs naming another cylinder, no other format, and not a tail
+ * too long to call leftovers ({@link TailKeepReason}). A cylinder formatted like the disk may hold data that an
+ * earlier format left (see "Writing MultiDOS" in FLOPPY_FORMATS.md): the DOS can't see it, and since a proven
+ * size means the GAT has no free space past the end, nothing is ever allocated there, so a write leaves it as
+ * it is. Only MultiDOS's gate uses this, since it's the only one that compares the GAT's size with the image's,
+ * and a disk whose GAT gives fewer cylinders than the image would otherwise be refused.
  *
  * @param trsdos the file system.
  * @param floppy the disk it's on (not an overlay).
@@ -283,33 +285,34 @@ function tailProblem(trsdos: Trsdos, floppy: FloppyDisk): string | undefined {
     if (tail.size === undefined) {
         return `This disk's size isn't proven (${tail.unproven}), so writing it isn't supported.`;
     }
-    const nonBlank = findNonBlankTailCylinder(floppy, tail);
-    if (nonBlank === undefined) {
+    // The first cylinder that something keeps as part of the disk. Leftover data on a cylinder that's
+    // formatted like the disk doesn't: trim keeps such a cylinder for its format alone.
+    const kept = tail.cylinders.find(tailCylinder => {
+        const reason = tailCylinder.keepReason;
+        switch (reason) {
+            case undefined:
+            case TailKeepReason.LIKE_DISK:
+            case TailKeepReason.LATER_CYLINDER_KEPT:
+                return false;
+            case TailKeepReason.TOO_LONG:
+            case TailKeepReason.DISK_PROTECTION_SIGN:
+            case TailKeepReason.CLAIMED:
+            case TailKeepReason.BOOT_POINTER:
+            case TailKeepReason.FREE_SPACE:
+            case TailKeepReason.PROTECTION_SIGN:
+            case TailKeepReason.FOREIGN_IDS:
+            case TailKeepReason.OTHER_FORMAT:
+                return true;
+            default:
+                assertNever(reason);
+        }
+    });
+    if (kept === undefined) {
         return undefined;
     }
-    let clause: string;
-    switch (nonBlank.keepReason) {
-        case undefined:
-        case TailKeepReason.LIKE_DISK:
-        case TailKeepReason.LATER_CYLINDER_KEPT:
-            // Trimming would drop it or keep it only for its format, so it's its data that isn't blank.
-            clause = "it holds more than FORMAT's filler, perhaps from an earlier format";
-            break;
-        case TailKeepReason.TOO_LONG:
-        case TailKeepReason.DISK_PROTECTION_SIGN:
-        case TailKeepReason.CLAIMED:
-        case TailKeepReason.BOOT_POINTER:
-        case TailKeepReason.FREE_SPACE:
-        case TailKeepReason.PROTECTION_SIGN:
-        case TailKeepReason.FOREIGN_IDS:
-        case TailKeepReason.OTHER_FORMAT:
-            clause = describeTailKeepReason(tail, nonBlank, floppy.getGeometry().sideCount);
-            break;
-        default:
-            assertNever(nonBlank.keepReason);
-    }
+    const clause = describeTailKeepReason(tail, kept, floppy.getGeometry().sideCount);
     return `The image has ${imageCylinders} cylinders, but ${tail.size.source} says the disk has ` +
-        `${tail.size.cylinderCount}, and cylinder ${nonBlank.cylinder} might not be empty (${clause}), so ` +
+        `${tail.size.cylinderCount}, and cylinder ${kept.cylinder} might not be empty (${clause}), so ` +
         `writing it isn't supported.`;
 }
 
