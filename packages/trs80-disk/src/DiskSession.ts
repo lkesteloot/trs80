@@ -1,5 +1,5 @@
 import {
-    BasicDialect, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
+    BasicDialect, bootLoaderNameToString, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
     CpmWriter, decodeCpmWithLayout, decodeFloppyFileSystem, decodeTrs80File, decodeTrsdosHardDiskPartition,
     decodeTrsdosWithLayout, describeCpmWithPreset, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
     evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
@@ -2208,7 +2208,7 @@ export class DiskSession {
 
     /**
      * A one-line summary of the disk, such as "disk.dmk: Floppy disk (DMK), TRSDOS 2.3, 12 files, 23 KB free",
-     * or a note that the image doesn't exist yet.
+     * then ", boots" and the boot loader if the disk has one, or a note that the image doesn't exist yet.
      */
     public describe(): string {
         if (!this.hasDisk()) {
@@ -2233,6 +2233,11 @@ export class DiskSession {
             const granuleMap = this.getGranuleMap();
             if (granuleMap !== undefined && typeof granuleMap !== "string") {
                 description += ", " + freeKilobytesText(granuleMap);
+            }
+
+            // As "info" says it, which also gives a reason for the rules that some loaders decide.
+            if (fileSystem instanceof Trsdos && fileSystem.bootLoader !== undefined) {
+                description += ", boots " + bootLoaderNameToString(fileSystem.bootLoader);
             }
         }
 
