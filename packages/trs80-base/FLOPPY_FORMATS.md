@@ -2279,6 +2279,30 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
 - **Not written:** create and format (Ira gives FORMAT's track layout in #28, but we have no MultiDOS boot sector to
   write), MultiDOS II, and a MultiDOS that names no release.
 
+### Writing Z'DOS
+
+Cosmopolitan Electronics's Z'DOS 1.00 (Model III), 1.00D and 1.00S (Model I, double and single density), all
+1982, are written under MultiDOS 1.x's rules (`TrsdosRuleSet.MULTIDOS`). Measured on Ira's three Z'DOS system disks
+and checked under Z'DOS 1.00 on a Model III and 1.00D and 1.00S on a Model I (December 2026):
+
+- **It is MultiDOS 1.x.** The resident is DOS/SYS (on 1.00S the cylinder below the directory, as on MultiDOS's
+  single-density editions), the boot sector of the Model III disk is MultiDOS 1.x's (`01 82 11 4D`), the system files
+  are DOS/SYS, DIR/SYS (at DEC 0), DOS0-DOS9/SYS, EDIT, RENUM, CREF and ERROR/SYS in MultiDOS 1.x's slots (entry 0 of
+  sectors 0-15 on the 16-sector directory, entries 0 and 1 of sectors 0-7 on the others), GAT bytes 0xCC and 0xCD are
+  in the counts form (`28 28`, `23 23`), and the entries have the date in bytes 1 and 2 in MultiDOS's form (`0B 42`
+  for 8 November 1982) and the password hashes in bytes 16 to 19. Z'DOS's FORMAT says "MULTIDOS Formatter Program -
+  Model III - Version 3.0", and the data disk it makes is a MultiDOS 1.6 data disk (0xCB = 0x16, FORMAT's stub,
+  `NoDOS/Ind`), which we already name and write as one.
+- **What the DOS writes.** Its COPY keeps the source's date bytes and writes the rest of the entry as the writer does
+  (`10 0C 5A B8 00` and 12 sectors for a 3,000-byte file dated 11 December 1982, which is also what the writer
+  stores for `--date 1982-12-11`). Its KILL clears only the in-use bit. On the 16-sector directory it may put a user
+  file in entry 1 of the first sector, which the writer keeps free.
+- **Under the DOS.** A file added to each system disk is listed by DIR, read by LIST, and DIR's free granules (82,
+  64, 31) are ours; on 1.00, COPY to a second name and KILL leave a disk whose free count still agrees. On a data disk
+  from its FORMAT, the writer added three files (one dated), then added, killed and renamed a fourth; `DIR :1` listed
+  them, LIST read the text, SUPERBASIC II ran a program tokenized for the Model III, and COPY to drive 0 gave a
+  byte-identical file.
+
 ### Writing MultiDOS 2.10 and later
 
 MultiDOS 2.10 (`TrsdosRuleSet.MULTIDOS_2_10`, `--dos multidos-2.10`) and MultiDOS 4.01 to 6.20 with Esoteric

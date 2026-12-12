@@ -115,6 +115,11 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23", "4.24"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.MULTIDOS_II), undefined],
+    // Z'DOS, MultiDOS 1.x under another name.
+    [makeDosName(DosFamily.Z_DOS, "1.00"), TrsdosRuleSet.MULTIDOS],
+    [makeDosName(DosFamily.Z_DOS, "1.00D"), TrsdosRuleSet.MULTIDOS],
+    [makeDosName(DosFamily.Z_DOS, "1.00S"), TrsdosRuleSet.MULTIDOS],
+    [makeDosName(DosFamily.Z_DOS), undefined],
     // VTOS 4.0 and its point releases, LDOS 5's predecessor; VTOS 3.0 and its data disks, TRSDOS 2.x's rules.
     [makeDosName(DosFamily.VTOS, "4.0"), TrsdosRuleSet.LDOS_5],
     [makeDosName(DosFamily.VTOS, "4.0.1"), TrsdosRuleSet.LDOS_5],

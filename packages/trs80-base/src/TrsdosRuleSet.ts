@@ -456,6 +456,12 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             }
             return (version.major() ?? 0) >= 4 ? TrsdosRuleSet.MULTIDOS_4 : undefined;
 
+        case DosFamily.Z_DOS:
+            // Cosmopolitan's Z'DOS 1.00, 1.00D and 1.00S (1982) are MultiDOS 1.x under another name: the same resident,
+            // FORMAT, directory and entries (dates in bytes 1 and 2), and system files in the same slots. See "Writing
+            // Z'DOS" in FLOPPY_FORMATS.md.
+            return version.major() === 1 ? TrsdosRuleSet.MULTIDOS : undefined;
+
         case DosFamily.ESOTERIC:
             // Hester's Model 4 DOS after MultiDOS 4.01, whose FORMAT writes the same disk as MultiDOS 4.01's
             // and later ones, and whose entries are in the same form in every release (see "Writing MultiDOS
@@ -502,7 +508,6 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.G_DOS:
         case DosFamily.H_DOS:
         case DosFamily.MULTIDOS_II:
-        case DosFamily.Z_DOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
