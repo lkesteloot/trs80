@@ -305,7 +305,10 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - GATs whose 0xCC and 0xCD describe more cylinders than the image (two 1.71 disks of 35 cylinders whose GAT
         says 40, a 1.3P disk), or no layout at all (1.5K's `DD DD`, 1.3a's `28 45`). An image with cylinders past
         the GAT's end is written only when they're provably empty, which leaves out the two 1.7D disks whose
-        cylinder 40 holds an earlier format's data, and `Boss`, whose GAT reads as 18 cylinders of 40.
+        cylinder 40 holds an earlier format's data, and `Boss`, whose GAT reads as 18 cylinders of 40. The only
+        three 1.5K disks Ira has (all Sunburst) share one GAT that marks the cylinders holding files free and the
+        empty ones used, with an `F8` lockout table throughout, so `check` puts every file in free granules and
+        `repair` refuses. Nobody has booted one to see whether 1.5K keeps its GAT that way (#191).
       - Extended entries (one disk has one), and the AUTO command, whose leading `#` or `!` we haven't worked out.
         **Decided** (November 2026): both stay refused until a disk or the manual shows what MultiDOS writes.
       - A MultiDOS disk with no version (`Bright-412` is 2.0 by its label but has no banner or stub that says so),
