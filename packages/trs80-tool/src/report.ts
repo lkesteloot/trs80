@@ -3,7 +3,9 @@ import * as crypto from "crypto";
 import {
     Cpm,
     CpmFile,
+    cpmWriteBlockerKindToString,
     decodeCpm,
+    decodeCpmWithLayout,
     decodeBootTrackDos,
     BootTrackDos,
     decodeMicroDos,
@@ -14,6 +16,8 @@ import {
     decodeUcsdPascal,
     decodeXenixTar,
     Density,
+    evaluateCpmWriteGate,
+    evaluateTrsdosWriteGate,
     FloppyDirEntry,
     FloppyDisk,
     findImagingArtifacts,
@@ -37,6 +41,9 @@ import {
     TrsdosIIFile,
     trsdosIIProtectionLevelToString,
     trsdosProtectionLevelToString,
+    trsdosRuleSetToString,
+    trsdosWriteAccessToString,
+    trsdosWriteBlockerKindToString,
     UcsdPascal,
     UcsdPascalFile,
     ucsdPascalFileKindToString,
@@ -54,7 +61,7 @@ import {
 
 // Bump when the structure of the report changes in a way that consumers must know about.
 // The trs80-floppy-regress repo keeps a copy of the types below; update it too.
-export const REPORT_VERSION = 8;
+export const REPORT_VERSION = 9;
 
 export type DensityName = "single" | "double";
 
@@ -127,6 +134,29 @@ export interface UcsdPascalReport {
 }
 
 /**
+ * One reason that a file system can't be written, from its write gate.
+ */
+export interface WriteBlockerReport {
+    // A short name for the kind of blocker, such as "unknown-dos" or "damage".
+    kind: string;
+    message: string;
+    // Whether --force gets past it.
+    forceable: boolean;
+}
+
+/**
+ * Whether a file system may be written, as the "disk" command decides it without --dos or --force.
+ */
+export interface WriteReport {
+    // "writable", "repair-only" (only a repair may write), or "read-only".
+    access: string;
+    // TRSDOS family only: the DOS rules that writes follow, such as "LDOS 5". Missing if none apply.
+    ruleSet?: string;
+    // Why the access isn't "writable", in the order the gate gives them. Empty when it is.
+    blockers: WriteBlockerReport[];
+}
+
+/**
  * The operating system we decided the floppy has, and the parameters of its file system.
  */
 export interface OsReport {
@@ -152,6 +182,10 @@ export interface OsReport {
     pdriveSource?: string;
     // CP/M only.
     cpm?: CpmReport;
+    // TRSDOS family and CP/M only, exactly one of these: whether the file system may be written, or
+    // the exception that deciding it threw.
+    write?: WriteReport;
+    writeException?: string;
     // UCSD Pascal only.
     ucsdPascal?: UcsdPascalReport;
     // Model II TRSDOS and TRSDOS-II: the name from when the disk was formatted. UCSD Pascal:
@@ -690,13 +724,29 @@ function reportTrsdos(trsdos: Trsdos, report: FileSystemReport): void {
     }
 
     report.files = trsdos.getDirEntries(true).map(dirEntry => reportTrsdosFile(trsdos, dirEntry));
+
+    // Last, so that an exception here leaves the rest of the report.
+    try {
+        const gate = evaluateTrsdosWriteGate(trsdos);
+        os.write = {
+            access: trsdosWriteAccessToString(gate.access),
+            ...(gate.ruleSet === undefined ? {} : {ruleSet: trsdosRuleSetToString(gate.ruleSet)}),
+            blockers: gate.blockers.map(blocker => ({
+                kind: trsdosWriteBlockerKindToString(blocker.kind),
+                message: blocker.message,
+                forceable: blocker.forceable,
+            })),
+        };
+    } catch (e) {
+        os.writeException = exceptionToString(e);
+    }
 }
 
 /**
  * Report on a CP/M file system.
  */
 function reportCpm(cpm: Cpm, report: Omit<DiskReport, "warnings">): void {
-    report.os = {
+    const os: OsReport = {
         name: cpm.nameAndVersion,
         sideCount: cpm.allocationSides,
         sectorsPerTrack: cpm.sectorsPerTrack,
@@ -710,8 +760,25 @@ function reportCpm(cpm: Cpm, report: Omit<DiskReport, "warnings">): void {
             dirEntryCount: cpm.dirEntryCount,
         },
     };
+    report.os = os;
 
     report.files = cpm.getDirEntries(true).map(file => reportCpmFile(cpm, file));
+
+    // Last, so that an exception here leaves the rest of the report. The gate wants whole records, as the
+    // "disk" command gives it, and our decoding clips text files.
+    try {
+        const gate = evaluateCpmWriteGate(decodeCpmWithLayout(cpm.disk, cpm, true));
+        os.write = {
+            access: trsdosWriteAccessToString(gate.access),
+            blockers: gate.blockers.map(blocker => ({
+                kind: cpmWriteBlockerKindToString(blocker.kind),
+                message: blocker.message,
+                forceable: blocker.forceable,
+            })),
+        };
+    } catch (e) {
+        os.writeException = exceptionToString(e);
+    }
 }
 
 /**
