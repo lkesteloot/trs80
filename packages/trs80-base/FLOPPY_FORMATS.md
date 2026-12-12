@@ -3161,9 +3161,9 @@ included (the `pdrive` sidecars; see below):
                                                bit 2 double density, bit 0 8")
 
 The lump count in byte 1 matches `TC * SPT / (SPG * GPL)` on every disk,
-including the 160 of `newdos80-DSSD-80T.dmk`. Bytes 2, 6, 7, 10 and 11 are still
-unknown, and so is bit 7 of byte 13, which two disks set (`0x81` and `0x84`,
-alongside A and C); no slot sets the H, L or M letters anywhere we can see.
+including the 160 of `newdos80-DSSD-80T.dmk`. Bytes 2, 6, 7 and 11 are still
+unknown (byte 10 is version 3's SPG; see "Writing NEWDOS/80 3.0"), and so is bit 7
+of byte 13, which two disks set (`0x81` and `0x84`, alongside A and C); no slot sets the H, L or M letters anywhere we can see.
 
 - **The sanity check** before trusting a slot: the two copies of `DDSL` agree,
   `TC` is 1-96, `SPT` 1-72 and `GPL` 1-8. On the whole collection, only disks of
@@ -3596,8 +3596,34 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
   don't matter to the DOS: the writer zeros the end of a file's last sector, where the DOS leaves whatever its
   buffer held, and writes zeros to the unused sectors of a file's last granule, which the DOS doesn't touch.
   Ira's data disks also have side 1 in the ID of every sector on side 0 (see "Sector IDs that name another side").
-- **Not written:** create and format (there's no NEWDOS/80 boot sector to write), NEWDOS/80 version 3.0, version 1.0
-  disks in any other layout, and the other NEWDOSes.
+- **Not written:** create and format (there's no NEWDOS/80 boot sector to write), version 1.0 disks in any other
+  layout, and the other NEWDOSes. Version 3.0 is written; see "Writing NEWDOS/80 3.0".
+
+### Writing NEWDOS/80 3.0
+
+NEWDOS/80 Version 3 (Apparat, 1982; "APPARAT, INC. VERSION 3.0 MODEL III" at boot) is written under NEWDOS/80's
+rules (`TrsdosRuleSet.NEWDOS_80`). Measured on Ira's one 3.0 disk, the Model III system disk, which carries
+Apparat's own notes on the changes (NDV3SPEC/PT1 and PT2), and checked under 3.0 on a Model III (December 2026):
+
+- **What changed for disks.** PDRIVE gained SPG (sectors per granule; 5 for NEWDOS and Model I TRSDOS, 3 for
+  Model III TRSDOS), and DDSA, the directory's size in sectors (10 to 33), replaced DDGA. A directory holds up to
+  248 entries. KILL clears only bit 4 of an entry's byte 0, so that the new UNKILL can bring the file back.
+- **The PDRIVE table.** Version 3 keeps DDSA in byte 9 of a slot, where version 2 keeps DDGA (2 to 6), and SPG in
+  byte 10, which version 2 leaves zero: the system disk's slot 0 is `11 48 07 28 12 02 FE 01 11 0A 05 00 03 01 00
+  04` (DDSA=10, SPG=5), its slot 4 has SPG=3, and a data disk from 3.0's FORMAT has DDSA=20. Of Ira's 639 disks of
+  the NEWDOS/80 line, the only other slot with 1 to 8 in byte 10 is a damaged disk's 1, beside DDGA=6. So
+  `readPdriveTable()` takes a slot as version 3's when byte 10 is 1 to 8 and byte 9 is 10 to 33, and the write gate then compares SPG and DDSA (the
+  directory's granules times SPG) with the layout instead of DDGA. A directory that doesn't fill its last granule,
+  or granules that aren't 5 sectors, are refused.
+- **Entries** are version 2's: byte 1 `20` on user files, `E0` on system files, blank passwords on user files, a
+  count that includes a partial last sector, and the 22 system files (SYS0-SYS21, with BOOT/SYS and DIR/SYS) in
+  entries 0-2 of directory sectors 2-9, inside the slots NEWDOS/86 and /90 also fill. 3.0's COPY wrote
+  `10 20 00 B8 00` with 12 records for a 3,000-byte file, as the writer does.
+- **Under the DOS.** On the system disk, which has one granule left after the writer added two files, DIR listed
+  the new file, LIST printed it and FREE's granules were ours. On a data disk from 3.0's FORMAT (40 cylinders, DDSA
+  20) the writer added three files and killed and renamed one; `DIR 1,A` showed them with the right EOF and record
+  counts, FREE's 135 granules were ours, and after 3.0's COPY and KILL our count (133) and `check` agreed and the
+  copy was byte-identical. A name and AUTO command set with `label` were used at the next boot.
 
 ## Evidence that turned out to be reliable
 

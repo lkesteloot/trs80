@@ -849,6 +849,24 @@ describe("NEWDOS/80 PDRIVE table disagreements", () => {
         expect(messages[0]).to.contain("DDGA=3");
     });
 
+    it("writes a disk whose version 3 table gives the same directory as DDSA and SPG", () => {
+        // NEWDOS/80 3.0 keeps the directory's size in sectors in byte 9 and the granule size in byte 10.
+        expect(refusal([[9, 10], [10, 5]])).to.eql([]);
+    });
+
+    it("refuses a version 3 table whose DDSA differs from the directory", () => {
+        const messages = refusal([[9, 15], [10, 5]]);
+        expect(messages.length).to.equal(1);
+        expect(messages[0]).to.contain("DDSA=15");
+        expect(messages[0]).to.contain("DDSA=10");
+    });
+
+    it("refuses a version 3 table whose granules aren't 5 sectors", () => {
+        const messages = refusal([[9, 10], [10, 3]]);
+        expect(messages.length).to.equal(1);
+        expect(messages[0]).to.contain("SPG=3");
+    });
+
     it("refuses a K flag that the layout doesn't have", () => {
         const messages = refusal([[14, 0x04]]);
         expect(messages.length).to.equal(1);

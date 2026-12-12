@@ -67,8 +67,15 @@ export interface PdriveSettings {
     granulesPerLump: number;
     /** The lump where the directory starts (DDSL). */
     dirStartLump: number;
-    /** Granules in the directory (DDGA). */
+    /** Granules in the directory (DDGA). On a version 3 table, the granules that DDSA's sectors fill. */
     dirGranules: number;
+    /**
+     * Sectors per granule (SPG), which only a NEWDOS/80 version 3 table records, in byte 10. Missing for
+     * version 2's tables, whose granules are always 5 sectors, and for layout settings.
+     */
+    sectorsPerGranule?: number;
+    /** Sectors in the directory (DDSA, 10 to 33), which version 3's tables record in byte 9 in place of DDGA. */
+    dirSectors?: number;
     /** The number of lumps on the disk, which only the table records. Missing for layout settings. */
     lumpCount?: number;
 }
@@ -105,8 +112,12 @@ export function pdriveSettingsToString(settings: PdriveSettings): string {
         fields.push(`TSR=${settings.stepRate}`);
     }
     fields.push(`GPL=${settings.granulesPerLump}`,
-        `DDSL=${settings.dirStartLump}`,
-        `DDGA=${settings.dirGranules}`);
+        `DDSL=${settings.dirStartLump}`);
+    if (settings.sectorsPerGranule !== undefined && settings.dirSectors !== undefined) {
+        fields.push(`DDSA=${settings.dirSectors}`, `SPG=${settings.sectorsPerGranule}`);
+    } else {
+        fields.push(`DDGA=${settings.dirGranules}`);
+    }
     return fields.join(",");
 }
 
@@ -167,7 +178,14 @@ export function readPdriveTable(disk: DiskVolume): PdriveSettings | undefined {
     const sectorsPerTrack = data[4];
     const granulesPerLump = data[5];
     const dirStartLumpCopy = data[8];
-    const dirGranules = data[9];
+    // Version 3 replaced DDGA (2 to 6 granules) with DDSA, the directory's size in sectors (10 to 33), and added
+    // SPG in byte 10, where version 2's tables have 0. Both ranges must hold, since damage can leave a stray byte
+    // 10 beside a DDGA (see "Writing NEWDOS/80 3.0" in FLOPPY_FORMATS.md).
+    const isVersion3 = data[10] >= 1 && data[10] <= 8 && data[9] >= 10 && data[9] <= 33;
+    const sectorsPerGranule = isVersion3 ? data[10] : undefined;
+    const dirSectors = sectorsPerGranule === undefined ? undefined : data[9];
+    const dirGranules = dirSectors === undefined || sectorsPerGranule === undefined ? data[9] :
+        Math.ceil(dirSectors/sectorsPerGranule);
     const stepRate = data[12];
     const interfaceBits = data[13];
     const flags = data[14];
@@ -217,6 +235,7 @@ export function readPdriveTable(disk: DiskVolume): PdriveSettings | undefined {
         granulesPerLump,
         dirStartLump,
         dirGranules,
+        ...(sectorsPerGranule === undefined || dirSectors === undefined ? {} : {sectorsPerGranule, dirSectors}),
         lumpCount,
     };
 }

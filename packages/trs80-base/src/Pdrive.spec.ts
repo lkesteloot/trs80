@@ -49,6 +49,9 @@ const MODEL_III_SLOT = [0x11, 0x48, 0x07, 0x28, 0x12, 0x02, 0xFE, 0x01, 0x11, 0x
 // Slot 0 of the 1nd25dd test disk's table, on cylinder 1: a Percom doubler (TI=C) with the K flag.
 const PERCOM_SLOT = [0x11, 0x48, 0x52, 0x28, 0x12, 0x02, 0x00, 0x03, 0x11, 0x02, 0x00, 0x00, 0x02, 0x04, 0x04, 0x04];
 
+// Slot 0 of Ira's NEWDOS/80 v3.0 system disk (Model III): DDSA=10 in byte 9 and SPG=5 in byte 10.
+const VERSION_3_SLOT = [0x11, 0x48, 0x07, 0x28, 0x12, 0x02, 0xFE, 0x01, 0x11, 0x0A, 0x05, 0x00, 0x03, 0x01, 0x00, 0x04];
+
 // Five bytes of 0xE5 filler, then more.
 const BLANK = new Array(16).fill(0xE5);
 
@@ -73,6 +76,19 @@ describe("readPdriveTable", () => {
         } satisfies PdriveSettings);
         expect(pdriveSettingsToString(settings!)).to.equal("TI=A,TD=E,TC=40,SPT=18,TSR=3,GPL=2,DDSL=17,DDGA=2");
         expect(pdriveSettingsSourceToString(settings!)).to.equal("from the drive table");
+    });
+
+    it("reads a version 3 table's DDSA and SPG", () => {
+        const settings = readPdriveTable(makeVolume(VERSION_3_SLOT));
+        expect(settings?.dirSectors).to.equal(10);
+        expect(settings?.sectorsPerGranule).to.equal(5);
+        expect(settings?.dirGranules).to.equal(2);
+        expect(pdriveSettingsToString(settings!)).to.equal("TI=A,TD=E,TC=40,SPT=18,TSR=3,GPL=2,DDSL=17,DDSA=10,SPG=5");
+        // Model III TRSDOS's granules, and a directory that doesn't fill its last granule.
+        const settings3 = readPdriveTable(makeVolume([...VERSION_3_SLOT.slice(0, 9), 0x0B, 0x03, ...VERSION_3_SLOT.slice(11)]));
+        expect(settings3?.sectorsPerGranule).to.equal(3);
+        expect(settings3?.dirSectors).to.equal(11);
+        expect(settings3?.dirGranules).to.equal(4);
     });
 
     it("reads cylinder 1's table when cylinder 0's sector is blank, and sets K", () => {

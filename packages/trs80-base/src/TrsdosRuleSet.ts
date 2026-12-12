@@ -438,9 +438,11 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             return version.major() === 3 || version.major() === 4 ? TrsdosRuleSet.DOSPLUS : undefined;
 
         case DosFamily.NEWDOS_80:
-            // Version 2, and 1.0 (there was no 1.1), whose disks the write gate allows in one layout only
-            // (see newdos80LayoutProblem()). Version 3.0 is a different release that we haven't studied.
-            return version.major() === 2 || version.is("1.0") ? TrsdosRuleSet.NEWDOS_80 : undefined;
+            // Version 2, 3.0 (whose directory entries are version 2's; see "Writing NEWDOS/80 3.0"
+            // in FLOPPY_FORMATS.md), and 1.0 (there was no 1.1), whose disks the write gate allows in one layout
+            // only (see newdos80LayoutProblem()).
+            return version.major() === 2 || version.is("3.0") || version.is("1.0") ?
+                TrsdosRuleSet.NEWDOS_80 : undefined;
 
         case DosFamily.MULTIDOS:
             // Every 1.x and 2.00, whose directory entries have the date in bytes 1 and 2 and the password

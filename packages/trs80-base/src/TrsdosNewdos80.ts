@@ -118,11 +118,19 @@ function pdriveProblem(trsdos: Trsdos): string | undefined {
     }
 
     const kFlag = trsdos.firstDataCylinder === 1;
+    // A version 3 table gives the granule size and the directory's size in sectors rather than granules.
+    const sizeChecks: [string, number | boolean, number | boolean][] =
+        table.sectorsPerGranule !== undefined && table.dirSectors !== undefined ? [
+            ["SPG", table.sectorsPerGranule, trsdos.sectorsPerGranule],
+            ["DDSA", table.dirSectors, trsdos.granulesPerDir*trsdos.sectorsPerGranule],
+        ] : [
+            ["DDGA", table.dirGranules, trsdos.granulesPerDir],
+        ];
     const checks: [string, number | boolean, number | boolean][] = [
         ["GPL", table.granulesPerLump, trsdos.granulesPerLump],
         ["SPT", table.sectorsPerTrack, trsdos.sectorsPerCylinder],
         ["DDSL", table.dirStartLump, trsdos.dirLumpNumber],
-        ["DDGA", table.dirGranules, trsdos.granulesPerDir],
+        ...sizeChecks,
         ["the K flag of TI", table.track0OtherDensity, kFlag],
         ["the I flag of TI", table.sectorOneLowest, false],
         ["the J flag of TI", table.trackOneLowest, false],

@@ -80,7 +80,8 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     // 1.0 has rules, which the write gate allows in one layout only; there was no 1.1.
     [makeDosName(DosFamily.NEWDOS_80, "1.0"), TrsdosRuleSet.NEWDOS_80],
     [makeDosName(DosFamily.NEWDOS_80, "1.1"), undefined],
-    [makeDosName(DosFamily.NEWDOS_80, "3.0"), undefined],
+    [makeDosName(DosFamily.NEWDOS_80, "3.0"), TrsdosRuleSet.NEWDOS_80],
+    [makeDosName(DosFamily.NEWDOS_80, "3.1"), undefined],
     [makeDosName(DosFamily.BFLOADER), undefined],
     [makeDosName(DosFamily.FREHD_BOOT), undefined],
     // NEWDOS 2.1 and 3.0, NEWDOS+ 2.1, and NEWDOS+ 2.2 (which calls itself "NEWDOS - VERSION 2.2") follow
