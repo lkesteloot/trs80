@@ -2402,6 +2402,31 @@ and checked under Z'DOS 1.00 on a Model III and 1.00D and 1.00S on a Model I (De
   them, LIST read the text, SUPERBASIC II ran a program tokenized for the Model III, and COPY to drive 0 gave a
   byte-identical file.
 
+### Writing MultiDOS II
+
+MultiDOS II (Vernon B. Hester, Cosmopolitan Electronics, 1983) is written under MultiDOS 1.x's rules
+(`TrsdosRuleSet.MULTIDOS`); it has no releases to tell apart, so `ruleSetForFirstCandidate()` maps the family. It
+is a DOS of its own (DIR, FREE, KILL, LIST, RENAME, APPEND, DUMP and the rest are in LIBRARY1/EXT and
+LIBRARY2/EXT; there's no COPY) that boots on the Model I and the Model III. Measured on Ira's two disks, the MultiDOS
+II distribution disk and Zeus Editor Assembler 1.0, and checked under MultiDOS II (December 2026):
+
+- **Layout.** TRSDOS 2.3's from cylinder 1 on: single density, 10 sectors, 5 sectors per granule, the directory on
+  cylinder 17. Cylinder 0 is a dual-boot track (see "Boot sector prefixes"). MultiDOS II takes the
+  cylinder count from the lockout table, as 1.x does: DIR says "35/35 tracks" on the 40-cylinder Zeus image, whose
+  lockout table has 35 `FC` bytes and whose 0xCB-0xCD are `10 00 00`; the distribution disk has 0xCB-0xCD
+  `FF 24 FF` and 36 `FC` bytes. So these disks are sized by the lockout table (see `lockoutTableSize()`).
+- **Entries.** System files have mixed-case names with no BOOT/SYS or DIR/SYS (Index, Resident sys, Allocate ovl,
+  Command ovl, Opener ovl, Closer ovl, Doserror ovl, Library1 ext, Library2 ext), all in entry 0 of directory sectors
+  2-9 and entry 1 of sector 2, and they keep a four-letter word in the password bytes ("File", "Nucl", "Gran" ...).
+  User files have MultiDOS 1.x's date in bytes 1 and 2 and blank passwords (`96 42 96 42`), and the count includes a
+  partial last sector. MultiDOS II's DUMP wrote `10 0C 5B 09 00` for a 9-byte file on 12/11/83, which is what the
+  writer writes with `--date 1983-12-11`, and put new entries in the lowest free slot of directory sector 2, after
+  the reserved entries 0 and 1. Its KILL clears byte 0 only.
+- **Under the DOS.** On Zeus (Model I) the writer added a 59-byte text file and a 3,000-byte file; DIR (A) listed
+  them with their dates, record counts and EOF bytes, LIST printed the text, FREE's 26 granules were our count, and
+  after MultiDOS II's own KILL and RENAME our count (27) and `check` still agreed. On the distribution disk (Model
+  III) DIR listed and LIST printed the added file, and FREE's 30 granules were our count.
+
 ### Writing MultiDOS 2.10 and later
 
 MultiDOS 2.10 (`TrsdosRuleSet.MULTIDOS_2_10`, `--dos multidos-2.10`) and MultiDOS 4.01 to 6.20 with Esoteric

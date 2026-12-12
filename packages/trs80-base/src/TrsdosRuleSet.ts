@@ -553,6 +553,12 @@ function ruleSetForFirstCandidate(name: DosName, layout: TrsdosVersion): TrsdosR
     if ((name.family === DosFamily.NEWDOS_86 || name.family === DosFamily.NEWDOS_90) && name.versions.length === 0) {
         return trsdosRuleSetLayout(TrsdosRuleSet.NEWDOS_80) === layout ? TrsdosRuleSet.NEWDOS_80 : undefined;
     }
+    // MultiDOS II (Cosmopolitan Electronics, 1983) has no releases to tell apart, and its entries are in MultiDOS
+    // 1.x's form: the date in bytes 1 and 2, password hashes in bytes 16 to 19, and system files only in TRSDOS
+    // 2.x's reserved slots (see "Writing MultiDOS II" in FLOPPY_FORMATS.md).
+    if (name.family === DosFamily.MULTIDOS_II && name.versions.length === 0) {
+        return trsdosRuleSetLayout(TrsdosRuleSet.MULTIDOS) === layout ? TrsdosRuleSet.MULTIDOS : undefined;
+    }
     if (name.versions.length === 0) {
         return undefined;
     }

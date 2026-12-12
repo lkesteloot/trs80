@@ -314,8 +314,8 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         would change disks we already write: `MultiDOS v1.7.0 [M3][Set 4]` would go from 40 cylinders to 39 (#181).
       - Extended entries (one disk has one), and the AUTO command, whose leading `#` or `!` we haven't worked out.
         **Decided** (November 2026): both stay refused until a disk or the manual shows what MultiDOS writes.
-      - A MultiDOS disk with no version (`Bright-412` is 2.0 by its label but has no banner or stub that says so),
-        and MultiDOS II. ("MultiDOS or Esoteric", what the FORMATs of 4.01 on write, is written as 4.01's.)
+      - A MultiDOS disk with no version (`Bright-412` is 2.0 by its label but has no banner or stub that says so).
+        ("MultiDOS or Esoteric", what the FORMATs of 4.01 on write, is written as 4.01's.)
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
 - [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for

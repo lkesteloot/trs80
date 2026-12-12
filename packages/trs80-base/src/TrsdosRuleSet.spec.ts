@@ -115,7 +115,8 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.DOUBLEDOS, "4.24"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23", "4.24"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.DOUBLEDOS, "4.2", "4.23"), TrsdosRuleSet.TRSDOS_2],
-    [makeDosName(DosFamily.MULTIDOS_II), undefined],
+    // MultiDOS II, which has no releases, under MultiDOS 1.x's rules.
+    [makeDosName(DosFamily.MULTIDOS_II), TrsdosRuleSet.MULTIDOS],
     // Z'DOS, MultiDOS 1.x under another name.
     [makeDosName(DosFamily.Z_DOS, "1.00"), TrsdosRuleSet.MULTIDOS],
     [makeDosName(DosFamily.Z_DOS, "1.00D"), TrsdosRuleSet.MULTIDOS],
@@ -216,10 +217,13 @@ describe("ruleSetForDosName", () => {
         const ldosOrTrsdos = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: trsdos("2.3")};
         expect(ruleSetForDosName(ldosOrTrsdos, TrsdosVersion.V2_3)).to.be.undefined;
         // One with rules and one without.
-        const ldosOrMultidosII = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: makeDosName(DosFamily.MULTIDOS_II)};
-        expect(ruleSetForDosName(ldosOrMultidosII, TrsdosVersion.V2_3)).to.be.undefined;
-        const multidosIIOrLdos = {...makeDosName(DosFamily.MULTIDOS_II), or: makeDosName(DosFamily.LDOS, "5.3.1")};
-        expect(ruleSetForDosName(multidosIIOrLdos, TrsdosVersion.V2_3)).to.be.undefined;
+        const ldosOrDosplusII = {...makeDosName(DosFamily.LDOS, "5.3.1"), or: makeDosName(DosFamily.DOSPLUS_II, "2.0")};
+        expect(ruleSetForDosName(ldosOrDosplusII, TrsdosVersion.V2_3)).to.be.undefined;
+        const dosplusIIOrLdos = {...makeDosName(DosFamily.DOSPLUS_II, "2.0"), or: makeDosName(DosFamily.LDOS, "5.3.1")};
+        expect(ruleSetForDosName(dosplusIIOrLdos, TrsdosVersion.V2_3)).to.be.undefined;
+        // MultiDOS II and MultiDOS 1.x have the same rules.
+        const multidosIIOrMultidos1 = {...makeDosName(DosFamily.MULTIDOS_II), or: makeDosName(DosFamily.MULTIDOS, "1.6")};
+        expect(ruleSetForDosName(multidosIIOrMultidos1, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.MULTIDOS);
         // Two with different rules.
         const vtos3OrVtos4 = {...makeDosName(DosFamily.VTOS, "3.0"), or: makeDosName(DosFamily.VTOS, "4.0")};
         expect(ruleSetForDosName(vtos3OrVtos4, TrsdosVersion.V2_3)).to.be.undefined;
