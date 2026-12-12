@@ -356,10 +356,11 @@ export function trsdosRuleSetLayout(ruleSet: TrsdosRuleSet): TrsdosVersion {
     }
 }
 
-// The TRSDOS 2.x releases that follow TRSDOS 2.3's rules (2.1C is a variant of 2.1), including the
-// data disks that only know their GAT says 0x21. Not 2.3B, which differs from 2.3 and has a rule set of
-// its own (see "TRSDOS 2.3B" in FLOPPY_FORMATS.md).
-const TRSDOS_2_VERSIONS = ["2.0", "2.1", "2.2", "2.3", "2.0C", "2.1C", "2.2C", "2.3C", "2.x"];
+// The TRSDOS 2.x releases that follow TRSDOS 2.3's rules (2.1C is a variant of 2.1, 2.3A a revision of 2.3
+// whose directory, FORMAT and COPY are 2.3's), including the data disks that only know their GAT says 0x21.
+// Not 2.3B, which differs from 2.3 and has a rule set of its own (see "TRSDOS 2.3B" and "Writing TRSDOS
+// 2.3A" in FLOPPY_FORMATS.md).
+const TRSDOS_2_VERSIONS = ["2.0", "2.1", "2.2", "2.3", "2.3A", "2.0C", "2.1C", "2.2C", "2.3C", "2.x"];
 
 // TRSDOS 2.3B, as its banner and data disks name it.
 const TRSDOS_2_3B_VERSIONS = ["2.3B"];

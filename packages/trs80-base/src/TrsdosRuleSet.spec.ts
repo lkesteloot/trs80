@@ -37,6 +37,7 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.TRSDOS, "2.1C"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.2"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.3"), TrsdosRuleSet.TRSDOS_2],
+    [makeDosName(DosFamily.TRSDOS, "2.3A"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.x"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.2", "2.3"), TrsdosRuleSet.TRSDOS_2],
     [makeDosName(DosFamily.TRSDOS, "2.3B"), TrsdosRuleSet.TRSDOS_2_3B],

@@ -1152,6 +1152,29 @@ disk (`trsdosCountsLastSector()`), so what it writes reads back at the same
 size, and it leaves GAT bytes 0xC0-0xCF alone. Creating and formatting 2.3B
 disks isn't supported yet, since we have no template for one.
 
+### Writing TRSDOS 2.3A
+
+TRSDOS 2.3A ("TRSDOS - DISK OPERATING SYSTEM - VER 2.3A", stored negated in SYS0 like 2.3's banner) is a revision
+of Model I TRSDOS 2.3 found on Microsoft's and Tandy's Fortran-80 3.4 disks (RS 26-2200 and 26-2201). It is
+written under TRSDOS 2.x's rules (`TrsdosRuleSet.TRSDOS_2`). Measured on Ira's nine 2.3A disks, all Fortran-80
+system disks, and checked under TRSDOS 2.3A on a Model I (December 2026):
+
+- **What changed from 2.3.** Compared with the system files of our TRSDOS 2.3 system disk, BOOT/SYS, FORMAT/CMD,
+  BACKUP/CMD, SYS1 and SYS3 through SYS6 are byte-identical. SYS0 differs in five
+  bytes: the "A" of the banner, and the same test in two places of the byte-write path (at 47FBh and 4869h, where a
+  write that reaches the end of the file decides whether to move the EOF offset at FCB+8), `BIT 6,(IX+1)` / `JR NZ`
+  becoming `BIT 7,(IX+1)` / `JR Z`. SYS2 differs in two bytes, a 16-bit constant that it compares a password hash
+  with (61A2h in 2.3, 1547h in 2.3A). None of this touches the directory, the GAT or allocation.
+- **Layout and entries.** TRSDOS 2.3's: 35 cylinders, single density, the directory on cylinder 17, GAT 0xCB `21`
+  and 0xC0-0xCA `FF`, 2.3's boot sector (`3A 02 42 57 1E 04`, so not 2.3B's), BOOT/SYS at DEC 0x00, DIR/SYS at 0x01,
+  SYS0-SYS5 in entry 0 of directory sectors 4-9 and SYS6 in entry 1 of sector 2. User files have bytes 1 and 2
+  zero and blank passwords (`96 42 96 42`), and the sector count includes a partial last sector, as on 2.3.
+- **Under the DOS.** A file the writer added to each of the nine disks was listed by `DIR :1` and read by LIST, and
+  COPY to drive 0 gave a byte-identical file whose entry matched the writer's (`10 00 00 3B 00` with a count of 1
+  for 59 bytes, `10 00 00 B8 00` with 12 for 3,000). FREE's granules matched our count before and after 2.3A's KILL,
+  which zeroes the whole entry as 2.3's does. A file renamed and a file killed and added again by the writer were
+  read the same way, and a name and AUTO command set with `label` were used at the next boot.
+
 ### Writing DoubleDOS
 
 Percom DoubleDOS 4.2, 4.23 and 4.24 (Model I, double density) are written under TRSDOS 2.x's rules
