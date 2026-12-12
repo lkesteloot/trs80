@@ -35,7 +35,8 @@ const MEDIA_BLOCK_HIGHEST_CYLINDER = 7;
  * The size of a MultiDOS disk, from GAT bytes 0xCC and 0xCD, which MultiDOS keeps in one of two forms
  * (see multidosGatSize()). Only a GAT that agrees with the decoded layout, on the image's cylinders or
  * fewer, counts, since a "P" density disk's 0xCC is lumps rather than cylinders, and so is a NEWDOS/80
- * disk's after MultiDOS's CAT (X).
+ * disk's after MultiDOS's CAT (X). When neither form agrees, a 1.x or 2.00 disk's lockout table gives the
+ * size, as it does for those releases' DIR.
  */
 function multidosDiskSize(trsdos: Trsdos): DosDiskSize | string {
     const gat = trsdos.disk.readSector(trsdos.getGatPosition());
@@ -51,6 +52,8 @@ function multidosDiskSize(trsdos: Trsdos): DosDiskSize | string {
             return {cylinderCount: size.cylinderCount, source: "GAT byte 0xCD"};
         case "ldos":
             return {cylinderCount: size.cylinderCount, source: "GAT byte 0xCC"};
+        case "lockout":
+            return {cylinderCount: size.cylinderCount, source: "the GAT's lockout table"};
         default:
             assertNever(size.form);
     }

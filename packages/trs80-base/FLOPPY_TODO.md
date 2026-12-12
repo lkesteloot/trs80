@@ -302,14 +302,16 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         overwriting them would corrupt it.
       - Disks with a volume on each side (`SI=2`): none is in the collection, so the second volume isn't read
         either. The writer refuses a two-sided image that allocates one side, or whose side-1 IDs say side 0.
-      - GATs whose 0xCC and 0xCD describe more cylinders than the image (two 1.71 disks of 35 cylinders whose GAT
-        says 40, a 1.3P disk), or no layout at all (1.5K's `DD DD`, 1.3a's `28 45`). An image with cylinders past
-        the GAT's end is written only when nothing on them is part of the disk, which leaves out `Boss`, whose
-        GAT reads as 18 cylinders of 40 with a tail too long to call leftovers. (The two 1.7D disks whose
-        cylinder 40 holds an earlier format's data are written, and the write leaves that cylinder alone.) The
-        only three 1.5K disks Ira has (all Sunburst) share one GAT that marks the cylinders holding files free and
-        the empty ones used, with an `F8` lockout table throughout, so `check` puts every file in free granules
-        and `repair` refuses. Nobody has booted one to see whether 1.5K keeps its GAT that way (#191).
+      - GATs whose 0xCC and 0xCD fit neither form are sized by the lockout table on one-sided 1.x and 2.00 disks,
+        as their DIR does (#181). Two-sided disks and 2.10 and later weren't measured, so they still need a form
+        that fits. An image with cylinders past the disk's end is written only when nothing on them is part of the
+        disk, which leaves out `Boss`, whose GAT reads as 18 cylinders of 40 with a tail too long to call
+        leftovers. The only three 1.5K disks Ira has (all Sunburst) share one GAT that marks the cylinders holding
+        files free and the empty ones used, with an `F8` lockout table throughout, so `check` puts every file in
+        free granules and they're repair-only (`repair` only marks those granules used). Nobody has booted one to
+        see whether 1.5K keeps its GAT that way (#191).
+      - Taking the size from the lockout table first, as 1.x's DIR does, even when 0xCC and 0xCD fit a form. It
+        would change disks we already write: `MultiDOS v1.7.0 [M3][Set 4]` would go from 40 cylinders to 39 (#181).
       - Extended entries (one disk has one), and the AUTO command, whose leading `#` or `!` we haven't worked out.
         **Decided** (November 2026): both stay refused until a disk or the manual shows what MultiDOS writes.
       - A MultiDOS disk with no version (`Bright-412` is 2.0 by its label but has no banner or stub that says so),

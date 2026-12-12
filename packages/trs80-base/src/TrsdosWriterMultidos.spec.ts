@@ -43,6 +43,13 @@ const STUB_1_7 = [0x3A, 0x03, 0x00, 0xFE, 0x17, 0x28, 0x24, 0xCD, 0x0B, 0x00, 0x
 const MARKER = "NoDOS   Ind";
 
 /**
+ * Empty the GAT's lockout table, as on a disk without one.
+ */
+const NO_LOCKOUT = (gat: Uint8Array): void => {
+    gat.fill(0xFF, 0x60, 0xC0);
+};
+
+/**
  * A change to the GAT and the HIT before they're written.
  */
 type Patch = (gat: Uint8Array, hit: Uint8Array) => void;
@@ -651,9 +658,10 @@ describe("multidosGatSize", () => {
 
     it("rejects a GAT that describes another disk", () => {
         // 40 cylinders on a 35-cylinder image; 35 lumps but 40 cylinders; 70 lumps in LDOS's form on a P disk.
+        // With no lockout table, which would otherwise give the size.
         for (const patch of [(gat: Uint8Array) => gat.set([40, 40], 0xCC), (gat: Uint8Array) => gat[0xCD] = 40,
             (gat: Uint8Array) => gat.set([0x00, 0x01], 0xCD)]) {
-            const {trsdos} = makeSdFixture([], {patch});
+            const {trsdos} = makeSdFixture([], {patch: gat => { patch(gat); NO_LOCKOUT(gat); }});
             expect(multidosGatSize(trsdos, readBytes(trsdos.disk, trsdos.getGatPosition()))).to.be.undefined;
         }
         const p = makeDdFixture(P_LAYOUT, {patch: gat => gat.set([5, 0x41], 0xCC)}).trsdos;
@@ -670,14 +678,59 @@ describe("multidosGatSize", () => {
         expect(findTrsdosDiskSize(p.trsdos, p.disk)).to.eql({cylinderCount: 40, source: "GAT byte 0xCD"});
         const ds = makeDdFixture(DS_LAYOUT);
         expect(findTrsdosDiskSize(ds.trsdos, ds.disk)).to.eql({cylinderCount: 40, source: "GAT byte 0xCC"});
-        const bad = makeSdFixture([], {patch: gat => gat.set([40, 40], 0xCC)});
+        const bad = makeSdFixture([], {patch: gat => { gat.set([40, 40], 0xCC); NO_LOCKOUT(gat); }});
         expect(findTrsdosDiskSize(bad.trsdos, bad.disk)).to.be.a("string");
+    });
+
+    it("falls back on 1.x's lockout table when neither form agrees, as 1.x's DIR does", () => {
+        // 0xCC and 0xCD that agree with nothing ("Lazy dos": 05 00 on a double-density disk; 1.3a: 28 45).
+        const lazy = makeSdFixture([], {patch: gat => gat.set([0x05, 0x00], 0xCC)});
+        expect(multidosGatSize(lazy.trsdos, readBytes(lazy.disk, lazy.trsdos.getGatPosition())))
+            .to.eql({form: "lockout", cylinderCount: 35});
+        expect(findTrsdosDiskSize(lazy.trsdos, lazy.disk))
+            .to.eql({cylinderCount: 35, source: "the GAT's lockout table"});
+        expect(multidosLayoutProblem(lazy.trsdos, lazy.disk, TrsdosRuleSet.MULTIDOS)).to.be.undefined;
+
+        // A 40-cylinder disk imaged with 35 cylinders: 0xCC, 0xCD and the lockout table all say 40.
+        const short = makeSdFixture([], {patch: gat => { gat.set([40, 40], 0xCC); gat.fill(0xFC, 0x60, 0x60 + 40); }});
+        expect(findTrsdosDiskSize(short.trsdos, short.disk))
+            .to.eql({cylinderCount: 40, source: "the GAT's lockout table"});
+        expect(multidosLayoutProblem(short.trsdos, short.disk, TrsdosRuleSet.MULTIDOS)).to.be.undefined;
+        expect(evaluateTrsdosWriteGate(short.trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
+    it("trusts a P density disk's counts past the image's end", () => {
+        // 79 lumps and 45 cylinders on the 40-cylinder P test disk.
+        const p = makeDdFixture(P_LAYOUT, {patch: gat => gat.set([79, 45], 0xCC)});
+        expect(multidosGatSize(p.trsdos, readBytes(p.disk, p.trsdos.getGatPosition())))
+            .to.eql({form: "counts", cylinderCount: 45});
+        expect(multidosLayoutProblem(p.trsdos, p.disk, TrsdosRuleSet.MULTIDOS)).to.be.undefined;
+    });
+
+    it("doesn't read a lockout table whose bytes aren't FORMAT's", () => {
+        // Zeros where the bits past the lump's two granules should be set.
+        const zeros = makeSdFixture([], {patch: gat => {
+            gat.set([0x05, 0x00], 0xCC);
+            gat.fill(0x00, 0x60, 0x60 + 35);
+        }});
+        expect(multidosGatSize(zeros.trsdos, readBytes(zeros.disk, zeros.trsdos.getGatPosition()))).to.be.undefined;
+    });
+
+    it("doesn't use the lockout table when one form agrees, or on a P density disk", () => {
+        const sd = makeSdFixture([], {patch: gat => gat.fill(0xFC, 0x60, 0x60 + 40)});
+        expect(multidosGatSize(sd.trsdos, readBytes(sd.disk, sd.trsdos.getGatPosition())))
+            .to.eql({form: "counts", cylinderCount: 35});
+        const p = makeDdFixture(P_LAYOUT, {patch: gat => {
+            gat.set([5, 0x41], 0xCC);
+            gat.fill(0xFC, 0x60, 0x60 + 40);
+        }}).trsdos;
+        expect(multidosGatSize(p, readBytes(p.disk, p.getGatPosition()))).to.be.undefined;
     });
 });
 
 describe("The write gate on MultiDOS disks", () => {
     it("refuses a disk whose GAT contradicts its layout, even with --force", () => {
-        const {trsdos} = makeSdFixture([], {patch: gat => gat.set([40, 40], 0xCC)});
+        const {trsdos} = makeSdFixture([], {patch: gat => { gat.set([40, 40], 0xCC); NO_LOCKOUT(gat); }});
         expect(layoutBlockers(trsdos)).to.have.length(1);
         expect(layoutBlockers(trsdos)[0]).to.contain("GAT bytes 0xCC and 0xCD (0x28 and 0x28)");
         expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);

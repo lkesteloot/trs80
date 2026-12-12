@@ -81,6 +81,10 @@ const GAT_FLAG_GRANULES_MASK = 0x07;
 // LDOS's excess-35 cylinder count in 0xCC.
 const GAT_CYLINDER_EXCESS = 35;
 
+// The lockout table: one byte per cylinder from 0x60, 0xFF for a cylinder that isn't there.
+const GAT_LOCKOUT_OFFSET = 0x60;
+const GAT_LOCKOUT_MISSING = 0xFF;
+
 // A "P" (pseudo double) density disk: NEWDOS/80-style lumps of two 5-sector granules on 18-sector
 // double-density tracks, after a single-density cylinder 0.
 const P_DENSITY_SECTORS_PER_TRACK = 18;
@@ -105,9 +109,11 @@ export interface MultidosGatSize {
     /**
      * Which form the bytes are in: "counts" (0xCC the number of lumps and 0xCD the number of physical
      * cylinders, which MultiDOS 1.x writes, and which every release writes on a "P" density disk), or
-     * "ldos" (0xCC the cylinders less 35 and 0xCD LDOS's flags, as from 2.0).
+     * "ldos" (0xCC the cylinders less 35 and 0xCD LDOS's flags, as from 2.0). Or "lockout" when neither form
+     * agrees on a 1.x or 2.00 disk and the size is the lockout table's, which is where those releases' DIR
+     * takes it from (see {@link multidosGatSize}).
      */
-    form: "counts" | "ldos";
+    form: "counts" | "ldos" | "lockout";
 
     /**
      * The number of physical cylinders, cylinder 0 included.
@@ -155,20 +161,26 @@ function lumpsForCylinders(trsdos: Trsdos, cylinderCount: number): number {
  * of physical cylinders, and the two must agree with each other under the layout. In the "ldos" form (2.0
  * on), 0xCC is the cylinders less 35 and 0xCD has LDOS's flags: bit 6 double density, bit 5 two sides, and
  * bits 2-0 the granules per track (or, on one 2.0 disk, per cylinder) less one. A GAT that describes a
- * larger disk than the image doesn't agree. One that describes a smaller disk does, since an imager can
- * read past a disk's last cylinder, but the cylinders past its end must then be provably empty (the write
- * gate checks that). See "Writing MultiDOS" in FLOPPY_FORMATS.md.
+ * larger disk than the image doesn't agree, except in the counts form on a "P" density disk, whose two bytes
+ * are two different numbers. One that describes a smaller disk does, since an imager can
+ * read past a disk's last cylinder, but nothing on the cylinders past its end may then be part of the disk
+ * (the write gate checks that).
+ *
+ * When neither form agrees, a one-sided 1.x or 2.00 disk whose lumps are cylinders gets its size from the lockout table
+ * instead: one past the last of its bytes at 0x60 that isn't 0xFF. MultiDOS 1.3a, 1.6 and 1.7's DIR give that as
+ * the disk's cylinders whatever 0xCC and 0xCD hold, so it may be more than the image has, as on a 40-cylinder
+ * disk imaged with 35. See "Writing MultiDOS" in FLOPPY_FORMATS.md.
  *
  * @param trsdos the file system.
  * @param gat the GAT sector's bytes.
- * @return the size, or undefined if neither form agrees with the layout.
+ * @return the size, or undefined if neither form agrees with the layout and the lockout table gives none.
  */
 export function multidosGatSize(trsdos: Trsdos, gat: Uint8Array): MultidosGatSize | undefined {
     const imageCylinders = trsdos.geometry.cylinderCount;
     const candidates = [countsFormSize(trsdos, gat), ldosFormSize(trsdos, gat)]
         .filter(candidate => candidate !== undefined)
         .filter(candidate => candidate.cylinderCount > trsdos.firstDataCylinder &&
-            candidate.cylinderCount <= imageCylinders);
+            (candidate.cylinderCount <= imageCylinders || isShortPDensityImage(trsdos, candidate)));
 
     // A form that describes the image exactly wins. Otherwise only one form may describe a smaller disk,
     // since small bytes can read as either.
@@ -176,7 +188,49 @@ export function multidosGatSize(trsdos: Trsdos, gat: Uint8Array): MultidosGatSiz
     if (exact !== undefined) {
         return exact;
     }
-    return candidates.length === 1 ? candidates[0] : undefined;
+    if (candidates.length === 1) {
+        return candidates[0];
+    }
+    return candidates.length === 0 ? lockoutTableSize(trsdos, gat) : undefined;
+}
+
+/**
+ * Whether a size in the counts form is a "P" density disk's that the image stops short of. There 0xCC and 0xCD
+ * are two different numbers that agree with each other under the layout (70 lumps and 40 cylinders), so they're
+ * trusted past the image's last cylinder, as when a 40-cylinder disk was imaged with 35.
+ */
+function isShortPDensityImage(trsdos: Trsdos, size: MultidosGatSize): boolean {
+    return size.form === "counts" && isPDensityLayout(trsdos) && size.cylinderCount <= MULTIDOS_MAX_CYLINDERS;
+}
+
+/**
+ * Read the lockout table as the disk's size (see {@link multidosGatSize}): one byte per cylinder from 0x60,
+ * and the cylinders run to the last byte that isn't 0xFF. Every byte up to there must have the bits past the
+ * lump's granules set, as FORMAT writes them (0xF8 for three free granules, 0xFA with the second locked out),
+ * so that a GAT whose bytes there mean something else gives no size. Only on a one-sided 1.x or 2.00 disk
+ * whose lumps are cylinders: "P" density disks have no lockout table, and two-sided disks and the later
+ * releases weren't measured.
+ *
+ * @return the size, or undefined if the disk isn't one of those or the table isn't one.
+ */
+function lockoutTableSize(trsdos: Trsdos, gat: Uint8Array): MultidosGatSize | undefined {
+    if (!trsdos.lumpsAreCylinders || trsdos.allocationSides !== 1 ||
+        ruleSetForDisk(trsdos.dosName, trsdos.bootLoader, trsdos.version) !== TrsdosRuleSet.MULTIDOS) {
+        return undefined;
+    }
+    const unusedBits = 0xFF & ~((1 << trsdos.granulesPerLump) - 1);
+    let cylinderCount = 0;
+    for (let cylinder = 0; cylinder < MULTIDOS_MAX_CYLINDERS; cylinder++) {
+        if ((gat[GAT_LOCKOUT_OFFSET + cylinder] ?? GAT_LOCKOUT_MISSING) !== GAT_LOCKOUT_MISSING) {
+            cylinderCount = cylinder + 1;
+        }
+    }
+    for (let cylinder = 0; cylinder < cylinderCount; cylinder++) {
+        if (((gat[GAT_LOCKOUT_OFFSET + cylinder] ?? 0) & unusedBits) !== unusedBits) {
+            return undefined;
+        }
+    }
+    return cylinderCount > trsdos.firstDataCylinder ? {form: "lockout", cylinderCount} : undefined;
 }
 
 /**
@@ -242,7 +296,9 @@ function secondSideSaysSideZero(floppy: FloppyDisk): boolean {
  *   told from one-volume disks whose second side we didn't see used.
  * - The layout must be one that MultiDOS makes: whole cylinders of 5- or 6-sector granules, or "P" density.
  * - GAT bytes 0xCC and 0xCD must agree with the layout (see {@link multidosGatSize}), on the image's
- *   cylinders or fewer. When fewer, the write gate also needs the cylinders past them to be provably empty.
+ *   cylinders or fewer, or else on a 1.x or 2.00 disk the lockout table must give a size. When fewer than the
+ *   image's, the write gate also needs nothing on the cylinders past them to be part
+ *   of the disk.
  *
  * @param trsdos the file system.
  * @param floppy the disk it's on (not an overlay).

@@ -943,7 +943,8 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
                 <li>The DOS’s own records put it past the disk’s end: GAT byte 0xCC on LDOS, TRSDOS 6, and
                     LS-DOS (checked against the media block, where there is one) and DOSPLUS; the PDRIVE table
                     of a NEWDOS/80 system disk; GAT bytes 0xCC and 0xCD on MultiDOS and Esoteric, when they
-                    describe the disk’s layout on no more cylinders than the image has; or the fixed 35 cylinders of
+                    describe the disk’s layout on no more cylinders than the image has, or else the GAT’s lockout
+                    table on a one-sided MultiDOS 1.x or 2.00 disk; or the fixed 35 cylinders of
                     TRSDOS 2.x, NEWDOS 2.1, and NEWDOS 3.0 (or more, if the GAT covers more) and 40 of TRSDOS 1.x. No
                     file, directory, free space, or boot sector pointer is on it. A disk whose DOS we can’t name, or that
                     doesn’t record its size this way (CP/M, NEWDOS+ 2.2 and others), has nothing
