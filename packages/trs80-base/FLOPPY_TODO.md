@@ -443,12 +443,12 @@ ends with them, grouped by message.
       ones, their own model. Still not read: the hacked disk's directory, and the
       Model III disks' files.
 - [x] **A boot loader apart from the DOS name** (December 2026): `Trsdos.bootLoader` holds
-      what the boot sector starts when it isn't the DOS's own, so far FreHD's loader (found by
-      its handshake, with the model byte) and Big Five's BFLOADER; `info` shows "boots FreHD",
-      and `ruleSetForDisk()` gives each its rules (see "Boot loaders" in `FLOPPY_FORMATS.md`).
+      what the boot sector starts when it isn't the DOS's own: FreHD's loader (found by its
+      handshake, with the model byte), Big Five's BFLOADER, and Kim Watt's SuperMOVE, File
+      Transfer Utility, and boot loader (#177, #179). `info` shows "boots FreHD", and
+      `ruleSetForDisk()` gives each its rules (see "Boot loaders" in `FLOPPY_FORMATS.md`).
       What's left:
-      - Kim Watt's loaders (his File Transfer Utility, SuperMOVE, and his boot loader) and
-        ZIPCOPY (#177-#179), next.
+      - ZIPCOPY (#178), next.
       - Electric Pencil's loader (`00 FE 11 F3 CD C9 01 31 FC 42`, 5 "Unknown DOS" disks).
       - Moon Rover `[Dual Boot]` (LDOS 5.1 with a MultiDOS-like boot sector).
       - `willus/K0-320.dmk`.

@@ -19,7 +19,10 @@ import {bytesToText, type DosBanner, findDosBanner} from "./DiskUtils.js";
 import {DosFamily, type DosName, dosNameToString, isNewdos80Line, isNewdosBeforeNewdos80, isTrsdos6Line,
     isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 import {ruleSetForDisk, TrsdosRuleSet} from "./TrsdosRuleSet.js";
-import {type BootLoaderName, matchBootLoader} from "./BootLoader.js";
+import {
+    BootLoader, type BootLoaderName, findKimWattProgramInSystemFiles, makeBootLoaderName, matchBootLoader,
+    textSignsOnKimWattFileTransfer,
+} from "./BootLoader.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
 import {type PdriveHardDiskSlot, type PdriveSettings, PdriveSource, readPdriveTable} from "./Pdrive.js";
 
@@ -94,6 +97,26 @@ const MULTIDOS_WORD = new RegExp(
     "(?<!\\b(?:LDOS|TRSDOS|LS-DOS|DOSPLUS|NEWDOS(?:/80)?)\\b[^.\\n]{0,24})" +
     "\\bMULTIDOS\\b" +
     "(?![^.\\n]{0,24}\\b(?:LDOS|TRSDOS|LS-DOS|DOSPLUS|NEWDOS)\\b)");
+
+/**
+ * One text that a system file holds (see Trsdos.getSystemFileTexts()).
+ */
+interface SystemFileText {
+    /**
+     * The file's name, such as "SYS0/SYS".
+     */
+    readonly filename: string;
+
+    /**
+     * The text, one character per byte.
+     */
+    readonly text: string;
+
+    /**
+     * Whether the text is the file as stored, rather than the bytes that it loads.
+     */
+    readonly raw: boolean;
+}
 
 /**
  * Banners that system disks' system files carry, each turned into a DOS name. See
@@ -2962,6 +2985,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * from {@link dosName}, which says which DOS laid out the disk.
      */
     public readonly bootLoader: BootLoaderName | undefined;
+
+    /**
+     * What getSystemFileTexts() found, once it has run.
+     */
+    private systemFileTexts: readonly SystemFileText[] | undefined = undefined;
     /**
      * Which DOS's names this disk's DOS gives the protection levels, from the layout and
      * {@link dosName}. Disks whose DOS we don't know get the LDOS names on the 2.3 layout.
@@ -4650,20 +4678,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     private findSystemBanner(banners: readonly SystemFileBanner[] = SYSTEM_BANNERS,
                              otherTexts: {text: string, raw: boolean}[] = []): DosName | undefined {
 
-        // Each system file's text as loaded and as stored, each also negated, then the other
-        // texts to search, each searched by the banners with the same "raw".
-        const texts: {filename: string, text: string, raw: boolean}[] = [];
-        for (const dirEntry of this.getDirEntries(true)) {
-            if (dirEntry.getExtension().toUpperCase() === "SYS") {
-                const filename = dirEntry.getFilename("/");
-                const binary = this.readFileData(dirEntry, undefined);
-                const text = this.getProgramText(binary);
-                const rawText = bytesToText(binary);
-                texts.push({filename, text, raw: false}, {filename, text: negateText(text), raw: false},
-                    {filename, text: rawText, raw: true}, {filename, text: negateText(rawText), raw: true});
-            }
-        }
-        texts.push(...otherTexts.map(({text, raw}) => ({filename: "", text, raw})));
+        // Each system file's text, then the other texts to search, each searched by the banners with
+        // the same "raw".
+        const texts = [...this.getSystemFileTexts(), ...otherTexts.map(({text, raw}) => ({filename: "", text, raw}))];
 
         for (const banner of banners) {
             const bannerTexts = texts
@@ -4677,6 +4694,31 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         }
 
         return undefined;
+    }
+
+    /**
+     * The text of each system file (extension SYS), as loaded and as stored, each also negated, with the file's
+     * name and whether the text is the stored one ("raw"). Reads the directory and files, and needs no DOS name.
+     * Both the boot loader and the DOS name search it, so it's kept after the first call.
+     */
+    private getSystemFileTexts(): readonly SystemFileText[] {
+        if (this.systemFileTexts !== undefined) {
+            return this.systemFileTexts;
+        }
+        const texts: SystemFileText[] = [];
+        for (const dirEntry of this.getDirEntries(true)) {
+            if (dirEntry.getExtension().toUpperCase() === "SYS") {
+                const filename = dirEntry.getFilename("/");
+                const binary = this.readFileData(dirEntry, undefined);
+                const text = this.getProgramText(binary);
+                const rawText = bytesToText(binary);
+                texts.push({filename, text, raw: false}, {filename, text: negateText(text), raw: false},
+                    {filename, text: rawText, raw: true}, {filename, text: negateText(rawText), raw: true});
+            }
+        }
+
+        this.systemFileTexts = texts;
+        return texts;
     }
 
     /**
@@ -4841,10 +4883,21 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * {@link BootLoader}), or undefined.
      */
     private decodeBootLoader(): BootLoaderName | undefined {
+        // A transfer program's sign-on in a system file is the most specific evidence, so it goes first.
+        const systemFileTexts = this.getSystemFileTexts().map(({text}) => text);
+        const programInFiles = findKimWattProgramInSystemFiles(systemFileTexts);
+        if (programInFiles !== undefined) {
+            return makeBootLoaderName(programInFiles);
+        }
+
         for (const data of this.getBootSectorCandidates()) {
             const bootLoader = matchBootLoader(data);
             if (bootLoader !== undefined) {
-                return bootLoader;
+                // Kim Watt's File Transfer Utility keeps its sign-on on one of the cylinders after the boot track.
+                const isKimWattBoot = bootLoader.loader === BootLoader.KIM_WATT_BOOT;
+                const signsOn = isKimWattBoot && [1, 2, 3].some(cylinder =>
+                    textSignsOnKimWattFileTransfer(this.getCylinderText(cylinder)));
+                return signsOn ? makeBootLoaderName(BootLoader.KIM_WATT_FILE_TRANSFER) : bootLoader;
             }
         }
 

@@ -2048,7 +2048,7 @@ writes 0xFC at 0xCB or `FF FF FF FF` as BOOT/SYS's passwords; TRSDOS 2.0's write
 Some disks have a DOS's directory but a boot sector that starts something else. The DOS name says
 which DOS laid out the disk; the boot loader (`Trsdos.bootLoader`, a `BootLoaderName`) says what
 booting it does. They're two answers: a FreHD boot floppy made by TJBChris's FreHDDisk is "LDOS 5.3,
-boots FreHD", and the DOS's own rules still decide how to write it. Neither of the two loaders so far
+boots FreHD", and the DOS's own rules still decide how to write it. None of the loaders
 is in `DosFamily` or `BootSectorDos`. Most disks have no loader, since the DOS boots itself.
 
 The loader is found by its boot sector (cylinder 0 side 0, sector 0, or sector 1 for a disk that the
@@ -2076,9 +2076,42 @@ Model III ROM boots), and doesn't depend on what the GAT says.
   GAT, as for any disk ("TRSDOS 1.x" or "Unknown DOS"), but they aren't that DOS's to write: BFLOADER
   refuses to be written whatever the DOS says, and `--dos` is a forceable mismatch.
 
-Rules. A recognized DOS decides the rules, whatever FreHD's loader says. An unknown DOS gets its
-loader's: a loader can give a rule set (none do yet), have no opinion (FreHD, so the disk stays an
-unknown DOS and `--dos` works), or refuse (BFLOADER, whatever the DOS). `ruleSetForDisk()` in
+- **Kim Watt's transfer programs** (Breeze/QSD, 1981-82) are for publishers who shipped programs on
+  disks that copy their files to the buyer's own DOS disk. There are three loaders, from the most to the
+  least specific:
+  - **SuperMOVE** (1982) is in ordinary system files (PMOVE1/SYS or SMOVE1/SYS for the Model I, PMOVE3/SYS
+    or SMOVE3/SYS for the Model III). Its sign-on is `SuperMOVE - Mod I Transfer Utility` (or `Mod II`
+    or `Mod III`), and its notes say "LDOS, DOSPLUS, MULTIDOS use COPY", which is why a banner search must not
+    take those names for the disk's DOS (see "MultiDOS, Z'DOS and Esoteric"). (Ira, #177, December 2026.)
+  - **The File Transfer Utility** (1981-82) is kept on the boot track and the cylinders after it, the Model
+    I program on cylinder 1 and the Model III one (`File Transfer Utility III`) on cylinder 3. Its sign-on
+    is `FILE TRANSFER UTILITY ... by Kim Watt`, split across sectors that aren't in the text's order,
+    sometimes with control characters between "by" and the name or cut inside "Kim Wa|tt", so we look in
+    each of cylinders 1 to 3 for "file transfer utility" and for "kim wa", in any case and with bit 7
+    stripped, separately. (Modem-80 3.0 Sets 1 and 3 need the shorter name; Variable Finder, TASMON 2.12,
+    and PowerDRAW 1.0 Set 1 are matched either way.) His LDOS edition keeps
+    the program in XFER1/SYS and XFER3/SYS, signing on as `LDOS File Transfer Utility  **  by Kim Watt`,
+    which #177's pattern first called SuperMOVE; we give it the File Transfer Utility's name. (Ira, #177.)
+  - **Kim Watt's boot loader** is any of his four boot sectors, with no sign-on of either program.
+    Their openings, ignoring byte 2 (the directory cylinder), are in `BootLoader.ts`; Ira's #179 lists
+    them. The earliest, `00 FE xx 31 00 42 21 43 42 CD C9 01 01 FF 4D ...` with "SuperBOOT" in plain
+    text, is also on about 40 Adventure International game disks whose GAT names TRSDOS 2.0, on
+    Make-80 1.2 (which boots "MAKE-80 Version 1.2 by Kim Watt", not a transfer program), and on NEWDOS 3.0
+    disks. So a boot sector alone gives no rules. (Ira, #179, gave all 24 of his disks the transfer
+    rules from the boot sector alone; we leave the ones with no sign-on to `--dos`.)
+
+  The directory on these disks is LDOS 5's, on the TRSDOS 2.3 layout, so for an unknown DOS SuperMOVE and the
+  File Transfer Utility give LDOS 5's rules. A recognized DOS keeps its own. Le Script 1.35, which boots
+  SuperMOVE, is named "DOSPLUS 3.2" on the strength of 0x32 at GAT 0xCB alone: there's no banner, its boot
+  sector is Kim Watt's, and its system files' passwords (`96 42 96 42`) and dates (bytes 1 and 2) are in a
+  form that LDOS 5 and DOSPLUS share. That's weak evidence, since 0x32-0x34 on LDOS 5.1 disks is also put
+  down to BACKUP copying the source disk's GAT, so the disk is written by DOSPLUS's rules and shown as
+  booting SuperMOVE.
+
+Rules. A recognized DOS decides the rules, whatever the loader says. An unknown DOS gets its
+loader's: a loader can give a rule set (SuperMOVE and the File Transfer Utility give LDOS 5's), have no
+opinion (FreHD and Kim Watt's boot loader, so the disk stays an unknown DOS and `--dos` works), or refuse
+(BFLOADER, whatever the DOS). `ruleSetForDisk()` in
 `TrsdosRuleSet.ts` is the one function that applies this.
 
 ### Booting as ground truth

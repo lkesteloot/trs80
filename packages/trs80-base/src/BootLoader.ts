@@ -11,6 +11,13 @@ export enum BootLoader {
     FREHD,
     // Big Five Software's BFLOADER, which boots a game.
     BFLOADER,
+    // Kim Watt's SuperMOVE (1982), which copies a disk's files to the user's DOS disk. It's in ordinary /SYS files.
+    SUPERMOVE,
+    // Kim Watt's File Transfer Utility (1981-82), which does the same from the boot track and the cylinders after it,
+    // or from XFER1/SYS and XFER3/SYS in its LDOS edition.
+    KIM_WATT_FILE_TRANSFER,
+    // One of Kim Watt's boot sectors, found by its opening, with no sign-on to say which program it starts.
+    KIM_WATT_BOOT,
 }
 
 /**
@@ -22,6 +29,12 @@ export function bootLoaderToString(loader: BootLoader): string {
             return "FreHD";
         case BootLoader.BFLOADER:
             return "Big Five BFLOADER";
+        case BootLoader.SUPERMOVE:
+            return "SuperMOVE";
+        case BootLoader.KIM_WATT_FILE_TRANSFER:
+            return "Kim Watt's File Transfer Utility";
+        case BootLoader.KIM_WATT_BOOT:
+            return "Kim Watt's boot loader";
         default:
             assertNever(loader);
     }
@@ -74,6 +87,12 @@ export function bootLoaderNameToString(name: BootLoaderName): string {
 const BOOT_LOADER_PREFIX_SOURCES: readonly {loader: BootLoader, prefix: string}[] = [
     // Big Five's game loader, on game disks with no DOS.
     {loader: BootLoader.BFLOADER, prefix: "00 FE xx 31 FC 41 CD C9 01 F3 21 EC 37 36 D0 CD A5 42"},
+    // Kim Watt's four boot sectors (Ira, #179), newest to oldest. The last is also on Make-80 and on game disks,
+    // so it names no transfer program by itself.
+    {loader: BootLoader.KIM_WATT_BOOT, prefix: "00 FE xx CD C9 01 11 xx xx 2E FF D9 CD 51 42 3D 28 23 3D 28 10 FE 1E D2"},
+    {loader: BootLoader.KIM_WATT_BOOT, prefix: "00 FE xx CD F6 42 2E FF D9 CD 4E 42 3D 28 23 3D 28 10 FE 1E D2"},
+    {loader: BootLoader.KIM_WATT_BOOT, prefix: "00 FE xx F3 11 00 01 2E FF D9 CD 51 42 FE 01 28 24 FE 02 28 10 FE"},
+    {loader: BootLoader.KIM_WATT_BOOT, prefix: "00 FE xx 31 00 42 21 43 42 CD C9 01 01 FF 4D 11 05 00 D9 18 45"},
 ];
 
 /**
@@ -106,7 +125,8 @@ function findFrehdHandshake(sector: Uint8Array): number | undefined {
 
 /**
  * Find the boot loader that a boot sector starts, or undefined if it's not one we know (including
- * every DOS's own boot sector).
+ * every DOS's own boot sector). Kim Watt's boot sectors give only {@link BootLoader.KIM_WATT_BOOT}; the
+ * program they start is found by {@link findKimWattProgramInSystemFiles} and {@link textSignsOnKimWattFileTransfer}.
  *
  * FreHD's loader is found by its handshake anywhere in the sector. When `LD A,n` (3E nn) comes
  * right before it, n is the model that the loader sends to the FreHD.
@@ -128,4 +148,52 @@ export function matchBootLoader(sector: Uint8Array): BootLoaderName | undefined 
     }
 
     return undefined;
+}
+
+/**
+ * SuperMOVE's sign-on, in its system files (PMOVE1/SYS, SMOVE1/SYS, PMOVE3/SYS, and SMOVE3/SYS). It
+ * names no DOS of its own, but its notes list the DOSes that can read the disk. See "Boot loaders" in
+ * FLOPPY_FORMATS.md.
+ */
+const SUPERMOVE_SIGN_ON = /SuperMOVE - Mod I{1,3} Transfer Utility/;
+
+/**
+ * Kim Watt's LDOS File Transfer Utility's sign-on, in XFER1/SYS and XFER3/SYS.
+ */
+const LDOS_FILE_TRANSFER_SIGN_ON = /LDOS File Transfer Utility {1,4}\*\* {1,4}by Kim Watt/;
+
+/**
+ * Find a Kim Watt transfer program from the text of a disk's system files, or undefined if none of
+ * them signs on as one. SuperMOVE is checked before the File Transfer Utility's LDOS edition.
+ *
+ * @param texts the text of each system file, in whatever forms (as loaded, as stored) are worth searching.
+ */
+export function findKimWattProgramInSystemFiles(texts: readonly string[]): BootLoader | undefined {
+    if (texts.some(text => SUPERMOVE_SIGN_ON.test(text))) {
+        return BootLoader.SUPERMOVE;
+    }
+    if (texts.some(text => LDOS_FILE_TRANSFER_SIGN_ON.test(text))) {
+        return BootLoader.KIM_WATT_FILE_TRANSFER;
+    }
+
+    return undefined;
+}
+
+/**
+ * Whether the text of one cylinder carries the File Transfer Utility's sign-on: both "FILE TRANSFER
+ * UTILITY" (which also finds "File Transfer Utility III") and "Kim Wa", the start of "by Kim Watt", in any
+ * case, with bit 7 of every character ignored. The two are matched separately, since a sign-on can be split
+ * across sectors whose order isn't the text's, and the second stops at "Kim Wa" because the split can fall
+ * inside the name, or be after "by" with control characters between. See "Boot loaders" in FLOPPY_FORMATS.md.
+ *
+ * @param cylinderText the cylinder's bytes as one character each.
+ */
+export function textSignsOnKimWattFileTransfer(cylinderText: string): boolean {
+    let stripped = "";
+    for (let i = 0; i < cylinderText.length; i++) {
+        stripped += String.fromCharCode(cylinderText.charCodeAt(i) & 0x7F);
+    }
+    const lower = stripped.toLowerCase();
+
+    return lower.includes("file transfer utility") && lower.includes("kim wa");
 }

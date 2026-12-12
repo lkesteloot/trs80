@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {
-    BootLoader, bootLoaderNameToString, bootLoaderToString, makeBootLoaderName, matchBootLoader,
+    BootLoader, bootLoaderNameToString, bootLoaderToString, findKimWattProgramInSystemFiles, makeBootLoaderName,
+    matchBootLoader, textSignsOnKimWattFileTransfer,
 } from "./BootLoader.js";
 
 /**
@@ -45,6 +46,24 @@ describe("matchBootLoader", () => {
         expect(matchBootLoader(sectorWith(0, opening))?.loader).to.equal(BootLoader.BFLOADER);
     });
 
+    it("finds each of Kim Watt's four boot sector openings, whatever the directory cylinder", () => {
+        const openings = [
+            [0x00, 0xFE, 0x11, 0xCD, 0xC9, 0x01, 0x11, 0x34, 0x12, 0x2E, 0xFF, 0xD9, 0xCD, 0x51, 0x42, 0x3D, 0x28, 0x23,
+                0x3D, 0x28, 0x10, 0xFE, 0x1E, 0xD2],
+            [0x00, 0xFE, 0x11, 0xCD, 0xF6, 0x42, 0x2E, 0xFF, 0xD9, 0xCD, 0x4E, 0x42, 0x3D, 0x28, 0x23, 0x3D, 0x28, 0x10,
+                0xFE, 0x1E, 0xD2],
+            [0x00, 0xFE, 0x11, 0xF3, 0x11, 0x00, 0x01, 0x2E, 0xFF, 0xD9, 0xCD, 0x51, 0x42, 0xFE, 0x01, 0x28, 0x24, 0xFE,
+                0x02, 0x28, 0x10, 0xFE],
+            [0x00, 0xFE, 0x11, 0x31, 0x00, 0x42, 0x21, 0x43, 0x42, 0xCD, 0xC9, 0x01, 0x01, 0xFF, 0x4D, 0x11, 0x05, 0x00,
+                0xD9, 0x18, 0x45],
+        ];
+        for (const opening of openings) {
+            expect(matchBootLoader(sectorWith(0, opening))?.loader).to.equal(BootLoader.KIM_WATT_BOOT);
+            opening[2] = 0x22;
+            expect(matchBootLoader(sectorWith(0, opening))?.loader).to.equal(BootLoader.KIM_WATT_BOOT);
+        }
+    });
+
     it("finds nothing in a blank sector", () => {
         expect(matchBootLoader(new Uint8Array(256))).to.be.undefined;
     });
@@ -54,7 +73,50 @@ describe("bootLoaderToString", () => {
     it("shows the loader's name", () => {
         expect(bootLoaderToString(BootLoader.FREHD)).to.equal("FreHD");
         expect(bootLoaderToString(BootLoader.BFLOADER)).to.equal("Big Five BFLOADER");
+        expect(bootLoaderToString(BootLoader.SUPERMOVE)).to.equal("SuperMOVE");
+        expect(bootLoaderToString(BootLoader.KIM_WATT_FILE_TRANSFER)).to.equal("Kim Watt's File Transfer Utility");
+        expect(bootLoaderToString(BootLoader.KIM_WATT_BOOT)).to.equal("Kim Watt's boot loader");
         expect(bootLoaderNameToString(makeBootLoaderName(BootLoader.FREHD))).to.equal("FreHD");
         expect(bootLoaderNameToString(makeBootLoaderName(BootLoader.FREHD, "1.0"))).to.equal("FreHD 1.0");
+    });
+});
+
+describe("findKimWattProgramInSystemFiles", () => {
+    it("finds SuperMOVE's sign-on for each model", () => {
+        for (const model of ["I", "III"]) {
+            expect(findKimWattProgramInSystemFiles(["x", `...SuperMOVE - Mod ${model} Transfer Utility...`]))
+                .to.equal(BootLoader.SUPERMOVE);
+        }
+    });
+
+    it("finds the LDOS File Transfer Utility's sign-on", () => {
+        expect(findKimWattProgramInSystemFiles(["LDOS File Transfer Utility  **  by Kim Watt"]))
+            .to.equal(BootLoader.KIM_WATT_FILE_TRANSFER);
+    });
+
+    it("prefers SuperMOVE when both are there, and finds nothing otherwise", () => {
+        expect(findKimWattProgramInSystemFiles(["LDOS File Transfer Utility ** by Kim Watt",
+            "SuperMOVE - Mod III Transfer Utility"])).to.equal(BootLoader.SUPERMOVE);
+        expect(findKimWattProgramInSystemFiles(["LDOS, DOSPLUS, MULTIDOS use COPY"])).to.be.undefined;
+    });
+});
+
+describe("textSignsOnKimWattFileTransfer", () => {
+    it("needs both phrases, in any case", () => {
+        expect(textSignsOnKimWattFileTransfer("FILE TRANSFER UTILITY ... by Kim Watt")).to.equal(true);
+        expect(textSignsOnKimWattFileTransfer("File Transfer Utility III ... BY KIM WATT")).to.equal(true);
+        expect(textSignsOnKimWattFileTransfer("FILE TRANSFER UTILITY")).to.equal(false);
+        expect(textSignsOnKimWattFileTransfer("by Kim Watt")).to.equal(false);
+        expect(textSignsOnKimWattFileTransfer("MAKE-80 Version 1.2 by Kim Watt")).to.equal(false);
+    });
+
+    it("finds a sign-on whose name is cut by a sector end or has control characters before it", () => {
+        expect(textSignsOnKimWattFileTransfer("File Transfer Utility III  **  -  by Kim Wa")).to.equal(true);
+        expect(textSignsOnKimWattFileTransfer("FILE TRANSFER UTILITY I  **  -  by\x1B\x5B Kim Watt")).to.equal(true);
+    });
+
+    it("ignores bit 7 of every character", () => {
+        const high = [..."FILE TRANSFER UTILITY, by Kim Watt"].map(c => String.fromCharCode(c.charCodeAt(0) | 0x80)).join("");
+        expect(textSignsOnKimWattFileTransfer(high)).to.equal(true);
     });
 });

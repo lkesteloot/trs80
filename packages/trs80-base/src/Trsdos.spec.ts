@@ -719,6 +719,97 @@ describe("Trsdos DOS name from the boot sector", () => {
         expect(trsdos.bootLoader?.model).to.eql(4);
     });
 
+    const KIM_WATT_OPENINGS = [
+        [0x00, 0xFE, 0x11, 0xCD, 0xC9, 0x01, 0x11, 0x34, 0x12, 0x2E, 0xFF, 0xD9, 0xCD, 0x51, 0x42, 0x3D, 0x28, 0x23,
+            0x3D, 0x28, 0x10, 0xFE, 0x1E, 0xD2],
+        [0x00, 0xFE, 0x11, 0xCD, 0xF6, 0x42, 0x2E, 0xFF, 0xD9, 0xCD, 0x4E, 0x42, 0x3D, 0x28, 0x23, 0x3D, 0x28, 0x10,
+            0xFE, 0x1E, 0xD2],
+        [0x00, 0xFE, 0x11, 0xF3, 0x11, 0x00, 0x01, 0x2E, 0xFF, 0xD9, 0xCD, 0x51, 0x42, 0xFE, 0x01, 0x28, 0x24, 0xFE,
+            0x02, 0x28, 0x10, 0xFE],
+        [0x00, 0xFE, 0x11, 0x31, 0x00, 0x42, 0x21, 0x43, 0x42, 0xCD, 0xC9, 0x01, 0x01, 0xFF, 0x4D, 0x11, 0x05, 0x00,
+            0xD9, 0x18, 0x45],
+    ];
+
+    /**
+     * Put text at an offset in a JV1 test disk, with each character's bit 7 set if asked.
+     */
+    function textAt(offset: number, text: string, highBit = false): (binary: Uint8Array) => void {
+        return binary => binary.set([...text].map(c => c.charCodeAt(0) | (highBit ? 0x80 : 0)), offset);
+    }
+
+    /**
+     * Where a cylinder's sector starts in the JV1 test disk, which has ten sectors a cylinder.
+     */
+    function sectorOffset(cylinder: number, sector: number): number {
+        return (cylinder*10 + sector)*256;
+    }
+
+    /**
+     * Decode a test disk with a system file whose first bytes are this text, on a boot sector that this DOS doesn't
+     * own, so that the loader has to come from the file.
+     */
+    function decodeWithSystemFile(name: string, text: string): Trsdos {
+        const contents = new Uint8Array([...text].map(c => c.charCodeAt(0)));
+        const disk = makeTrsdos23TestDisk([{
+            name, extents: [{lump: 3, granuleOffset: 0, granuleCount: 1}], system: true, contents,
+        }], {dosVersion: 0xFF});
+        const trsdos = decodeTrsdos(disk);
+        if (trsdos === undefined) {
+            throw new Error("Test disk didn't decode as TRSDOS");
+        }
+        return trsdos;
+    }
+
+    it("finds Kim Watt's boot loader by each of his four boot sector openings", () => {
+        for (const opening of KIM_WATT_OPENINGS) {
+            const trsdos = decodeOf(opening, 0xFF);
+            expect(trsdos.bootLoader?.loader).to.eql(BootLoader.KIM_WATT_BOOT);
+            expect(trsdos.nameAndVersion).to.eql("Unknown DOS");
+        }
+    });
+
+    it("finds the File Transfer Utility by its sign-on on cylinder 1, split across sectors", () => {
+        // The two phrases are in different sectors, the second before the first, with bit 7 set on one.
+        for (const opening of KIM_WATT_OPENINGS) {
+            const trsdos = decodeOf(opening, 0xFF, 0, binary => {
+                textAt(sectorOffset(1, 3), "  by Kim Watt  ")(binary);
+                textAt(sectorOffset(1, 6), "File Transfer Utility III", true)(binary);
+            });
+            expect(trsdos.bootLoader?.loader).to.eql(BootLoader.KIM_WATT_FILE_TRANSFER);
+        }
+    });
+
+    it("finds the File Transfer Utility on cylinder 3, in capitals", () => {
+        const trsdos = decodeOf(KIM_WATT_OPENINGS[0], 0xFF, 0, textAt(sectorOffset(3, 0),
+            "FILE TRANSFER UTILITY ** BY KIM WATT"));
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.KIM_WATT_FILE_TRANSFER);
+    });
+
+    it("needs both phrases on one cylinder to find the File Transfer Utility", () => {
+        const trsdos = decodeOf(KIM_WATT_OPENINGS[0], 0xFF, 0, binary => {
+            textAt(sectorOffset(1, 0), "FILE TRANSFER UTILITY")(binary);
+            textAt(sectorOffset(2, 0), "by Kim Watt")(binary);
+        });
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.KIM_WATT_BOOT);
+    });
+
+    it("doesn't find a transfer program from a sign-on without Kim Watt's boot sector", () => {
+        const trsdos = decodeOf(LDOS_BOOT, 0x53, 0, textAt(sectorOffset(1, 0), "FILE TRANSFER UTILITY by Kim Watt"));
+        expect(trsdos.bootLoader).to.be.undefined;
+    });
+
+    it("finds SuperMOVE by its sign-on in a system file, without naming a DOS from its notes", () => {
+        const trsdos = decodeWithSystemFile("SMOVE3/SYS",
+            "SuperMOVE - Mod III Transfer Utility. LDOS, DOSPLUS, MULTIDOS use COPY");
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.SUPERMOVE);
+        expect(trsdos.nameAndVersion).to.eql("Unknown DOS");
+    });
+
+    it("finds the LDOS File Transfer Utility by its sign-on in a system file", () => {
+        const trsdos = decodeWithSystemFile("XFER1/SYS", "LDOS File Transfer Utility  **  by Kim Watt");
+        expect(trsdos.bootLoader?.loader).to.eql(BootLoader.KIM_WATT_FILE_TRANSFER);
+    });
+
     it("has no boot loader when the DOS boots itself", () => {
         expect(decodeOf(LDOS_BOOT, 0x53).bootLoader).to.be.undefined;
     });

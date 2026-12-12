@@ -334,6 +334,20 @@ describe("ruleSetForDisk", () => {
         expect(ruleSetForDisk(ldos, undefined, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.LDOS_5);
     });
 
+    it("gives an unknown DOS that boots SuperMOVE or File Transfer LDOS 5's rules, and Kim Watt's boot loader none", () => {
+        for (const loader of [BootLoader.SUPERMOVE, BootLoader.KIM_WATT_FILE_TRANSFER]) {
+            expect(ruleSetForDisk(UNKNOWN_DOS_NAME, makeBootLoaderName(loader), TrsdosVersion.V2_3))
+                .to.equal(TrsdosRuleSet.LDOS_5);
+        }
+        expect(ruleSetForDisk(UNKNOWN_DOS_NAME, makeBootLoaderName(BootLoader.KIM_WATT_BOOT), TrsdosVersion.V2_3))
+            .to.be.undefined;
+    });
+
+    it("keeps a recognized DOS's rules under SuperMOVE", () => {
+        expect(ruleSetForDisk(makeDosName(DosFamily.DOSPLUS, "3.2"), makeBootLoaderName(BootLoader.SUPERMOVE),
+            TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.DOSPLUS);
+    });
+
     it("gives a disk no rules when its loader refuses, even if the DOS is recognized", () => {
         expect(ruleSetForDisk(makeDosName(DosFamily.LDOS, "5.3"), bfloader, TrsdosVersion.V2_3)).to.be.undefined;
         expect(ruleSetForDisk(makeDosName(DosFamily.TRSDOS, "1.3"), bfloader, TrsdosVersion.V1_3)).to.be.undefined;

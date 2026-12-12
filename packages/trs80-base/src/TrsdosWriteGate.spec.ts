@@ -275,6 +275,37 @@ describe("the gate's DOS rules", () => {
         expect(gate.ruleSet).to.equal(TrsdosRuleSet.LDOS_5);
     });
 
+    it("writes an unknown DOS that boots SuperMOVE or the File Transfer Utility under LDOS 5's rules", () => {
+        for (const loader of [BootLoader.SUPERMOVE, BootLoader.KIM_WATT_FILE_TRANSFER]) {
+            const gate = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME),
+                makeBootLoaderName(loader)));
+            expect(gate.blockers).to.eql([]);
+            expect(gate.ruleSet).to.equal(TrsdosRuleSet.LDOS_5);
+        }
+    });
+
+    it("keeps an unknown DOS that boots only Kim Watt's boot loader unwritable without --dos", () => {
+        const kimWatt = makeBootLoaderName(BootLoader.KIM_WATT_BOOT);
+        const blocked = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), kimWatt));
+        expect(kinds(blocked.blockers)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const named = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), kimWatt),
+            TrsdosRuleSet.LDOS_5);
+        expect(named.blockers).to.eql([]);
+    });
+
+    it("follows a recognized DOS's rules whatever SuperMOVE's loader says", () => {
+        const gate = evaluateTrsdosWriteGate(withLoader(withName(decode(), makeDosName(DosFamily.TRSDOS, "2.3")),
+            makeBootLoaderName(BootLoader.SUPERMOVE)));
+        expect(gate.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_2);
+    });
+
+    it("blocks --dos against the rules of a disk that boots SuperMOVE", () => {
+        const gate = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME),
+            makeBootLoaderName(BootLoader.SUPERMOVE)), TrsdosRuleSet.TRSDOS_2);
+        expect(kinds(gate.blockers)).to.eql([TrsdosWriteBlockerKind.DOS_MISMATCH]);
+        expect(gate.blockers[0].message).to.equal("The disk boots SuperMOVE, not --dos trsdos-2.");
+    });
+
     it("refuses a disk that boots Big Five's loader, and lets --dos be forced", () => {
         const bf = makeBootLoaderName(BootLoader.BFLOADER);
         const refused = evaluateTrsdosWriteGate(withLoader(withName(decode(), UNKNOWN_DOS_NAME), bf));
