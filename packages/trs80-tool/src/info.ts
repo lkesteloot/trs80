@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, Mnfs, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -597,6 +597,9 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
                 skippedMemberCount: fileSystem.skippedMemberCount,
             },
         };
+    } else if (fileSystem instanceof Mnfs) {
+        // MNFS isn't wired into the tool's report yet.
+        return {};
     } else if (fileSystem instanceof BootTrackDos) {
         return { bootTrackDos: { kind: bootTrackDosKindToString(fileSystem.kind) } };
     } else {

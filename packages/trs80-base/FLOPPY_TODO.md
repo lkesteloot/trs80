@@ -996,6 +996,36 @@ The probe scripts (`partA.ts`, `partB2.ts`, `classA.ts` and friends) are in the
 Claude Code session scratchpad, which won't survive; the descriptions above are
 enough to rebuild them.
 
+## MNFS
+
+`Mnfs.ts` reads MNFS volumes (see "MNFS" in FLOPPY_FORMATS.md), and the package's images in
+`testdata/mnfs/` pass. What's not done:
+
+- **Validation verdicts.** The package's expectation files have a `check` section (clean,
+  repairable, or damaged, with problem counts, as `WRITER_RULES.md` section 1 defines them). We don't
+  compute them. The reader keeps the entries it can read, and notes only the problems it needs to.
+- **Writing, creating volumes, and repair.** Not started: writing files (with the intent block, in
+  the package's order), making new volumes (MNFS_SPEC.md section 12), and repairing a damaged one.
+  Nothing should write to a volume that's read only, only identified by its backup, or not clean.
+- **trs80-tool and the web apps.** `info`, `dir`, `extract`, and the others don't know MNFS yet, and the
+  tool's file list leaves an MNFS disk's files out. The web apps get the file system's
+  `FloppyDetails` only. Directories need thought: `getDirEntries()` returns files with their paths.
+- **JV3 images.** The package only tried DMK. A JV3 image can hold a volume in theory, with
+  double density, 18 sectors of 256 bytes numbered from 0, and both sides.
+- **The 42-cylinder leniency.** GEOMETRY.md section 1 of the package lets a reader take the first 40
+  cylinders as the disk when the volume's *N* is 720 or 1,440 and the cylinders after them hold no
+  data, since some programs make images with a few extra cylinders. We require *N* to equal the
+  image's size, as the package's own program does. Add the leniency if such images turn up, and say so
+  to the user.
+- **Hard disks.** The package doesn't define how a hard disk is divided into MNFS volumes. Nothing
+  is done for them.
+- **The draft.** The format is a draft revision 2, and a later revision may differ. We refuse any
+  revision but 2, as the package says to. Watch issue #170 and new editions of the package for
+  changes, and update `testdata/mnfs/` with `tools/ImportMnfsPackage.ts`.
+- **Duplicate sectors.** A drive may return either of two sectors with the same number. The package's
+  reader takes the data only if every copy with a good CRC agrees. Our DMK reader keeps one copy
+  of them, so `damaged/free-sectors-odd`'s block 164 reads as good instead of unreadable.
+
 ## Where things stand
 
 October 13, 2026, after working through Ira's `ira/DMK-Images-From-v342` (see

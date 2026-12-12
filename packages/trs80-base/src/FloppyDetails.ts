@@ -1,4 +1,5 @@
 import {withCommas} from "teamten-ts-utils";
+import {assertNever} from "z80-base";
 import {densityToString, FloppyDisk, TrackGeometry} from "./FloppyDisk.js";
 import type {FloppyFileSystem} from "./FloppyFileSystem.js";
 import {Trsdos} from "./Trsdos.js";
@@ -9,6 +10,7 @@ import {UcsdPascal} from "./UcsdPascal.js";
 import {ModelIITrsdos, modelIITrsdosLayoutToString} from "./ModelIITrsdos.js";
 import {TrsdosII} from "./TrsdosII.js";
 import {XenixTar} from "./XenixTar.js";
+import {isMnfsBootable, Mnfs, MnfsEntryType, MnfsSuperblockUsed, mnfsSuperblockUsedToString} from "./Mnfs.js";
 
 /**
  * One fact about a floppy, such as its geometry or where its directory is, for showing to the user.
@@ -144,6 +146,34 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         const xenixTar = fileSystem;
         add("Files", xenixTar.files.length.toString());
         add("Archive members skipped", xenixTar.skippedMemberCount.toString());
+    } else if (fileSystem instanceof Mnfs) {
+        const mnfs = fileSystem;
+        const superblock = mnfs.superblock;
+        add("Label", superblock.label);
+        add("Volume ID", superblock.volumeId);
+        add("Version", `${superblock.majorVersion}.${superblock.minorVersion}, draft revision ` +
+            superblock.draftRevision);
+        add("Blocks", withCommas(superblock.blocks));
+        add("Cluster size", pluralizeWithCount(1 << superblock.clusterLog2, "block"));
+        add("Files", mnfs.entries.filter(entry => entry.type === MnfsEntryType.FILE).length.toString());
+        add("Directories", mnfs.entries.filter(entry => entry.type === MnfsEntryType.DIRECTORY).length.toString());
+        if (isMnfsBootable(superblock)) {
+            add("Bootable", "Yes");
+        }
+        if (mnfs.readOnly) {
+            add("Read only", "Yes");
+        }
+        switch (mnfs.superblockUsed) {
+            case MnfsSuperblockUsed.PRIMARY:
+                break;
+            case MnfsSuperblockUsed.BACKUP: {
+                const reason = mnfs.staleBackup ? "block 0 holds another system's data" : "the primary is damaged";
+                add("Superblock used", `${mnfsSuperblockUsedToString(mnfs.superblockUsed)} (${reason})`);
+                break;
+            }
+            default:
+                assertNever(mnfs.superblockUsed);
+        }
     }
 
     return details;

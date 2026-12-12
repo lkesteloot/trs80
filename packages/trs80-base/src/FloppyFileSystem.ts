@@ -11,6 +11,7 @@ import {decodeModelIITrsdos, ModelIITrsdos} from "./ModelIITrsdos.js";
 import {decodeTrsdosII, TrsdosII} from "./TrsdosII.js";
 import {decodeUcsdPascal, UcsdPascal} from "./UcsdPascal.js";
 import {decodeXenixTar, XenixTar} from "./XenixTar.js";
+import {decodeMnfs, Mnfs} from "./Mnfs.js";
 
 /**
  * A file on a floppy, whatever the operating system.
@@ -91,7 +92,7 @@ export interface FloppyFileSystem<T extends FloppyDirEntry = FloppyDirEntry> {
  * One of the floppy file systems that decodeFloppyFileSystem() recognizes.
  */
 export type KnownFloppyFileSystem = Trsdos | Cpm | MicroDos | ModelIITrsdos | TrsdosII | UcsdPascal | XenixTar |
-    BootTrackDos;
+    Mnfs | BootTrackDos;
 
 /**
  * What a caller of decodeFloppyFileSystem() can tell it about the disk.
@@ -120,22 +121,31 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
         return decodeCpmWithLayout(disk, {...options.cpmLayout, geometry: disk.getGeometry()}, cpmWholeRecords);
     }
 
-    // The Model II's TRSDOS-II and TRSDOS first: their structures are at known places and their
+    // MNFS first of all, because block 0 is strong evidence: its magic and CRC are 48 bits, and rules about the size and
+    // layout follow, so another system's disk won't pass by accident. An MNFS disk has ordinary data where the
+    // other systems keep their tables, so testing it after them is the less safe order (MNFS's
+    // background/DETECTION.md). A disk that only has an MNFS backup superblock in its last block, which an older
+    // volume may have left, is tried near the end, when nothing else matched.
+    //
+    // Then the Model II's TRSDOS-II and TRSDOS: their structures are at known places and their
     // decoders are strict, while the TRSDOS decoder searches the whole disk and can find a
     // directory-like sector on their disks. Then TRSDOS, because CP/M disks don't fool its
     // decoder, but its disks could conceivably have something that looks like a CP/M directory.
     // Xenix tar, MicroDOS, and UCSD Pascal next: their data is at a fixed place, so we rely on
-    // their decoders being strict. Then a disk that we know only from its boot track, which has no files. A CP/M
+    // their decoders being strict. Then the stale MNFS backup. Then a disk that we know only from its boot
+    // track, which has no files. A CP/M
     // disk with a blank directory goes after all of them. Its only evidence
     // is that nothing else fits (a blank directory is just 0xE5, which every operating system's formatted
     // disk has), so it must never win over a decoder that found something.
-    return decodeTrsdosII(disk) ??
+    return decodeMnfs(disk) ??
+        decodeTrsdosII(disk) ??
         decodeModelIITrsdos(disk) ??
         decodeTrsdos(disk) ??
         decodeCpm(disk, cpmWholeRecords) ??
         decodeXenixTar(disk) ??
         decodeMicroDos(disk) ??
         decodeUcsdPascal(disk) ??
+        decodeMnfs(disk, true) ??
         decodeBootTrackDos(disk) ??
         decodeBlankCpm(disk, cpmWholeRecords);
 }

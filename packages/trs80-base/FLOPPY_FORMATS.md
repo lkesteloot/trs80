@@ -4691,6 +4691,69 @@ superblock in block 1), which we don't read.
   interface takes to separate directories. `extract` and the web app's ZIP export
   recreate them.
 
+## MNFS
+
+MNFS is the native file system of MyDOS/80, a Model III and 4 operating system by Jim
+McCusker (issue #170). It's specified by his developer package, MIT licensed, at
+https://github.com/jmccusker/mnfs (package 0.9.0, format MNFS 1.0 draft revision 2): that
+package's `MNFS_SPEC.md` has every byte, and `CHECKLIST.md` is the one-page job. Our copy of its
+test images and expectation files is `testdata/mnfs/` (see its README), and `Mnfs.ts` reads
+volumes. This section is what's needed to follow the code; it isn't the specification.
+
+- **Blocks** are 256 bytes, numbered by LSN. A floppy's block *n* is the sector at cylinder
+  *n* div (18 × sides), side (*n* mod (18 × sides)) div 18, sector number *n* mod 18, so sectors are
+  numbered 0 to 17 and fill a cylinder's sides in turn. Every track is double density, cylinder 0
+  too. A block has a sector only if the track has one whose ID has a good CRC and names this
+  cylinder, side, and sector number, with a data mark after it. Otherwise the block is *missing*; a
+  sector with a wrong data CRC is *unreadable*. Our DMK reader ignores the ID's cylinder and side
+  (it finds sectors by where they are on the disk), so `Mnfs.ts` checks them itself, as the
+  package's `damaged/free-sectors-odd` image needs. That image's block 164 also has two sectors
+  with different data, which the package reads as unreadable. Ours returns one of them.
+- **Sealed blocks** end with the CRC of their first 254 bytes, low byte first. The CRC is the
+  floppy's CRC-16 (polynomial 1021h) with an initial value of FFFFh.
+- **The superblock** is block 0, with a backup in the last block (*N* − 1, where *N* is the
+  device's size). It starts with "MNFS", and a valid one has major version 1, block size 256, draft
+  revision 2, incompatible features of exactly 80000000h (the DRAFT bit), a block count equal to the
+  device's, a consistent layout (boot area, bitmap, intent block, clusters), and inode 0, the inode
+  table's, in its offset 128. Unknown compatible bits are ignored; unknown read-only-compatible bits
+  mean the volume must not be written.
+- **Detection:** a valid block 0 is the volume. A block 0 that is sealed, has the magic, but another
+  version, block size, revision, or incompatible bits refuses the volume, and the backup isn't tried.
+  Any other failure tries the backup. If block 0 reads, isn't all zeros, and starts with neither
+  "MNFS" nor "MKFS" (the marker of an unfinished format), the disk may belong to another system now,
+  and a backup in the last block may be what an older volume left. `decodeFloppyFileSystem()` therefore
+  tests block 0 first, before any other format, and uses such a backup only if nothing else matched. Byte 2 of
+  an MNFS block 0 is 46h, which is the directory's cylinder on some other systems, so the order
+  matters.
+- **Clusters** are 2^*k* blocks, numbered from `data_start`. The bitmap, the intent block, the
+  inode table, directories, and overflow blocks are all in mirrored pairs of blocks: read copy A if
+  it's valid, else copy B. Bitmap, intent, overflow, and directory blocks are valid when sealed
+  with their magic ("BM", "MNIR", "XB", "DB"), and a directory block's records must be well formed. An
+  inode block has no CRC of its own: it's valid when each of its four 64-byte inode slots is, which
+  is all zero or the right CRC and at most six extents. A mirrored file's logical block *j* is its
+  physical blocks 2*j* and 2*j* + 1.
+- **Inodes** are in the table, four to a block, with inode 1 the root directory. Each has a type
+  (free, file, or directory), attributes (read-only, system, hidden, archive, executable), a
+  generation, an exact size in bytes, a parent, a copy of the alias, a logical record length byte, two
+  times, and six inline extents (first cluster and cluster count). More extents are in a chain of
+  overflow blocks that starts at inode offset 56, with FFFFh for none. Each overflow block names
+  its owning inode, that inode's generation, and its place in the chain, and the reader refuses a
+  chain that breaks one of these (which also stops loops).
+- **Directories** are mirrored files of blocks holding records: an inode number, a name hash, an
+  8.3 alias, and a name of 0 to 63 bytes. A name length of 0 means that the name is the alias's text.
+  A record's *hash* is a rotate-and-XOR over the folded name. Names are compared without case. There
+  is no "." or "..", and no file type: the format stores no type, only attributes.
+- **Times** are four bytes: a code and a day count from 1970-01-01. Codes 0 to 43199 are UTC (the
+  second of the day halved), 43200 to 44639 are local with the minute of the day, and
+  FFFDh, FFFEh, and FFFFh are a year, a month, or a date only. All zeros is unknown. `MnfsTime`
+  keeps the raw value and says which kind it is.
+- **What the reader does with damage:** an entry whose inode is free, undefined, or lost is not
+  an entry (it's on `Mnfs.problems`). An entry whose extents are outside the volume, don't cover its
+  size, or have a broken overflow chain is kept, with `errors`, and reads as damaged. A directory with
+  a lost block is kept with the entries of its other blocks. A directory that reaches an ancestor
+  isn't entered again. Directories are read as mirrored whatever their inode's flag says. The
+  intent block is displayed only.
+
 ## UCSD Pascal
 
 FMG Corporation's UCSD Pascal II.0 for the Model I (1979) keeps a volume of the
