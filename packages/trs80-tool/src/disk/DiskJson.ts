@@ -849,6 +849,11 @@ export type FindingKindJson =
     "usedButUnclaimed" |
     /** The GAT says granules are free that the image doesn't fully hold, so new files skip them. */
     "freeButMissing" |
+    /**
+     * DIR/SYS's extent runs past the directory into granules that the GAT has free or another file has, as
+     * some formatters write it, so those granules aren't counted as DIR/SYS's.
+     */
+    "dirSysExtentOverrun" |
     /** BOOT/SYS shares granules of the boot cylinder with another file. */
     "bootSysOverlap" |
     /** A program whose directory size ends before its transfer record. */
@@ -1128,6 +1133,8 @@ export function findingKindToJson(kind: TrsdosFindingKind): FindingKindJson {
             return "usedButUnclaimed";
         case TrsdosFindingKind.FREE_BUT_MISSING:
             return "freeButMissing";
+        case TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN:
+            return "dirSysExtentOverrun";
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
             return "bootSysOverlap";
         case TrsdosFindingKind.PROGRAM_PAST_EOF:

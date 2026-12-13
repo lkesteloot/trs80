@@ -87,6 +87,11 @@ export enum TrsdosFindingKind {
      */
     FREE_BUT_MISSING,
     /**
+     * DIR/SYS's extent is longer than the directory, as FFORMAT and RAPIDOS 2.0 write it. The DOS
+     * never reads that extent, so only the directory is DIR/SYS's.
+     */
+    DIR_SYS_EXTENT_OVERRUN,
+    /**
      * BOOT/SYS shares granules of the boot cylinder with another file. See "BOOT/SYS overlaps SYS7/SYS
      * on LDOS 5.3.1" in FLOPPY_FORMATS.md.
      */
@@ -136,6 +141,8 @@ export function trsdosFindingKindToString(kind: TrsdosFindingKind): string {
             return "used-but-unclaimed";
         case TrsdosFindingKind.FREE_BUT_MISSING:
             return "free-but-missing";
+        case TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN:
+            return "dir-sys-extent-overrun";
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
             return "boot-sys-overlap";
         case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
@@ -163,6 +170,7 @@ export function trsdosFindingKindSeverity(kind: TrsdosFindingKind): TrsdosFindin
             return TrsdosFindingSeverity.DAMAGE;
         case TrsdosFindingKind.USED_BUT_UNCLAIMED:
         case TrsdosFindingKind.FREE_BUT_MISSING:
+        case TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN:
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
         case TrsdosFindingKind.PROGRAM_PAST_EOF:
         case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
@@ -468,6 +476,16 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
                     `some DOSes' boot granules.`,
                 dirEntries: [],
                 granules: unclaimed,
+            });
+        }
+
+        if (granuleMap.dirSysExtentOverrun) {
+            noteFindings.push({
+                kind: TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN,
+                message: `DIR/SYS's extent is longer than the directory. Some formatters write it so, and the DOS ` +
+                    `never reads that extent, so only the directory counts as DIR/SYS's.`,
+                dirEntries: [],
+                granules: [],
             });
         }
 

@@ -1370,6 +1370,46 @@ hold isn't settled (sector 5 starts with text, sector 6 with Z80 code).
 note, not damage: a writer that never allocates a granule any file claims, and
 never frees one that another file still claims, leaves both files as they are.
 
+### DIR/SYS's extent
+
+DIR/SYS's directory entry describes the directory as a file, but no DOS finds the
+directory through it: the directory cylinder comes from the boot sector and the
+drive's table. So formatters can get the entry wrong and the disk still works.
+Two do, on Ira's archive:
+
+- David Goben's FFORMAT (198 disks, Computer News 80's and his own, 1989 to 1998). Its boot
+  sector is its own (see "Boot sector code by DOS"). On 66 of the disks the GAT's
+  version byte (0xCB) and byte 0 of the system sector are both 0x01, not a DOS
+  version, and DIR/SYS's extent is right (`14 02` on one side, `14 05` on two).
+  On the other 132 the GAT has 0x61, 0x62 or 0x63, and on 131 of those DIR/SYS's
+  extent is `14 03`: four granules on a cylinder that has three, with a sector
+  count (0x12) that is the directory cylinder's 18. The fourth granule is cylinder
+  21 granule 0, which the GAT has free or which belongs to a file.
+- RAPIDOS 2.0 (Model 4). Its FORMAT has the two sizes the wrong way round:
+  one-sided disks get `14 05` and a sector count of 0x24, a two-sided disk's
+  directory, and its two-sided system disk gets `14 02` and 0x12. On the six
+  one-sided disks, granules 0 to 2 of cylinder 21 are free in the GAT or hold a
+  file (REVERSIL/EXE on the RAPIDOS 2.0 and Games disks, LAZYS/MDL and TSUNAMI/MDL on Mandelbrot
+  Set Explorer).
+
+LS-DOS 6.3.1 and RAPIDOS 2.0 both show those granules free in FREE and hand them
+out: under LS-DOS 6.3.1, `CREATE BIG/DAT:1 (LRL=256,REC=440)` on an FFORMAT disk
+takes cylinder 21 granule 0 with the rest. So a granule past the directory that
+DIR/SYS's extent reaches is DIR/SYS's only if the GAT marks it used and no other
+file has it. Otherwise the granule map leaves DIR/SYS out of its owners, and
+`check` says so in a note.
+
+LS-DOS 6.3.1 reads and writes the 0x01 disks like its own and leaves the 0x01
+where it is, so they are written by TRSDOS 6's rules. Nothing on them says which
+release FFORMAT ran under, so they are named "TRSDOS 6 or LS-DOS 6".
+
+FFORMAT writes the same version in the GAT and the system sector (01 and 01, 62
+and 62, 63 and 63 on all but two of the 198). So the LDOS line's rule that the
+system sector's version wins (see "Boot sector code by DOS") doesn't carry over:
+where an FFORMAT disk's two disagree, something rewrote one later, and nothing
+says which. Such a disk is named for both, as `High Resolution Picture Collection
+92` (0x61 in the GAT, 0x63 in the system sector) is "TRSDOS 6.1 or LS-DOS 6.3".
+
 ## GAT bytes 0xCB-0xCD
 
 LDOS added three bytes to the end of the 2.3 GAT, and TRSDOS 6 and LS-DOS 6
@@ -1793,6 +1833,7 @@ named by the disk's banner or GAT unless noted:
 | TRSDOS 6.0.0 and 6.01.00, data disks ("No system") | `00 FE xx F3 21 0E 43` | 2 |
 | TRSDOS 6.01.01 and 6.01.02, data disks | `00 FE xx F3`, twelve zeros, `11 87 FB` | 0 |
 | TRSDOS 6.02.00, 6.02.01, LS-DOS 6.3.0, 6.3.1, data disks | `00 FE xx F3`, twelve zeros, `11 8D FB` | 15 |
+| FFORMAT (David Goben, Computer News 80), data disks ("Cannot boot: DATA DISK!") | `00 FE xx 83 F3`, eleven zeros, `21 28 43 11 15 3E 01 17` | 198 |
 | TRSDOS 6, LS-DOS, system disks | `00 FE xx F3 3E 86 D3 84 32 78 00` | 201 |
 | DOSPLUS 3.1, 3.2, 3.4 | `00 FE xx F3 31 FC 41 CD C9 01 3E 01 32 E1 37 3A 02 42 57`; `F3 FE xx 31 FC 41 CD C9 01 3A 02 42 57`; `00 FE xx 06 0C 21 13 43 7E 23 CD 33 00` | 7, 2, 4 |
 | DOSPLUS 3.5 and IV, data disks | `00 FE xx` and zeros | 35 |

@@ -246,6 +246,35 @@ describe("checkTrsdos", () => {
     });
 });
 
+describe("checkTrsdos with DIR/SYS's extent past the directory", () => {
+    /**
+     * The names of the files that own a granule in the check's map.
+     */
+    function ownerNames(result: TrsdosCheckResult, lump: number, granule: number): string[] {
+        return result.granuleMap?.get(lump, granule)?.owners.map(owner => owner.getFilename("/")) ?? [];
+    }
+
+    it("doesn't give DIR/SYS a granule past the directory that the GAT has free", () => {
+        const result = check([], {dirSysGranuleCount: 3, gatFree: [{lump: 18, granule: 0}]});
+        expect(kinds(result)).to.eql([TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN]);
+        expect(ownerNames(result, 18, 0)).to.eql([]);
+        expect(ownerNames(result, 17, 1)).to.eql(["DIR/SYS"]);
+    });
+
+    it("doesn't give DIR/SYS a granule past the directory that another file has", () => {
+        const result = check([{name: "HELLO/BAS", extents: [{lump: 18, granuleOffset: 0, granuleCount: 1}]}],
+            {dirSysGranuleCount: 3});
+        expect(kinds(result)).to.eql([TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN]);
+        expect(ownerNames(result, 18, 0)).to.eql(["HELLO/BAS"]);
+    });
+
+    it("leaves DIR/SYS a granule past the directory that the GAT has used and no other file has", () => {
+        const result = check([], {dirSysGranuleCount: 3});
+        expect(result.findings).to.eql([]);
+        expect(ownerNames(result, 18, 0)).to.eql(["DIR/SYS"]);
+    });
+});
+
 describe("TrsdosFindingKind", () => {
     it("has a severity and a name for every kind", () => {
         const expected = new Map<TrsdosFindingKind, TrsdosFindingSeverity>([
@@ -262,6 +291,7 @@ describe("TrsdosFindingKind", () => {
             [TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.USED_BUT_UNCLAIMED, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.FREE_BUT_MISSING, TrsdosFindingSeverity.NOTE],
+            [TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.BOOT_SYS_OVERLAP, TrsdosFindingSeverity.NOTE],
         ]);
 

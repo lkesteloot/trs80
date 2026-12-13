@@ -2746,6 +2746,7 @@ export class TrsdosWriter {
             case TrsdosFindingKind.ORPHAN_EXTENDED_ENTRY:
             case TrsdosFindingKind.USED_BUT_UNCLAIMED:
             case TrsdosFindingKind.FREE_BUT_MISSING:
+            case TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN:
             case TrsdosFindingKind.BOOT_SYS_OVERLAP:
             case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
                 return null;

@@ -130,6 +130,7 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
         case BootSectorDos.TRSDOS_6_0_STUB:
         case BootSectorDos.TRSDOS_6_1_STUB:
         case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.FFORMAT_STUB:
         case BootSectorDos.DOSPLUS_3:
         case BootSectorDos.DOSPLUS_EMPTY:
         case BootSectorDos.DOSPLUS_IV:

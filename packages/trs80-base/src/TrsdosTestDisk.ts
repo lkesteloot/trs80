@@ -154,6 +154,12 @@ export interface TestDiskOptions {
     strayExtendedEntries?: TestStrayExtendedEntry[] | undefined;
 
     /**
+     * The number of granules in DIR/SYS's extent, default the directory cylinder's two. More runs it past
+     * the directory, as some formatters write it.
+     */
+    dirSysGranuleCount?: number | undefined;
+
+    /**
      * The DOS version byte at GAT 0xCB, default 0x21 (TRSDOS 2.x).
      */
     dosVersion?: number | undefined;
@@ -341,7 +347,7 @@ export function makeTrsdos23TestDisk(files: TestFile[], options: TestDiskOptions
     };
     const dirFile: TestFile = {
         name: "DIR/SYS",
-        extents: [{lump: DIR_CYLINDER, granuleOffset: 0, granuleCount: GRANULES_PER_LUMP}],
+        extents: [{lump: DIR_CYLINDER, granuleOffset: 0, granuleCount: options.dirSysGranuleCount ?? GRANULES_PER_LUMP}],
         system: true,
         invisible: true,
     };

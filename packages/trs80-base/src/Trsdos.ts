@@ -496,6 +496,8 @@ export enum BootSectorDos {
     // The data-disk stub of TRSDOS 6.02.00 and 6.02.01 and LS-DOS 6.3.0 and 6.3.1 ("Cannot boot,
     // DATA DISK!").
     TRSDOS_6_2_STUB,
+    // The data-disk stub of David Goben's FFORMAT for TRSDOS 6 and LS-DOS 6 ("Cannot boot: DATA DISK!").
+    FFORMAT_STUB,
     DOSPLUS_3,
     DOSPLUS_EMPTY,
     DOSPLUS_IV,
@@ -565,6 +567,9 @@ export function bootSectorDosToString(bootSectorDos: BootSectorDos): string {
 
         case BootSectorDos.TRSDOS_6_2_STUB:
             return "TRSDOS 6.2 and LS-DOS 6.3 data disks";
+
+        case BootSectorDos.FFORMAT_STUB:
+            return "FFORMAT data disks (TRSDOS 6 and LS-DOS 6)";
 
         case BootSectorDos.DOSPLUS_3:
             return "DOSPLUS 3";
@@ -662,6 +667,8 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
     {dos: BootSectorDos.TRSDOS_6_0_STUB, prefix: "00 FE xx F3 21 0E 43"},
     {dos: BootSectorDos.TRSDOS_6_1_STUB, prefix: "00 FE xx F3 00 00 00 00 00 00 00 00 00 00 00 00 11 87 FB"},
     {dos: BootSectorDos.TRSDOS_6_2_STUB, prefix: "00 FE xx F3 00 00 00 00 00 00 00 00 00 00 00 00 11 8D FB"},
+    // David Goben's FFORMAT (Computer News 80), whose byte 3 isn't F3.
+    {dos: BootSectorDos.FFORMAT_STUB, prefix: "00 FE xx 83 F3 00 00 00 00 00 00 00 00 00 00 00 21 28 43 11 15 3E 01 17"},
     // System disks.
     {dos: BootSectorDos.TRSDOS_6, prefix: "00 FE xx F3 3E 86 D3 84 32 78 00"},
     // 3.1.
@@ -743,6 +750,7 @@ function isLdosLineBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.TRSDOS_6_0_STUB:
         case BootSectorDos.TRSDOS_6_1_STUB:
         case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.FFORMAT_STUB:
             return true;
 
         case BootSectorDos.TRSDOS_1:
@@ -802,6 +810,7 @@ function isMultiDosBootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.TRSDOS_6_0_STUB:
         case BootSectorDos.TRSDOS_6_1_STUB:
         case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.FFORMAT_STUB:
         case BootSectorDos.DOSPLUS_3:
         case BootSectorDos.DOSPLUS_EMPTY:
         case BootSectorDos.DOSPLUS_IV:
@@ -849,6 +858,7 @@ function isTrsdos27BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.TRSDOS_6_0_STUB:
         case BootSectorDos.TRSDOS_6_1_STUB:
         case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.FFORMAT_STUB:
         case BootSectorDos.DOSPLUS_3:
         case BootSectorDos.DOSPLUS_EMPTY:
         case BootSectorDos.DOSPLUS_IV:
@@ -897,6 +907,7 @@ function isRapidos3BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.TRSDOS_6_0_STUB:
         case BootSectorDos.TRSDOS_6_1_STUB:
         case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.FFORMAT_STUB:
         case BootSectorDos.DOSPLUS_3:
         case BootSectorDos.DOSPLUS_EMPTY:
         case BootSectorDos.DOSPLUS_IV:
@@ -946,6 +957,7 @@ function isRapidos4BootSectorDos(bootSectorDos: BootSectorDos | undefined): bool
         case BootSectorDos.TRSDOS_6_0_STUB:
         case BootSectorDos.TRSDOS_6_1_STUB:
         case BootSectorDos.TRSDOS_6_2_STUB:
+        case BootSectorDos.FFORMAT_STUB:
         case BootSectorDos.DOSPLUS_3:
         case BootSectorDos.DOSPLUS_EMPTY:
         case BootSectorDos.DOSPLUS_IV:
@@ -4348,101 +4360,125 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const gat = this.disk.readSector(this.getGatPosition())?.data;
         const bootSys = this.getSystemDirEntryBytes("BOOT    SYS");
         const dirSys = this.getSystemDirEntryBytes("DIR     SYS");
-        switch (osVersion) {
-            case 0x00:
-                return this.hasTrsdos23BBootSector() ? makeDosName(DosFamily.TRSDOS, "2.3B") : UNKNOWN_DOS_NAME;
-            case 0x20:
-                return makeDosName(DosFamily.TRSDOS, "2.0");
-            case 0x21:
-                // NEWDOS/80 1.0's FORMAT writes 0x21 too in single density on a system with
-                // DoubleZap 1.10 installed, but keeps its own boot sector. See "What each
-                // FORMAT writes, from Ira's bare disks" in FLOPPY_FORMATS.md.
-                if (this.hasNewdos80Version1BootSector()) {
-                    return makeDosName(DosFamily.NEWDOS_80, "1.0");
-                }
-                // TRSDOS 2.1 through 2.3 all write 0x21, as do their derivatives NEWDOS 2.1,
-                // NEWDOS 3.0 and DoubleDOS, whose system disks are named by their banners. Only
-                // the 2.2 and 2.3 FORMATs write 0xB6 at 0x7D of the boot sector. The others write
-                // 0xE1, which every 2.x system disk also has, so 0xE1 says nothing.
-                if (bootSectorDos === BootSectorDos.TRSDOS_2 && bootSector !== undefined &&
-                    bootSector.data[0x7D] === 0xB6) {
-
-                    return makeDosName(DosFamily.TRSDOS, "2.2", "2.3");
-                }
-                return makeDosName(DosFamily.TRSDOS, "2.x");
-            case 0x30:
-                // VTOS 3.0, 3.0.0 and 3.0.1 write the same boot sector and GAT (Ira).
-                return makeDosName(DosFamily.VTOS, "3.0", "3.0.0", "3.0.1");
-            case 0x31: case 0x32: case 0x33: case 0x34: case 0x35:
-                return makeDosName(DosFamily.DOSPLUS, `3.${osVersion & 0x0F}`);
-            case 0x40:
-                // Written by VTOS 4.0, DOSPLUS 3.4a and 3.4D, and the Model I and III DOSPLUS 4.0
-                // (not DOSPLUS IV, which writes 0x60).
-                if (bootTrack.includes("VTOS")) {
-                    return makeDosName(DosFamily.VTOS, "4.0");
-                }
-                if (bootSectorDos === BootSectorDos.LDOS) {
-                    // VTOS 4.0 shares LDOS's boot sector.
-                    return makeDosName(DosFamily.VTOS, "4.0");
-                }
-                if (bootSectorDos === BootSectorDos.DOSPLUS_3) {
-                    return makeDosName(DosFamily.DOSPLUS, "3.4");
-                }
-                if (bootSectorDos === BootSectorDos.DOSPLUS_EMPTY) {
-                    // Could be 3.4a or the Model I and III's 4.0.
-                    return makeDosName(DosFamily.DOSPLUS);
-                }
-                // DOSPLUS's FORMAT gives the master password no password (96 42), where the other
-                // DOSes that write 0x40 give it PASSWORD (E0 42) (Ira).
-                return bootTrack.includes("DOSPLUS") || hexBytesAt(gat, 0xCE, "96 42") ? makeDosName(DosFamily.DOSPLUS) :
-                    UNKNOWN_DOS_NAME;
-            case 0x50:
-                // Kim Watt's utility disks also write 0x50, with neither of these.
-                if (bootSectorDos === BootSectorDos.LDOS || systemSectorVersion === 0x50) {
-                    return makeDosName(DosFamily.LDOS, "5.0");
-                }
-                return this.decodeDosplusFromPasswords(bootSys) ?? UNKNOWN_DOS_NAME;
-            case 0x51:
-                return bootSectorDos === BootSectorDos.LDOS ? decodeLdos51Release(bootSys) : makeDosName(DosFamily.LDOS, "5.1");
-            case 0x53:
-                // Disks with TRSDOS 2.x's boot sector and 0x53 carry NEWDOS 3.0's system on
-                // cylinder 0, though NEWDOS 3.0's FORMAT writes 0x21. LDOS has its own boot sector.
-                // See "Boot sector code by DOS" in FLOPPY_FORMATS.md.
-                if (bootSectorDos === BootSectorDos.TRSDOS_2) {
-                    return makeDosName(DosFamily.NEWDOS, "3.0");
-                }
-                return bootSectorDos === BootSectorDos.LDOS ? decodeLdos53Release(bootSys, dirSys) : makeDosName(DosFamily.LDOS, "5.3");
-            case 0x60:
-                // DOSPLUS IV writes the TRSDOS 6 GAT, so test for it first.
-                if (bootTrack.includes("DOSPLUS") || bootSectorDos === BootSectorDos.DOSPLUS_IV ||
-                    bootSectorDos === BootSectorDos.DOSPLUS_EMPTY || hexBytesAt(bootSys, 0x10, "DD 23")) {
-
-                    return makeDosName(DosFamily.DOSPLUS_IV);
-                }
-                return makeDosName(DosFamily.TRSDOS, bootSectorDos === BootSectorDos.TRSDOS_6_0_STUB ? "6.0.0" : "6.0");
-            case 0x61:
-                // TRSDOS 6.01.00 writes 6.0.0's stub.
-                if (bootSectorDos === BootSectorDos.TRSDOS_6_0_STUB) {
-                    return makeDosName(DosFamily.TRSDOS, "6.1.0");
-                }
-                return bootSectorDos === BootSectorDos.TRSDOS_6_1_STUB ? makeDosName(DosFamily.TRSDOS, "6.1.1", "6.1.2") : makeDosName(DosFamily.TRSDOS, "6.1");
-            case 0x62:
-                // 6.02.00 and 6.02.01 write the same data disk.
-                return makeDosName(DosFamily.TRSDOS, "6.2");
-            case 0x63:
-                return this.decodeLsdos63Release(bootSys);
-            case 0x80:
-                return makeDosName(DosFamily.NEWDOS_80, "1.0");
-            case 0x82:
-                // 2.0, 2.5 and 2.74 write the same data disk, and 3.0 has its own boot sector.
-                return bootSectorDos === BootSectorDos.NEWDOS_80_3 ? makeDosName(DosFamily.NEWDOS_80, "3.0") : makeDosName(DosFamily.NEWDOS_80, "2.0", "2.5", "2.74");
-            case 0xFC:
-                return makeDosName(DosFamily.TRSDOS, "3.0");
-            default:
-                // Among others: 0x22 (Super Utility+ 2.2's version, not TRSDOS 2.2, on a disk
-                // whose boot sector isn't Super Utility+'s), and 0x55 (UltraDOS's "U").
-                return this.decodeDosplusFromPasswords(bootSys) ?? UNKNOWN_DOS_NAME;
+        // FFORMAT writes 0x01 on some disks where FORMAT writes the DOS's version. They are TRSDOS 6's in
+        // every other way, and LS-DOS 6.3.1 reads and writes them as its own and leaves the 0x01. Nothing
+        // on them says which release FFORMAT ran under, so name the line only.
+        const fformatWithoutVersion = bootSectorDos === BootSectorDos.FFORMAT_STUB && osVersion === 0x01;
+        if (fformatWithoutVersion) {
+            return {
+                ...makeDosName(DosFamily.TRSDOS, "6"),
+                or: makeDosName(DosFamily.LS_DOS, "6"),
+            };
         }
+
+        // The name for a version byte, from the GAT or the system sector.
+        const nameForVersion = (version: number): DosName => {
+            switch (version) {
+                case 0x00:
+                    return this.hasTrsdos23BBootSector() ? makeDosName(DosFamily.TRSDOS, "2.3B") : UNKNOWN_DOS_NAME;
+                case 0x20:
+                    return makeDosName(DosFamily.TRSDOS, "2.0");
+                case 0x21:
+                    // NEWDOS/80 1.0's FORMAT writes 0x21 too in single density on a system with
+                    // DoubleZap 1.10 installed, but keeps its own boot sector. See "What each
+                    // FORMAT writes, from Ira's bare disks" in FLOPPY_FORMATS.md.
+                    if (this.hasNewdos80Version1BootSector()) {
+                        return makeDosName(DosFamily.NEWDOS_80, "1.0");
+                    }
+                    // TRSDOS 2.1 through 2.3 all write 0x21, as do their derivatives NEWDOS 2.1,
+                    // NEWDOS 3.0 and DoubleDOS, whose system disks are named by their banners. Only
+                    // the 2.2 and 2.3 FORMATs write 0xB6 at 0x7D of the boot sector. The others write
+                    // 0xE1, which every 2.x system disk also has, so 0xE1 says nothing.
+                    if (bootSectorDos === BootSectorDos.TRSDOS_2 && bootSector !== undefined &&
+                        bootSector.data[0x7D] === 0xB6) {
+
+                        return makeDosName(DosFamily.TRSDOS, "2.2", "2.3");
+                    }
+                    return makeDosName(DosFamily.TRSDOS, "2.x");
+                case 0x30:
+                    // VTOS 3.0, 3.0.0 and 3.0.1 write the same boot sector and GAT (Ira).
+                    return makeDosName(DosFamily.VTOS, "3.0", "3.0.0", "3.0.1");
+                case 0x31: case 0x32: case 0x33: case 0x34: case 0x35:
+                    return makeDosName(DosFamily.DOSPLUS, `3.${version & 0x0F}`);
+                case 0x40:
+                    // Written by VTOS 4.0, DOSPLUS 3.4a and 3.4D, and the Model I and III DOSPLUS 4.0
+                    // (not DOSPLUS IV, which writes 0x60).
+                    if (bootTrack.includes("VTOS")) {
+                        return makeDosName(DosFamily.VTOS, "4.0");
+                    }
+                    if (bootSectorDos === BootSectorDos.LDOS) {
+                        // VTOS 4.0 shares LDOS's boot sector.
+                        return makeDosName(DosFamily.VTOS, "4.0");
+                    }
+                    if (bootSectorDos === BootSectorDos.DOSPLUS_3) {
+                        return makeDosName(DosFamily.DOSPLUS, "3.4");
+                    }
+                    if (bootSectorDos === BootSectorDos.DOSPLUS_EMPTY) {
+                        // Could be 3.4a or the Model I and III's 4.0.
+                        return makeDosName(DosFamily.DOSPLUS);
+                    }
+                    // DOSPLUS's FORMAT gives the master password no password (96 42), where the other
+                    // DOSes that write 0x40 give it PASSWORD (E0 42) (Ira).
+                    return bootTrack.includes("DOSPLUS") || hexBytesAt(gat, 0xCE, "96 42") ? makeDosName(DosFamily.DOSPLUS) :
+                        UNKNOWN_DOS_NAME;
+                case 0x50:
+                    // Kim Watt's utility disks also write 0x50, with neither of these.
+                    if (bootSectorDos === BootSectorDos.LDOS || systemSectorVersion === 0x50) {
+                        return makeDosName(DosFamily.LDOS, "5.0");
+                    }
+                    return this.decodeDosplusFromPasswords(bootSys) ?? UNKNOWN_DOS_NAME;
+                case 0x51:
+                    return bootSectorDos === BootSectorDos.LDOS ? decodeLdos51Release(bootSys) : makeDosName(DosFamily.LDOS, "5.1");
+                case 0x53:
+                    // Disks with TRSDOS 2.x's boot sector and 0x53 carry NEWDOS 3.0's system on
+                    // cylinder 0, though NEWDOS 3.0's FORMAT writes 0x21. LDOS has its own boot sector.
+                    // See "Boot sector code by DOS" in FLOPPY_FORMATS.md.
+                    if (bootSectorDos === BootSectorDos.TRSDOS_2) {
+                        return makeDosName(DosFamily.NEWDOS, "3.0");
+                    }
+                    return bootSectorDos === BootSectorDos.LDOS ? decodeLdos53Release(bootSys, dirSys) : makeDosName(DosFamily.LDOS, "5.3");
+                case 0x60:
+                    // DOSPLUS IV writes the TRSDOS 6 GAT, so test for it first.
+                    if (bootTrack.includes("DOSPLUS") || bootSectorDos === BootSectorDos.DOSPLUS_IV ||
+                        bootSectorDos === BootSectorDos.DOSPLUS_EMPTY || hexBytesAt(bootSys, 0x10, "DD 23")) {
+
+                        return makeDosName(DosFamily.DOSPLUS_IV);
+                    }
+                    return makeDosName(DosFamily.TRSDOS, bootSectorDos === BootSectorDos.TRSDOS_6_0_STUB ? "6.0.0" : "6.0");
+                case 0x61:
+                    // TRSDOS 6.01.00 writes 6.0.0's stub.
+                    if (bootSectorDos === BootSectorDos.TRSDOS_6_0_STUB) {
+                        return makeDosName(DosFamily.TRSDOS, "6.1.0");
+                    }
+                    return bootSectorDos === BootSectorDos.TRSDOS_6_1_STUB ? makeDosName(DosFamily.TRSDOS, "6.1.1", "6.1.2") : makeDosName(DosFamily.TRSDOS, "6.1");
+                case 0x62:
+                    // 6.02.00 and 6.02.01 write the same data disk.
+                    return makeDosName(DosFamily.TRSDOS, "6.2");
+                case 0x63:
+                    return this.decodeLsdos63Release(bootSys);
+                case 0x80:
+                    return makeDosName(DosFamily.NEWDOS_80, "1.0");
+                case 0x82:
+                    // 2.0, 2.5 and 2.74 write the same data disk, and 3.0 has its own boot sector.
+                    return bootSectorDos === BootSectorDos.NEWDOS_80_3 ? makeDosName(DosFamily.NEWDOS_80, "3.0") : makeDosName(DosFamily.NEWDOS_80, "2.0", "2.5", "2.74");
+                case 0xFC:
+                    return makeDosName(DosFamily.TRSDOS, "3.0");
+                default:
+                    // Among others: 0x22 (Super Utility+ 2.2's version, not TRSDOS 2.2, on a disk
+                    // whose boot sector isn't Super Utility+'s), and 0x55 (UltraDOS's "U").
+                    return this.decodeDosplusFromPasswords(bootSys) ?? UNKNOWN_DOS_NAME;
+            }
+        };
+
+        // FFORMAT writes the same version byte in the GAT and the system sector, so where they disagree,
+        // something rewrote one of them later, and nothing says which DOS that was.
+        const fformatVersionsDisagree = bootSectorDos === BootSectorDos.FFORMAT_STUB &&
+            systemSectorVersion !== undefined && isLdosVersion(systemSectorVersion) && isLdosVersion(gatVersion) &&
+            systemSectorVersion !== gatVersion;
+        if (fformatVersionsDisagree) {
+            return {...nameForVersion(gatVersion), or: nameForVersion(systemSectorVersion)};
+        }
+        return nameForVersion(osVersion);
     }
 
     /**

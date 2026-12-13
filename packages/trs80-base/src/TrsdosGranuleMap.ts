@@ -1,6 +1,6 @@
 import {FloppyDisk} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import {Trsdos, TrsdosVersion, type TrsdosDirEntry, type TrsdosExtent} from "./Trsdos.js";
+import {DIR_SYS_RAW_FILENAME, Trsdos, TrsdosVersion, type TrsdosDirEntry, type TrsdosExtent} from "./Trsdos.js";
 
 /**
  * The most lumps a 2.3-family GAT can hold before it runs over the lockout table at 0x60. See
@@ -105,10 +105,18 @@ export class TrsdosGranuleMap {
      */
     public readonly outOfRange: TrsdosExtentOutOfRange[];
 
-    private constructor(trsdos: Trsdos, granules: TrsdosGranule[], outOfRange: TrsdosExtentOutOfRange[]) {
+    /**
+     * Whether DIR/SYS's extent runs past the directory into granules that are free in the GAT or
+     * another file's, which then weren't counted as DIR/SYS's.
+     */
+    public readonly dirSysExtentOverrun: boolean;
+
+    private constructor(trsdos: Trsdos, granules: TrsdosGranule[], outOfRange: TrsdosExtentOutOfRange[],
+                        dirSysExtentOverrun = false) {
         this.trsdos = trsdos;
         this.granules = granules;
         this.outOfRange = outOfRange;
+        this.dirSysExtentOverrun = dirSysExtentOverrun;
     }
 
     /**
@@ -166,8 +174,9 @@ export class TrsdosGranuleMap {
             }
         }
 
+        const dirEntries = files ?? trsdos.getDirEntries(true);
         const outOfRange: TrsdosExtentOutOfRange[] = [];
-        for (const dirEntry of files ?? trsdos.getDirEntries(true)) {
+        for (const dirEntry of dirEntries) {
             for (const extent of trsdos.getFileExtents(dirEntry)) {
                 // An extent's granules continue into the next lump when they run past the end of one
                 // (as Trsdos.logicalToPhysical() does), so use the linear index.
@@ -185,7 +194,36 @@ export class TrsdosGranuleMap {
             }
         }
 
-        return new TrsdosGranuleMap(trsdos, granules, outOfRange);
+        // DIR/SYS is the directory itself, which the DOS finds through the drive's table and never
+        // through this entry. Some formatters give its extent more granules than the directory has
+        // (David Goben's FFORMAT one more, RAPIDOS 2.0 a two-sided disk's six on a one-sided disk),
+        // which then looks like a claim on the granules after the directory. Where the GAT says such
+        // a granule is free, or another file has it, it isn't DIR/SYS's. See "DIR/SYS's extent" in
+        // FLOPPY_FORMATS.md.
+        let dirSysExtentOverrun = false;
+        const dirSysEntries = dirEntries.filter(dirEntry =>
+            dirEntry.rawFilename === DIR_SYS_RAW_FILENAME && dirEntry.isSystemFile());
+        for (const dirSys of dirSysEntries) {
+            for (const extent of trsdos.getFileExtents(dirSys)) {
+                // Only an extent that starts in the directory describes it.
+                const start = extent.cylinderNumber*granulesPerLump + extent.granuleOffset;
+                if (start < dirStart || start >= dirEnd) {
+                    continue;
+                }
+                const end = Math.min(start + extent.granuleCount, granuleCount);
+                for (let i = dirEnd; i < end; i++) {
+                    const granule = granules[i];
+                    const ownerIndex = granule.owners.indexOf(dirSys);
+                    const freeOrShared = !granule.gatUsed || granule.owners.length > 1;
+                    if (ownerIndex !== -1 && freeOrShared) {
+                        granule.owners.splice(ownerIndex, 1);
+                        dirSysExtentOverrun = true;
+                    }
+                }
+            }
+        }
+
+        return new TrsdosGranuleMap(trsdos, granules, outOfRange, dirSysExtentOverrun);
     }
 
     /**
