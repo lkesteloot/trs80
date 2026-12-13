@@ -2817,35 +2817,44 @@ describe("TrsdosWriter.repair", () => {
             return {disk: formatted.disk, overlay, trsdos, writer: writerFor(trsdos)};
         }
 
-        it("leaves alone an entry with bit 7 set, which 1.3 doesn't use, since it may be a file", () => {
-            const base = makeDamaged13(false);
-            const slot = base.trsdos.getDirectory().slots.find(slot => slot.dirEntry.getFilename("/") === "WORLD/TXT");
+        it("reads an entry with bit 7 set as a file, since 1.3 has no extended entries, and keeps the bit", () => {
+            const formatted = make13Fixture();
+            formatted.writer.addFile(name("HELLO/BAS"), makeContents(1000, 1));
+            formatted.writer.addFile(name("WORLD/TXT"), makeContents(300, 2));
+            formatted.writer.addFile(name("OTHER/TXT"), makeContents(300, 3));
+            const added = formatted.writer.flush();
+            formatted.overlay.commit();
+            const slot = added.getDirectory().slots.find(slot => slot.dirEntry.getFilename("/") === "WORLD/TXT");
             if (slot === undefined) {
                 throw new Error("No slot");
             }
-            const {sectorPosition, offset} = base.trsdos.getDirEntryLocation(slot.hitIndex);
-            const sector = readBytes(base.disk, sectorPosition).slice();
+            const {sectorPosition, offset} = added.getDirEntryLocation(slot.hitIndex);
+            const sector = readBytes(formatted.disk, sectorPosition).slice();
             sector[offset] |= 0x80;
-            const patch = new SectorOverlay(base.disk);
+            const patch = new SectorOverlay(formatted.disk);
             patch.writeSector(sectorPosition, sector);
             patch.commit();
 
-            const overlay = new SectorOverlay(base.disk);
+            const overlay = new SectorOverlay(formatted.disk);
             const trsdos = decodeTrsdos(overlay);
             if (trsdos === undefined) {
                 throw new Error("Didn't decode");
             }
-            expect(problemKinds(trsdos)).to.include(TrsdosFindingKind.ORPHAN_EXTENDED_ENTRY);
+            expect(problemKinds(trsdos)).to.eql([]);
+            expect(trsdos.getDirEntries(false).map(dirEntry => dirEntry.getFilename("/")))
+                .to.eql(["HELLO/BAS", "WORLD/TXT", "OTHER/TXT"]);
+            expect(trsdos.readFile(getFile(trsdos, "WORLD/TXT"))).to.eql(makeContents(300, 2));
 
-            const writer = writerFor(trsdos);
-            const result = writer.repair();
-            expect(result.remaining.map(remaining => remaining.finding.kind)).to.eql([TrsdosFindingKind.ORPHAN_EXTENDED_ENTRY]);
-            expect(result.remaining[0].advice).to.contain("TRSDOS 1.3 has no extended entries");
+            // Killing another file leaves the entry as it is, bit 7 included.
             const entryBefore = readBytes(overlay, sectorPosition).slice(offset, offset + 48);
+            expect(entryBefore[0] & 0x80).to.equal(0x80);
+            const writer = writerFor(trsdos);
+            writer.deleteFile(writerFile(writer, "HELLO/BAS"));
             const newTrsdos = writer.flush();
             expect(readBytes(overlay, sectorPosition).slice(offset, offset + 48)).to.eql(entryBefore);
-            expect(problemKinds(newTrsdos)).to.eql([TrsdosFindingKind.ORPHAN_EXTENDED_ENTRY]);
-            expect(newTrsdos.getDirEntries(false).map(dirEntry => dirEntry.getFilename("/"))).to.eql(["HELLO/BAS", "OTHER/TXT"]);
+            expect(problemKinds(newTrsdos)).to.eql([]);
+            expect(newTrsdos.getDirEntries(false).map(dirEntry => dirEntry.getFilename("/")))
+                .to.eql(["WORLD/TXT", "OTHER/TXT"]);
         });
 
         it("fixes the GAT and the HIT byte, and the file reads as before", () => {

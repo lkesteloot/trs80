@@ -2054,9 +2054,13 @@ export class TrsdosDirEntry implements FloppyDirEntry {
     /**
      * Whether this is an extended entry (as opposed to primary entry). Each entry has a limited
      * number of extents, so subsequent extents are stored in extended entries.
+     *
+     * Never on TRSDOS 1.3, whose 48-byte entries hold 13 extents and have no extended entries. The
+     * DOS opens and runs an entry that has bit 7 of the flag byte set, so it is a file like any
+     * other. See "Bit 7 of the flag byte" in FLOPPY_FORMATS.md.
      */
     public isExtendedEntry(): boolean {
-        return (this.flags & 0x80) !== 0;
+        return this.version !== TrsdosVersion.V1_3 && (this.flags & 0x80) !== 0;
     }
 
     /**
@@ -2299,8 +2303,8 @@ export function decodeDirEntry(binary: Uint8Array, geometry: VolumeGeometry, ver
         flags &= 0x7F;
     }
 
-    // DEC to previous entry, if we're an extended entry.
-    const prevDec = (flags & 0x80) !== 0 ? binary[1] : undefined;
+    // DEC to previous entry, if we're an extended entry. TRSDOS 1.3 has none, and byte 1 is its month.
+    const prevDec = version !== TrsdosVersion.V1_3 && (flags & 0x80) !== 0 ? binary[1] : undefined;
 
     // Date.
     let month = binary[1] & 0x0F;

@@ -2654,8 +2654,8 @@ export class TrsdosWriter {
      *   TRSDOS 2.x's rules is left alone, since we don't know what the DOS puts there (see "An FXDE" in
      *   FLOPPY_FORMATS.md), and the entry is reported as remaining.
      * - An extended entry that no file's chain reaches is deleted, if it looks like one: it has no name. One with
-     *   a name, or any such entry on a TRSDOS 1.3 disk (which has no extended entries, and where bit 7 of the first
-     *   byte is unused), may be a file with an unusual flag byte, so it is left alone and reported as remaining.
+     *   a name may be a file with an unusual flag byte, so it is left alone and reported as remaining. (TRSDOS 1.3
+     *   has no extended entries, so there is nothing of the kind to find there.)
      * - With {@link TrsdosRepairOptions.freeUnclaimed}, a granule that the GAT marks used and no file claims is
      *   freed, unless it is on the boot cylinder or locked out. (Directory granules aren't unclaimed, and neither are
      *   TRSDOS 1.3's and 2.7's system files, which the HIT sector lists.)
@@ -2847,10 +2847,7 @@ export class TrsdosWriter {
                 continue;
             }
 
-            const advice = this.trsdos.version === TrsdosVersion.V1_3 ?
-                "TRSDOS 1.3 has no extended entries, so this may be a file with an unusual flag byte, and it was " +
-                    "left alone." :
-                this.trsdos.version === TrsdosVersion.V2_7 ?
+            const advice = this.trsdos.version === TrsdosVersion.V2_7 ?
                 "TRSDOS 2.7's extended entries aren't understood, so it was left alone." :
                 !this.hasBlankName(slot) ?
                     "It has a name, so it may be a file with an unusual flag byte, and it was left alone." :

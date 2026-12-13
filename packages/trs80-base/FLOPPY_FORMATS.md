@@ -2921,7 +2921,7 @@ KILL and RENAME (PDF pages 66-68, 73-77 and 111). 48 bytes, five to a sector, in
 cylinder (80 entries; the HIT's bytes 0-79 are their hashes, in the same order):
 
     0      bit 6 system, bit 5 limited backups, bit 4 in use, bit 3 invisible, bits 2-0 protection level
-           (bit 7 unused)
+           (bit 7 unused: see "Bit 7 of the flag byte" below)
     1      month of creation (0 for none)
     2      year of creation minus 1900 (so 83 for 1983; there is no day)
     3      EOF: the offset of the end of the file in the sector after the full ones
@@ -2956,6 +2956,21 @@ What the DOS does with it:
   zeros there.
 - **The date** is the system date, entered at boot as MM/DD/YY; the DATE command rejects a year over 99, so the
   DOS never writes a year past 1999.
+
+### Bit 7 of the flag byte
+
+The 2.3 family marks an extended entry with bit 7 of byte 0. TRSDOS 1.3 has no extended entries, so an entry
+with the bit set is a file, and we read it as one. 17 disks in Ira Goldklang's archive have such files: 13
+Network 3 disks (RS26-2775; EDIR/CMD and DDIR/CMD with 0xF6, DIR/CMD, FREE/CMD and KILL/CMD with 0xF5, PB/ORG
+with 0xFD), three Media Materials disks and Education Demo VS (PB/ORG only, 0xFD, or 0xF8 on that TRSDOS 1.1
+disk). All of them have bits 6 and 5 set as well. PB/ORG's one extent is the six granules of the directory
+cylinder, so reading it gives the GAT, the HIT and the directory.
+
+Measured under TRSDOS 1.3 with Network 3 Operating System and NBASIC v2.0A in drive 1: `EDIR` and `FREE/CMD:1`
+load and run from it, so the DOS opens these entries through the HIT like any other. `DIR :1` doesn't list
+them, with (SYS), (INV) or both, though (SYS) lists BASIC/CMD, CONVERT/CMD and XFERSYS/CMD on the same disk;
+which bit hides them wasn't traced. `LIST EDIR/CMD:1` gives error 25, as for any execute-only file. We never
+set or clear the bit: an entry we don't change keeps its byte 0.
 
 ## Time stamps (LDOS 5.3 and LS-DOS 6.3)
 
