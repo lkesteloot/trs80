@@ -12,6 +12,11 @@ export interface ExtractOptions {
     lowercase?: boolean | undefined;
     /** Whether to add " [DAMAGED]" to the name of a file that had damage (--mark-damaged). */
     markDamaged?: boolean | undefined;
+    /**
+     * The rows that the user selected, when the rows given are those and what's below the selected folders (see
+     * expandFolderRows()). The command line names these, with each folder standing for what's in it.
+     */
+    selected?: readonly FileRow[] | undefined;
 }
 
 /**
@@ -69,7 +74,9 @@ function safeOutputName(name: string): string {
  * @param markDeleted whether to add " [DELETED]" to the name, before any " [DAMAGED]".
  */
 function outputPathComponents(row: FileRow, options: ExtractOptions, markDeleted = false): string[] {
-    const filename = options.lowercase === true ? row.hostName.toLowerCase() : row.hostName;
+    // An MNFS file keeps its whole path, even when the page is showing a folder, as trs80-tool's extract does.
+    const hostName = row.hostName;
+    const filename = options.lowercase === true ? hostName.toLowerCase() : hostName;
     let components: string[];
     if (row.hasDirectories) {
         components = filename.split("/").filter(component => component !== "").map(safeOutputName);
@@ -111,7 +118,8 @@ function makeUniquePath(components: string[], usedPaths: Set<string>): void {
  * mark, unsafe characters replaced, and " (2)" for a name that clashes), and take its bytes (UCSD Pascal
  * text as host text). An empty folder (see FileRow.isFolder) is planned too, as a path with no bytes.
  *
- * @param rows the files to extract, in order.
+ * @param rows the files to extract, in order. A selected folder's contents are not added here; see
+ * expandFolderRows().
  * @param options how to name them.
  */
 export function planExtraction(rows: readonly FileRow[], options: ExtractOptions = {}): ExtractedFile[] {
@@ -139,13 +147,17 @@ export function planExtraction(rows: readonly FileRow[], options: ExtractOptions
  * @param as the exact host name for a single file, or undefined.
  */
 function makeCommandLine(rows: readonly FileRow[], options: ExtractOptions, outDir?: string, as?: string): string {
-    // The tool names an empty directory without the "/" that its row ends in.
-    return extractCommandLine(rows.map(row => row.isFolder ? row.fullName.replace(/\/+$/, "") : row.fullName), {
+    // The tool names an empty directory without the "/" that its row ends in, and what's below a directory by "**".
+    const named = options.selected ?? rows;
+    const patterns = named.map(row => !row.isFolder ? row.fullName :
+        row.folderContents !== undefined && row.folderContents.items > 0 ?
+            row.fullName + "**" : row.fullName.replace(/\/+$/, ""));
+    return extractCommandLine(patterns, {
         outDir,
         as,
         lowercase: options.lowercase === true ? true : undefined,
         markDamaged: options.markDamaged === true ? true : undefined,
-        deleted: rows.length > 0 && rows.every(row => row.deleted !== undefined) ? true : undefined,
+        deleted: named.length > 0 && named.every(row => row.deleted !== undefined) ? true : undefined,
     });
 }
 

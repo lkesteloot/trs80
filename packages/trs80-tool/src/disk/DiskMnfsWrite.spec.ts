@@ -113,6 +113,56 @@ describe("disk commands that write MNFS disks", () => {
         openClean(image);
     });
 
+    it("adds several files with --into, and moves several into a directory or the top level", async () => {
+        const image = copyFixture("populated/tree-720");
+        const one = path.join(directory, "one.txt");
+        const two = path.join(directory, "two.txt");
+        fs.writeFileSync(one, "1\n");
+        fs.writeFileSync(two, "2\n");
+
+        const commands = await runJson(image, "add", one, two, "--into", "EMPTYDIR", ":", "mkdir", "NEW", ":",
+            "rename", "EMPTYDIR/one.txt", "EMPTYDIR/two.txt", "LETTER.TXT", "NEW", ":", "rename", "NEW/one.txt",
+            "NEW/LETTER.TXT", "/");
+        expect(commands.map(command => command.error)).to.eql([undefined, undefined, undefined, undefined]);
+        expect(commands[2].result).to.eql({moved: [
+            {from: "EMPTYDIR/one.txt", to: "NEW/one.txt"},
+            {from: "EMPTYDIR/two.txt", to: "NEW/two.txt"},
+            {from: "LETTER.TXT", to: "NEW/LETTER.TXT"},
+        ]});
+        expect(commands[3].result).to.eql({moved: [
+            {from: "NEW/one.txt", to: "one.txt"},
+            {from: "NEW/LETTER.TXT", to: "LETTER.TXT"},
+        ]});
+
+        const paths = openClean(image).entries.map(entry => entry.path);
+        expect(paths).to.include.members(["/one.txt", "/LETTER.TXT", "/NEW/two.txt"]);
+        expect(paths).not.to.include("/EMPTYDIR/one.txt");
+        const listing = await run(image, "dir");
+        expect(listing.some(line => line.includes("NEW/two.txt"))).to.equal(true);
+    });
+
+    it("refuses --into with --as or on a TRSDOS disk, and a move that can't all be done, changing nothing", async () => {
+        const image = copyFixture("populated/tree-720");
+        const host = path.join(directory, "one.txt");
+        fs.writeFileSync(host, "1\n");
+        // DOCS gets a LETTER.TXT, which the top level's would collide with.
+        await run(image, "rename", "S0.DAT", "DOCS/LETTER.TXT");
+        const before = fs.readFileSync(image);
+
+        const commands = await runJson(image, "add", host, "--into", "DOCS", "--as", "x.txt");
+        expect(commands[0].error).to.contain("--into and --as");
+        const taken = await runJson(image, "rename", "S1.DAT", "LETTER.TXT", "DOCS");
+        expect(taken[0].error).to.contain("can't be used");
+        const lone = await runJson(image, "rename", "LETTER.TXT");
+        expect(lone[0].error).to.be.a("string");
+        expect(Buffer.compare(before, fs.readFileSync(image))).to.equal(0);
+
+        const trsdos = path.join(directory, "t.dmk");
+        await run(trsdos, "create", "trsdos-2.3");
+        const refused = await runJson(trsdos, "add", host, "--into", "DOCS");
+        expect(refused[0].error).to.contain("--into only applies to MNFS");
+    });
+
     it("shows attributes of an MNFS file", async () => {
         const image = copyFixture("populated/tree-720");
         const lines = await run(image, "attrib", "LETTER.TXT");

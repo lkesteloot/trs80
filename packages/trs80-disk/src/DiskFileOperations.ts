@@ -96,6 +96,15 @@ function mnfsPathFromText(text: string): string {
 }
 
 /**
+ * Whether text names the root directory of an MNFS disk: only "/" characters, and at least one.
+ *
+ * @param text the path as typed.
+ */
+function isMnfsRootText(text: string): boolean {
+    return /^\/+$/.test(text.trim());
+}
+
+/**
  * Every file and directory that a writer holds now, each directory before what's in it.
  *
  * @param writer the writer.
@@ -399,7 +408,7 @@ export interface RenameResult {
  * a CP/M disk, and a path on an MNFS disk, such as "DOCS/Letter.txt").
  * @param newText the new name, in the same forms. On an MNFS disk, if it names a directory that exists then the file
  * goes into that directory under its own name (as MyDOS/80's REN does); otherwise it's the new path, and a name
- * without a "/" leaves the file in its directory.
+ * without a "/" leaves the file in its directory. "/" is the root directory, so it moves the file to the top level.
  * @throws DiskError if a name is invalid, the file doesn't exist (or on CP/M exists in several users), or the disk
  * can't be written.
  */
@@ -441,7 +450,8 @@ export function renameFile(session: DiskSession, oldText: string, newText: strin
  */
 function renameMnfsFile(session: DiskSession, oldText: string, newText: string): RenameResult {
     const oldPath = mnfsPathFromText(oldText);
-    const newPath = mnfsPathFromText(newText);
+    const toRoot = isMnfsRootText(newText);
+    const newPath = toRoot ? "" : mnfsPathFromText(newText);
 
     let shownOldName = oldPath;
     let shownNewName = newPath;
@@ -455,9 +465,11 @@ function renameMnfsFile(session: DiskSession, oldText: string, newText: string):
 
         // The new name is a directory to move into if there's one by that name, other than the object itself (which
         // makes a change of case a rename).
-        const destination = writer.find("/" + newPath);
+        const destination = toRoot ? undefined : writer.find("/" + newPath);
         let target: string;
-        if (destination !== undefined && destination.type === MnfsEntryType.DIRECTORY &&
+        if (toRoot) {
+            target = "/" + entry.name;
+        } else if (destination !== undefined && destination.type === MnfsEntryType.DIRECTORY &&
             destination.inode !== entry.inode) {
 
             target = destination.path + "/" + entry.name;
@@ -471,6 +483,54 @@ function renameMnfsFile(session: DiskSession, oldText: string, newText: string):
     });
 
     return { oldName: shownOldName, newName: shownNewName };
+}
+
+/**
+ * Move files and directories into one existing directory of an MNFS disk, each under its own name, in one change: if
+ * any can't go then none does. This is "rename" with several sources.
+ *
+ * @param session the open disk.
+ * @param oldTexts the paths of what to move, such as "DOCS/Letter.txt" and "NOTES".
+ * @param directoryText the path of the directory to move them into, which must exist, or "/" for the top level.
+ * @return what was moved, in order, with its old and new paths as the disk shows them.
+ * @throws DiskError if the disk has no directories, a source or the directory isn't on the disk, the directory
+ * is a file, a name is already taken there, a directory would move into itself, or the disk can't be written.
+ */
+export function moveFiles(session: DiskSession, oldTexts: string[], directoryText: string): RenameResult[] {
+    requireDirectories(session);
+    const toRoot = isMnfsRootText(directoryText);
+    const directoryPath = toRoot ? "" : "/" + mnfsPathFromText(directoryText);
+
+    const results: RenameResult[] = [];
+    session.changeMnfs(DiskWritePurpose.CHANGE, writer => {
+        // Reset in case the change runs again.
+        results.length = 0;
+        let directoryName = "";
+        if (!toRoot) {
+            const directory = writer.find(directoryPath);
+            if (directory === undefined) {
+                throw new DiskError("No directory on the disk is called " + directoryPath.substring(1),
+                    DiskErrorKind.NOT_FOUND);
+            }
+            if (directory.type !== MnfsEntryType.DIRECTORY) {
+                throw new DiskError(directory.path.substring(1) + " is a file, not a directory");
+            }
+            directoryName = directory.path;
+        }
+
+        for (const oldText of oldTexts) {
+            const oldPath = mnfsPathFromText(oldText);
+            const entry = writer.find("/" + oldPath);
+            if (entry === undefined) {
+                throw new DiskError("No file on the disk is called " + oldPath, DiskErrorKind.NOT_FOUND);
+            }
+            const target = directoryName + "/" + entry.name;
+            const shownOldName = entry.path.substring(1);
+            writer.rename(entry.path, target);
+            results.push({oldName: shownOldName, newName: (writer.find(target)?.path ?? target).substring(1)});
+        }
+    });
+    return results;
 }
 
 /**
@@ -949,6 +1009,12 @@ export interface AddOptions {
      * disk it's a path, such as "DOCS/Letter.txt", into a directory that exists.
      */
     as?: string | undefined;
+    /**
+     * The MNFS directory that the files go in (--into), such as "DOCS" or "/DOCS/LETTERS", which must exist, or
+     * undefined or "/" for the top level. Each file is named from its host name as usual. It's an error on other
+     * disks, and with --as.
+     */
+    into?: string | undefined;
     /** Keep BASIC programs as text instead of tokenizing them (--ascii). Not on CP/M, where .bas is text anyway. */
     ascii: boolean;
     /** Copy every file exactly as it is (--binary). */
@@ -1033,14 +1099,22 @@ function checkAddAsCount(as: string | undefined, fileCount: number): void {
  * @param session the open disk.
  * @param sources the host files, in order.
  * @param options how to add them.
- * @throws DiskError for a problem with the whole request: --as with other than one file, or --binary with
- * --ascii or --text.
+ * @throws DiskError for a problem with the whole request: --as with other than one file, --into with --as or
+ * on a disk without directories, or --binary with --ascii or --text.
  */
 export function planAdd(session: DiskSession, sources: AddFileSource[], options: AddOptions): AddPlanItem[] {
     checkAddAsCount(options.as, sources.length);
     checkImportOptions(options);
 
     const fileSystem = session.fileSystem;
+    if (options.into !== undefined) {
+        if (options.as !== undefined) {
+            throw new DiskError("--into and --as can't be used together; give --as the full path");
+        }
+        if (!(fileSystem instanceof Mnfs)) {
+            throw new DiskError("--into only applies to MNFS disks, which have directories");
+        }
+    }
     if (fileSystem instanceof Mnfs) {
         return planMnfsAdd(fileSystem, sources, options);
     }
@@ -1270,7 +1344,15 @@ function planMnfsAdd(mnfs: Mnfs, sources: AddFileSource[], options: AddOptions):
             throw e;
         }
 
-        const path = options.as === undefined ? source.name : options.as.trim().replace(/^\/+/, "");
+        let path: string;
+        if (options.as !== undefined) {
+            path = options.as.trim().replace(/^\/+/, "");
+        } else if (options.into !== undefined) {
+            const directory = options.into.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+            path = directory === "" ? source.name : directory + "/" + source.name;
+        } else {
+            path = source.name;
+        }
         const pathProblem = mnfsPathProblem(mnfs, path);
         if (pathProblem !== undefined) {
             item.problem = "Can't add \"" + source.label + "\" as \"" + path + "\": " + pathProblem;

@@ -3,7 +3,7 @@ import {
     addCommandLine, attribCommandLine, bootCommandLine, checkCommandLine, createCommandLine, createHardDiskCommandLine,
     createMnfsCommandLine, formatMnfsCommandLine,
     dirCommandLine, extractCommandLine, formatCommandLine, formatFloppyCommandLine, formatHardDiskCommandLine,
-    freeCommandLine, infoCommandLine, killCommandLine, labelCommandLine, mapCommandLine, mkdirCommandLine, partitionAddCommandLine,
+    freeCommandLine, infoCommandLine, killCommandLine, labelCommandLine, mapCommandLine, mkdirCommandLine, moveCommandLine, partitionAddCommandLine,
     partitionCommandLine, partitionDeleteCommandLine, protectCommandLine, quoteCommandWord, renameCommandLine,
     repairCommandLine, revertCommandLine, rmdirCommandLine, trimCommandLine,
 } from "trs80-disk";
@@ -80,6 +80,11 @@ describe("DiskCommandLine builders", () => {
         check(renameCommandLine("A/BAS", "B/BAS"), "rename", ["A/BAS", "B/BAS"], []);
     });
 
+    it("rename with several sources", () => {
+        check(moveCommandLine(["DOCS/A.TXT", "My Folder"], "/"), "rename", ["DOCS/A.TXT", "My Folder", "/"], []);
+        check(moveCommandLine(["A.TXT"], "DOCS/LETTERS"), "rename", ["A.TXT", "DOCS/LETTERS"], []);
+    });
+
     it("mkdir and rmdir", () => {
         check(mkdirCommandLine(["DOCS", "DOCS/MY LETTERS"]), "mkdir", ["DOCS", "DOCS/MY LETTERS"], []);
         check(rmdirCommandLine(["DOCS/OLD"]), "rmdir", ["DOCS/OLD"], []);
@@ -94,6 +99,8 @@ describe("DiskCommandLine builders", () => {
         check(addCommandLine(["a.bin", "b.bin"], {...NO_ADD, binary: true, system: true, basic: BasicDialect.MODEL_III}),
             "add", ["a.bin", "b.bin"], ["--binary", "--basic", "3", "--system"]);
         check(addCommandLine(["notes.txt"], {...NO_ADD, text: true}), "add", ["notes.txt"], ["--text"]);
+        check(addCommandLine(["a.txt", "b.txt"], {...NO_ADD, into: "DOCS/MY LETTERS", overwrite: true}),
+            "add", ["a.txt", "b.txt"], ["--into", "DOCS/MY LETTERS", "--overwrite"]);
     });
 
     it("add with awkward host names", () => {

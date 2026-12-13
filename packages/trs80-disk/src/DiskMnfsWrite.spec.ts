@@ -4,7 +4,7 @@ import {BasicDialect, checkMnfs, type FloppyDisk, makeTrsdos23TestDisk, Mnfs, Mn
 import {describe, expect, it} from "vitest";
 import {DiskError, DiskErrorKind} from "./DiskError.js";
 import {
-    type AddOptions, addFiles, changeAttributes, changeDiskInfo, killFiles, listAttributes, makeDirectories, planAdd,
+    type AddOptions, addFiles, changeAttributes, changeDiskInfo, killFiles, listAttributes, makeDirectories, moveFiles, planAdd,
     readDiskInfo, removeDirectories, renameFile, unkillFiles,
 } from "./DiskFileOperations.js";
 import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
@@ -24,6 +24,14 @@ function openFixture(name: string, force = false): DiskSession {
     const url = new URL(`../../trs80-base/testdata/mnfs/fixtures/${name}.dmk.gz`, import.meta.url);
     const binary = new Uint8Array(zlib.gunzipSync(fs.readFileSync(url)));
     return DiskSession.fromBinary("test.dmk", binary, {force});
+}
+
+/**
+ * A session on a TRSDOS 2.3 disk, which has no directories.
+ */
+function trsdosSession(): DiskSession {
+    return DiskSession.fromBinary("t.jv1", makeTrsdos23TestDisk([{name: "HELLO/BAS",
+        extents: [{lump: 3, granuleOffset: 0, granuleCount: 2}], size: 1000}]).binary);
 }
 
 /**
@@ -162,6 +170,35 @@ describe("writing MNFS disks", () => {
             expect(result.files).to.eql([{name: "LETTER.TXT", size: 3, replaced: true, conversionMessages: []}]);
             expect(new TextDecoder().decode(contentsOf(session, "LETTER.TXT"))).to.equal("new");
             expect(reopenedPaths(session)).to.contain("LETTER.TXT");
+        });
+
+        it("puts files in the directory that --into names, each under its host name", () => {
+            const session = openFixture("populated/tree-720");
+            const plan = planAdd(session, [hostFile("one.txt", "1"), hostFile("two.txt", "2")],
+                {...DEFAULT_OPTIONS, into: "/docs/"});
+            expect(plan.map(item => item.problem)).to.eql([undefined, undefined]);
+            expect(plan.map(item => item.name)).to.eql(["docs/one.txt", "docs/two.txt"]);
+            addFiles(session, plan, {...DEFAULT_OPTIONS, into: "docs"});
+            expect(reopenedPaths(session)).to.contain("DOCS/one.txt");
+            expect(reopenedPaths(session)).to.contain("DOCS/two.txt");
+
+            // "/" is the top level.
+            const top = planAdd(session, [hostFile("three.txt", "3")], {...DEFAULT_OPTIONS, into: "/"});
+            expect(top[0].name).to.equal("three.txt");
+        });
+
+        it("refuses --into with --as, on a disk without directories, and for a directory that isn't there", () => {
+            const session = openFixture("populated/tree-720");
+            expect(errorOf(() => planAdd(session, [hostFile("x", "1")], {...DEFAULT_OPTIONS, into: "DOCS", as: "a"}))
+                .message).to.contain("--into and --as");
+            expect(planAdd(session, [hostFile("x", "1")], {...DEFAULT_OPTIONS, into: "NOPE"})[0].problem)
+                .to.contain("\"mkdir\" makes it");
+            expect(planAdd(session, [hostFile("x", "1")], {...DEFAULT_OPTIONS, into: "LETTER.TXT"})[0].problem)
+                .to.contain("is a file, not a directory");
+
+            const trsdos = trsdosSession();
+            expect(errorOf(() => planAdd(trsdos, [hostFile("x", "1")], {...DEFAULT_OPTIONS, into: "DOCS"})).message)
+                .to.contain("--into only applies to MNFS");
         });
 
         it("finds a collision with an alias", () => {
@@ -308,6 +345,62 @@ describe("writing MNFS disks", () => {
         it("refuses to move a directory into itself", () => {
             const session = openFixture("populated/tree-720");
             expect(errorOf(() => renameFile(session, "DOCS", "DOCS/LEVEL2")).message).to.contain("into itself");
+        });
+
+        it("moves a file to the top level when the new name is \"/\"", () => {
+            const session = openFixture("populated/tree-720");
+            expect(renameFile(session, "DOCS/S3000.DAT", "/")).to.eql({oldName: "DOCS/S3000.DAT", newName: "S3000.DAT"});
+            expect(reopenedPaths(session)).to.contain("S3000.DAT");
+            expect(reopenedPaths(session)).not.to.contain("DOCS/S3000.DAT");
+        });
+    });
+
+    describe("moveFiles", () => {
+        it("moves several files and directories into a directory, in one change", () => {
+            const session = openFixture("populated/tree-720");
+            const result = moveFiles(session, ["LETTER.TXT", "DOCS/S3000.DAT", "docs/level2"], "emptydir");
+            expect(result).to.eql([
+                {oldName: "LETTER.TXT", newName: "EMPTYDIR/LETTER.TXT"},
+                {oldName: "DOCS/S3000.DAT", newName: "EMPTYDIR/S3000.DAT"},
+                {oldName: "DOCS/LEVEL2", newName: "EMPTYDIR/LEVEL2"},
+            ]);
+            const after = reopenedPaths(session);
+            expect(after).to.contain("EMPTYDIR/LETTER.TXT");
+            expect(after).to.contain("EMPTYDIR/S3000.DAT");
+            expect(after).to.contain("EMPTYDIR/LEVEL2/");
+        });
+
+        it("moves into the top level with \"/\"", () => {
+            const session = openFixture("populated/tree-720");
+            expect(moveFiles(session, ["DOCS/S3000.DAT", "DOCS/LEVEL2/S20000.DAT"], "/").map(item => item.newName))
+                .to.eql(["S3000.DAT", "S20000.DAT"]);
+            expect(reopenedPaths(session)).to.contain("S20000.DAT");
+        });
+
+        it("changes nothing when any one can't move", () => {
+            const session = openFixture("populated/tree-720");
+            // DOCS gets a file named LETTER.TXT, which a move of the top level's LETTER.TXT would collide with.
+            renameFile(session, "S0.DAT", "DOCS/LETTER.TXT");
+            const before = Array.from(session.fileBytes());
+            const stays = () => expect(Array.from(session.fileBytes())).to.eql(before);
+
+            // The last one is a directory that would go into itself.
+            expect(errorOf(() => moveFiles(session, ["LETTER.TXT", "DOCS"], "DOCS/LEVEL2")).message)
+                .to.contain("into itself");
+            stays();
+            // A name that's taken, though the first would go.
+            expect(errorOf(() => moveFiles(session, ["S1.DAT", "LETTER.TXT"], "DOCS")).message).to.contain("can't be used");
+            stays();
+            // A missing source, a missing directory, and a file as the directory.
+            expect(errorOf(() => moveFiles(session, ["S1.DAT", "nope"], "EMPTYDIR")).kind).to.equal(DiskErrorKind.NOT_FOUND);
+            expect(errorOf(() => moveFiles(session, ["S1.DAT"], "NOPE")).kind).to.equal(DiskErrorKind.NOT_FOUND);
+            expect(errorOf(() => moveFiles(session, ["S1.DAT"], "LETTER.TXT")).message).to.contain("not a directory");
+            stays();
+        });
+
+        it("isn't for disks without directories", () => {
+            const session = trsdosSession();
+            expect(errorOf(() => moveFiles(session, ["A", "B"], "C")).message).to.contain("no directories");
         });
     });
 

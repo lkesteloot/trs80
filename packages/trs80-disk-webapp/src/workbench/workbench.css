@@ -480,3 +480,19 @@ pre.preview.sectorbytes { font-size: 11.5px; max-height: 420px; margin-top: 10px
 .openprogress .spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--fg-muted);
     border-top-color: transparent; animation: openspin 0.8s linear infinite; }
 @keyframes openspin { to { transform: rotate(360deg); } }
+
+/* The path of the folder that the Files view is in, on an MNFS disk */
+.pathbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 8px; font: 13px var(--mono); }
+.pathbar[hidden] { display: none; }
+.pathbar .part {
+    font: inherit; color: var(--accent); background: none; border: 1px solid transparent; border-radius: 6px;
+    padding: 1px 6px; cursor: pointer;
+}
+.pathbar .part:hover { background: var(--hl); }
+.pathbar .part.current { color: var(--fg-strong); cursor: default; font-weight: 600; }
+.pathbar .sep { color: var(--fg-muted); }
+.pathbar .part.droptarget, .files tr.droptarget td { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.files tr.droptarget { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pathbar .part.droptarget { border-color: var(--accent); }
+.files tr.uprow .name { color: var(--fg-muted); }
+.addplan .folderstart { color: var(--fg-muted); }

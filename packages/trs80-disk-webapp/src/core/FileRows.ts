@@ -3,7 +3,7 @@ import {
     findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, TrsdosDirEntry,
     type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind, TrsdosProtectionLevel,
     trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost, whyDeletedFileCantBeRestored,
-    Mnfs, MnfsEntry, XenixTar,
+    Mnfs, MnfsEntry, MnfsEntryType, XenixTar,
 } from "trs80-base";
 import {formatYmd, type DiskSession, selectByPatterns, trsdosPasswordIsSet} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -29,7 +29,7 @@ export enum FileKind {
     DATA,
     /** A file with unreadable sectors or directory problems, whatever else it is. */
     DAMAGED,
-    /** An empty folder (directory) of an MNFS disk. It has no bytes. */
+    /** A folder (directory) of an MNFS disk. It has no bytes. */
     FOLDER,
 }
 
@@ -101,6 +101,18 @@ export interface DeletedRowInfo {
 }
 
 /**
+ * What a folder of an MNFS disk holds, everything below it counted.
+ */
+export interface FolderContents {
+    /** The number of items directly in it, files and folders. */
+    items: number;
+    /** The number of files in it and in the folders below it, whatever their attributes. */
+    files: number;
+    /** The number of folders below it. */
+    folders: number;
+}
+
+/**
  * One row of a file listing.
  */
 export interface FileRow {
@@ -127,10 +139,17 @@ export interface FileRow {
     /** The TRSDOS attributes, or undefined on any other file system. */
     attributes: TrsdosFileAttributes | undefined;
     /**
-     * Whether this row is an empty folder of an MNFS disk rather than a file. Its names end in "/", it has no bytes,
-     * and most actions don't apply to it. Only getFileRows() with includeFolders makes one.
+     * Whether this row is a folder of an MNFS disk rather than a file. Its names end in "/", it has no bytes,
+     * and most actions don't apply to it. Only getFileRows() with includeFolders makes one, for every folder.
      */
     isFolder: boolean;
+    /**
+     * The path of the folder that holds this row, with no "/" at either end, such as "DOCS/LETTERS", or "" for the
+     * top level. It's "" on every file system but MNFS, which is the only one with folders that we can open.
+     */
+    parentPath: string;
+    /** What a folder holds, or undefined if this row isn't a folder. */
+    folderContents: FolderContents | undefined;
     /** What the file is. */
     kind: FileKind;
     /** What's wrong with the file, or undefined if nothing is. */
@@ -207,7 +226,7 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
  *
  * @param hostName the name with a "." before its extension.
  */
-function splitHostName(hostName: string): {name: string, extension: string} {
+export function splitHostName(hostName: string): {name: string, extension: string} {
     const slash = hostName.lastIndexOf("/");
     const dot = hostName.lastIndexOf(".");
     if (dot <= slash + 1) {
@@ -237,6 +256,16 @@ function getTrsdosAttributes(trsdos: Trsdos, entry: TrsdosDirEntry): TrsdosFileA
         hasAccessPassword,
         hasPasswords: hasUpdatePassword || hasAccessPassword,
     };
+}
+
+/**
+ * The path of the folder that holds an MNFS entry.
+ *
+ * @param path the entry's path, which starts with "/", such as "/DOCS/A.TXT".
+ * @returns the folder's path without the "/" at the start, such as "DOCS", or "" for the top level.
+ */
+function mnfsParentPath(path: string): string {
+    return path.substring(1, Math.max(1, path.lastIndexOf("/")));
 }
 
 /**
@@ -374,6 +403,7 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
         }
     }
 
+    const parentPath = entry instanceof MnfsEntry ? mnfsParentPath(entry.path) : "";
     let isHidden = entry.isHidden();
     if (deleted !== undefined) {
         // The name is only unique among the live files, and the slot makes this one so. It's also the form that
@@ -403,6 +433,8 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
         isSystem: entry.isSystemFile(),
         attributes,
         isFolder: false,
+        parentPath,
+        folderContents: undefined,
         kind: getFileKind(trs80File, binary, damaged),
         damage: damaged ? damage : undefined,
         bytes: binary,
@@ -414,17 +446,44 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
 }
 
 /**
- * The rows for the empty folders of an MNFS volume: those with no file anywhere below them, whether the file is
- * shown or not. A folder that holds files is implied by their paths, so it gets no row. A row's names are the
- * folder's path with a trailing "/", such as "DOCS/OLD/", which can't be a file's name.
+ * The rows for the folders of an MNFS volume, every one whether it holds anything or not, parents first. A row's
+ * names are the folder's path with a trailing "/", such as "DOCS/OLD/", which can't be a file's name.
  *
  * @param context the disk's facts.
  * @param mnfs the volume.
  * @param includeSystemFiles whether to include folders with the system attribute.
  */
 function getFolderRows(context: RowContext, mnfs: Mnfs, includeSystemFiles: boolean): FileRow[] {
+    // What each folder holds, by path, counted over every entry of the volume.
+    const contents = new Map<string, FolderContents>();
+    for (const entry of mnfs.entries) {
+        let slash = entry.path.lastIndexOf("/");
+        const directParent = slash;
+        while (slash > 0) {
+            const folderPath = entry.path.substring(0, slash);
+            let counts = contents.get(folderPath);
+            if (counts === undefined) {
+                counts = {items: 0, files: 0, folders: 0};
+                contents.set(folderPath, counts);
+            }
+            if (slash === directParent) {
+                counts.items++;
+            }
+            if (entry.type === MnfsEntryType.FILE) {
+                counts.files++;
+            } else {
+                counts.folders++;
+            }
+            slash = entry.path.lastIndexOf("/", slash - 1);
+        }
+    }
+
     const rows: FileRow[] = [];
-    for (const entry of mnfs.getEmptyDirectories(includeSystemFiles)) {
+    for (const entry of mnfs.entries) {
+        if (entry.type !== MnfsEntryType.DIRECTORY || (!includeSystemFiles && entry.isSystemFile())) {
+            continue;
+        }
+
         const name = entry.path.substring(1) + "/";
         const bytes = new Uint8Array(0);
         rows.push({
@@ -440,6 +499,8 @@ function getFolderRows(context: RowContext, mnfs: Mnfs, includeSystemFiles: bool
             isSystem: entry.isSystemFile(),
             attributes: undefined,
             isFolder: true,
+            parentPath: mnfsParentPath(entry.path),
+            folderContents: contents.get(entry.path) ?? {items: 0, files: 0, folders: 0},
             kind: FileKind.FOLDER,
             damage: undefined,
             bytes,
@@ -505,8 +566,8 @@ function getDeletedRows(context: RowContext, trsdos: Trsdos, includeSystemFiles:
  * @param includeSystemFiles whether to include system files.
  * @param includeDeleted whether to add the deleted files of a TRSDOS-family disk after the live ones. That scans
  * the directory and the allocation map and reads every deleted file, so it's done only when asked for.
- * @param includeFolders whether to add a row for each empty folder of an MNFS disk (see {@link FileRow.isFolder}),
- * in among the files in the volume's own order. Pages that don't handle folder rows leave it off.
+ * @param includeFolders whether to add a row for each folder of an MNFS disk, empty or not (see
+ * {@link FileRow.isFolder}), in among the files in the volume's own order. Pages that don't handle folder rows leave it off.
  * @returns the rows, or an empty array if the disk has no file system that we recognize.
  */
 export function getFileRows(session: DiskSession, includeSystemFiles: boolean, includeDeleted = false,
@@ -567,8 +628,10 @@ export function omitHiddenRows(rows: FileRow[], showHidden: boolean): FileRow[] 
  *
  * @param rows the rows.
  * @param pattern the filter text.
+ * @param folder the MNFS folder that the names are relative to, as in "DOCS" (so that "A.TXT" names DOCS/A.TXT, and
+ * rows outside it never match), or "" for the top level, which is every other file system's too.
  */
-export function filterRows(rows: FileRow[], pattern: string): FileRow[] {
+export function filterRows(rows: FileRow[], pattern: string, folder = ""): FileRow[] {
     const patterns = pattern.split(/\s+/).filter(word => word !== "");
     if (patterns.length === 0) {
         return rows;
@@ -576,8 +639,12 @@ export function filterRows(rows: FileRow[], pattern: string): FileRow[] {
 
     // A pattern that matches nothing isn't an error for a filter, so the unmatched part is ignored.
     // A folder is matched by its path without the trailing "/".
+    const prefixLength = folder === "" ? 0 : folder.length + 1;
     return selectByPatterns(rows, patterns, {
-        name: row => row.isFolder ? row.hostName.substring(0, row.hostName.length - 1) : row.hostName,
+        name: row => {
+            const name = row.isFolder ? row.hostName.substring(0, row.hostName.length - 1) : row.hostName;
+            return name.substring(prefixLength);
+        },
         hasDirectories: row => row.hasDirectories,
         isSystem: row => row.isSystem,
     }, true).selected;

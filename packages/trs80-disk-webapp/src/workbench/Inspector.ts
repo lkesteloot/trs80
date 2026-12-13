@@ -98,17 +98,23 @@ export class Inspector {
     }
 
     /**
-     * Show one empty folder: its name and date, and a note, since it has no preview or bytes to extract.
+     * Show one folder: its path, date, and what it holds, with a note on how to open it, since it has no preview.
      */
     private renderFolder(row: FileRow): void {
         const facts = ["Folder"];
         if (row.dateText !== "") {
             facts.push(row.dateText);
         }
+        const contents = row.folderContents;
+        const empty = contents === undefined || contents.items === 0;
+        const holds = empty ? "It's empty." : "It holds " + countOf(contents.files, "file") +
+            (contents.folders === 0 ? "" : " and " + countOf(contents.folders, "folder")) + ".";
         this.container.replaceChildren(
             el("h3", "", row.fullName),
             el("div", "sub", facts.join(" · ")),
-            el("p", "hint", "This folder is empty. Add files to put them in it, or delete it."));
+            el("p", "hint", holds + " Double-click it to open it."),
+            // A folder is extracted with what's in it, so an empty one has nothing to extract.
+            ...(empty ? [] : [el("div", "actions", this.makeExtractButton("Extract", [row]))]));
     }
 
     /**
@@ -156,8 +162,9 @@ export class Inspector {
                 countOf(fileCount, "file") + " and " + countOf(folderCount, "folder")),
             el("div", "sub", formatNumber(bytes) + " bytes in all"),
             list,
-            // Only folders have nothing to put in a ZIP.
-            ...(fileCount === 0 ? [] : [el("div", "actions", this.makeExtractButton("Extract as ZIP", rows))]));
+            // Empty folders have nothing to put in a ZIP.
+            ...(rows.every(row => row.isFolder && (row.folderContents?.items ?? 0) === 0) ? [] :
+                [el("div", "actions", this.makeExtractButton("Extract as ZIP", rows))]));
     }
 
     /**

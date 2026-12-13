@@ -298,6 +298,11 @@
                     <td>Give the TRSDOS name of the one host file, instead of making it from the host name.</td>
                 </tr>
                 <tr>
+                    <td><code>--into DIR</code></td>
+                    <td>On an <a href="#mnfs">MNFS disk</a>, put the files in this directory, which must exist,
+                        each named from its host name. Not with <code>--as</code>.</td>
+                </tr>
+                <tr>
                     <td><code>--system</code></td>
                     <td>Make the files system files.</td>
                 </tr>
@@ -419,7 +424,8 @@
             <code>restore</code>.</p>
 
             <h3 id="rename"><code>rename</code></h3>
-            <div><pre><code>rename OLDNAME NEWNAME</code></pre>
+            <div><pre><code>rename OLDNAME NEWNAME
+rename OLDNAME... DIR</code></pre>
             </div>
             <p>Rename a file on the disk. Both names are single TRSDOS names, with no wildcards, and
             either <code>/</code> or <code>.</code> may come before the extension. The new name
@@ -428,7 +434,9 @@
             <code>ren</code>, and <code>move</code>. On an <a href="#mnfs">MNFS disk</a> the names are paths, and
             a file or directory can move: if the new name is a directory that exists, the file goes into it under
             its own name, and otherwise the new name is the new path, where a name with no <code>/</code> keeps the
-            file in its directory.</p>
+            file in its directory. <code>/</code> names the top level. With two or more old names the last must be a
+            directory (or <code>/</code>), and every other file or directory moves into it, as with <code>mv</code>;
+            if any can’t move, none does.</p>
 
             <h3 id="mkdir"><code>mkdir</code></h3>
             <div><pre><code>mkdir PATH...</code></pre>

@@ -5,13 +5,14 @@ import {
 } from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
-    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, formatMnfs, goToHistoryPosition, kill, makeFolders, removeFolders, unkill,
+    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, formatMnfs, goToHistoryPosition, kill, makeFolders, moveItems, removeFolders, unkill,
     label as changeLabel, protect, redo, rename, repair, type RepairOptions, revert, trim, undo,
 } from "../core/Actions.js";
 import {
     downloadFile, downloadZip, extractToFolder, type ExtractOptions, type ExtractResult, zipNameForDisk,
 } from "../core/Extracting.js";
 import {type FileRow, filterRows, getFileRows, omitHiddenRows} from "../core/FileRows.js";
+import {expandFolderRows, folderPathOf, folderPrefix, listFolder, resolveFolder, rowsToMove} from "../core/Folders.js";
 import {boot, describeBoot} from "../core/Booting.js";
 import {installUndoKeys} from "../core/Keys.js";
 import {DiskStore} from "../core/DiskStore.js";
@@ -48,15 +49,15 @@ import {TrimSheet} from "./TrimSheet.js";
 import {DiskViewState, VIEW_KINDS, ViewKind, viewKindToString} from "./ViewState.js";
 
 /**
- * The count of what rows hold, in words, such as "3 files" or "2 files and 1 empty folder".
+ * The count of what rows hold, in words, such as "3 files" or "2 files and 1 folder".
  *
  * @param rows the rows.
  */
 function describeRowCounts(rows: readonly FileRow[]): string {
     const folderCount = rows.filter(row => row.isFolder).length;
     const fileText = countOf(rows.length - folderCount, "file");
-    return folderCount === 0 ? fileText : rows.length === folderCount ? countOf(folderCount, "empty folder") :
-        fileText + " and " + countOf(folderCount, "empty folder");
+    return folderCount === 0 ? fileText : rows.length === folderCount ? countOf(folderCount, "folder") :
+        fileText + " and " + countOf(folderCount, "folder");
 }
 
 /**
@@ -453,9 +454,20 @@ export class Workbench implements FilesViewHost {
      * The selected rows of a disk, in table order, whichever view is showing.
      */
     private selectedRows(disk: OpenDisk, state: DiskViewState): FileRow[] {
-        const rows = filterRows(omitHiddenRows(this.getRows(disk, state.showSystem, state.showDeleted), state.showHidden),
-            state.filter);
+        const allRows = this.getRows(disk, state.showSystem, state.showDeleted);
+        // The Files view's own rule for which rows show, which is by folder on an MNFS disk.
+        const rows = disk.session.fileSystem instanceof Mnfs ?
+            listFolder(allRows, resolveFolder(this.getRows(disk, true), state.folder), state.filter, state.showHidden) :
+            filterRows(omitHiddenRows(allRows, state.showHidden), state.filter);
         return rows.filter(row => state.selected.has(row.fullName));
+    }
+
+    /**
+     * The folder that a disk's Files view is in, on an MNFS disk, as it is on the disk now ("" for the top level, and
+     * on other disks).
+     */
+    private currentFolderOf(disk: OpenDisk, state: DiskViewState): string {
+        return disk.session.fileSystem instanceof Mnfs ? resolveFolder(this.getRows(disk, true), state.folder) : "";
     }
 
     // ------------------------------------------------------------------ Facts about a disk, kept until it changes.
@@ -681,7 +693,14 @@ export class Workbench implements FilesViewHost {
         } else if (row.isHidden) {
             state.showHidden = true;
         }
-        if (!filterRows([row], state.filter).includes(row)) {
+        const navigable = disk.session.fileSystem instanceof Mnfs;
+        if (navigable) {
+            // Go to the folder that holds the file.
+            state.folder = row.parentPath;
+        }
+        const stillShown = navigable ? listFolder([row], state.folder, state.filter, true).includes(row) :
+            filterRows([row], state.filter).includes(row);
+        if (!stillShown) {
             state.filter = "";
         }
         state.selected.clear();
@@ -737,6 +756,7 @@ export class Workbench implements FilesViewHost {
                     "aren't disk images") + ", so you can add " + (unopened.length === 1 ? "it" : "them") + " to " +
                     disk.name + ".",
                 copyMode: false,
+                folder: this.currentFolderOf(disk, this.stateOf(disk)),
             });
             return;
         }
@@ -1077,6 +1097,7 @@ export class Workbench implements FilesViewHost {
             title: "Add files to " + disk.name,
             subtitle: "Here's what will happen to each file. This can be undone.",
             copyMode: false,
+            folder: this.currentFolderOf(disk, this.stateOf(disk)),
         });
     }
 
@@ -1089,7 +1110,7 @@ export class Workbench implements FilesViewHost {
      * @param afterAdd called with the result after a successful add.
      */
     private openAddSheet(disk: OpenDisk, files: File[],
-                         texts: {title: string, subtitle: string, copyMode: boolean},
+                         texts: {title: string, subtitle: string, copyMode: boolean, folder?: string},
                          afterAdd?: (result: AddFilesResult) => void): void {
 
         const sheet = new AddSheet({
@@ -1098,6 +1119,7 @@ export class Workbench implements FilesViewHost {
             title: texts.title,
             subtitle: texts.subtitle,
             copyMode: texts.copyMode,
+            folder: texts.folder ?? "",
             perform: (plan, options) => this.performAdd(disk, plan, options, afterAdd),
         });
         sheet.open();
@@ -1137,22 +1159,44 @@ export class Workbench implements FilesViewHost {
         }
 
         const state = this.stateOf(disk);
-        const options: ExtractOptions = {lowercase: state.extractLowercase, markDamaged: state.extractMarkDamaged};
+        const {options, expanded} = this.planExtract(disk, state, rows);
         try {
             let result: ExtractResult;
             let line: string;
-            if (rows.length === 1) {
-                result = downloadFile(rows[0], options);
+            if (expanded.length === 1 && !expanded[0].isFolder) {
+                result = downloadFile(expanded[0], options);
                 line = "Downloaded " + result.written[0] + ".";
             } else {
                 const zipName = zipNameForDisk(disk.name);
-                result = await downloadZip(rows, zipName, options);
-                line = "Downloaded " + zipName + " with " + describeRowCounts(rows) + ".";
+                result = await downloadZip(expanded, zipName, options);
+                line = "Downloaded " + zipName + " with " + describeRowCounts(expanded) + ".";
             }
             this.messages.reportDone(disk.id, result.commandLine, [line]);
         } catch (e) {
             this.reportFailure(disk, e);
         }
+    }
+
+    /**
+     * What extracting some selected rows needs: the naming options, and the rows to write, which on an MNFS disk
+     * include what's below each selected folder. Names are relative to the folder that the view is in.
+     *
+     * @param disk the disk.
+     * @param state its view state.
+     * @param rows the selected rows.
+     */
+    private planExtract(disk: OpenDisk, state: DiskViewState, rows: FileRow[]):
+        {options: ExtractOptions, expanded: FileRow[]} {
+
+        const navigable = disk.session.fileSystem instanceof Mnfs;
+        const options: ExtractOptions = {
+            lowercase: state.extractLowercase,
+            markDamaged: state.extractMarkDamaged,
+            selected: rows,
+        };
+        // A folder brings what's in it, but not system files, which a wildcard never selects.
+        const expanded = navigable ? expandFolderRows(this.getRows(disk, false), rows) : rows;
+        return {options, expanded};
     }
 
     /** @inheritDoc */
@@ -1168,7 +1212,7 @@ export class Workbench implements FilesViewHost {
         }
 
         const state = this.stateOf(disk);
-        const options: ExtractOptions = {lowercase: state.extractLowercase, markDamaged: state.extractMarkDamaged};
+        const {options, expanded} = this.planExtract(disk, state, rows);
         try {
             const picker = (window as unknown as {
                 showDirectoryPicker(options: {mode: "readwrite"}): Promise<FileSystemDirectoryHandle>,
@@ -1183,8 +1227,8 @@ export class Workbench implements FilesViewHost {
                 throw e;
             }
 
-            const result = await extractToFolder(folder, rows, options);
-            const lines = ["Wrote " + describeRowCounts(rows) + " to " + folder.name + "."];
+            const result = await extractToFolder(folder, expanded, options);
+            const lines = ["Wrote " + describeRowCounts(expanded) + " to " + folder.name + "."];
             for (const skipped of result.skipped) {
                 lines.push("Skipped " + skipped.path + ": " + skipped.reason + ".");
             }
@@ -1236,10 +1280,33 @@ export class Workbench implements FilesViewHost {
             return;
         }
 
-        openNewFolderSheet(disk.name, path => {
+        const state = this.stateOf(disk);
+        const folder = this.currentFolderOf(disk, state);
+        openNewFolderSheet(disk.name, folder, name => {
+            // The name is relative to the folder that the view is in.
+            const path = folderPrefix(folder) + name.replace(/^\/+/, "");
             void this.run(disk, () => makeFolders(disk.session, [path]),
-                made => made.map(name => "Made folder " + name + "."));
+                made => made.map(name => "Made folder " + name + ".")).then(outcome => {
+                    if (outcome.ok && outcome.value.result.length > 0) {
+                        // Select the new folder, if it's showing.
+                        state.selected = new Set([outcome.value.result[0] + "/"]);
+                        state.anchor = undefined;
+                        this.renderDisk(disk);
+                    }
+                });
         });
+    }
+
+    /** @inheritDoc */
+    public move(rows: FileRow[], folder: string): void {
+        const disk = this.currentDisk();
+        const moving = rowsToMove(rows, folder);
+        if (disk === undefined || moving.length === 0) {
+            return;
+        }
+
+        void this.run(disk, () => moveItems(disk.session, moving.map(row => row.fullName), folder),
+            moved => moved.map(item => "Moved " + item.oldName + " to " + item.newName + "."));
     }
 
     /** @inheritDoc */

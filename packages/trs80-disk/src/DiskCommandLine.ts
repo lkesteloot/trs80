@@ -150,6 +150,7 @@ export type AddCommandOptions = Omit<AddOptions, "basic"> & {
 export function addCommandLine(hostNames: readonly string[], options: AddCommandOptions): string {
     const words = new OptionWords();
     words.value("--as", options.as);
+    words.value("--into", options.into);
     words.flag("--ascii", options.ascii);
     words.flag("--binary", options.binary);
     words.flag("--text", options.text);
@@ -230,13 +231,24 @@ export function unkillCommandLine(patterns: readonly string[]): string {
 }
 
 /**
- * "rename": rename one file.
+ * "rename": rename one file, or on an MNFS disk move one or more files into a directory.
  *
  * @param oldName the file's name as the disk shows it.
- * @param newName the new name.
+ * @param newName the new name, or the directory (or "/" for the top level) to move into.
  */
 export function renameCommandLine(oldName: string, newName: string): string {
     return makeLine("rename", [oldName, newName], new OptionWords());
+}
+
+/**
+ * "rename" with several sources: move files and directories of an MNFS disk into one directory.
+ *
+ * @param oldNames the paths as the disk shows them (at least two for this to be a move of several; with one,
+ * the line is the same as {@link renameCommandLine}'s).
+ * @param directory the directory to move them into, or "/" for the top level.
+ */
+export function moveCommandLine(oldNames: readonly string[], directory: string): string {
+    return makeLine("rename", [...oldNames, directory], new OptionWords());
 }
 
 /**

@@ -121,7 +121,7 @@ export interface DiskCommandResultsJson {
     mkdir: MkdirResultJson;
     rmdir: RmdirResultJson;
     unkill: UnkillResultJson;
-    rename: RenameResultJson;
+    rename: RenameResultJson | MoveResultJson;
     attrib: AttribChangeResultJson | AttribShowResultJson;
     label: LabelResultJson;
     protect: ProtectResultJson;
@@ -339,6 +339,14 @@ export interface RenameResultJson {
     from: string;
     /** The new name. */
     to: string;
+}
+
+/**
+ * The result of "rename" with several sources, which move into a directory.
+ */
+export interface MoveResultJson {
+    /** What was moved, in order. */
+    moved: RenameResultJson[];
 }
 
 /**

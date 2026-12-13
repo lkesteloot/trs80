@@ -4,7 +4,7 @@ import {BasicDialect, Mnfs, MnfsAttribute, type MnfsEntry, TrsdosProtectionLevel
 import {createHardDisk, DiskSession} from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {
-    addPlanned, attrib, choosePartition, format, formatDryRun, formatMnfs, formatMnfsDryRun, goToHistoryPosition, kill, label, makeFolders, planAddFiles,
+    addPlanned, attrib, choosePartition, format, formatDryRun, formatMnfs, formatMnfsDryRun, goToHistoryPosition, kill, label, makeFolders, moveItems, planAddFiles,
     protect, redo, removeFolders, rename, repair, repairDryRun, revert, trim, trimDryRun, undo, unkill,
 } from "./Actions.js";
 import {FileKind, filterRows, getFileRows} from "./FileRows.js";
@@ -424,16 +424,115 @@ function makeMnfsSession(): DiskSession {
     return DiskSession.fromBinary("mnfs.dmk", new Uint8Array(zlib.gunzipSync(fs.readFileSync(url))));
 }
 
+describe("MNFS moving and adding into folders", () => {
+    /**
+     * An MNFS session with A and B folders, A/SUB, and files A/ONE.TXT, A/TWO.TXT, and B/ONE.TXT.
+     */
+    async function makeTree(): Promise<DiskSession> {
+        const session = makeMnfsSession();
+        await makeFolders(session, ["A", "A/SUB", "B"]);
+        const files = ["A/ONE.TXT", "A/TWO.TXT", "B/ONE.TXT"];
+        for (const path of files) {
+            const options = {...PLAIN_ADD, as: path};
+            await addPlanned(session, await planAddFiles(session, [textFile("x.txt", path + "\n")], options), options);
+        }
+        return session;
+    }
+
+    /** The full names of all the rows, folders included, sorted. */
+    function allNames(session: DiskSession): string[] {
+        return getFileRows(session, true, false, true).map(row => row.fullName).sort();
+    }
+
+    it("moves several items into a folder as one undoable step, and to the top level", async () => {
+        const session = await makeTree();
+        const before = allNames(session);
+
+        const moved = await moveItems(session, ["A/TWO.TXT", "A/SUB/"], "B");
+        expect(moved.commandLine).to.equal("rename A/TWO.TXT A/SUB B");
+        expect(moved.result).to.eql([{oldName: "A/TWO.TXT", newName: "B/TWO.TXT"}, {oldName: "A/SUB", newName: "B/SUB"}]);
+        expect(allNames(session)).to.eql(["A/", "A/ONE.TXT", "B/", "B/ONE.TXT", "B/SUB/", "B/TWO.TXT"]);
+
+        undo(session);
+        expect(allNames(session)).to.eql(before);
+        redo(session);
+
+        const toTop = await moveItems(session, ["B/TWO.TXT"], "");
+        expect(toTop.commandLine).to.equal("rename B/TWO.TXT /");
+        expect(allNames(session)).to.eql(["A/", "A/ONE.TXT", "B/", "B/ONE.TXT", "B/SUB/", "TWO.TXT"]);
+        // Both moves are separate undo steps.
+        undo(session);
+        expect(allNames(session)).to.contain("B/TWO.TXT");
+    });
+
+    it("refuses a move that can't be done, and changes nothing", async () => {
+        const session = await makeTree();
+        const before = allNames(session);
+
+        // B already has an ONE.TXT.
+        let error = "";
+        try {
+            await moveItems(session, ["A/TWO.TXT", "A/ONE.TXT"], "B");
+        } catch (e: any) {
+            error = e.message;
+        }
+        expect(error).to.contain("ONE.TXT");
+        expect(allNames(session)).to.eql(before);
+
+        // A folder can't go into itself or below itself.
+        error = "";
+        try {
+            await moveItems(session, ["A"], "A/SUB");
+        } catch (e: any) {
+            error = e.message;
+        }
+        expect(error).to.contain("itself");
+        expect(allNames(session)).to.eql(before);
+
+        // The target must be a folder that exists.
+        error = "";
+        try {
+            await moveItems(session, ["A/ONE.TXT"], "NOPE");
+        } catch (e: any) {
+            error = e.message;
+        }
+        expect(error).to.contain("NOPE");
+        expect(allNames(session)).to.eql(before);
+    });
+
+    it("adds files into a folder, with the command line saying so", async () => {
+        const session = await makeTree();
+        const options = {...PLAIN_ADD, into: "A/SUB"};
+        const plan = await planAddFiles(session, [textFile("a.txt", "a"), textFile("b.txt", "b")], options);
+        expect(plan.map(item => item.name)).to.eql(["A/SUB/a.txt", "A/SUB/b.txt"]);
+
+        const added = await addPlanned(session, plan, options);
+        expect(added.commandLine).to.equal("add a.txt b.txt --into A/SUB");
+        expect(allNames(session)).to.contain("A/SUB/a.txt");
+        expect(allNames(session)).to.contain("A/SUB/b.txt");
+        undo(session);
+        expect(allNames(session)).not.to.contain("A/SUB/a.txt");
+
+        // The folder must exist.
+        const missing = await planAddFiles(session, [textFile("a.txt", "a")], {...PLAIN_ADD, into: "NOPE"});
+        expect(missing[0].problem).to.contain("NOPE");
+    });
+});
+
 describe("MNFS folders, attributes, and format", () => {
-    it("shows only empty folders as rows, which filters and removals treat as folders", async () => {
+    it("shows every folder as a row, which filters and removals treat as folders", async () => {
         const session = makeMnfsSession();
         await makeFolders(session, ["DOCS", "DOCS/OLD", "EMPTY"]);
         const options = {...PLAIN_ADD, as: "DOCS/Letter.txt"};
         await addPlanned(session, await planAddFiles(session, [textFile("letter.txt", "hi\n")], options), options);
 
-        // DOCS holds a file, so it has no row of its own. DOCS/OLD and EMPTY have nothing in them.
+        // Every folder has a row, whether it holds anything or not.
         const rows = getFileRows(session, true, false, true);
-        expect(rows.map(row => row.fullName).sort()).to.eql(["DOCS/Letter.txt", "DOCS/OLD/", "EMPTY/"]);
+        expect(rows.map(row => row.fullName).sort()).to.eql(["DOCS/", "DOCS/Letter.txt", "DOCS/OLD/", "EMPTY/"]);
+        expect(rows.find(row => row.fullName === "DOCS/")!.folderContents).to.eql({items: 2, files: 1, folders: 1});
+        expect(rows.find(row => row.fullName === "DOCS/OLD/")!.parentPath).to.equal("DOCS");
+        expect(rows.find(row => row.fullName === "DOCS/Letter.txt")!.parentPath).to.equal("DOCS");
+        expect(rows.find(row => row.fullName === "EMPTY/")!.parentPath).to.equal("");
         expect(getFileRows(session, true).map(row => row.fullName)).to.eql(["DOCS/Letter.txt"]);
 
         const folder = rows.find(row => row.fullName === "EMPTY/")!;

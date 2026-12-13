@@ -24,7 +24,7 @@ import {REDO_COMMAND, REVERT_COMMAND, UNDO_COMMAND} from "./DiskUndo.js";
 import {
     type AddFileSource, type AddOptions, type AttributeRequest, changeAttributes, changeDiskInfo,
     checkDisk, describeAttributes, describeMnfsVerdict, diskFindingSeverity, describeAutoCommand, describeChanges, describeMasterPassword, DiskSession,
-    findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, makeDirectories, planAdd, readDiskInfo, removeDirectories,
+    findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, makeDirectories, moveFiles, planAdd, readDiskInfo, removeDirectories,
     renameFile, unkillFiles,
 } from "trs80-disk";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
@@ -354,13 +354,17 @@ const RENAME_COMMAND: DiskCommand = {
     spec: {
         name: "rename",
         aliases: ["mv", "ren", "move"],
-        args: "<OLDNAME> <NEWNAME>",
+        args: "<NAME...>",
         summary: "rename a file on the disk (BOOT/SYS and DIR/SYS can't be renamed)",
         options: [],
         extraHelp: [
+            "Give the file's OLDNAME, then its NEWNAME.",
             "On an MNFS disk the names are paths, and a file or directory can move. If NEWNAME is a directory that " +
             "exists, the file goes into it under its own name; otherwise NEWNAME is the new path, and a name with " +
-            "no \"/\" leaves the file where it is.",
+            "no \"/\" leaves the file where it is. \"/\" is the top level.",
+            "With more than two names on an MNFS disk, the last must be a directory that exists (or \"/\"), and " +
+            "every other name, a file or directory, moves into it under its own name, as with mv. If any can't " +
+            "move, none do.",
         ],
     },
 
@@ -372,8 +376,22 @@ const RENAME_COMMAND: DiskCommand = {
      * Then say what was renamed.
      */
     run(session, command, globalOptions, out) {
-        const [oldText, newText] = command.args;
-        const { oldName, newName } = renameFile(session, oldText, newText);
+        const names = command.args;
+        if (names.length < 2) {
+            throw new ToolError("rename needs the old name and the new name");
+        }
+        if (names.length > 2) {
+            // Several sources move into the last name, a directory.
+            const moved = moveFiles(session, names.slice(0, -1), names[names.length - 1]);
+            for (const {oldName, newName} of moved) {
+                out.line("Moved " + oldName + " to " + newName + ".");
+            }
+            out.result({moved: moved.map(({oldName, newName}) =>
+                ({from: shownNameToJson(session, oldName), to: shownNameToJson(session, newName)}))});
+            return;
+        }
+
+        const { oldName, newName } = renameFile(session, names[0], names[1]);
 
         out.line("Renamed " + oldName + " to " + newName + ".");
         out.result({from: shownNameToJson(session, oldName), to: shownNameToJson(session, newName)});
@@ -632,6 +650,12 @@ const ADD_COMMAND: DiskCommand = {
                     "DOCS/Letter.txt (default: made from the host name, which MNFS keeps as it is)",
             },
             {
+                name: "--into",
+                valueName: "DIR",
+                description: "on an MNFS disk, the existing directory to put the files in, such as DOCS/LETTERS, " +
+                    "each named from its host name (default: the top level; not with --as)",
+            },
+            {
                 name: "--ascii",
                 valueName: undefined,
                 description: "keep BASIC programs as text with CR line endings, instead of tokenizing them",
@@ -703,6 +727,7 @@ const ADD_COMMAND: DiskCommand = {
         const basicText = command.options.getString("--basic");
         const addOptions: AddOptions = {
             as: asText,
+            into: command.options.getString("--into"),
             ascii: command.options.has("--ascii"),
             binary: command.options.has("--binary"),
             text: command.options.has("--text"),

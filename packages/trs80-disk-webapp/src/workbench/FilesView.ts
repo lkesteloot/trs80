@@ -1,5 +1,11 @@
-import {MnfsEntry, TrsdosProtectionLevel} from "trs80-base";
-import {fileKindToString, type FileRow, filterRows, hasDeletedFileSupport, omitHiddenRows} from "../core/FileRows.js";
+import {Mnfs, MnfsEntry, TrsdosProtectionLevel} from "trs80-base";
+import {
+    fileKindToString, type FileRow, filterRows, hasDeletedFileSupport, omitHiddenRows, splitHostName,
+} from "../core/FileRows.js";
+import {
+    expandFolderRows, folderParts, folderPathOf, folderPrefix, listFolder, moveProblem, parentFolder, relativeName,
+    resolveFolder,
+} from "../core/Folders.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {countOf, el, formatNumber, makeButton, makeCheckbox, makeSwitch} from "../core/Dom.js";
 import {canDragFilesOut, putFilesOnDrag, zipNameForDisk} from "../core/Extracting.js";
@@ -46,7 +52,15 @@ export interface FilesViewHost {
     unkill(rows: FileRow[]): void;
     /** Show the sheet that copies the files to another disk. */
     copyTo(rows: FileRow[]): void;
+    /** Move files and folders of an MNFS disk into a folder ("" for the top level), as one change. */
+    move(rows: FileRow[], folder: string): void;
 }
+
+/**
+ * The type of drag data that marks a drag of rows within the page, which is for moving them into a folder.
+ * The rows themselves are kept by the view, since the browser doesn't let a drop target read data until the drop.
+ */
+const ROW_DRAG_TYPE = "application/x-trs80-disk-rows";
 
 /**
  * How long a click on the name of the only selected file waits before it starts a rename, so that a double
@@ -75,6 +89,10 @@ export class FilesView {
     private disk: OpenDisk | undefined = undefined;
     private state: DiskViewState | undefined = undefined;
     private visibleRows: FileRow[] = [];
+    /** Whether the ".." row is the one that the keyboard is on, which is not a selection. */
+    private upSelected = false;
+    /** The rows being dragged within the page, or undefined if there's no such drag. */
+    private dragRows: FileRow[] | undefined = undefined;
 
     private readonly buttons = new Map<string, ActionButton>();
     private readonly filterInput = el("input");
@@ -83,6 +101,8 @@ export class FilesView {
     private readonly deletedSwitch: {element: HTMLLabelElement, input: HTMLInputElement};
     private readonly lowercaseBox: {element: HTMLLabelElement, input: HTMLInputElement};
     private readonly markDamagedBox: {element: HTMLLabelElement, input: HTMLInputElement};
+    private readonly pathBar = el("div", "pathbar");
+    private readonly hint = el("div", "hint");
     private readonly tableWrap = el("div", "tablewrap");
     private readonly tbody = el("tbody");
     /** Whether the table is being redrawn, so that a box that's removed doesn't cancel the rename. */
@@ -177,19 +197,61 @@ export class FilesView {
                 this.state.extractMarkDamaged = checked;
             }
         });
-        const hint = el("div", "hint", canDragFilesOut() ? "Drag files to and from your computer." :
-            "Drop files from your computer here to add them.");
         const extractOptions = el("div", "hint extractopts", "When extracting: ", this.lowercaseBox.element, " ",
             this.markDamagedBox.element);
-        this.element.append(bar, this.tableWrap, hint, extractOptions);
+        this.element.append(bar, this.pathBar, this.tableWrap, this.hint, extractOptions);
     }
 
     /**
-     * Open a file's preview full screen. An empty folder has nothing to show, so it does nothing.
+     * Open a row: a file's preview full screen, or a folder, which the view goes into.
      */
     private openRow(row: FileRow): void {
-        if (!row.isFolder) {
+        if (row.isFolder) {
+            this.goToFolder(folderPathOf(row));
+        } else {
             this.host.openFullScreen(row);
+        }
+    }
+
+    /**
+     * Whether the disk is an MNFS one, whose folders can be opened and moved into.
+     */
+    private isNavigable(): boolean {
+        return this.disk?.session.fileSystem instanceof Mnfs;
+    }
+
+    /**
+     * Go into a folder. The selection and the filter are cleared, since they're about the folder that was left.
+     *
+     * @param folder the folder's path, or "" for the top level.
+     */
+    private goToFolder(folder: string): void {
+        const state = this.state;
+        if (state === undefined) {
+            return;
+        }
+
+        this.cancelRenameTimer();
+        state.folder = folder;
+        state.selected.clear();
+        state.anchor = undefined;
+        state.renaming = undefined;
+        state.filter = "";
+        this.filterInput.value = "";
+        this.cursor = undefined;
+        this.upSelected = false;
+        this.renderTable();
+        this.host.selectionChanged();
+        this.tableWrap.focus();
+    }
+
+    /**
+     * Go up to the folder that holds the current one, if it isn't the top level.
+     */
+    private goUp(): void {
+        const state = this.state;
+        if (state !== undefined && state.folder !== "") {
+            this.goToFolder(parentFolder(state.folder));
         }
     }
 
@@ -251,7 +313,18 @@ export class FilesView {
         const hadFocus = this.tableWrap.contains(document.activeElement) && document.activeElement !== this.tableWrap &&
             !(document.activeElement instanceof HTMLInputElement);
         const allRows = this.host.getRows(disk, state.showSystem, state.showDeleted);
-        this.visibleRows = filterRows(omitHiddenRows(allRows, state.showHidden), state.filter);
+        const navigable = this.isNavigable();
+        if (navigable) {
+            // The folder may be gone (after an undo, say), in which case the nearest one that's left shows.
+            state.folder = resolveFolder(this.host.getRows(disk, true), state.folder);
+            this.visibleRows = listFolder(allRows, state.folder, state.filter, state.showHidden);
+        } else {
+            this.visibleRows = filterRows(omitHiddenRows(allRows, state.showHidden), state.filter);
+        }
+        this.renderPathBar(navigable);
+        this.hint.textContent = (canDragFilesOut() ? "Drag files to and from your computer." :
+            "Drop files from your computer here to add them.") +
+            (navigable ? " Drag rows onto a folder to move them." : "");
 
         // Keep only the selected files that are still showing.
         const names = new Set(this.visibleRows.map(row => row.fullName));
@@ -267,13 +340,20 @@ export class FilesView {
             state.renaming = undefined;
         }
 
+        // The ".." row goes first, in every folder but the top one.
+        const upRows = navigable && state.folder !== "" ? [this.makeUpRow(state)] : [];
+        if (upRows.length === 0) {
+            this.upSelected = false;
+        }
+
         this.redrawing = true;
         lightFiles(undefined);
         if (this.visibleRows.length === 0) {
             const message = state.filter === "" ? "No files." : "No files match.";
-            this.tbody.replaceChildren(el("tr", "", Object.assign(el("td", "kind empty", message), {colSpan: 6})));
+            this.tbody.replaceChildren(...upRows,
+                el("tr", "", Object.assign(el("td", "kind empty", message), {colSpan: 6})));
         } else {
-            this.tbody.replaceChildren(...this.visibleRows.map(row => this.makeRow(disk, state, row)));
+            this.tbody.replaceChildren(...upRows, ...this.visibleRows.map(row => this.makeRow(disk, state, row)));
         }
         this.redrawing = false;
         this.updateButtons();
@@ -304,10 +384,15 @@ export class FilesView {
                 nameCell.append(swatch);
             }
         }
+        // On an MNFS disk a row shows its name relative to the folder, which is just the last part unless a filter
+        // is finding files below it. Elsewhere a row shows its whole name.
+        const navigable = this.isNavigable();
+        const shown = navigable ? (row.isFolder ? {name: relativeName(row, state.folder), extension: ""} :
+            splitHostName(relativeName(row, state.folder))) : row;
         if (renaming) {
             nameCell.append(this.makeRenameInput(row));
         } else {
-            nameCell.append(row.name);
+            nameCell.append(shown.name);
         }
 
         const pills = el("td");
@@ -333,7 +418,10 @@ export class FilesView {
         }
 
         const tr = el("tr", (state.selected.has(row.fullName) ? "sel" : "") + (row.isHidden || row.deleted !== undefined ? " dim" : ""),
-            nameCell, el("td", "mono", renaming ? "" : row.extension), el("td", "num", row.isFolder ? "" : formatNumber(row.size)),
+            nameCell, el("td", "mono", renaming ? "" : shown.extension),
+            el("td", "num", row.isFolder ? (row.folderContents === undefined ? "" :
+                row.folderContents.items === 0 ? "Empty" : countOf(row.folderContents.items, "item")) :
+                formatNumber(row.size)),
             el("td", "", row.dateText), pills, el("td", "kind", fileKindToString(row.kind)));
         tr.dataset.name = row.fullName;
         tr.dataset.fo = ownerKey(row.fullName);
@@ -348,13 +436,144 @@ export class FilesView {
             this.cancelRenameTimer();
             this.openRow(row);
         });
+        tr.addEventListener("dragend", () => this.endRowDrag());
+        if (row.isFolder && navigable) {
+            this.makeDropTarget(tr, () => folderPathOf(row));
+        }
         return tr;
+    }
+
+    /**
+     * Make the ".." row, which goes up a folder when it's opened and takes rows dropped on it.
+     */
+    private makeUpRow(state: DiskViewState): HTMLElement {
+        const tr = el("tr", "uprow" + (this.upSelected ? " sel" : ""),
+            el("td", "name", ".."), el("td"), el("td"), el("td"), el("td"), el("td", "kind", "Up one folder"));
+        tr.dataset.up = "1";
+        tr.addEventListener("click", () => {
+            state.selected.clear();
+            state.anchor = undefined;
+            this.cursor = undefined;
+            this.upSelected = true;
+            this.selectionUpdated();
+            this.tableWrap.focus();
+        });
+        tr.addEventListener("dblclick", () => this.goUp());
+        this.makeDropTarget(tr, () => parentFolder(state.folder));
+        return tr;
+    }
+
+    /**
+     * Let rows that are dragged within the page be dropped on an element, which moves them into a folder. The element
+     * is lit while the rows can go there.
+     *
+     * @param target the element: a row or a part of the path bar.
+     * @param getFolder gives the folder it stands for ("" for the top level), when the drag is over it.
+     */
+    private makeDropTarget(target: HTMLElement, getFolder: () => string): void {
+        target.addEventListener("dragover", event => {
+            const rows = this.draggedRowsFor(event, getFolder());
+            if (rows !== undefined) {
+                event.preventDefault();
+                event.stopPropagation();
+                event.dataTransfer!.dropEffect = "move";
+                target.classList.add("droptarget");
+            }
+        });
+        target.addEventListener("dragleave", event => {
+            if (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget)) {
+                target.classList.remove("droptarget");
+            }
+        });
+        target.addEventListener("drop", event => {
+            target.classList.remove("droptarget");
+            const folder = getFolder();
+            const rows = this.draggedRowsFor(event, folder);
+            if (rows !== undefined) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.dragRows = undefined;
+                this.host.move(rows, folder);
+            }
+        });
+    }
+
+    /**
+     * The rows of an in-page drag that can be dropped into a folder, or undefined if this isn't such a drag, the
+     * disk can't be changed, or the rows can't go there (see moveProblem()).
+     *
+     * @param event the drag event.
+     * @param folder the folder that they would go into.
+     */
+    private draggedRowsFor(event: DragEvent, folder: string): FileRow[] | undefined {
+        const rows = this.dragRows;
+        if (rows === undefined || !this.isRowDrag(event) || !this.canChange() || moveProblem(rows, folder) !== undefined) {
+            return undefined;
+        }
+        return rows;
+    }
+
+    /**
+     * Whether a drag is of this view's own rows.
+     */
+    private isRowDrag(event: DragEvent): boolean {
+        return event.dataTransfer !== null && Array.from(event.dataTransfer.types).includes(ROW_DRAG_TYPE);
+    }
+
+    /**
+     * A drag of rows is over, whether it was dropped or not: forget the rows and put out the lit drop targets.
+     */
+    private endRowDrag(): void {
+        this.dragRows = undefined;
+        for (const lit of Array.from(this.element.querySelectorAll(".droptarget"))) {
+            lit.classList.remove("droptarget");
+        }
+    }
+
+    /**
+     * Draw the bar that shows the current folder as parts that can be clicked to go there, and that take rows
+     * dropped on them. It's hidden when the disk has no folders to open.
+     *
+     * @param navigable whether the disk has folders to open.
+     */
+    private renderPathBar(navigable: boolean): void {
+        const state = this.state;
+        this.pathBar.hidden = !navigable || state === undefined;
+        if (!navigable || state === undefined) {
+            return;
+        }
+
+        const parts: HTMLElement[] = [];
+        const addPart = (label: string, folder: string, title: string): void => {
+            const current = folder === state.folder;
+            const part = el("button", "part" + (current ? " current" : ""), label);
+            part.type = "button";
+            part.title = title;
+            part.addEventListener("click", () => {
+                if (!current) {
+                    this.goToFolder(folder);
+                }
+            });
+            this.makeDropTarget(part, () => folder);
+            parts.push(part);
+        };
+        addPart("/", "", "Top level");
+        let path = "";
+        folderParts(state.folder).forEach((name, index) => {
+            if (index > 0) {
+                parts.push(el("span", "sep", "/"));
+            }
+            path = folderPrefix(path) + name;
+            addPart(name, path, path);
+        });
+        this.pathBar.replaceChildren(...parts);
     }
 
     /**
      * A file's row starts being dragged: the selected files if it's one of them, and otherwise just it, go with the
      * drag, so that dropping it on the desktop or in a folder saves them, as extracting would (one file as itself,
-     * several as a ZIP). That works in Chromium only.
+     * several as a ZIP). That works in Chromium only. On an MNFS disk the same drag moves the rows into a folder of
+     * the page when it's dropped on one, and a selected folder brings what's in it.
      */
     private onRowDragStart(event: DragEvent, row: FileRow): void {
         const disk = this.disk;
@@ -366,22 +585,39 @@ export class FilesView {
         this.cancelRenameTimer();
 
         const rows = state.selected.has(row.fullName) ? this.selectedRows() : [row];
-        if (rows.every(candidate => candidate.isFolder)) {
-            // An empty folder alone has nothing to save.
-            event.preventDefault();
-            return;
-        }
+        const navigable = this.isNavigable();
         if (rows.some(candidate => candidate.deleted?.extractable === false)) {
             // A deleted file whose data isn't all there isn't written out.
             event.preventDefault();
             return;
         }
-        putFilesOnDrag(event.dataTransfer, rows, zipNameForDisk(disk.name),
-            {lowercase: state.extractLowercase, markDamaged: state.extractMarkDamaged});
-        event.dataTransfer.effectAllowed = "copy";
+
+        // A selected folder stands for what's in it, which the drag saves.
+        const toSave = navigable ? expandFolderRows(this.host.getRows(disk, false), rows) : rows;
+        const canSave = toSave.some(candidate => !candidate.isFolder);
+        const canMove = navigable && this.canChange();
+        if (!canSave && !canMove) {
+            // An empty folder alone has nothing to save.
+            event.preventDefault();
+            return;
+        }
+
+        if (canSave) {
+            putFilesOnDrag(event.dataTransfer, toSave, zipNameForDisk(disk.name), {
+                lowercase: state.extractLowercase, markDamaged: state.extractMarkDamaged,
+                selected: rows,
+            });
+        }
+        if (canMove) {
+            // The rows stay with the view; the drag data only marks the drag as ours.
+            event.dataTransfer.setData(ROW_DRAG_TYPE, "rows");
+            this.dragRows = rows;
+        }
+        event.dataTransfer.effectAllowed = canMove ? (canSave ? "copyMove" : "move") : "copy";
         if (rows.length > 1) {
             // The browser would show only the row under the mouse, so show a label that says how many.
-            const label = el("div", "dragimage", countOf(rows.length, "file"));
+            const label = el("div", "dragimage", countOf(rows.length, rows.some(candidate => candidate.isFolder) ?
+                "item" : "file"));
             document.body.append(label);
             event.dataTransfer.setDragImage(label, 0, 0);
             setTimeout(() => label.remove(), 0);
@@ -413,7 +649,9 @@ export class FilesView {
      */
     private makeRenameInput(row: FileRow): HTMLInputElement {
         const input = el("input", "rename");
-        input.value = row.fullName;
+        // On an MNFS disk the box holds the last part of the name, which is renamed in the folder that holds it.
+        input.value = this.isNavigable() ? folderPathOf(row).substring(row.parentPath === "" ? 0 : row.parentPath.length + 1) :
+            row.fullName;
         // An MNFS name is a path with names up to 63 characters, so it has no short limit.
         input.maxLength = row.entry instanceof MnfsEntry ? 1000 : 12;
         input.spellcheck = false;
@@ -466,9 +704,11 @@ export class FilesView {
      * Rename a file to what the user typed. The box stays open if it fails, so they can fix the name.
      */
     private async commitRename(row: FileRow, newName: string): Promise<void> {
-        // A folder's name ends in "/", which the box may have lost or kept. Either names the same folder.
-        const trimmed = row.isFolder ? newName.trim().replace(/\/+$/, "") + "/" : newName.trim();
-        if (trimmed === "/" || trimmed.toUpperCase() === row.fullName.toUpperCase()) {
+        // A folder's name ends in "/", which the box may have lost or kept. Either names the same folder. On an MNFS
+        // disk the box holds the name within the folder that holds the row.
+        const typed = this.isNavigable() ? folderPrefix(row.parentPath) + newName.trim() : newName.trim();
+        const trimmed = row.isFolder ? typed.replace(/\/+$/, "") + "/" : typed;
+        if (trimmed === "/" || newName.trim() === "" || trimmed.toUpperCase() === row.fullName.toUpperCase()) {
             this.cancelRename();
             return;
         }
@@ -517,6 +757,7 @@ export class FilesView {
 
         this.cancelRenameTimer();
         this.cursor = row.fullName;
+        this.upSelected = false;
         const wasOnlySelection = state.selected.size === 1 && state.selected.has(row.fullName);
         const index = this.visibleRows.indexOf(row);
         if (event.shiftKey && state.anchor !== undefined) {
@@ -570,7 +811,8 @@ export class FilesView {
     private selectionUpdated(): void {
         const state = this.state as DiskViewState;
         for (const tr of Array.from(this.tbody.children) as HTMLElement[]) {
-            tr.classList.toggle("sel", tr.dataset.name !== undefined && state.selected.has(tr.dataset.name));
+            tr.classList.toggle("sel", tr.dataset.up !== undefined ? this.upSelected :
+                tr.dataset.name !== undefined && state.selected.has(tr.dataset.name));
         }
         this.updateButtons();
         this.host.selectionChanged();
@@ -586,15 +828,38 @@ export class FilesView {
         }
 
         const rows = this.visibleRows;
+        const navigable = this.isNavigable();
+        // Alt-Up, or Command-Up as in the Finder, goes up a folder. Backspace deletes, as on every disk, since it's
+        // the key labeled Delete on a Mac.
+        if (navigable && event.key === "ArrowUp" && (event.altKey || event.metaKey)) {
+            event.preventDefault();
+            this.goUp();
+            return;
+        }
         switch (event.key) {
             case "ArrowDown":
             case "ArrowUp": {
-                if (rows.length === 0) {
+                if (rows.length === 0 && !(navigable && state.folder !== "")) {
                     return;
                 }
                 event.preventDefault();
                 const delta = event.key === "ArrowDown" ? 1 : -1;
-                const cursorIndex = this.cursorIndex(delta);
+                const hasUpRow = navigable && state.folder !== "";
+                const cursorIndex = this.upSelected ? -1 : this.cursorIndex(delta);
+                if (hasUpRow && !event.shiftKey && (this.upSelected ? delta < 0 : delta < 0 && cursorIndex === 0)) {
+                    // The ".." row is above the first row. The keyboard rests on it without selecting it.
+                    state.selected.clear();
+                    state.anchor = undefined;
+                    this.cursor = undefined;
+                    this.upSelected = true;
+                    this.selectionUpdated();
+                    this.tbody.querySelector("tr[data-up]")?.scrollIntoView({block: "nearest"});
+                    break;
+                }
+                if (rows.length === 0) {
+                    break;
+                }
+                this.upSelected = false;
                 const next = Math.max(0, Math.min(rows.length - 1,
                     cursorIndex < 0 ? (delta > 0 ? 0 : rows.length - 1) : cursorIndex + delta));
                 if (event.shiftKey && state.anchor !== undefined) {
@@ -613,7 +878,10 @@ export class FilesView {
             }
 
             case "Enter":
-                if (this.selectedRows().length === 1) {
+                if (this.upSelected) {
+                    event.preventDefault();
+                    this.goUp();
+                } else if (this.selectedRows().length === 1) {
                     event.preventDefault();
                     this.openRow(this.selectedRows()[0]);
                 }
@@ -643,6 +911,7 @@ export class FilesView {
                 if (event.metaKey || event.ctrlKey) {
                     event.preventDefault();
                     state.selected = new Set(rows.map(row => row.fullName));
+                    this.upSelected = false;
                     this.selectionUpdated();
                 }
                 break;
@@ -731,10 +1000,13 @@ export class FilesView {
         // An MNFS file has attributes, though not the TRSDOS kind that a row's attributes holds.
         const attributesOk = count > 0 && rows.every(row => !row.isFolder && (row.attributes !== undefined || isMnfs));
 
-        // Empty folders (MNFS): they can be removed and renamed, but have no bytes and no attributes.
+        // Folders (MNFS): they can be renamed, and removed when empty, but have no bytes and no attributes. A folder
+        // that holds something is extracted with what's in it.
         const folderCount = rows.filter(row => row.isFolder).length;
-        const onlyFolders = count > 0 && folderCount === count;
+        const isEmptyFolder = (row: FileRow): boolean => row.isFolder && (row.folderContents?.items ?? 0) === 0;
+        const onlyFolders = count > 0 && rows.every(isEmptyFolder);
         const needsFiles = "A folder with nothing in it has nothing to extract. Select files too.";
+        const fullFolder = rows.find(row => row.isFolder && !isEmptyFolder(row));
 
         // What a selection that includes deleted files changes. For live rows none of this applies.
         const deletedRows = rows.filter(row => row.deleted !== undefined);
@@ -750,6 +1022,8 @@ export class FilesView {
             deleteReason = refused === undefined ? undefined :
                 "Can't undelete " + refused.name + (refused.extension === "" ? "" : "/" + refused.extension) +
                 ": " + refused.deleted?.unkillRefusal + ".";
+        } else if (fullFolder !== undefined) {
+            deleteReason = folderPathOf(fullFolder) + " isn't empty. Delete what's in it first.";
         } else {
             deleteReason = count > 0 ? undefined : needsFile;
         }
@@ -761,7 +1035,7 @@ export class FilesView {
 
         const reasons: [string, string | undefined][] = [
             ["add", readOnlyReason],
-            // With files, a folder is extracted too, as a folder with nothing in it.
+            // With files, a folder is extracted too, as a folder with nothing in it if it has nothing.
             ["extract", count === 0 ? needsFile : onlyFolders ? needsFiles : extractOk],
             ["folder", count === 0 ? needsFile : onlyFolders ? needsFiles : extractOk],
             ["view", count !== 1 ? needsOne : folderCount > 0 ? "A folder has nothing to view." : undefined],

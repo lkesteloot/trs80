@@ -5,7 +5,7 @@ import {
     changeDiskInfo, DiskError, DiskSession, type DiskTemplateSource, formatFloppy, formatFloppyCommandLine,
     type FormatFloppyRequest, formatMnfsCommandLine, formatMnfsFloppy, type FormatMnfsRequest, formatYmd, killCommandLine, killFiles, labelCommandLine, makeDirectories, mkdirCommandLine, planAdd,
     protectCommandLine, removeDirectories, rmdirCommandLine, type MnfsDiskResult,
-    partitionCommandLine, renameCommandLine, renameFile, type RenameResult, repairCommandLine, repairDisk, type RepairResult,
+    moveCommandLine, moveFiles, partitionCommandLine, renameCommandLine, renameFile, type RenameResult, repairCommandLine, repairDisk, type RepairResult,
     revertCommandLine, setWriteProtect, trimCommandLine, trimDisk, type TrimRequest, type TrimResult, unkillCommandLine, unkillFiles, type UnkillResult,
 } from "trs80-disk";
 
@@ -103,6 +103,20 @@ export async function unkill(session: DiskSession, patterns: string[]): Promise<
  */
 export async function rename(session: DiskSession, oldName: string, newName: string): Promise<ActionResult<RenameResult>> {
     return runAction(session, renameCommandLine(oldName, newName), () => renameFile(session, oldName, newName));
+}
+
+/**
+ * Move files and folders of an MNFS disk into a folder, as one undoable step: if any can't go then none does.
+ *
+ * @param session the disk's session.
+ * @param names the paths of what to move, as the rows show them (a folder's may end in "/").
+ * @param directory the folder to move them into, or "" for the top level.
+ * @returns each item's old and new path.
+ */
+export async function moveItems(session: DiskSession, names: string[], directory: string): Promise<ActionResult<RenameResult[]>> {
+    const sources = names.map(name => name.replace(/\/+$/, ""));
+    const target = directory === "" ? "/" : directory;
+    return runAction(session, moveCommandLine(sources, target), () => moveFiles(session, sources, target));
 }
 
 /**
@@ -377,6 +391,7 @@ function isHostFileSource(source: AddFileSource): source is HostFileSource {
 function engineAddOptions(session: DiskSession, options: AddActionOptions): AddOptions {
     return {
         as: options.as,
+        into: options.into,
         ascii: options.ascii,
         binary: options.binary,
         text: options.text,

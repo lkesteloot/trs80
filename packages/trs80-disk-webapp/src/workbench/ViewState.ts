@@ -87,6 +87,12 @@ export class DiskViewState {
     public showHidden = false;
     /** Whether the disk's deleted files are listed too (TRSDOS-family disks only). */
     public showDeleted = false;
+    /**
+     * The folder that the Files view is in, on an MNFS disk: its path with no "/" at either end, such as
+     * "DOCS/LETTERS", or "" for the top level. It's "" on other disks. It's made valid again (see resolveFolder())
+     * whenever the view draws, since the folder can be undone away.
+     */
+    public folder = "";
     /** The wildcard filter, or "" for none. */
     public filter = "";
     /** The file being renamed in place, by its name as the disk shows it, or undefined. */

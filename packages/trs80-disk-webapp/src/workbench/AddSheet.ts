@@ -2,6 +2,7 @@ import {BasicDialect} from "trs80-base";
 import {type AddPlanItem, DiskError} from "trs80-disk";
 import {type AddActionOptions, planAddFiles} from "../core/Actions.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
+import {folderPrefix} from "../core/Folders.js";
 import {countOf, el, formatKilobytes, formatNumber, makeButton} from "../core/Dom.js";
 import {Sheet} from "./Sheet.js";
 
@@ -27,6 +28,11 @@ export interface AddSheetOptions {
      * their dates by default.
      */
     copyMode: boolean;
+    /**
+     * The folder of an MNFS disk that the files go in, such as "DOCS", or "" for the top level, which every other disk
+     * has. A name that the user types for one file is relative to it.
+     */
+    folder: string;
     /**
      * Do the add. This runs the action, reports it, and says if it failed.
      *
@@ -74,6 +80,8 @@ export class AddSheet {
 
     /** Whether the disk is an MNFS one, whose names are paths, with no BASIC conversion and no separate dates. */
     private readonly isMnfs: boolean;
+    /** The folder's path with a "/" after it, or "" for the top level, which is every name's start. */
+    private readonly folderStart: string;
     private readonly sheet: Sheet;
     private readonly tbody = el("tbody");
     private readonly addButton: HTMLButtonElement;
@@ -91,6 +99,7 @@ export class AddSheet {
         this.binary = options.copyMode;
         // An MNFS disk records every file's date by itself (see planAddFiles()), so the switch isn't needed there.
         this.isMnfs = options.disk.session.getMnfsWriteGate() !== undefined;
+        this.folderStart = this.isMnfs ? folderPrefix(options.folder) : "";
         this.useFileDates = options.copyMode && !this.isMnfs && this.files.every(file => file.lastModified > 0);
 
         const table = el("table", "addplan", el("thead", "", el("tr", "",
@@ -244,6 +253,9 @@ export class AddSheet {
             });
 
             const nameInput = el("input", "trs");
+            // In a folder, the name is shown after the folder's path, so that each row shows the whole path.
+            const nameCell = el("td", "", ...(this.folderStart === "" ? [] : [el("span", "mono folderstart", this.folderStart)]),
+                nameInput);
             // An MNFS name is a path of names up to 63 characters.
             nameInput.maxLength = this.isMnfs ? 1000 : 12;
             nameInput.spellcheck = false;
@@ -254,7 +266,7 @@ export class AddSheet {
 
             const what = el("td", "conv");
             this.tbody.append(el("tr", "", el("td", "", include), el("td", "mono", file.name),
-                el("td", "num", formatNumber(file.size)), el("td", "", nameInput), what));
+                el("td", "num", formatNumber(file.size)), nameCell, what));
             return {include, nameInput, what};
         });
         // Remove the old rows, which come before the new ones.
@@ -275,9 +287,12 @@ export class AddSheet {
         } else if (this.basic === "4") {
             basic = BasicDialect.MODEL_4;
         }
+        const typedName = includedCount === 1 && this.asName !== undefined && this.asName.trim() !== "" ?
+            this.asName.trim() : undefined;
         return {
-            as: includedCount === 1 && this.asName !== undefined && this.asName.trim() !== "" ?
-                this.asName.trim() : undefined,
+            // A name typed in a folder is relative to it.
+            as: typedName === undefined ? undefined : this.folderStart + typedName.replace(/^\/+/, ""),
+            into: typedName === undefined && this.folderStart !== "" ? this.options.folder : undefined,
             ascii: this.ascii,
             binary: this.binary,
             text: this.text,
@@ -344,7 +359,10 @@ export class AddSheet {
                 return;
             }
             if (!editable || this.asName === undefined) {
-                elements.nameInput.value = item.name;
+                // The folder's path is shown before the box.
+                const inFolder = this.folderStart !== "" &&
+                    item.name.toLowerCase().startsWith(this.folderStart.toLowerCase());
+                elements.nameInput.value = inFolder ? item.name.substring(this.folderStart.length) : item.name;
             }
             elements.what.textContent = this.describeItem(item);
             if (item.problem !== undefined) {
