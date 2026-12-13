@@ -782,6 +782,7 @@ partition --delete [N|NAME] [--force]</code></pre>
             <h3 id="create"><code>create</code></h3>
             <div><pre><code>create DOS
 create cpm [--cpm-format NAME] [--system-from IMAGE]     (a Montezuma Micro CP/M disk)
+create mnfs [--cluster-size BYTES]     (a MyDOS/80 MNFS disk)
 create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for a name ending in .hdv)</code></pre>
             </div>
             <p>Make a new, blank, formatted data disk, with no files, the way the DOS’s own
@@ -794,8 +795,9 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             <code>quit</code> or the end of the run saves it.</p>
             <p>The DOS to make the disk for is required, and comes first. It is one of
             <code>trsdos-2.3</code>, <code>trsdos-1.3</code>, <code>ldos-5.3</code>,
-            <code>trsdos-6.2</code>, and <code>lsdos-6.3</code>, or <code>cpm</code> for a Montezuma Micro CP/M 2.2
-            disk, described <a href="#create-cpm">below</a>; <code>help create</code>, and the error for
+            <code>trsdos-6.2</code>, and <code>lsdos-6.3</code>, <code>cpm</code> for a Montezuma Micro CP/M 2.2
+            disk, described <a href="#create-cpm">below</a>, or <code>mnfs</code> for a MyDOS/80 disk, described
+            <a href="#create-mnfs">below</a> too; <code>help create</code>, and the error for
             a missing or unknown DOS, list them with what each makes. (This is not the
             <code>--dos</code> option that goes before the first command.)</p>
 
@@ -803,7 +805,7 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
                 <tr>
                     <td><code>--cylinders N</code></td>
                     <td>The number of cylinders. The default is 40, or 35 for TRSDOS 2.3; the DOS sets the
-                        limits (CP/M has 40 or 80). With <code>--system</code>, it is refused if it differs from the
+                        limits (CP/M has 40 or 80, and MNFS only 40). With <code>--system</code>, it is refused if it differs from the
                         system disk’s.</td>
                 </tr>
                 <tr>
@@ -814,7 +816,7 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
                 <tr>
                     <td><code>--density single|double</code></td>
                     <td>The recording density. The default is single for TRSDOS 2.3 and double for the others (CP/M
-                        disks are double). With
+                        and MNFS disks are double). With
                         <code>--system</code>, it is refused if it differs from the system disk’s.</td>
                 </tr>
                 <tr>
@@ -825,12 +827,15 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
                 </tr>
                 <tr>
                     <td><code>--name NAME</code></td>
-                    <td>The disk’s name. The default is <code>DATADISK</code>. With <code>--system</code>, it changes the copy’s name.</td>
+                    <td>The disk’s name. The default is <code>DATADISK</code>. With <code>--system</code>, it changes the copy’s name.
+                        For <code>mnfs</code> it is the volume’s label, up to 16 printable characters, which may have
+                        lower case and spaces; the default is <code>MNFS</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--date YYYY-MM-DD</code></td>
                     <td>The disk’s date. The default is today, as <code>FORMAT</code> does. With <code>--system</code>, it changes the
-                        copy’s date.</td>
+                        copy’s date. For <code>mnfs</code> it is that day in UTC, as <code>add</code> takes it on an MNFS
+                        disk, and the default is the current time in UTC.</td>
                 </tr>
                 <tr>
                     <td><code>--force</code></td>
@@ -856,6 +861,11 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
                     <td><code>--system-from IMAGE</code></td>
                     <td>For <code>cpm</code>, copy the system tracks of this disk image onto the new disk in place of
                         the layout’s usual ones. It must read as the same layout.</td>
+                </tr>
+                <tr>
+                    <td><code>--cluster-size BYTES</code></td>
+                    <td>For <code>mnfs</code>, the size of a cluster, which is how files are allocated: 256, 512,
+                        1024, and so on to 32768. The default is 256.</td>
                 </tr>
             </table>
 
@@ -913,14 +923,29 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             <code>--sides</code>, and <code>--cylinders</code> must agree with that, and <code>--system-from</code> can’t
             be given.</p>
 
+            <p id="create-mnfs"><strong>MNFS disks.</strong> <code>create mnfs</code> makes an empty MNFS volume, MyDOS/80’s
+            native file system, on a double-density floppy of 40 cylinders and one side (720 blocks), or two with
+            <code>--sides 2</code> (1,440 blocks): the only sizes that MyDOS/80 mounts. It is a data disk, with no boot
+            area, since MyDOS/80’s system disk isn’t something this tool can make; make a data disk, or use MyDOS/80’s
+            own. The volume is what MyDOS/80’s own <code>MKFS</code> makes: an inode table, an empty root directory, and a
+            new random volume ID, so that two disks made the same way differ only in their ID and time. The sectors
+            are in a 3:1 interleave, and unused ones hold 0xE5. <code>--name</code> is the volume’s label
+            and <code>--date</code> the day it was made, in UTC (the default is the current time), and
+            <code>--cluster-size</code> picks the cluster size (a volume needs at least 8 clusters, so the largest sizes
+            don’t fit a floppy). <code>--cylinders</code> and <code>--density</code> may only be 40 and double, and
+            <code>--system</code>, <code>--model</code>, <code>--minimal</code>, and the CP/M options are errors.
+            The disk can be written by later commands in the same run, as in <code>create mnfs : mkdir DOCS : add
+            LETTER.TXT --as DOCS/LETTER.TXT</code>; see <a href="#mnfs">MNFS disks</a>.</p>
+
             <h3 id="format"><code>format</code></h3>
             <div><pre><code>format [DOS]
-format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre>
+format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]
+format mnfs [--cluster-size BYTES]</code></pre>
             </div>
             <p>Erase the disk and format it as an empty data disk. It takes the same options as
             <a href="#create"><code>create</code></a>, except <code>--system</code> and
             <code>--minimal</code>, with an optional DOS that defaults to the disk’s own (it is required if
-            that isn’t one of the five, or CP/M, which a CP/M disk gets by default), the cylinders and sides default to
+            that isn’t one of the five, or CP/M or MNFS, which a disk of that kind gets by default), the cylinders and sides default to
             the disk’s, and an LDOS-family disk keeps its density. The result is a DMK image, so
             for an image of another kind give <code>-o NEW.dmk</code> to save it under a new name.
             Like everything else it changes the disk in memory, and nothing is saved until the end.</p>
@@ -938,6 +963,12 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
             <code>--keep-system</code> keeps the disk’s own system tracks instead, which needs the new layout to be the
             disk’s own, because the system holds the drive configuration; <code>--system-from</code> copies another
             disk’s, which must read as the new layout.</p>
+            <p><code>format mnfs</code> formats the disk as an empty MNFS volume, as
+            <a href="#create-mnfs"><code>create mnfs</code></a> makes one, with a new random volume ID. It keeps the
+            disk’s sides unless <code>--sides</code> says otherwise, and always has 40 cylinders. If the disk already
+            holds an MNFS volume, it keeps that volume’s label and cluster size unless <code>--name</code> or
+            <code>--cluster-size</code> is given. Files and directories both count in what <code>format</code> says it
+            would erase.</p>
 
             <table class="flags">
                 <tr>
@@ -957,6 +988,10 @@ format cpm [--cpm-format NAME] [--system-from IMAGE | --keep-system]</code></pre
                 <tr>
                     <td><code>--keep-system</code></td>
                     <td>For <code>cpm</code>, keep the disk’s own system tracks.</td>
+                </tr>
+                <tr>
+                    <td><code>--cluster-size BYTES</code></td>
+                    <td>For <code>mnfs</code>, the size of a cluster, as for <code>create</code>.</td>
                 </tr>
             </table>
 
@@ -1301,6 +1336,9 @@ Saved new.hdv.</code></pre>
             <code>--invisible</code> the hidden one. <code>attrib</code> changes the read-only, system, and hidden
             attributes with <code>--read-only</code>, <code>--system</code>, and <code>--invisible</code> and their
             opposites, and has no protection levels, passwords, or dates.</p>
+            <p><a href="#create"><code>create mnfs</code></a> and <a href="#format"><code>format mnfs</code></a> make new,
+            empty MNFS disks: 40 cylinders, one or two sides, double density, with a label, a cluster size, and a new
+            random volume ID (see <a href="#create-mnfs">MNFS disks</a> under <code>create</code>). Only data disks can be made.</p>
 
             <h2 id="cpm">CP/M disks</h2>
             <p><a href="#add"><code>add</code></a>, <a href="#import"><code>import</code></a>, <a href="#kill"><code>kill</code></a>,

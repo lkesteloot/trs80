@@ -335,6 +335,35 @@ export const MONTEZUMA_SUPER_DATA_TRACK_LAYOUT: TrackLayout = {
 };
 
 /**
+ * MyDOS/80's MNFS volumes in double density: eighteen 256-byte sectors numbered from 0, with the gaps of the MNFS
+ * package's images (GEOMETRY.md section 6): 32 bytes of lead gap, 8 zeros before each ID, 22 bytes of gap 2, 12 zeros
+ * before each data field, and 24 bytes of gap 3, filled with 0xE5 as MyDOS/80's FORMAT leaves it. The data mark is
+ * FBh, and the ID's side byte is the side, as {@link buildFormattedTrack} writes them. The interleave has no meaning
+ * to MNFS; this one is the images' 3:1 order, 0 6 12 1 7 13 and so on (their cylinder 0 starts at the 6, and their
+ * other cylinders at the 10, which no skew in this layout's fields can reproduce), the same on every cylinder and
+ * side, as the images' other cylinders are.
+ */
+export const MNFS_TRACK_LAYOUT: TrackLayout = {
+    id: "mnfs",
+    description: "MyDOS/80 MNFS, 18 sectors of 256 bytes, double density",
+    density: Density.DOUBLE,
+    sectorCount: 18,
+    sectorSize: 256,
+    firstSectorNumber: 0,
+    interleaveStep: 3,
+    cylinderSkew: 0,
+    twoSidedCylinderSkew: 0,
+    sideSkew: 0,
+    leadGapLength: 32,
+    idSyncLength: 8,
+    gap2Length: 22,
+    dataSyncLength: 12,
+    gap3Length: 24,
+    fillPattern: [0xE5],
+    sectorTail: [],
+};
+
+/**
  * Every layout above except the Super Data one (whose last sector is shorter), for looking one up by its id.
  */
 export const ALL_TRACK_LAYOUTS: TrackLayout[] = [
@@ -345,6 +374,7 @@ export const ALL_TRACK_LAYOUTS: TrackLayout[] = [
     TRSDOS_13_TRACK_LAYOUT,
     MONTEZUMA_256_TRACK_LAYOUT,
     MONTEZUMA_512_TRACK_LAYOUT,
+    MNFS_TRACK_LAYOUT,
 ];
 
 /**

@@ -1,6 +1,7 @@
 import {BasicDialect, Density, TrsdosFormatDos} from "trs80-base";
 import {
     addCommandLine, attribCommandLine, bootCommandLine, checkCommandLine, createCommandLine, createHardDiskCommandLine,
+    createMnfsCommandLine, formatMnfsCommandLine,
     dirCommandLine, extractCommandLine, formatCommandLine, formatFloppyCommandLine, formatHardDiskCommandLine,
     freeCommandLine, infoCommandLine, killCommandLine, labelCommandLine, mapCommandLine, mkdirCommandLine, partitionAddCommandLine,
     partitionCommandLine, partitionDeleteCommandLine, protectCommandLine, quoteCommandWord, renameCommandLine,
@@ -160,6 +161,19 @@ describe("DiskCommandLine builders", () => {
             "create", ["trsdos-2.3"], ["--density", "single", "--system", "--minimal"]);
         check(createCommandLine({format: {...NO_FORMAT, dos: TrsdosFormatDos.TRSDOS_1_3}, system: true, minimal: false,
             force: false}), "create", ["trsdos-1.3"], ["--system"]);
+    });
+
+    it("create and format an MNFS disk", () => {
+        const none = {sides: undefined, cylinders: undefined, density: undefined, label: undefined, date: undefined,
+            clusterSize: undefined, force: false};
+        check(createMnfsCommandLine(none), "create", ["mnfs"], []);
+        check(createMnfsCommandLine({...none, sides: 2, cylinders: 40, density: Density.DOUBLE, label: "My Disk",
+            date: new Date(1984, 6, 4), clusterSize: 2048, force: true}),
+            "create", ["mnfs"], ["--cylinders", "40", "--sides", "2", "--density", "double", "--name", "My Disk",
+                "--date", "1984-07-04", "--force", "--cluster-size", "2048"]);
+        check(formatMnfsCommandLine(none), "format", ["mnfs"], []);
+        check(formatMnfsCommandLine({...none, sides: 1, clusterSize: 512, force: true}),
+            "format", ["mnfs"], ["--sides", "1", "--force", "--cluster-size", "512"]);
     });
 
     it("create a hard disk", () => {

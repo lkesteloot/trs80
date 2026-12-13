@@ -3,6 +3,7 @@ import {assertNever} from "z80-base";
 import type {CreateFloppyRequest, CreateHardDiskRequest, FormatFloppyRequest, FormatHardDiskRequest, FormatRequest} from "./DiskCreate.js";
 import {type AddOptions, type AttributeRequest, formatYmd} from "./DiskFileOperations.js";
 import type {BootModel} from "./DiskBoot.js";
+import type {CreateMnfsRequest, FormatMnfsRequest, MnfsDiskRequest} from "./MnfsCreate.js";
 import type {AddPartitionRequest} from "./DiskPartition.js";
 import type {TrimRequest} from "./DiskTrim.js";
 
@@ -362,6 +363,45 @@ export function createCommandLine(request: CreateFloppyRequest): string {
     words.flag("--system", request.system);
     words.flag("--minimal", request.minimal);
     return makeLine("create", dosArgs(request.format.dos), words);
+}
+
+/**
+ * Add the options of "create mnfs" and "format mnfs", in the order of the commands' specs.
+ *
+ * @param words the collector.
+ * @param request what the disk is like.
+ * @param force whether --force was given.
+ */
+function addMnfsOptions(words: OptionWords, request: MnfsDiskRequest, force: boolean): void {
+    words.value("--cylinders", request.cylinders);
+    words.value("--sides", request.sides);
+    words.value("--density", request.density === undefined ? undefined : densityOptionValue(request.density));
+    words.value("--name", request.label);
+    words.date("--date", request.date);
+    words.flag("--force", force);
+    words.value("--cluster-size", request.clusterSize);
+}
+
+/**
+ * "create mnfs" for a floppy: make an empty MNFS disk.
+ *
+ * @param request what to make.
+ */
+export function createMnfsCommandLine(request: CreateMnfsRequest): string {
+    const words = new OptionWords();
+    addMnfsOptions(words, request, request.force);
+    return makeLine("create", ["mnfs"], words);
+}
+
+/**
+ * "format mnfs" for a floppy: erase it and make an empty MNFS disk.
+ *
+ * @param request what to make.
+ */
+export function formatMnfsCommandLine(request: FormatMnfsRequest): string {
+    const words = new OptionWords();
+    addMnfsOptions(words, request, request.force);
+    return makeLine("format", ["mnfs"], words);
 }
 
 /**

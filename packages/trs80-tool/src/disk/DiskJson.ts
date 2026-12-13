@@ -938,6 +938,15 @@ export interface CreateResultJson {
     replaced: boolean;
     /** Only for CP/M disks: the preset (layout) that the new disk has, such as "mm-data". */
     cpmFormat?: string;
+    /** Only for MNFS disks: the new volume. */
+    mnfs?: {
+        /** The volume's label, such as "MNFS". */
+        label: string;
+        /** The size of a cluster in bytes. */
+        clusterSize: number;
+        /** The number of sides, 1 or 2. */
+        sides: number;
+    };
     /** Only for "create --system": where the disk was copied from. */
     systemDisk?: {
         /** What the system disk is, such as "LS-DOS 6.3.1 system disk for the Model 4". */

@@ -235,7 +235,8 @@ describe("disk create and format", () => {
             "  ldos-5.3    LDOS 5.3, Model I (--model 1) or Model III (the default)\n" +
             "  trsdos-6.2  TRSDOS 6.2, Model 4\n" +
             "  lsdos-6.3   LS-DOS 6.3, Model 4\n" +
-            "  cpm         Montezuma Micro CP/M 2.2 (data or system disk; see --cpm-format)");
+            "  cpm         Montezuma Micro CP/M 2.2 (data or system disk; see --cpm-format)\n" +
+            "  mnfs        MNFS 1.0 draft 2, MyDOS/80's file system (data disks only)");
         expect(fs.existsSync(imagePathname)).to.eql(false);
     });
 

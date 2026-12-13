@@ -17,7 +17,7 @@ import {installUndoKeys} from "../core/Keys.js";
 import {DiskStore} from "../core/DiskStore.js";
 import {type OpenDisk, SaveKind} from "../core/OpenDisk.js";
 import {
-    DISK_IMAGE_ACCEPT, getDroppedInputs, newDisk, openFiles, openFromHandles, type OpenInput, type OpenProgress, type OpenResult, pickFiles,
+    DISK_IMAGE_ACCEPT, getDroppedInputs, newDisk, newMnfsDisk, openFiles, openFromHandles, type OpenInput, type OpenProgress, type OpenResult, pickFiles,
     supportsFilePicker, type UnopenedFile,
 } from "../core/Opening.js";
 import {installUnsavedChangesWarning, saveDisk, saveDiskAs} from "../core/Saving.js";
@@ -735,11 +735,24 @@ export class Workbench implements FilesViewHost {
      */
     private async createDisk(choice: NewDiskChoice): Promise<void> {
         try {
-            const made = await newDisk(choice.request, choice.name);
-            this.store.add(made.disk);
-            const description = made.result.systemCopy === undefined ? "Made a blank data disk." :
-                "Made a copy of the " + made.result.systemCopy.description + ".";
-            this.messages.reportDone(made.disk.id, made.commandLine, [description]);
+            switch (choice.kind) {
+                case "trsdos": {
+                    const made = await newDisk(choice.request, choice.name);
+                    this.store.add(made.disk);
+                    const description = made.result.systemCopy === undefined ? "Made a blank data disk." :
+                        "Made a copy of the " + made.result.systemCopy.description + ".";
+                    this.messages.reportDone(made.disk.id, made.commandLine, [description]);
+                    break;
+                }
+                case "mnfs": {
+                    const made = newMnfsDisk(choice.request, choice.name);
+                    this.store.add(made.disk);
+                    this.messages.reportDone(made.disk.id, made.commandLine, ["Made a blank MNFS data disk."]);
+                    break;
+                }
+                default:
+                    assertNever(choice);
+            }
         } catch (e) {
             this.reportFailure(undefined, e);
         }

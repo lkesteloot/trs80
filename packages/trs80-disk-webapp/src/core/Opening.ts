@@ -1,7 +1,8 @@
 import JSZip from "jszip";
 import type {TrsdosFormatDos} from "trs80-base";
 import {
-    createCommandLine, createFloppy, type CreateFloppyRequest, type CreateFloppyResult, DiskSession,
+    createCommandLine, createFloppy, type CreateFloppyRequest, type CreateFloppyResult, createMnfsCommandLine,
+    createMnfsFloppy, type CreateMnfsRequest, DiskSession, type MnfsDiskResult,
 } from "trs80-disk";
 import {OpenDisk} from "./OpenDisk.js";
 import {ensureSystemDiskFor, TEMPLATES} from "./Templates.js";
@@ -319,4 +320,30 @@ export async function newDisk(request: CreateFloppyRequest, name = "untitled.dmk
     const session = DiskSession.fromBinary(name, undefined, {templates: TEMPLATES});
     const result = createFloppy(session, request);
     return {disk: new OpenDisk(session, name), result, commandLine: createCommandLine(request)};
+}
+
+/**
+ * What {@link newMnfsDisk} made.
+ */
+export interface NewMnfsDiskResult {
+    /** The new disk, not yet in any store. Its changes are unsaved. */
+    disk: OpenDisk;
+    /** What the engine did. */
+    result: MnfsDiskResult;
+    /** The command line that the request equals. */
+    commandLine: string;
+}
+
+/**
+ * Make a new, empty MNFS floppy (MyDOS/80's file system): an empty session, with "create mnfs" run in it. The new
+ * disk isn't undoable (there's nothing before it to go back to), and counts as unsaved.
+ *
+ * @param request what to make.
+ * @param name the disk's name, which must end in ".dmk", since that's what "create" makes.
+ * @throws DiskError if the request doesn't make a disk.
+ */
+export function newMnfsDisk(request: CreateMnfsRequest, name = "untitled.dmk"): NewMnfsDiskResult {
+    const session = DiskSession.fromBinary(name, undefined, {templates: TEMPLATES});
+    const result = createMnfsFloppy(session, request);
+    return {disk: new OpenDisk(session, name), result, commandLine: createMnfsCommandLine(request)};
 }

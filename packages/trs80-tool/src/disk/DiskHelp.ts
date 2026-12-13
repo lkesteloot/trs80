@@ -83,6 +83,28 @@ export function isCpmDosName(name: string | undefined): boolean {
 }
 
 /**
+ * The name that "create" and "format" take for MNFS, MyDOS/80's file system. Like {@link CPM_DOS_NAME}, it isn't a
+ * {@link TrsdosFormatDos}.
+ */
+export const MNFS_DOS_NAME = "mnfs";
+
+/**
+ * Whether the user's DOS argument for "create" or "format" is {@link MNFS_DOS_NAME}.
+ *
+ * @param name the first argument of the command, or undefined if there is none.
+ */
+export function isMnfsDosName(name: string | undefined): boolean {
+    return name !== undefined && name.trim().toLowerCase() === MNFS_DOS_NAME;
+}
+
+/**
+ * The row of the list of DOSes for MNFS, which comes after CP/M: the name to type, then what it makes.
+ */
+function mnfsDosItem(): DiskHelpItem {
+    return {term: MNFS_DOS_NAME, description: "MNFS 1.0 draft 2, MyDOS/80's file system (data disks only)"};
+}
+
+/**
  * The row of the list of DOSes for CP/M, which comes after the TRSDOS-family ones: the name to type, then what it makes.
  */
 function cpmDosItem(): DiskHelpItem {
@@ -115,7 +137,7 @@ function formatDosDescription(dos: TrsdosFormatDos): string {
  * then what it makes.
  *
  * @param doses the DOSes to list (default: all of them; {@link HARD_DISK_FORMAT_DOSES} for a hard disk).
- * @param includeCpm whether to end the list with CP/M (for floppies, which can be CP/M disks).
+ * @param includeCpm whether to end the list with CP/M and MNFS (for floppies, which can be those disks).
  */
 export function formatDosItems(doses: readonly TrsdosFormatDos[] = TRSDOS_FORMAT_DOSES,
                                includeCpm = false): DiskHelpItem[] {
@@ -123,7 +145,7 @@ export function formatDosItems(doses: readonly TrsdosFormatDos[] = TRSDOS_FORMAT
         term: trsdosFormatDosCliName(dos),
         description: formatDosDescription(dos),
     }));
-    return includeCpm ? [...items, cpmDosItem()] : items;
+    return includeCpm ? [...items, cpmDosItem(), mnfsDosItem()] : items;
 }
 
 /**
@@ -131,7 +153,7 @@ export function formatDosItems(doses: readonly TrsdosFormatDos[] = TRSDOS_FORMAT
  * message: the name to type, then what it makes.
  *
  * @param doses the DOSes to list (default: all of them; {@link HARD_DISK_FORMAT_DOSES} for a hard disk).
- * @param includeCpm whether to end the list with CP/M (for floppies, which can be CP/M disks).
+ * @param includeCpm whether to end the list with CP/M and MNFS (for floppies, which can be those disks).
  */
 export function formatDosHelpLines(doses: readonly TrsdosFormatDos[] = TRSDOS_FORMAT_DOSES,
                                    includeCpm = false): string[] {
@@ -148,7 +170,8 @@ export function formatDosHelpLines(doses: readonly TrsdosFormatDos[] = TRSDOS_FO
  * @param name what the user typed, in any case.
  * @param doses the DOSes to list if the name isn't known (default: all of them). A known name of a DOS
  * that's not in the list is still returned, so that the caller can say why it doesn't work.
- * @param includeCpm whether the list also has CP/M, which the caller has dealt with before this (see {@link isCpmDosName}).
+ * @param includeCpm whether the list also has CP/M and MNFS, which the caller has dealt with before this (see
+ * {@link isCpmDosName} and {@link isMnfsDosName}).
  * @throws ToolError if it's not a name of a DOS we can format, listing the ones that are.
  */
 export function parseFormatDosName(name: string, doses: readonly TrsdosFormatDos[] = TRSDOS_FORMAT_DOSES,

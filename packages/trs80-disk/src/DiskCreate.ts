@@ -1,6 +1,6 @@
 import {
     Density, densityToString, type FloppyDisk, formatLdosPartition, formatTrsdosDataDisk, hardDiskDosProblem,
-    HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, makeBlankHdvHardDisk, PARTITION_MAX_CYLINDERS,
+    HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, makeBlankHdvHardDisk, Mnfs, PARTITION_MAX_CYLINDERS,
     PARTITION_MIN_CYLINDERS, DosFamily, Trsdos, TrsdosFormatDos, type TrsdosFormatOptions, TrsdosRuleSet,
     withoutGzipSuffix,
 } from "trs80-base";
@@ -500,7 +500,7 @@ export function getSessionFormatDos(session: DiskSession): TrsdosFormatDos | und
 
 /**
  * How many files "format" would erase from the session's disk: the user files, plus the system files
- * other than the DOS's own BOOT/SYS and DIR/SYS (which every disk has).
+ * other than the DOS's own BOOT/SYS and DIR/SYS (which every disk has). On an MNFS disk, every file and directory.
  *
  * @return the number of files, or undefined if the disk has no file system we recognize, so that we
  * can't say.
@@ -509,6 +509,11 @@ export function countFilesToErase(session: DiskSession): number | undefined {
     const fileSystem = session.fileSystem;
     if (fileSystem === undefined) {
         return undefined;
+    }
+
+    // An MNFS volume has no system files that every disk has: everything on it is erased, directories too.
+    if (fileSystem instanceof Mnfs) {
+        return fileSystem.entries.length;
     }
 
     const userFiles = fileSystem.getDirEntries(false).length;

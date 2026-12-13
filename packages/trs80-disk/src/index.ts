@@ -16,6 +16,7 @@ export * from "./DiskPartition.js";
 export * from "./DiskSession.js";
 export * from "./DiskTemplates.js";
 export * from "./DiskTrim.js";
+export * from "./MnfsCreate.js";
 export * from "./Patterns.js";
 export * from "./Plural.js";
 export * from "./PrefetchedTemplates.js";

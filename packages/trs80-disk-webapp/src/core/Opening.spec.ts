@@ -1,9 +1,9 @@
 import JSZip from "jszip";
-import {gunzipBytes, gzipBytes} from "trs80-base";
+import {checkMnfs, gunzipBytes, gzipBytes, Mnfs, MnfsVerdict} from "trs80-base";
 import {describe, expect, it} from "vitest";
 import {DiskStore} from "./DiskStore.js";
 import {OpenDisk, SaveKind, saveKindToString} from "./OpenDisk.js";
-import {openFiles} from "./Opening.js";
+import {newMnfsDisk, openFiles} from "./Opening.js";
 import {saveDisk} from "./Saving.js";
 import {makeBlankDisk, makeDiskWithFiles, textFile} from "./TestHelpers.js";
 
@@ -56,6 +56,30 @@ describe("newDisk", () => {
         const a = await makeBlankDisk();
         const b = await makeBlankDisk();
         expect(a.id).to.not.equal(b.id);
+    });
+});
+
+describe("newMnfsDisk", () => {
+    it("makes an unsaved, clean, empty MNFS disk, and says what command it equals", () => {
+        const made = newMnfsDisk({
+            sides: 2, cylinders: undefined, density: undefined, label: "Web Disk", date: undefined, clusterSize: 1024,
+            force: false,
+        }, "mine.dmk");
+        expect(made.commandLine).to.equal("create mnfs --sides 2 --name \"Web Disk\" --cluster-size 1024");
+        expect(made.disk.name).to.equal("mine.dmk");
+        expect(made.disk.session.hasChanges()).to.equal(true);
+        const mnfs = made.disk.session.fileSystem;
+        expect(mnfs).to.be.instanceOf(Mnfs);
+        expect((mnfs as Mnfs).superblock.label).to.equal("Web Disk");
+        expect((mnfs as Mnfs).superblock.blocks).to.equal(1440);
+        expect(checkMnfs(mnfs as Mnfs).verdict).to.equal(MnfsVerdict.CLEAN);
+    });
+
+    it("turns a bad label into a DiskError", () => {
+        expect(() => newMnfsDisk({
+            sides: undefined, cylinders: undefined, density: undefined, label: "x".repeat(17), date: undefined,
+            clusterSize: undefined, force: false,
+        })).toThrow(/Invalid --name/);
     });
 });
 

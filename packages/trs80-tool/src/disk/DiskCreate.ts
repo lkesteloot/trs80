@@ -3,7 +3,7 @@ import {
 } from "trs80-base";
 import {
     createFloppy, createHardDisk, describeDriverSettings, DiskSession, type FormatRequest, formatFloppy,
-    formatHardDiskPartition, getSessionFormatDos, isHardDiskPathname,
+    formatHardDiskPartition, getSessionFormatDos, isHardDiskPathname, sessionDiskIsMnfs,
 } from "trs80-disk";
 import {pluralizeWithCount, ToolError} from "../utils.js";
 import type {DiskCommand} from "./DiskCommands.js";
@@ -17,7 +17,10 @@ import {
     createCpmFromCommand, CPM_FORMAT_OPTION_SPECS, CPM_KEEP_SYSTEM_OPTION_SPEC, cpmHardDiskError, formatCpmFromCommand,
     rejectCpmOnlyOptions, sessionDiskIsCpm,
 } from "./DiskCpmCreate.js";
-import {formatDosHelpLines, formatDosItems, isCpmDosName, parseFormatDosName} from "./DiskHelp.js";
+import {formatDosHelpLines, formatDosItems, isCpmDosName, isMnfsDosName, parseFormatDosName} from "./DiskHelp.js";
+import {
+    createMnfsFromCommand, formatMnfsFromCommand, MNFS_FORMAT_OPTION_SPEC, mnfsHardDiskError, rejectMnfsOnlyOptions,
+} from "./DiskMnfsCreate.js";
 
 /**
  * The options of "create" and "format", which are the same except for what --force says.
@@ -29,17 +32,18 @@ function makeFormatOptionSpecs(forceDescription: string): DiskOptionSpec[] {
         {
             name: "--cylinders",
             valueName: "N",
-            description: "the number of cylinders (the DOS's limits apply; cpm has 40 or 80, and its default is 40)",
+            description: "the number of cylinders (the DOS's limits apply; cpm has 40 or 80, and its default is 40; mnfs " +
+                "has only 40)",
         },
         {
             name: "--sides",
             valueName: "1|2",
-            description: "the number of sides (trsdos-2.3 and trsdos-1.3 have only one; cpm's default is 1)",
+            description: "the number of sides (trsdos-2.3 and trsdos-1.3 have only one; cpm's and mnfs's default is 1)",
         },
         {
             name: "--density",
             valueName: "single|double",
-            description: "the recording density (trsdos-2.3 is single, and trsdos-1.3 and cpm are double only)",
+            description: "the recording density (trsdos-2.3 is single, and trsdos-1.3, cpm, and mnfs are double only)",
         },
         {
             name: "--model",
@@ -50,12 +54,15 @@ function makeFormatOptionSpecs(forceDescription: string): DiskOptionSpec[] {
         {
             name: "--name",
             valueName: "NAME",
-            description: "the disk's name, up to 8 letters and digits starting with a letter (default: DATADISK)",
+            description: "the disk's name, up to 8 letters and digits starting with a letter (default: DATADISK); " +
+                "for mnfs, the volume's label, up to 16 printable characters (default: MNFS, or on format the " +
+                "disk's own if it's MNFS)",
         },
         {
             name: "--date",
             valueName: "YYYY-MM-DD",
-            description: "the date to put on the disk (default: today, as the DOS's FORMAT does)",
+            description: "the date to put on the disk (default: today, as the DOS's FORMAT does); for mnfs, " +
+                "that day in UTC (default: now)",
         },
         {
             name: "--force",
@@ -134,7 +141,11 @@ function createHardDiskFromCommand(session: DiskSession, command: ParsedDiskComm
     if (isCpmDosName(command.args[0])) {
         throw cpmHardDiskError();
     }
+    if (isMnfsDosName(command.args[0])) {
+        throw mnfsHardDiskError();
+    }
     rejectCpmOnlyOptions(command, "hard disks");
+    rejectMnfsOnlyOptions(command, "hard disks");
 
     const choices = parseFormatChoices(command, HARD_DISK_FORMAT_DOSES);
     const dos = choices.dos;
@@ -210,6 +221,7 @@ export const CREATE_COMMAND: DiskCommand = {
                     "each at 203 cylinders or fewer)",
             },
             ... CPM_FORMAT_OPTION_SPECS,
+            MNFS_FORMAT_OPTION_SPEC,
         ],
         extraHelp: [
             { title: "DOS is one of:", style: "command", items: formatDosItems(TRSDOS_FORMAT_DOSES, true) },
@@ -225,6 +237,12 @@ export const CREATE_COMMAND: DiskCommand = {
             "leaves (which says there's no CP/M on the disk) for the others. --system-from IMAGE copies another " +
             "disk's system tracks instead, which must read as the same layout, because the system tracks hold the " +
             "drive configuration. --name, --date, --model, and --minimal don't apply to cpm.",
+            "With mnfs the disk is an empty MNFS volume, MyDOS/80's native file system, on a double-density floppy of " +
+            "40 cylinders and one side (two with --sides 2): a data disk, since MyDOS/80's system disk isn't " +
+            "something this tool can make. --name is the volume's label (up to 16 printable characters; default " +
+            "MNFS), --date the day it was made, in UTC (default: now), and --cluster-size the size of a cluster, " +
+            "256 to 32768 bytes (default 256). The volume gets a new random ID. --system, --model, and --minimal " +
+            "don't apply to mnfs.",
             "A file named .hdv makes a hard disk image instead of a floppy: --cylinders (1 to 1023; default 840) and " +
             "--heads (1 to 8; default 6) give its shape, and the defaults are what FreHD makes. Without a DOS the " +
             "disk is blank, with no partitions (\"partition --add\" makes them). With ldos-5.3 or lsdos-6.3 (the " +
@@ -242,7 +260,8 @@ export const CREATE_COMMAND: DiskCommand = {
 
     /**
      * On a file named .hdv, make a hard disk image instead (see {@link createHardDisk}). With the DOS cpm, make a
-     * Montezuma Micro CP/M disk (see {@link createCpmFromCommand}). Otherwise make the disk
+     * Montezuma Micro CP/M disk (see {@link createCpmFromCommand}). With the DOS mnfs, make an empty MNFS disk (see
+     * {@link createMnfsFromCommand}). Otherwise make the disk
      * with the DOS's usual layout, as its FORMAT would (with its boot sectors when we have them),
      * and put it in the session as if it had been opened, with changes pending. With --system the disk is
      * instead a copy of the DOS's system disk, optionally trimmed to its system files, and --name and
@@ -263,11 +282,18 @@ export const CREATE_COMMAND: DiskCommand = {
         }
 
         if (isCpmDosName(command.args[0])) {
+            rejectMnfsOnlyOptions(command, "cpm disks");
             createCpmFromCommand(session, command, globalOptions, out, replaced => printReplaced(replaced, out),
                 () => printNewDiskSummary("Created", session, out));
             return;
         }
+        if (isMnfsDosName(command.args[0])) {
+            createMnfsFromCommand(session, command, out, replaced => printReplaced(replaced, out),
+                () => printNewDiskSummary("Created", session, out));
+            return;
+        }
         rejectCpmOnlyOptions(command, "this DOS");
+        rejectMnfsOnlyOptions(command, "this DOS");
 
         const choices = parseFormatChoices(command, TRSDOS_FORMAT_DOSES, true);
         if (choices.dos === undefined) {
@@ -324,7 +350,11 @@ function formatHardDiskFromCommand(session: DiskSession, command: ParsedDiskComm
     if (isCpmDosName(command.args[0])) {
         throw cpmHardDiskError();
     }
+    if (isMnfsDosName(command.args[0])) {
+        throw mnfsHardDiskError();
+    }
     rejectCpmOnlyOptions(command, "hard disks");
+    rejectMnfsOnlyOptions(command, "hard disks");
     const choices = parseFormatChoices(command, HARD_DISK_FORMAT_DOSES);
 
     // The default DOS is the chosen partition's, so there must be one. This says how to make one if there are none.
@@ -362,6 +392,7 @@ export const FORMAT_COMMAND: DiskCommand = {
             ... makeFormatOptionSpecs("erase a disk that has files"),
             ... CPM_FORMAT_OPTION_SPECS,
             CPM_KEEP_SYSTEM_OPTION_SPEC,
+            MNFS_FORMAT_OPTION_SPEC,
         ],
         extraHelp: [
             {
@@ -375,6 +406,10 @@ export const FORMAT_COMMAND: DiskCommand = {
             "Montezuma's FORMAT erases the system tracks, so this does too, and gives them what create would; " +
             "--keep-system keeps the disk's own instead, when the new layout is the disk's own, and --system-from " +
             "IMAGE copies another disk's, which must read as the new layout. --name, --date, and --model don't apply to cpm.",
+            "With mnfs the disk is formatted as an empty MNFS volume (see create), with a new random ID. It keeps " +
+            "the disk's sides unless --sides says otherwise, and always has 40 cylinders. If the disk already holds " +
+            "an MNFS volume, it keeps that volume's label and cluster size unless --name or --cluster-size is " +
+            "given, and \"format\" with no DOS formats such a disk as mnfs again. --model doesn't apply to mnfs.",
             "On a hard disk this formats the chosen partition (see \"partition\") again in the same place, with " +
             "the same cylinders, heads, and granules. It keeps the partition's name unless --name is given, and " +
             "takes today's date unless --date is. The DOS must be ldos-5.3 or lsdos-6.3, and --force is needed if " +
@@ -386,7 +421,8 @@ export const FORMAT_COMMAND: DiskCommand = {
 
     /**
      * On a hard disk, format the chosen partition again (see {@link formatHardDiskPartition}). With the DOS cpm
-     * (or no DOS, on a CP/M disk), format a Montezuma Micro CP/M disk (see {@link formatCpmFromCommand}). Otherwise
+     * (or no DOS, on a CP/M disk), format a Montezuma Micro CP/M disk (see {@link formatCpmFromCommand}). With the DOS
+     * mnfs (or no DOS, on an MNFS disk), format an MNFS disk (see {@link formatMnfsFromCommand}). Otherwise
      * replace the disk in memory with a blank one, as "create" makes. The cylinders and sides default to the
      * current disk's, and the DOS to the current disk's (which must be given if the disk's isn't one that we can format).
      * The result is a DMK image, so a file name for another kind is refused. If the disk has files then
@@ -402,11 +438,19 @@ export const FORMAT_COMMAND: DiskCommand = {
         // A CP/M disk has no DOS of the TRSDOS family, so "format" alone on one means to format it as CP/M again.
         const formatsCpm = isCpmDosName(command.args[0]) || (command.args.length === 0 && sessionDiskIsCpm(session));
         if (formatsCpm) {
+            rejectMnfsOnlyOptions(command, "cpm disks");
             formatCpmFromCommand(session, command, globalOptions, out,
                 () => printNewDiskSummary("Formatted", session, out));
             return;
         }
+        // Likewise an MNFS disk, which has no TRSDOS-family DOS to default to.
+        const formatsMnfs = isMnfsDosName(command.args[0]) || (command.args.length === 0 && sessionDiskIsMnfs(session));
+        if (formatsMnfs) {
+            formatMnfsFromCommand(session, command, out, () => printNewDiskSummary("Formatted", session, out));
+            return;
+        }
         rejectCpmOnlyOptions(command, "this DOS");
+        rejectMnfsOnlyOptions(command, "this DOS");
         const choices = parseFormatChoices(command, TRSDOS_FORMAT_DOSES, true);
 
         const dos = choices.dos ?? getSessionFormatDos(session);
