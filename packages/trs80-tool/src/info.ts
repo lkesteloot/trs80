@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, Mnfs, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -38,6 +38,29 @@ function getWavFileMetadataEntries(wavFile: AudioFile): [string, string][] {
  */
 function getWavFileMetadata(wavFile: AudioFile): string[] {
     return getWavFileMetadataEntries(wavFile).map(([key, value]) => `${key}: ${value}`);
+}
+
+/**
+ * What to add to the description of a floppy with no file system that we read, when it's an MNFS disk that we
+ * don't open: one of another revision of the format, or one whose format didn't finish. Otherwise an empty string.
+ *
+ * @param floppy the decoded floppy image.
+ */
+function unreadMnfsNote(floppy: FloppyDisk): string {
+    const identification = identifyMnfs(floppy);
+    switch (identification.kind) {
+        case MnfsIdentifyKind.REFUSED:
+            return ", MNFS of a revision we can't read (" + (identification.reason ?? "unknown") + ")";
+        case MnfsIdentifyKind.UNFINISHED:
+            return ", MNFS whose format didn't finish";
+        case MnfsIdentifyKind.NONE:
+        case MnfsIdentifyKind.PRIMARY:
+        case MnfsIdentifyKind.BACKUP:
+        case MnfsIdentifyKind.FOREIGN_BACKUP:
+            return "";
+        default:
+            assertNever(identification.kind);
+    }
 }
 
 /**
@@ -134,6 +157,8 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
                         if (fileSystem instanceof Trsdos && fileSystem.bootLoader !== undefined) {
                             description += ", boots " + bootLoaderNameToString(fileSystem.bootLoader);
                         }
+                    } else {
+                        description += unreadMnfsNote(trs80File);
                     }
 
                     if (verbose) {
@@ -367,6 +392,36 @@ export interface XenixTarInfoJson {
 }
 
 /**
+ * Details of an MNFS file system, for "info --json --verbose".
+ */
+export interface MnfsInfoJson {
+    /** The volume label, without trailing spaces. */
+    label: string;
+    /** The volume ID, as 16 hexadecimal digits. */
+    volumeId: string;
+    /** The format version, such as "1.0". */
+    version: string;
+    /** The draft revision of the format. */
+    draftRevision: number;
+    /** The number of 256-byte blocks on the volume. */
+    blocks: number;
+    /** The number of blocks in a cluster, the unit of allocation. */
+    clusterSizeBlocks: number;
+    /** The number of files. */
+    fileCount: number;
+    /** The number of directories, not counting the root. */
+    directoryCount: number;
+    /** Whether the volume uses a feature that we don't know, so that it may be read but not written. */
+    readOnly: boolean;
+    /** Which superblock was read: "primary" or "backup". */
+    superblockUsed: string;
+    /** Whether the superblock says that the volume is bootable. */
+    bootable: boolean;
+    /** The number of entries that were damaged or couldn't be read. */
+    problemCount: number;
+}
+
+/**
  * The operating system of a floppy.
  */
 export interface OsInfoJson {
@@ -405,6 +460,8 @@ export interface OsInfoJson {
     trsdosII?: TrsdosIIInfoJson;
     /** See trsdos. */
     xenixTar?: XenixTarInfoJson;
+    /** See trsdos. */
+    mnfs?: MnfsInfoJson;
     /** See trsdos. */
     bootTrackDos?: BootTrackDosInfoJson;
 }
@@ -507,7 +564,7 @@ function trackGeometryToJson(trackGeometry: TrackGeometry): TrackGeometryInfoJso
  */
 function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
     Pick<OsInfoJson, "trsdos" | "cpm" | "microDos" | "ucsdPascal" | "modelIITrsdos" | "trsdosII" | "xenixTar" |
-        "bootTrackDos"> {
+        "mnfs" | "bootTrackDos"> {
 
     if (fileSystem instanceof Trsdos) {
         const gatInfo = fileSystem.getGatInfo();
@@ -598,8 +655,23 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
             },
         };
     } else if (fileSystem instanceof Mnfs) {
-        // MNFS isn't wired into the tool's report yet.
-        return {};
+        const superblock = fileSystem.superblock;
+        return {
+            mnfs: {
+                label: superblock.label,
+                volumeId: superblock.volumeId,
+                version: superblock.majorVersion + "." + superblock.minorVersion,
+                draftRevision: superblock.draftRevision,
+                blocks: superblock.blocks,
+                clusterSizeBlocks: 1 << superblock.clusterLog2,
+                fileCount: fileSystem.entries.filter(entry => entry.type === MnfsEntryType.FILE).length,
+                directoryCount: fileSystem.entries.filter(entry => entry.type === MnfsEntryType.DIRECTORY).length,
+                readOnly: fileSystem.readOnly,
+                superblockUsed: mnfsSuperblockUsedToString(fileSystem.superblockUsed),
+                bootable: isMnfsBootable(superblock),
+                problemCount: fileSystem.problems.length,
+            },
+        };
     } else if (fileSystem instanceof BootTrackDos) {
         return { bootTrackDos: { kind: bootTrackDosKindToString(fileSystem.kind) } };
     } else {
@@ -622,7 +694,8 @@ export function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmForma
         format: floppyFormatOf(floppy),
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
     };
-    if (fileSystem instanceof Trsdos || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos) {
+    if (fileSystem instanceof Trsdos || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
+        fileSystem instanceof Mnfs) {
         const choice = chooseBootModel(fileSystem, floppy);
         json.model = {number: choice.model, reason: choice.reason, guessed: choice.guessed};
     }

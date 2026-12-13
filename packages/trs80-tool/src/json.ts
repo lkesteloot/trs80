@@ -474,6 +474,26 @@ export interface XenixTarFileJson {
 }
 
 /**
+ * The attributes of a file that came from an MNFS floppy.
+ */
+export interface MnfsFileJson {
+    /** Whether the file has the system attribute. */
+    osFile: boolean;
+    /** Whether the file has the hidden attribute. */
+    hidden: boolean;
+    /** The 8.3 alias that the directory record holds, such as "S20000.DAT". */
+    alias: string;
+    /** The names of the attributes that are set: "read_only", "system", "hidden", "archive", "executable". */
+    attributes: string[];
+    /** The stored logical record length byte, where 0 means 256. */
+    lrl: number;
+    /** The creation time, in the format of the modified time. Missing if it's unknown. */
+    created?: string;
+    /** The inode number. */
+    inode: number;
+}
+
+/**
  * The attributes that depend on the container that a file came from. At most one is present,
  * named after the container, and none is for a file that wasn't in a container.
  */
@@ -494,6 +514,8 @@ export interface ContainerJson {
     trsdosII?: TrsdosIIFileJson;
     /** The file came from a Xenix tar floppy. */
     xenixTar?: XenixTarFileJson;
+    /** The file came from an MNFS floppy. */
+    mnfs?: MnfsFileJson;
 }
 
 /**

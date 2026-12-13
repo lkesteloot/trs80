@@ -1,5 +1,5 @@
 import {
-    BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, Trsdos, TrsdosVersion,
+    BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, Mnfs, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -166,6 +166,7 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
  *   Model I's if its disk is single density, and a Model III's if double.
  * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and a DOS known only from its boot track
  *   (Percom OS/80 III, or MicroDOS) runs on the model that its kind says.
+ * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
  * - A disk with another kind of file system, or none we recognize, gets a Model III, the most common.
  *
  * @param fileSystem the disk's file system, or undefined if none was recognized.
@@ -178,6 +179,9 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     }
     if (fileSystem instanceof MicroDos) {
         return { model: 1, reason: fileSystem.nameAndVersion + " is a Model I DOS", guessed: false };
+    }
+    if (fileSystem instanceof Mnfs) {
+        return { model: 3, reason: "MNFS is MyDOS/80's file system, a Model III DOS", guessed: false };
     }
     if (!(fileSystem instanceof Trsdos)) {
         const what = fileSystem === undefined ? "No DOS was recognized on the disk" :

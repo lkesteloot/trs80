@@ -520,7 +520,7 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             number of characters except <code>/</code>, a <code>?</code> matches one character other
             than <code>/</code>, and <code>**</code> matches any characters including <code>/</code>.
             Every other character matches itself, and <code>"*.*"</code> matches every file, even one with no
-            extension (see <a href="#wildcards">Wildcards</a>). On a hard disk or Xenix floppy, whose files are in directories, a
+            extension (see <a href="#wildcards">Wildcards</a>). On a hard disk, or a Xenix or MNFS floppy, whose files are in directories, a
             name without a <code>/</code> is matched against the last part of each path, so
             <code>"*.CMD"</code> finds the <code>.CMD</code> files in every directory; a name with
             a <code>/</code> is matched against the whole path. Elsewhere a <code>/</code> in the name
@@ -976,6 +976,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                             SuperDOS and DOS500; Percom MicroDOS; and FMG’s UCSD Pascal.</li>
                         <li>On Model II floppies: Model II TRSDOS 1.x and 2.0, TRSDOS-II, DOSPLUS II, and Xenix
                             disks that hold a <code>tar</code> archive.</li>
+                        <li>On Model III floppies: <a href="https://github.com/jmccusker/mydos80">MyDOS/80</a>’s
+                            MNFS file system (format draft revision 2).</li>
                         <li>CP/M floppies in other layouts, from Digital Research, Montezuma Micro, Lifeboat, Aton,
                             Holmes Engineering, LNW Research, Pickles &amp; Trout, Lobo Systems (MAX-80), Genie III,
                             and Le Guepard, and the standard 8-inch format.</li>

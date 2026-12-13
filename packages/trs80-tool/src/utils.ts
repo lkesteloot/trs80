@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
 import {
-    ModelIITrsdosDirEntry, Trs80File, TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, XenixTarFile,
+    MnfsEntry, MnfsAttribute, MnfsTime, MnfsTimeKind, ModelIITrsdosDirEntry, Trs80File, TrsdosIIFile, TrsdosIIFileType,
+    TrsdosIIRecordType, XenixTarFile,
     compressForName, decodeTrs80File, uncompressFile, withoutGzipSuffix } from "trs80-base";
 import {DiskError as ToolError, DiskErrorKind as ToolErrorKind, fileNameMatchesPattern, patternHasWildcards} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -296,6 +297,83 @@ export function jsonDate(date: Date, utc: boolean, includeTime: boolean): string
         }
     }
     return text;
+}
+
+/**
+ * An MNFS time as text for a listing, in formatDate()'s style: a UTC time with its date and time, a local time
+ * the same, a date as "DD/MM/YYYY", a month as "MM/YYYY", and a year as "YYYY". Times with no usable value
+ * (unknown, reserved, and the invalid month and year) are an empty string.
+ */
+export function mnfsTimeToListingString(time: MnfsTime): string {
+    const kind = time.kind;
+    switch (kind) {
+        case MnfsTimeKind.UTC: {
+            const date = time.toDate();
+            return date === undefined ? "" : formatDate(date, true, true);
+        }
+        case MnfsTimeKind.LOCAL: {
+            const date = time.toDate();
+            return date === undefined ? "" : formatDate(date, false, true);
+        }
+        case MnfsTimeKind.DATE: {
+            const date = time.toDate();
+            return date === undefined ? "" : formatDate(date, false, false);
+        }
+        case MnfsTimeKind.MONTH: {
+            // Drop the "DD/" of the first of the month.
+            const date = time.toDate();
+            return date === undefined ? "" : formatDate(date, false, false).substring(3);
+        }
+        case MnfsTimeKind.YEAR: {
+            const date = time.toDate();
+            return date === undefined ? "" : date.getFullYear().toString().padStart(4, "0");
+        }
+        case MnfsTimeKind.UNKNOWN:
+        case MnfsTimeKind.RESERVED:
+        case MnfsTimeKind.INVALID_MONTH:
+        case MnfsTimeKind.INVALID_YEAR:
+            return "";
+        default:
+            assertNever(kind);
+    }
+}
+
+/**
+ * An MNFS time for JSON output, in jsonDate()'s style, so without seconds like every other file system's:
+ * "YYYY-MM-DDTHH:MMZ" for a UTC time, "YYYY-MM-DDTHH:MM" for a local time, "YYYY-MM-DD" for a date, "YYYY-MM"
+ * for a month, and "YYYY" for a year. Times with no usable value are undefined.
+ */
+export function mnfsTimeToJsonString(time: MnfsTime): string | undefined {
+    const kind = time.kind;
+    switch (kind) {
+        case MnfsTimeKind.UTC: {
+            const date = time.toDate();
+            return date === undefined ? undefined : jsonDate(date, true, true);
+        }
+        case MnfsTimeKind.LOCAL:
+        case MnfsTimeKind.DATE:
+        case MnfsTimeKind.MONTH:
+        case MnfsTimeKind.YEAR:
+            return time.value;
+        case MnfsTimeKind.UNKNOWN:
+        case MnfsTimeKind.RESERVED:
+        case MnfsTimeKind.INVALID_MONTH:
+        case MnfsTimeKind.INVALID_YEAR:
+            return undefined;
+        default:
+            assertNever(kind);
+    }
+}
+
+/**
+ * The attribute flags of an MNFS file as five letters, always: "R" (read-only), "S" (system), "H" (hidden),
+ * "A" (archive), and "X" (executable), each "-" if it's not set.
+ */
+export function mnfsAttributesString(entry: MnfsEntry): string {
+    const letter = (attribute: MnfsAttribute, name: string) => (entry.attributes & attribute) !== 0 ? name : "-";
+    return letter(MnfsAttribute.READ_ONLY, "R") + letter(MnfsAttribute.SYSTEM, "S") +
+        letter(MnfsAttribute.HIDDEN, "H") + letter(MnfsAttribute.ARCHIVE, "A") +
+        letter(MnfsAttribute.EXECUTABLE, "X");
 }
 
 /**

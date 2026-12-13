@@ -320,6 +320,32 @@ export class MnfsTime {
     }
 
     /**
+     * The time as text for a display, in year-first order and as precise as the volume recorded it: "YYYY-MM-DD
+     * HH:MM" for a UTC time (in UTC) or a local time, "YYYY-MM-DD" for a date, "YYYY-MM" for a month, "YYYY" for a
+     * year, and an empty string for the kinds that have no usable value.
+     */
+    public toDisplayString(): string {
+        const kind = this.kind;
+        switch (kind) {
+            case MnfsTimeKind.UTC:
+            case MnfsTimeKind.LOCAL:
+                // The value is "YYYY-MM-DDTHH:MM", plus ":SS" and "Z" for UTC. Drop the seconds.
+                return (this.value ?? "").substring(0, 16).replace("T", " ");
+            case MnfsTimeKind.DATE:
+            case MnfsTimeKind.MONTH:
+            case MnfsTimeKind.YEAR:
+                return this.value ?? "";
+            case MnfsTimeKind.UNKNOWN:
+            case MnfsTimeKind.RESERVED:
+            case MnfsTimeKind.INVALID_MONTH:
+            case MnfsTimeKind.INVALID_YEAR:
+                return "";
+            default:
+                assertNever(kind);
+        }
+    }
+
+    /**
      * The time as a Date, or undefined if there's none. A UTC time is the instant that it names. The kinds
      * with no zone (local, date, month, and year) are given as local time in the host's zone, with the missing
      * parts at their start, since other file systems' dates are local too.

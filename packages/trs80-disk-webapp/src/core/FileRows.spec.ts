@@ -1,9 +1,12 @@
+import fs from "fs";
+import {fileURLToPath} from "url";
 import {describe, expect, it} from "vitest";
 import {CPM_VERIFIED_LAYOUTS, makeCpmTestDisk} from "trs80-base";
 import {DiskSession} from "trs80-disk";
 import {kill, rename} from "./Actions.js";
 import {FileKind, fileKindToString, filterRows, getFileRows, hasDeletedFileSupport} from "./FileRows.js";
 import {OpenDisk} from "./OpenDisk.js";
+import {openFiles} from "./Opening.js";
 import {makeBlankDisk, makeDiskWithFiles} from "./TestHelpers.js";
 
 describe("getFileRows", () => {
@@ -109,5 +112,23 @@ describe("deleted file rows", () => {
         const cpmDisk = new OpenDisk(session, "cpm.dmk");
         expect(hasDeletedFileSupport(cpmDisk.session)).to.equal(false);
         expect(getFileRows(cpmDisk.session, false, true).every(row => row.deleted === undefined)).to.equal(true);
+    });
+});
+
+describe("MNFS rows", () => {
+    it("lists the files by path, with dates as precise as the volume recorded", async () => {
+        const treePath = fileURLToPath(new URL(
+            "../../../trs80-base/testdata/mnfs/fixtures/populated/tree-720.dmk.gz", import.meta.url));
+        const bytes = new Uint8Array(fs.readFileSync(treePath));
+        const result = await openFiles([{file: new File([bytes as BlobPart], "tree-720.dmk.gz")}]);
+        expect(result.disks.length).to.equal(1);
+
+        const rows = getFileRows(result.disks[0].session, false);
+        expect(rows.length).to.equal(9);
+        const row = rows.find(r => r.hostName === "DOCS/LEVEL2/S20000.DAT");
+        expect(row).not.to.equal(undefined);
+        expect(row!.hasDirectories).to.equal(true);
+        expect(row!.size).to.equal(20000);
+        expect(row!.dateText).to.equal("2026-12-12 10:30");
     });
 });

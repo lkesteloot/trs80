@@ -14,6 +14,7 @@ import {
     decodeTrs80File,
     decodeTrsdos,
     decodeTrsdosII,
+    decodeMnfs,
     decodeUcsdPascal,
     decodeXenixTar,
     Density,
@@ -47,6 +48,8 @@ import {
     type TrsdosWriteAccess,
     trsdosWriteAccessToString,
     trsdosWriteBlockerKindToString,
+    Mnfs,
+    MnfsEntry,
     UcsdPascal,
     UcsdPascalFile,
     ucsdPascalFileKindToString,
@@ -59,7 +62,7 @@ import {imagingArtifactKindToJson, type ImagingArtifactKindJson} from "./artifac
 import {version} from "./version.js";
 import {BUILD_DATE, BUILD_GIT_HASH} from "./build.js";
 import {
-    formatDate, modelIITrsdosFlagsString, trsdosIIFlagsString, xenixTarModeString, xenixTarTypeLetter,
+    formatDate, mnfsAttributesString, mnfsTimeToListingString, modelIITrsdosFlagsString, trsdosIIFlagsString, xenixTarModeString, xenixTarTypeLetter,
 } from "./utils.js";
 
 // Bump when the structure of the report changes in a way that consumers must know about.
@@ -581,6 +584,30 @@ function reportTrsdosIIFile(trsdosII: TrsdosII, file: TrsdosIIFile): FileReport 
 }
 
 /**
+ * Report on one file of an MNFS floppy. The date is the modified time, in the style of the tool's listing, and
+ * the flags are the attribute letters (see mnfsAttributesString()). MNFS has no protection levels.
+ */
+function reportMnfsFile(mnfs: Mnfs, file: MnfsEntry): FileReport {
+    const report: FileReport = {
+        filename: file.getFilename("."),
+        size: file.getSize(),
+        date: mnfsTimeToListingString(file.modified),
+        protection: "",
+        flags: mnfsAttributesString(file),
+        isSystem: file.isSystemFile(),
+        isHidden: file.isHidden(),
+    };
+
+    try {
+        reportFileContents(mnfs, file, report);
+    } catch (e) {
+        report.exception = exceptionToString(e);
+    }
+
+    return report;
+}
+
+/**
  * Report on one member of a Xenix tar floppy.
  */
 function reportXenixTarFile(xenixTar: XenixTar, file: XenixTarFile): FileReport {
@@ -644,6 +671,12 @@ function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): v
     }
 
     // In the order of decodeFloppyFileSystem().
+    const mnfs = decodeMnfs(disk);
+    if (mnfs !== undefined) {
+        reportMnfs(mnfs, report);
+        return;
+    }
+
     const trsdosII = decodeTrsdosII(disk);
     if (trsdosII !== undefined) {
         reportTrsdosII(trsdosII, report);
@@ -898,6 +931,20 @@ function reportXenixTar(xenixTar: XenixTar, report: Omit<DiskReport, "warnings">
     };
 
     report.files = xenixTar.getDirEntries(true).map(file => reportXenixTarFile(xenixTar, file));
+}
+
+/**
+ * Report on an MNFS file system.
+ */
+function reportMnfs(mnfs: Mnfs, report: Omit<DiskReport, "warnings">): void {
+    const geometry = mnfs.disk.getGeometry();
+    report.os = {
+        name: mnfs.nameAndVersion,
+        sideCount: geometry.sideCount,
+        sectorsPerTrack: geometry.modalDataSectorSpan,
+    };
+
+    report.files = mnfs.getDirEntries(true).map(file => reportMnfsFile(mnfs, file));
 }
 
 /**

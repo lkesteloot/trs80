@@ -2,7 +2,7 @@
 import {File} from "./File";
 import {Context} from "./Context";
 import {BasicProgram, Cassette, CmdProgram, Cpm, decodeFloppyFileSystem, decodeTrs80File, FloppyDisk, MicroDos,
-    ModelIITrsdos, SystemProgram, Trsdos, TrsdosII, UcsdPascal, XenixTar} from "trs80-base";
+    ModelIITrsdos, SystemProgram, Trsdos, TrsdosII, UcsdPascal, XenixTar, Mnfs} from "trs80-base";
 import {HexdumpTab} from "./HexdumpTab";
 import {FileInfoTab} from "./FileInfoTab";
 import {IFilePanel} from "./IFilePanel";
@@ -72,6 +72,8 @@ export class FilePanel extends TabbedPanel implements IFilePanel {
                         "ucsd-pascal"));
                 } else if (fileSystem instanceof XenixTar) {
                     this.pageTabs.addTab(new FloppyFileSystemTab("Xenix", this, trs80File, fileSystem, "xenix"));
+                } else if (fileSystem instanceof Mnfs) {
+                    this.pageTabs.addTab(new FloppyFileSystemTab("MNFS", this, trs80File, fileSystem, "mnfs"));
                 }
                 this.pageTabs.addTab(new MountTab(this.context, trs80File));
                 break;

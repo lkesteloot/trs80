@@ -6,7 +6,7 @@ import {
     FileDamage,
     Trs80File,
     BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
-    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, Mnfs, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
+    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
@@ -17,10 +17,10 @@ import {assertNever} from "z80-base";
 import {TRS80_FLOPPY_LOGGER} from "z80-logger";
 import {
     hostFileError, ToolError, type PatternSelection, formatDate, jsonDate, modelIITrsdosFlagsString, trsdosIIFlagsString, xenixTarModeString,
-    xenixTarTypeLetter, selectByPatterns,
+    xenixTarTypeLetter, selectByPatterns, mnfsAttributesString, mnfsTimeToJsonString, mnfsTimeToListingString, pluralizeWithCount,
 } from "./utils.js";
 import {colorDate} from "./lscolors.js";
-import type {ContainerJson, GranuleExtentJson, TrsdosFileJson, TrsdosIIFileJson, XenixTarFileJson} from "./json.js";
+import type {ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixTarFileJson} from "./json.js";
 
 /**
  * What a deleted file's directory entry says, and whether its data is still there. Not tied to a file system,
@@ -1113,6 +1113,82 @@ export class XenixTarInputFile extends InputFile {
 }
 
 /**
+ * Input file that came from an MNFS floppy (MyDOS/80's native file system). Its filename is the path
+ * within the volume, without the leading "/", and can contain "/".
+ */
+export class MnfsInputFile extends InputFile {
+    public readonly mnfs: Mnfs;
+    public readonly file: MnfsEntry;
+
+    constructor(mnfs: Mnfs, file: MnfsEntry) {
+        const filename = file.getFilename(".");
+        const {binary, damage} = mnfs.readFileWithDamage(file);
+        const trs80File = decodeTrs80File(binary, { filename });
+        super(filename, binary, trs80File, damage);
+        this.mnfs = mnfs;
+        this.file = file;
+    }
+
+    /**
+     * Whether the file has the system attribute.
+     */
+    public override isSystemFile(): boolean {
+        return this.file.isSystemFile();
+    }
+
+    /**
+     * The modified time, in the style of formatDate() and padded to line up, and the attribute flags.
+     */
+    public override getDirExtras(): string[] {
+        return [
+            colorDate(mnfsTimeToListingString(this.file.modified).padEnd(16, " ")),
+            mnfsAttributesString(this.file),
+        ];
+    }
+
+    /**
+     * The modified time as a Date, which is local time for all but the UTC kind.
+     */
+    public override getDate(): Date | undefined {
+        return this.file.modified.toDate();
+    }
+
+    /**
+     * The modified time, as precise as the volume recorded it (see mnfsTimeToJsonString()).
+     */
+    public override getJsonDate(): string | undefined {
+        return mnfsTimeToJsonString(this.file.modified);
+    }
+
+    /**
+     * The attributes, the logical record length, the alias, the creation time, and the inode.
+     */
+    public override getJsonContainer(): ContainerJson {
+        const mnfs: MnfsFileJson = {
+            osFile: this.file.isSystemFile(),
+            hidden: this.file.isHidden(),
+            alias: this.file.alias,
+            attributes: this.file.getAttributeNames(),
+            lrl: this.file.lrl,
+            inode: this.file.inode,
+        };
+        const created = mnfsTimeToJsonString(this.file.created);
+        if (created !== undefined) {
+            mnfs.created = created;
+        }
+
+        return { mnfs };
+    }
+
+    /**
+     * MNFS names are paths, such as "DOCS/LEVEL2/S20000.DAT".
+     */
+    public override hasDirectories(): boolean {
+        return true;
+    }
+}
+
+/**
  * The deleted files of a TRSDOS-family file system, as input files, and a note about them.
  *
  * @param trsdos the file system.
@@ -1187,7 +1263,15 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
             inFiles.push(new XenixTarInputFile(fileSystem, file));
         }
     } else if (fileSystem instanceof Mnfs) {
-        // MNFS isn't wired into the tool yet: its files aren't listed here.
+        for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
+            inFiles.push(new MnfsInputFile(fileSystem, file));
+        }
+        // The deleted-files note only shows with --deleted, so a damaged volume is reported as a warning.
+        const problemCount = fileSystem.problems.length;
+        if (problemCount > 0) {
+            TRS80_FLOPPY_LOGGER.warn("MNFS: " + pluralizeWithCount(problemCount, "entry", "entries") + " couldn't be read" +
+                " completely, so some files may be missing or damaged");
+        }
     } else if (fileSystem instanceof BootTrackDos) {
         // A DOS known only from its boot track: there are no files that we can read.
     } else {

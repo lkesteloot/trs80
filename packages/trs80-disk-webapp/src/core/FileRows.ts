@@ -3,7 +3,7 @@ import {
     findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, TrsdosDirEntry,
     type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind, TrsdosProtectionLevel,
     trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost, whyDeletedFileCantBeRestored,
-    XenixTar,
+    Mnfs, MnfsEntry, XenixTar,
 } from "trs80-base";
 import {formatYmd, type DiskSession, selectByPatterns, trsdosPasswordIsSet} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -356,8 +356,13 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
     } else {
         trs80File = decodeTrs80File(binary, {filename: hostName, basicDialect: context.dialect});
         ({name, extension} = splitHostName(hostName));
-        const date = entry.getDate();
-        dateText = date === undefined ? "" : formatYmd(date);
+        if (fileSystem instanceof Mnfs && entry instanceof MnfsEntry) {
+            // Show only what the volume recorded: a month or a year isn't a day.
+            dateText = entry.modified.toDisplayString();
+        } else {
+            const date = entry.getDate();
+            dateText = date === undefined ? "" : formatYmd(date);
+        }
     }
 
     let isHidden = entry.isHidden();
@@ -465,7 +470,7 @@ export function getFileRows(session: DiskSession, includeSystemFiles: boolean, i
         session,
         fileSystem,
         generic,
-        hasDirectories: fileSystem instanceof XenixTar,
+        hasDirectories: fileSystem instanceof XenixTar || fileSystem instanceof Mnfs,
         dialect: session.getBasicDialect(),
     };
 
