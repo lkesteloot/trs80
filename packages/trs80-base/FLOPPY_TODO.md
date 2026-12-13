@@ -90,22 +90,6 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         run past their size, have been repairable since they got TRSDOS 2.x's
         rules.)
 
-- [ ] **TRSDOS 2.x's extended entries (FXDEs) have an unknown HIT byte.** On
-      LDOS, TRSDOS 6 and DOSPLUS disks an FXDE's HIT byte is its primary's name
-      hash, but not on the TRSDOS 2.x disks that have FXDEs (see "An FXDE" in
-      FLOPPY_FORMATS.md). Until it's known, `TrsdosWriter.addFile()` refuses a
-      file that would need one under TRSDOS 2.x rules. A real TRSDOS 2.3 does
-      write the primary's hash (measured in trs80gp; see "An FXDE" in
-      FLOPPY_FORMATS.md), so the refusal could be lifted for 2.3 once `check` and
-      `repair` agree and the disks with other HIT bytes are explained.
-      Users see it as a refusal to add (or rename) a file on a TRSDOS 2.x disk
-      when free space is so fragmented that the file needs more than 4 extents
-      (a run of up to 32 granules is one extent, so contiguous files never do).
-      To lift it for 2.3: write the primary's hash in each FXDE's HIT byte, make
-      `check` and `repair` expect that under TRSDOS 2.x rules, and test our FXDEs
-      under real TRSDOS 2.3 (DIR, COPY, KILL) as was done for LDOS 5.3.1 and
-      LS-DOS 6.3.1. The other 2.x versions stay refused until their disks are
-      explained.
 - [ ] **Stray sector IDs inflate `TrackGeometry`'s range.** Its first/last
       sector numbers include stray IDs (copy protection writes a few sectors
       numbered far outside the track's numbering, e.g. 124-126 on a 0-9 track,

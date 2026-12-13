@@ -341,13 +341,13 @@ describe("TrsdosWriter.restoreFile", () => {
             expect(writer.hasChanges()).to.eql(false);
         });
 
-        it("refuses extended entries under TRSDOS 2.x rules", () => {
+        it("refuses extended entries under MultiDOS rules", () => {
             const {overlay, withBig} = makeBigFixture();
             const killed = kill(withBig, ["BIG/DAT"]);
             const before = snapshot(overlay);
-            const writer = new TrsdosWriter(killed, TrsdosRuleSet.TRSDOS_2);
+            const writer = new TrsdosWriter(killed, TrsdosRuleSet.MULTIDOS);
             const message = refusal(() => writer.restoreFile(getDeleted(killed, "BIG/DAT")));
-            expect(message).to.contain("writing TRSDOS 2.x's extended directory entries isn't supported");
+            expect(message).to.contain("writing MultiDOS's extended directory entries isn't supported");
             expect(writer.hasChanges()).to.eql(false);
             expect(snapshot(overlay)).to.eql(before);
         });
@@ -452,8 +452,7 @@ describe("whyDeletedFileCantBeRestored", () => {
         const file = getDeleted(kill(withBig, ["BIG/DAT"]), "BIG/DAT");
         expect(whyDeletedFileCantBeRestored(file, false, TrsdosRuleSet.LDOS_5, noNames)).to.be.undefined;
         expect(whyDeletedFileCantBeRestored(file, false, TrsdosRuleSet.NEWDOS_80, noNames)).to.be.undefined;
-        expect(whyDeletedFileCantBeRestored(file, false, TrsdosRuleSet.TRSDOS_2, noNames))
-            .to.contain("TRSDOS 2.x's extended directory entries");
+        expect(whyDeletedFileCantBeRestored(file, false, TrsdosRuleSet.TRSDOS_2, noNames)).to.be.undefined;
         expect(whyDeletedFileCantBeRestored(file, false, TrsdosRuleSet.TRSDOS_2_7, noNames))
             .to.contain("TRSDOS 2.7's extended directory entries");
         expect(whyDeletedFileCantBeRestored(file, false, TrsdosRuleSet.MULTIDOS, noNames))

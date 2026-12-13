@@ -155,9 +155,9 @@ export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
  * Why we don't write, rename, or restore files with extended directory entries (FXDEs) under a DOS's rules, as the
  * end of a sentence, or undefined if we do.
  *
- * - TRSDOS 2.x: some of its disks have FXDEs whose HIT byte isn't their primary's hash. A real TRSDOS 2.3 writes
- *   the hash, but until the others are explained and check and repair agree, we don't write them. See "An FXDE"
- *   in FLOPPY_FORMATS.md and FLOPPY_TODO.md.
+ * - TRSDOS 2.x and 2.3B: written. A real TRSDOS 2.3 writes them in LDOS's form, with the primary's hash in each
+ *   one's HIT byte, and the disks whose FXDEs hold another byte hold one that a RENAME left, since RENAME rewrites
+ *   only the primary's (see "An FXDE" and "The HIT" in FLOPPY_FORMATS.md).
  * - TRSDOS 2.7 and 2.8: their entries have the 2.3 family's link to a next entry, but no disk we've seen has
  *   an extended entry, so we don't know what the DOS writes in one.
  * - NEWDOS/80: written, because 24 of the 25 extended entries on the NEWDOS/80 version 2 disks that we
@@ -170,10 +170,6 @@ export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
  */
 export function trsdosExtendedEntriesUnsupported(ruleSet: TrsdosRuleSet): string | undefined {
     switch (ruleSet) {
-        case TrsdosRuleSet.TRSDOS_2:
-        case TrsdosRuleSet.TRSDOS_2_3B:
-            return "writing TRSDOS 2.x's extended directory entries isn't supported yet";
-
         case TrsdosRuleSet.TRSDOS_2_7:
             return "writing TRSDOS 2.7's extended directory entries isn't supported, since no disk we've seen " +
                 "has one";
@@ -184,6 +180,8 @@ export function trsdosExtendedEntriesUnsupported(ruleSet: TrsdosRuleSet): string
             return "writing MultiDOS's extended directory entries isn't supported, since too few disks we've " +
                 "seen have one";
 
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:

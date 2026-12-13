@@ -12,7 +12,7 @@ import {parseTrsdosFilename, type TrsdosFilename} from "./TrsdosFilename.js";
 import {formatTrsdosDataDisk, hashTrsdos13Password, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile, type TestGranule, testUserSlotDec} from "./TrsdosTestDisk.js";
-import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {TrsdosRuleSet, trsdosRuleSetToString} from "./TrsdosRuleSet.js";
 import {
     trsdosAccessPasswordHoldsTimeStamp, trsdosAttributeAbilities, trsdosHasCreatedAndModifiedBits, TrsdosWriteError,
     TrsdosWriter,
@@ -739,8 +739,10 @@ describe("TrsdosWriter.addFile", () => {
         expect(chainBytes(overlay, newTrsdos, "FOUR/DAT").length).to.eql(1);
     });
 
-    it("adds a file of five extents with one extended entry", () => {
-        const {overlay, trsdos, writer} = makeFixture([HELLO], {gatUsed: scatteredUsed()}, TrsdosRuleSet.LDOS_5);
+    it.each([TrsdosRuleSet.LDOS_5, TrsdosRuleSet.TRSDOS_2, TrsdosRuleSet.TRSDOS_2_3B].map(ruleSet =>
+        ({ruleSet, rules: trsdosRuleSetToString(ruleSet)})))(
+        "adds a file of five extents with one extended entry under $rules's rules", ({ruleSet}) => {
+        const {overlay, trsdos, writer} = makeFixture([HELLO], {gatUsed: scatteredUsed()}, ruleSet);
         const checkBefore = checkTrsdos(trsdos).findings.map(finding => finding.message);
         const contents = makeContents(5*1280 - 100, 4);
 
@@ -841,10 +843,10 @@ describe("TrsdosWriter.addFile", () => {
         expect(chainBytes(overlay, newTrsdos, "FIVE/DAT").length).to.eql(2);
     });
 
-    it("refuses a file that would need an extended entry under TRSDOS 2.x's rules", () => {
-        const {writer} = makeFixture([], {gatUsed: scatteredUsed()});
+    it("refuses a file that would need an extended entry under MultiDOS's rules", () => {
+        const {writer} = makeFixture([], {gatUsed: scatteredUsed()}, TrsdosRuleSet.MULTIDOS);
         expect(() => writer.addFile(name("FIVE/DAT"), makeContents(5*1280)))
-            .to.throw(TrsdosWriteError, "writing TRSDOS 2.x's extended directory entries isn't supported yet");
+            .to.throw(TrsdosWriteError, "writing MultiDOS's extended directory entries isn't supported");
         expect(writer.hasChanges()).to.eql(false);
     });
 
@@ -979,10 +981,12 @@ describe("TrsdosWriter.renameFile", () => {
         expect(newTrsdos.getDirEntries(false).map(d => d.getFilename("/"))).to.eql(["TWO/BAS"]);
     });
 
-    it("updates the HIT byte of every entry of a file with extended entries under LDOS 5 rules", () => {
+    it.each([TrsdosRuleSet.LDOS_5, TrsdosRuleSet.TRSDOS_2].map(ruleSet =>
+        ({ruleSet, rules: trsdosRuleSetToString(ruleSet)})))(
+        "updates the HIT byte of every entry of a file with extended entries under $rules's rules", ({ruleSet}) => {
         const lumps = [3, 4, 5, 6, 7, 9];
         const extents = lumps.map(lump => ({lump, granuleOffset: 0, granuleCount: 2}));
-        const {overlay, trsdos, writer} = makeFixture([{name: "BIG/DAT", extents}, WORLD], {}, TrsdosRuleSet.LDOS_5);
+        const {overlay, trsdos, writer} = makeFixture([{name: "BIG/DAT", extents}, WORLD], {}, ruleSet);
         const bigBytes = trsdos.readFile(getFile(trsdos, "BIG/DAT"));
         const decs = [testUserSlotDec(0), testUserSlotDec(1)];
         const oldFxde = entryBytesAt(overlay, trsdos, decs[1]);
@@ -1000,10 +1004,10 @@ describe("TrsdosWriter.renameFile", () => {
         expect(newTrsdos.readFile(getFile(newTrsdos, "HUGE/BIN"))).to.eql(bigBytes);
     });
 
-    it("refuses a file with extended entries under TRSDOS 2.x's rules", () => {
+    it("refuses a file with extended entries under MultiDOS's rules", () => {
         const lumps = [3, 4, 5, 6, 7, 9];
         const extents = lumps.map(lump => ({lump, granuleOffset: 0, granuleCount: 2}));
-        const {writer} = makeFixture([{name: "BIG/DAT", extents}]);
+        const {writer} = makeFixture([{name: "BIG/DAT", extents}], {}, TrsdosRuleSet.MULTIDOS);
         expect(() => writer.renameFile(writerFile(writer, "BIG/DAT"), name("HUGE/BIN")))
             .to.throw(TrsdosWriteError, "extended directory entries");
         expect(writer.hasChanges()).to.eql(false);

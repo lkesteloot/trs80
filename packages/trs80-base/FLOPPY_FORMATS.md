@@ -2832,8 +2832,8 @@ Where they differ:
   hash (0x6a and 0x7b): they are what a RENAME leaves (see "The HIT"; 0x34 is the
   hash of `ATH`). (The one TRSDOS 6 FXDE, in
   `peter/Bobby Lee (100).dmk`, has the same bytes but no usable HIT.) `TrsdosWriter` writes the
-  LDOS 5 and DOSPLUS form under LDOS 5, TRSDOS 6 and DOSPLUS rules, and refuses a
-  file that would need an FXDE under TRSDOS 2.x rules until that HIT byte is understood.
+  LDOS 5 and DOSPLUS form under LDOS 5, TRSDOS 6, DOSPLUS, TRSDOS 2.x, and TRSDOS 2.3B rules,
+  with the primary's hash in every FXDE's HIT byte (a rename gives them the new hash).
   **Measured on a real TRSDOS 2.3** (trs80gp, Model I, `COPY` of a 12 KB file into a
   floppy whose free space was ten one-granule holes): it wrote a primary entry and
   two FXDEs, with the HIT byte of every one of the three equal to the primary's name
@@ -2845,6 +2845,14 @@ Where they differ:
   files that were renamed after they were written. TRSDOS 2.3 put its primary at DEC 0xE7
   and its FXDEs at 0x40 and 0x60 (entries 2 and 3 of the first directory sector), a
   choice we don't copy: our writer takes the lowest free slots.
+  **Our FXDEs under the real DOSes** (our own emulator, through trs80-tool's MCP server, Model I,
+  a file of nine extents that our writer put in a primary and two FXDEs): TRSDOS 2.3's
+  DIR lists it once, its COPY reads it back intact, and its KILL leaves the disk
+  byte for byte as our own kill does; after our rename, its COPY still reads it intact.
+  TRSDOS 2.3B's COPY reads it intact too (it takes about 25 emulated seconds for 12 KB
+  on one drive, slow enough to look hung), its KILL clears all three entries, and the
+  FXDE that 2.3B's COPY wrote for the copy has the same form: byte 0 = 0x90, byte 1
+  the primary's DEC, the primary's hash in the HIT, and `FF FF` on the last.
 - **Bit 7 on a primary entry.** Four Sunburst disks for the Model III (`Thinking
   Skills`, `Teasers by Tobbs`, and both copies of `WhatsIt Corporation`) use a
   MultiDOS whose system files are dated 08/82 and 01/83 (`DOSRES/sys`, `INTERP/sys`,
