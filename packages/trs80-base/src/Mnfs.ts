@@ -29,7 +29,7 @@ import {
 export {
     MnfsTime, MnfsTimeKind, mnfsTimeKindToString, MnfsAttribute, mnfsAttributeToString, mnfsAttributesToStrings,
     type MnfsExtent, type MnfsInode, type MnfsSuperblock, type MnfsIntent, isMnfsBootable, mnfsCrc16, mnfsNameHash,
-    mnfsTimeFromDate,
+    mnfsTimeFromDate, mnfsNameProblem, foldMnfsName,
 } from "./MnfsFormat.js";
 
 /**

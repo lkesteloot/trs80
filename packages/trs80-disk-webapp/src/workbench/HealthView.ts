@@ -176,8 +176,8 @@ export class HealthView {
     }
 
     /**
-     * Make the verdict at the top for an MNFS volume, whose check says clean, repairable, or damaged. Writing MNFS isn't
-     * supported at all, so whether it's safe to write isn't news, and the detail says why instead.
+     * Make the verdict at the top for an MNFS volume, whose check says clean, repairable, or damaged. A clean volume
+     * can be written, and any other is refused, with the reason in the detail (there's no MNFS repair yet).
      *
      * @param check the check's result.
      * @param verdict the volume's verdict.

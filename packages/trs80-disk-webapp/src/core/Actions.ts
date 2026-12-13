@@ -1,9 +1,10 @@
-import type {BasicDialect, TrsdosDiskInfo, TrsdosDiskInfoChanges} from "trs80-base";
+import {type BasicDialect, Mnfs, type TrsdosDiskInfo, type TrsdosDiskInfoChanges} from "trs80-base";
 import {
     addCommandLine, type AddCommandOptions, addFiles, type AddFilesResult, type AddFileSource, type AddOptions,
     type AddPlanItem, type AttributeChangeResult, type AttributeRequest, attribCommandLine, changeAttributes,
     changeDiskInfo, DiskError, DiskSession, type DiskTemplateSource, formatFloppy, formatFloppyCommandLine,
-    type FormatFloppyRequest, formatYmd, killCommandLine, killFiles, labelCommandLine, planAdd, protectCommandLine,
+    type FormatFloppyRequest, formatYmd, killCommandLine, killFiles, labelCommandLine, makeDirectories, mkdirCommandLine, planAdd,
+    protectCommandLine, removeDirectories, rmdirCommandLine,
     partitionCommandLine, renameCommandLine, renameFile, type RenameResult, repairCommandLine, repairDisk, type RepairResult,
     revertCommandLine, setWriteProtect, trimCommandLine, trimDisk, type TrimRequest, type TrimResult, unkillCommandLine, unkillFiles, type UnkillResult,
 } from "trs80-disk";
@@ -51,6 +52,29 @@ async function runAction<T>(session: DiskSession, commandLine: string, operation
  */
 export async function kill(session: DiskSession, patterns: string[]): Promise<ActionResult<string[]>> {
     return runAction(session, killCommandLine(patterns), () => killFiles(session, patterns));
+}
+
+/**
+ * Make folders (directories) on an MNFS disk.
+ *
+ * @param session the disk's session.
+ * @param paths the folders' paths, such as "DOCS/LETTERS", each inside a folder that exists or was made earlier in the
+ * list.
+ * @returns the names of the folders made, as the disk shows them.
+ */
+export async function makeFolders(session: DiskSession, paths: string[]): Promise<ActionResult<string[]>> {
+    return runAction(session, mkdirCommandLine(paths), () => makeDirectories(session, paths));
+}
+
+/**
+ * Remove empty folders (directories) from an MNFS disk.
+ *
+ * @param session the disk's session.
+ * @param paths the folders' paths.
+ * @returns the names of the folders removed, as the disk shows them.
+ */
+export async function removeFolders(session: DiskSession, paths: string[]): Promise<ActionResult<string[]>> {
+    return runAction(session, rmdirCommandLine(paths), () => removeDirectories(session, paths));
 }
 
 /**
@@ -348,12 +372,16 @@ function engineAddOptions(session: DiskSession, options: AddActionOptions): AddO
  */
 export async function planAddFiles(session: DiskSession, files: File[], options: AddActionOptions): Promise<AddPlanItem[]> {
     const sources: HostFileSource[] = [];
+    // An MNFS disk records every file's modified time, so each file brings its own. The other disks record a date
+    // only when the page asks for one.
+    const bringsDate = session.fileSystem instanceof Mnfs;
     for (const file of files) {
         sources.push({
             label: file.name,
             name: file.name,
             bytes: new Uint8Array(await file.arrayBuffer()),
             lastModified: file.lastModified,
+            ...(bringsDate && file.lastModified > 0 ? {date: new Date(file.lastModified)} : {}),
         });
     }
 

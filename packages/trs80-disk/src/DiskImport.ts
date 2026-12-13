@@ -227,6 +227,29 @@ function convertToCpmText(bytes: Uint8Array): Uint8Array {
 }
 
 /**
+ * Convert a host file's bytes into what an MNFS disk should hold. MNFS files are copied byte for byte, whatever the
+ * file is (see FILES_AND_PROGRAMS.md in the format's package), so BASIC isn't tokenized and system programs aren't
+ * converted. Only --text, which the user has to ask for, converts the line endings to CR.
+ *
+ * @param hostName the host file's name without directories, for the message.
+ * @param bytes the host file's contents.
+ * @param options the conversion options. Only text matters here; binary says what is done anyway.
+ * @returns the file's contents and what was done to them.
+ * @throws DiskError if --ascii was given, or the options contradict each other.
+ */
+export function importMnfsHostFile(hostName: string, bytes: Uint8Array, options: ImportOptions): ImportResult {
+    checkImportOptions(options);
+    if (options.ascii) {
+        throw new DiskError("--ascii doesn't apply to MNFS disks, which keep BASIC programs as they are; use --text " +
+            "to convert a text file's line endings");
+    }
+    if (!options.text) {
+        return makeImportResult(bytes, undefined, []);
+    }
+    return importTextFile(hostName, bytes);
+}
+
+/**
  * Check that the conversion options don't contradict each other: --binary turns off every conversion, which
  * --ascii and --text ask for.
  *

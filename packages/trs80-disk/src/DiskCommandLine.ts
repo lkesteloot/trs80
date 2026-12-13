@@ -202,6 +202,24 @@ export function killCommandLine(patterns: readonly string[]): string {
 }
 
 /**
+ * "mkdir": make directories on an MNFS disk.
+ *
+ * @param paths the directories' paths, such as "DOCS/LETTERS".
+ */
+export function mkdirCommandLine(paths: readonly string[]): string {
+    return makeLine("mkdir", paths, new OptionWords());
+}
+
+/**
+ * "rmdir": remove empty directories from an MNFS disk.
+ *
+ * @param paths the directories' paths.
+ */
+export function rmdirCommandLine(paths: readonly string[]): string {
+    return makeLine("rmdir", paths, new OptionWords());
+}
+
+/**
  * "unkill": restore deleted files.
  *
  * @param patterns the TRS-80 names or patterns, each with an optional "@" and directory slot.

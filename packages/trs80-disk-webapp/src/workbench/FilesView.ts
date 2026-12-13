@@ -1,4 +1,4 @@
-import {TrsdosProtectionLevel} from "trs80-base";
+import {MnfsEntry, TrsdosProtectionLevel} from "trs80-base";
 import {fileKindToString, type FileRow, filterRows, hasDeletedFileSupport, omitHiddenRows} from "../core/FileRows.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {countOf, el, formatNumber, makeButton, makeCheckbox, makeSwitch} from "../core/Dom.js";
@@ -38,6 +38,8 @@ export interface FilesViewHost {
     rename(row: FileRow, newName: string): Promise<string | undefined>;
     /** Show the attributes sheet for the files. */
     attributes(rows: FileRow[]): void;
+    /** Ask for a name and make a folder, on a disk that has folders. */
+    newFolder(): void;
     /** Delete the files. */
     remove(rows: FileRow[]): void;
     /** Restore the deleted files, which are all deleted rows. */
@@ -116,6 +118,7 @@ export class FilesView {
         separator();
         add("rename", "Rename", () => this.withSelection(rows => this.startRename(rows[0])));
         add("attributes", "Attributes", () => this.withSelection(rows => host.attributes(rows)));
+        add("newfolder", "New Folder…", () => host.newFolder());
         add("delete", "Delete", () => this.withSelection(rows => this.deleteOrUndelete(rows)), "danger");
         separator();
         add("copy", "Copy To…", () => this.withSelection(rows => host.copyTo(rows)));
@@ -397,7 +400,8 @@ export class FilesView {
     private makeRenameInput(row: FileRow): HTMLInputElement {
         const input = el("input", "rename");
         input.value = row.fullName;
-        input.maxLength = 12;
+        // An MNFS name is a path with names up to 63 characters, so it has no short limit.
+        input.maxLength = row.entry instanceof MnfsEntry ? 1000 : 12;
         input.spellcheck = false;
         input.addEventListener("click", event => event.stopPropagation());
         input.addEventListener("dblclick", event => event.stopPropagation());
@@ -708,6 +712,8 @@ export class FilesView {
         const needsOne = "Select one file.";
         const attributesOk = count > 0 && rows.every(row => row.attributes !== undefined);
         const otherDisks = this.host.otherDiskCount();
+        // Only an MNFS disk has a write gate of its own kind, and the getter doesn't throw on a hard disk.
+        const isMnfs = disk.session.getMnfsWriteGate() !== undefined;
 
         // What a selection that includes deleted files changes. For live rows none of this applies.
         const deletedRows = rows.filter(row => row.deleted !== undefined);
@@ -741,7 +747,9 @@ export class FilesView {
                 "A deleted file can't be renamed. Undelete it first." : undefined)],
             ["attributes", readOnlyReason ?? (count === 0 ? needsFile : deletedRows.length > 0 ?
                 "A deleted file's attributes can't be changed. Undelete it first." : attributesOk ? undefined :
+                isMnfs ? "The Attributes sheet doesn't work on MNFS disks yet. The attrib command does." :
                 "This disk's files have no attributes to change.")],
+            ["newfolder", readOnlyReason],
             ["delete", readOnlyReason ?? deleteReason],
             ["copy", count === 0 ? needsFile : deletedRows.length > 0 ?
                 "Deleted files can't be copied. Undelete them first." :
@@ -753,6 +761,11 @@ export class FilesView {
                 entry.button.disabled = reason !== undefined;
                 entry.wrapper.title = reason ?? "";
             }
+        }
+        // Only an MNFS disk has folders to make.
+        const newFolderEntry = this.buttons.get("newfolder");
+        if (newFolderEntry !== undefined) {
+            newFolderEntry.wrapper.hidden = !isMnfs;
         }
     }
 }

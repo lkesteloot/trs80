@@ -1,5 +1,5 @@
 import {
-    CpmFile, knownTrsdosPassword, parseTrsdosGatDate, type DecodedPartition, type TrsdosFinding, TrsdosFindingKind,
+    CpmFile, knownTrsdosPassword, Mnfs, MnfsAttribute, MnfsEntry, parseTrsdosGatDate, type DecodedPartition, type TrsdosFinding, TrsdosFindingKind,
     trsdosFindingKindSeverity, TrsdosFindingSeverity,
     type TrsdosDirEntry, type TrsdosDiskInfo, TrsdosProtectionLevel, type TrsdosProtectionNames,
     trsdosProtectionLevelToString, type TrsdosAttributeAbilities, type TrsdosRuleSet, type TrsdosVersion,
@@ -41,6 +41,17 @@ import type {ProtectionSignJson} from "../protection.js";
  */
 export function trsdosNameToJson(name: string): string {
     return name.replace("/", ".");
+}
+
+/**
+ * A file name that the disk showed, in the form that the JSON uses: as {@link trsdosNameToJson} makes it, except on an
+ * MNFS disk, whose names are paths with "/" between directories, which stay as they are.
+ *
+ * @param session the open disk.
+ * @param name the name as the disk showed it.
+ */
+export function shownNameToJson(session: DiskSession, name: string): string {
+    return session.fileSystem instanceof Mnfs ? name : trsdosNameToJson(name);
 }
 
 /**
@@ -107,6 +118,8 @@ export interface DiskCommandResultsJson {
     add: AddResultJson;
     import: ImportResultJson;
     kill: KillResultJson;
+    mkdir: MkdirResultJson;
+    rmdir: RmdirResultJson;
     unkill: UnkillResultJson;
     rename: RenameResultJson;
     attrib: AttribChangeResultJson | AttribShowResultJson;
@@ -283,6 +296,22 @@ export interface KillResultJson {
 }
 
 /**
+ * The result of "mkdir".
+ */
+export interface MkdirResultJson {
+    /** The paths of the directories made, such as "DOCS/LETTERS", in the order given. */
+    made: string[];
+}
+
+/**
+ * The result of "rmdir".
+ */
+export interface RmdirResultJson {
+    /** The paths of the directories removed, in the order given. */
+    removed: string[];
+}
+
+/**
  * A deleted file that "unkill" left alone because a wildcard matched it but it can't be restored.
  */
 export interface UnkillSkippedJson {
@@ -330,7 +359,7 @@ export interface AttribChangesJson {
     invisible?: boolean;
     /** Whether the files became system files (true) or user files (false). Missing if that wasn't changed. */
     system?: boolean;
-    /** Whether the files became read-only (true) or read-write (false). CP/M disks only. Missing if that wasn't changed. */
+    /** Whether the files became read-only (true) or read-write (false). CP/M and MNFS disks only. Missing if that wasn't changed. */
     readOnly?: boolean;
     /** The new protection level. Missing if it wasn't changed. */
     protection?: ProtectionJson;
@@ -355,7 +384,8 @@ export interface AttribChangeResultJson {
 /**
  * The attributes of one file, shown by "attrib" with no options that change them. A CP/M file has the same fields,
  * with the ones it can't have at their "none" values: protection is FULL, the passwords are false, and the date is
- * null. Invisible and system are both its SYS attribute, which hides it from DIR.
+ * null. Invisible and system are both its SYS attribute, which hides it from DIR. An MNFS file is the same, except
+ * that invisible is its hidden attribute, and system is its own.
  */
 export interface AttribFileJson {
     /** The file's name, such as "HELLO.BAS". */
@@ -367,7 +397,7 @@ export interface AttribFileJson {
     /** Whether the file is a system file. */
     system: boolean;
     /**
-     * Whether the file is read-only (R/O). Only on a CP/M disk, since TRSDOS has protection levels and no such
+     * Whether the file is read-only (R/O). Only on a CP/M or MNFS disk, since TRSDOS has protection levels and no such
      * attribute, so it's missing on a TRSDOS disk (and its JSON is as it always was).
      */
     readOnly?: boolean;
@@ -1198,10 +1228,24 @@ export function dateToJson(date: Date | null): string | null {
 /**
  * The attributes of one file, for "attrib" with nothing to change.
  *
- * @param dirEntry the file's primary directory entry, or the CP/M file.
+ * @param dirEntry the file's primary directory entry, or the CP/M or MNFS file.
  * @param names which DOS's protection names the disk uses.
  */
-export function attribFileToJson(dirEntry: TrsdosDirEntry | CpmFile, names: TrsdosProtectionNames): AttribFileJson {
+export function attribFileToJson(dirEntry: TrsdosDirEntry | CpmFile | MnfsEntry,
+                                 names: TrsdosProtectionNames): AttribFileJson {
+
+    if (dirEntry instanceof MnfsEntry) {
+        return {
+            name: dirEntry.getFilename("."),
+            protection: protectionToJson(TrsdosProtectionLevel.FULL, names),
+            invisible: dirEntry.isHidden(),
+            system: dirEntry.isSystemFile(),
+            readOnly: (dirEntry.attributes & MnfsAttribute.READ_ONLY) !== 0,
+            updatePassword: false,
+            accessPassword: false,
+            date: null,
+        };
+    }
     if (dirEntry instanceof CpmFile) {
         return {
             name: dirEntry.getFilename("."),

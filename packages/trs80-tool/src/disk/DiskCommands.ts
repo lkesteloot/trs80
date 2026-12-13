@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import {
     findImagingArtifacts, findProtectionSigns, FloppyDisk, Trsdos, trsdosAttributeAbilities, type TrsdosDiskInfo,
-    type TrsdosDiskInfoChanges, type TrsdosFindingSeverity, mnfsVerdictToString, trsdosRuleSetCliName,
+    type TrsdosDiskInfoChanges, type TrsdosFindingSeverity, Mnfs, mnfsVerdictToString, trsdosRuleSetCliName,
     trsdosRuleSetToString,
 } from "trs80-base";
 import {assertNever} from "z80-base";
@@ -24,8 +24,8 @@ import {REDO_COMMAND, REVERT_COMMAND, UNDO_COMMAND} from "./DiskUndo.js";
 import {
     type AddFileSource, type AddOptions, type AttributeRequest, changeAttributes, changeDiskInfo,
     checkDisk, describeAttributes, describeMnfsVerdict, diskFindingSeverity, describeAutoCommand, describeChanges, describeMasterPassword, DiskSession,
-    findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, planAdd, readDiskInfo, renameFile,
-    unkillFiles,
+    findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, makeDirectories, planAdd, readDiskInfo, removeDirectories,
+    renameFile, unkillFiles,
 } from "trs80-disk";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
 import {IMPORT_COMMAND} from "./DiskImportCommand.js";
@@ -38,7 +38,7 @@ import {saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 import {
     type AttribChangesJson, attribFileToJson, type CheckResultJson, dateToJson, diskInfoToJson, findingToJson,
     attributeAbilitiesToJson, freeSpaceToJson, type InfoResultJson, type LabelResultJson, partitionsToJson, protectionToJson,
-    trsdosNameToJson,
+    shownNameToJson, trsdosNameToJson,
 } from "./DiskJson.js";
 import {type DiskOutput, type DiskRunOutput, TEXT_RUN_OUTPUT} from "./DiskOutput.js";
 import {makeLineHelpOutput} from "./DiskCommander.js";
@@ -280,6 +280,9 @@ const KILL_COMMAND: DiskCommand = {
         options: [],
         extraHelp: [
             "A wildcard never matches a system file; to remove one, give its name.",
+            "On an MNFS disk a name is a path, such as DOCS/Letter.txt. A name with no \"/\" in a wildcard matches in " +
+            "every directory, and DOCS/* only in DOCS. Directories are removed with \"rmdir\", and a read-only or " +
+            "system file only with --force.",
         ],
     },
 
@@ -296,7 +299,7 @@ const KILL_COMMAND: DiskCommand = {
         for (const name of removedNames) {
             out.line("Removed " + name + ".");
         }
-        out.result({removed: removedNames.map(trsdosNameToJson)});
+        out.result({removed: removedNames.map(name => shownNameToJson(session, name))});
     },
 };
 
@@ -351,6 +354,11 @@ const RENAME_COMMAND: DiskCommand = {
         args: "<OLDNAME> <NEWNAME>",
         summary: "rename a file on the disk (BOOT/SYS and DIR/SYS can't be renamed)",
         options: [],
+        extraHelp: [
+            "On an MNFS disk the names are paths, and a file or directory can move. If NEWNAME is a directory that " +
+            "exists, the file goes into it under its own name; otherwise NEWNAME is the new path, and a name with " +
+            "no \"/\" leaves the file where it is.",
+        ],
     },
 
     endsSession: false,
@@ -365,7 +373,69 @@ const RENAME_COMMAND: DiskCommand = {
         const { oldName, newName } = renameFile(session, oldText, newText);
 
         out.line("Renamed " + oldName + " to " + newName + ".");
-        out.result({from: trsdosNameToJson(oldName), to: trsdosNameToJson(newName)});
+        out.result({from: shownNameToJson(session, oldName), to: shownNameToJson(session, newName)});
+    },
+};
+
+/**
+ * The "mkdir" command: make directories on an MNFS disk.
+ */
+const MKDIR_COMMAND: DiskCommand = {
+    spec: {
+        name: "mkdir",
+        aliases: ["md"],
+        args: "<PATH...>",
+        summary: "make directories on an MNFS disk",
+        options: [],
+        extraHelp: [
+            "Each directory is made inside the directory that its path names, which must exist, so \"mkdir DOCS " +
+            "DOCS/LETTERS\" makes both. Only MNFS disks (MyDOS/80's) have directories.",
+        ],
+    },
+
+    endsSession: false,
+
+    /**
+     * Make the directories in one change, so that either all are made or none, and say which.
+     */
+    run(session, command, globalOptions, out) {
+        const made = makeDirectories(session, command.args);
+
+        for (const name of made) {
+            out.line("Made directory " + name + ".");
+        }
+        out.result({made: made.map(name => shownNameToJson(session, name))});
+    },
+};
+
+/**
+ * The "rmdir" command: remove empty directories from an MNFS disk.
+ */
+const RMDIR_COMMAND: DiskCommand = {
+    spec: {
+        name: "rmdir",
+        aliases: ["rd"],
+        args: "<PATH...>",
+        summary: "remove empty directories from an MNFS disk",
+        options: [],
+        extraHelp: [
+            "A directory must be empty, and a read-only or system one is removed only with --force. Remove the files " +
+            "in it with \"kill\" first.",
+        ],
+    },
+
+    endsSession: false,
+
+    /**
+     * Remove the directories in one change, so that either all are removed or none, and say which.
+     */
+    run(session, command, globalOptions, out) {
+        const removed = removeDirectories(session, command.args);
+
+        for (const name of removed) {
+            out.line("Removed directory " + name + ".");
+        }
+        out.result({removed: removed.map(name => shownNameToJson(session, name))});
     },
 };
 
@@ -396,7 +466,7 @@ const ATTRIB_COMMAND: DiskCommand = {
             {
                 name: "--invisible",
                 valueName: undefined,
-                description: "hide the files from directory listings",
+                description: "hide the files from directory listings (the hidden attribute on MNFS disks)",
             },
             {
                 name: "--visible",
@@ -416,12 +486,12 @@ const ATTRIB_COMMAND: DiskCommand = {
             {
                 name: "--read-only",
                 valueName: undefined,
-                description: "make the files read-only (CP/M disks only)",
+                description: "make the files read-only (CP/M and MNFS disks only)",
             },
             {
                 name: "--no-read-only",
                 valueName: undefined,
-                description: "make the files read-write (CP/M disks only)",
+                description: "make the files read-write (CP/M and MNFS disks only)",
             },
             {
                 name: "--protect",
@@ -451,6 +521,8 @@ const ATTRIB_COMMAND: DiskCommand = {
         ],
         extraHelp: [
             "A wildcard never matches a system file; to change one, give its name.",
+            "An MNFS disk has the read-only, system, and hidden attributes, and no protection levels, passwords, or " +
+            "dates. Its names are paths, as for \"kill\".",
         ],
     },
 
@@ -527,7 +599,7 @@ const ATTRIB_COMMAND: DiskCommand = {
         if (changes.date !== undefined) {
             changesJson.date = dateToJson(changes.date);
         }
-        out.result({files: files.map(trsdosNameToJson), changes: changesJson});
+        out.result({files: files.map(name => shownNameToJson(session, name)), changes: changesJson});
     },
 };
 
@@ -548,12 +620,13 @@ const ADD_COMMAND: DiskCommand = {
         aliases: ["put"],
         args: "<HOSTFILE...>",
         hostPathArgs: HostPathKind.FILE,
-        summary: "copy files from the host onto the disk, converting BASIC, system programs, and text",
+        summary: "copy files from the host onto the disk, converting BASIC, system programs, and text (not on MNFS disks)",
         options: [
             {
                 name: "--as",
                 valueName: "NAME",
-                description: "the TRSDOS (or CP/M) name for the one host file (default: made from the host name)",
+                description: "the TRSDOS (or CP/M) name for the one host file, or on an MNFS disk its path, such as " +
+                    "DOCS/Letter.txt (default: made from the host name, which MNFS keeps as it is)",
             },
             {
                 name: "--ascii",
@@ -563,7 +636,7 @@ const ADD_COMMAND: DiskCommand = {
             {
                 name: "--binary",
                 valueName: undefined,
-                description: "copy every file exactly as it is, with no conversion",
+                description: "copy every file exactly as it is, with no conversion (what an MNFS disk does anyway)",
             },
             {
                 name: "--text",
@@ -589,7 +662,8 @@ const ADD_COMMAND: DiskCommand = {
             {
                 name: "--date",
                 valueName: "YYYY-MM-DD",
-                description: "record this date on the files, on DOSes that store dates (default: none)",
+                description: "record this date on the files, on DOSes that store dates (default: none; on MNFS disks, " +
+                    "each file's own modified time)",
             },
             {
                 name: "--overwrite",
@@ -659,6 +733,10 @@ const ADD_COMMAND: DiskCommand = {
                 try {
                     const bytes = fs.readFileSync(pathname);
                     entry.source = {label: pathname, name: path.basename(pathname), bytes};
+                    if (session.fileSystem instanceof Mnfs) {
+                        // MNFS records a modified time on every file, in UTC; the others record a date only on request.
+                        entry.source.date = stat.mtime;
+                    }
                 } catch (e: any) {
                     entry.problem = "Can't read \"" + pathname + "\": " + e.message;
                 }
@@ -679,7 +757,7 @@ const ADD_COMMAND: DiskCommand = {
         out.result({
             files: added.map(file => ({
                 host: file.label,
-                name: trsdosNameToJson(file.name),
+                name: shownNameToJson(session, file.name),
                 size: file.size,
                 replaced: file.replaced,
                 conversions: file.item.conversionMessages,
@@ -1173,6 +1251,8 @@ export const DISK_COMMANDS: DiskCommand[] = [
     KILL_COMMAND,
     UNKILL_COMMAND,
     RENAME_COMMAND,
+    MKDIR_COMMAND,
+    RMDIR_COMMAND,
     ATTRIB_COMMAND,
     LABEL_COMMAND,
     PROTECT_COMMAND,

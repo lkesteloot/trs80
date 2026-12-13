@@ -45,8 +45,8 @@ interface FileRowElements {
 }
 
 /**
- * The sheet that shows what adding files would do before it's done: each file's TRSDOS name (editable for a
- * single file, which is "--as"), what it becomes, and whether it replaces a file, with the switches for the
+ * The sheet that shows what adding files would do before it's done: each file's TRSDOS name (an MNFS path on an MNFS
+ * disk; editable for a single file, which is "--as"), what it becomes, and whether it replaces a file, with the switches for the
  * add's options. It plans again whenever anything changes, and its Add button is disabled, with the reason,
  * when the CLI would refuse the batch.
  */
@@ -72,6 +72,8 @@ export class AddSheet {
     /** The name the user typed for a single file, or undefined for the one we make. */
     private asName: string | undefined = undefined;
 
+    /** Whether the disk is an MNFS one, whose names are paths, with no BASIC conversion and no separate dates. */
+    private readonly isMnfs: boolean;
     private readonly sheet: Sheet;
     private readonly tbody = el("tbody");
     private readonly addButton: HTMLButtonElement;
@@ -87,10 +89,12 @@ export class AddSheet {
         this.files = [...options.files];
         this.included = this.files.map(() => true);
         this.binary = options.copyMode;
-        this.useFileDates = options.copyMode && this.files.every(file => file.lastModified > 0);
+        // An MNFS disk records every file's date by itself (see planAddFiles()), so the switch isn't needed there.
+        this.isMnfs = options.disk.session.getMnfsWriteGate() !== undefined;
+        this.useFileDates = options.copyMode && !this.isMnfs && this.files.every(file => file.lastModified > 0);
 
         const table = el("table", "addplan", el("thead", "", el("tr", "",
-            el("th"), el("th", "", "From"), el("th", "", "Bytes"), el("th", "", "TRSDOS name"),
+            el("th"), el("th", "", "From"), el("th", "", "Bytes"), el("th", "", this.isMnfs ? "Path on the disk" : "TRSDOS name"),
             el("th", "", "What happens"))), this.tbody);
 
         const moreInput = el("input");
@@ -179,6 +183,22 @@ export class AddSheet {
             this.optionsChanged();
         });
         container.append(el("label", "", "BASIC: ", select, " ", el("code", "", "--basic")));
+
+        if (this.isMnfs) {
+            // MNFS keeps every file as it is, so there's no BASIC to tokenize for, and its dates come from the files.
+            const notApplicable = "Doesn't apply to MNFS disks, which keep files exactly as they are.";
+            for (const [key, input] of [["ascii", this.switches.get("ascii")], ["dates", this.switches.get("dates")]] as
+                const) {
+
+                if (input !== undefined) {
+                    input.disabled = true;
+                    input.checked = false;
+                    input.title = key === "dates" ? "An MNFS disk records each file's own date." : notApplicable;
+                }
+            }
+            select.disabled = true;
+            select.title = notApplicable;
+        }
         return container;
     }
 
@@ -224,7 +244,8 @@ export class AddSheet {
             });
 
             const nameInput = el("input", "trs");
-            nameInput.maxLength = 12;
+            // An MNFS name is a path of names up to 63 characters.
+            nameInput.maxLength = this.isMnfs ? 1000 : 12;
             nameInput.spellcheck = false;
             nameInput.addEventListener("input", () => {
                 this.asName = nameInput.value;

@@ -7,7 +7,7 @@ import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
 import type {DiskCommand} from "./DiskCommands.js";
 import {HostPathKind, parseAddDate} from "./DiskCommandParser.js";
 import type {ImportedFileJson, SkippedFileJson} from "./DiskJson.js";
-import {trsdosNameToJson} from "./DiskJson.js";
+import {shownNameToJson} from "./DiskJson.js";
 
 /**
  * A file selected for import, and what became of it while planning.
@@ -202,7 +202,7 @@ export const IMPORT_COMMAND: DiskCommand = {
         const {added, skipped} = addPlannedFiles(session, entries, addOptions, keepGoing, "copy", out);
         const files: ImportedFileJson[] = added.map(file => ({
             from: file.label,
-            name: trsdosNameToJson(file.name),
+            name: shownNameToJson(session, file.name),
             size: file.size,
             replaced: file.replaced,
             conversions: file.item.conversionMessages,

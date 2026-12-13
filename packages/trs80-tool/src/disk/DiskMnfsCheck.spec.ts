@@ -52,14 +52,15 @@ describe("disk check on an MNFS volume", () => {
     it("says that a clean volume is clean", async () => {
         const lines = await runDisk("populated/tree-720", "check");
         expect(lines[0]).to.equal("Verdict: clean.");
-        expect(lines.filter(line => line.startsWith("Read-only: "))).to.have.length(1);
+        // A clean MNFS volume can be written, so there's no reason to say it can't.
+        expect(lines.filter(line => line.startsWith("Read-only: "))).to.have.length(0);
         expect(lines.some(line => line.includes("Damage:"))).to.equal(false);
 
         const result = await runJson("populated/tree-720");
         expect(result.verdict).to.equal("clean");
         expect(result.findings).to.eql([]);
-        expect(result.writable).to.equal(false);
-        expect(result.readOnlyReason).to.contain("MNFS");
+        expect(result.writable).to.equal(true);
+        expect(result.readOnlyReason).to.equal(undefined);
     });
 
     it("says that a dangling entry is repairable, and names it", async () => {

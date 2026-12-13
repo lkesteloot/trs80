@@ -1,9 +1,11 @@
-import {BasicDialect, TrsdosProtectionLevel} from "trs80-base";
+import fs from "fs";
+import zlib from "zlib";
+import {BasicDialect, Mnfs, TrsdosProtectionLevel} from "trs80-base";
 import {createHardDisk, DiskSession} from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {
-    addPlanned, attrib, choosePartition, format, formatDryRun, goToHistoryPosition, kill, label, planAddFiles, protect, redo, rename, repair,
-    repairDryRun, revert, trim, trimDryRun, undo, unkill,
+    addPlanned, attrib, choosePartition, format, formatDryRun, goToHistoryPosition, kill, label, makeFolders, planAddFiles,
+    protect, redo, removeFolders, rename, repair, repairDryRun, revert, trim, trimDryRun, undo, unkill,
 } from "./Actions.js";
 import {getFileRows} from "./FileRows.js";
 import {planExtraction} from "./Extracting.js";
@@ -383,5 +385,33 @@ describe("planExtraction", () => {
         const lower = planExtraction(rows, {lowercase: true});
         expect(lower.map(file => file.path.join("/"))).to.eql(["hello.bas", "prog.cmd"]);
         expect(lower[1].bytes.length).to.equal(11);
+    });
+
+    it("changes an MNFS disk: folders, adding with paths and file times, renaming, and deleting", async () => {
+        const url = new URL("../../../trs80-base/testdata/mnfs/fixtures/empty/empty-720.dmk.gz", import.meta.url);
+        const binary = new Uint8Array(zlib.gunzipSync(fs.readFileSync(url)));
+        const session = DiskSession.fromBinary("mnfs.dmk", binary);
+        expect(session.getReadOnlyReason()).to.equal(undefined);
+
+        expect((await makeFolders(session, ["DOCS", "DOCS/OLD"])).commandLine).to.equal("mkdir DOCS DOCS/OLD");
+        const options = {...PLAIN_ADD, as: "DOCS/Letter.txt"};
+        const plan = await planAddFiles(session, [textFile("letter.txt", "one\ntwo\n")], options);
+        expect(plan[0].problem).to.equal(undefined);
+        expect(plan[0].name).to.equal("DOCS/Letter.txt");
+        await addPlanned(session, plan, options);
+        expect(names(session)).to.eql(["DOCS/Letter.txt"]);
+
+        // The file keeps the time that the browser gave, in UTC, and its bytes as they are.
+        const mnfs = session.fileSystem as Mnfs;
+        expect(mnfs.entries.find(entry => entry.path === "/DOCS/Letter.txt")!.modified.value).to.equal("2001-06-15T12:00:00Z");
+        expect(new TextDecoder().decode(getFileRows(session, false)[0].bytes)).to.equal("one\ntwo\n");
+
+        expect((await rename(session, "DOCS/Letter.txt", "Note.txt")).result.newName).to.equal("DOCS/Note.txt");
+        await removeFolders(session, ["docs/old"]);
+        expect((await kill(session, ["DOCS/Note.txt"])).result).to.eql(["DOCS/Note.txt"]);
+        expect(names(session)).to.eql([]);
+
+        undo(session);
+        expect(names(session)).to.eql(["DOCS/Note.txt"]);
     });
 });

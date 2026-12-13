@@ -1,12 +1,13 @@
 import {
-    BasicDialect, bootLoaderNameToString, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
+    BasicDialect, bootLoaderNameToString, checkMnfs, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
     CpmWriter, decodeCpmWithLayout, decodeFloppyFileSystem, decodeTrs80File, decodeTrsdosHardDiskPartition,
     decodeTrsdosWithLayout, describeCpmWithPreset, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
     evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
     compressForName, isFloppy, isHardDisk,
-    type KnownFloppyFileSystem, type DecodedPartition, SectorOverlay, Trsdos, trsdosBasicDialect, TrsdosGranuleMap,
+    type KnownFloppyFileSystem, type DecodedPartition, Mnfs, MnfsSuperblockUsed, MnfsVerdict, MnfsWriteError,
+    MnfsWriteErrorKind, MnfsWriter, mnfsVerdictToString, SectorOverlay, Trsdos, trsdosBasicDialect, TrsdosGranuleMap,
     type TrsdosRuleSet, TrsdosWriteAccess, type TrsdosWriteBlocker, TrsdosWriteBlockerKind, TrsdosWriteError,
-    TrsdosWriteErrorKind, type TrsdosWriteGate, TrsdosWriter, type WritableDiskVolume,
+    TrsdosWriteErrorKind, type TrsdosWriteGate, TrsdosWriter, type WritableDiskVolume, writeProtectionMessage,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {decodeWithCpmFormat} from "./CpmFormatOption.js";
@@ -367,6 +368,86 @@ function cpmWriteErrorKindToDiskErrorKind(kind: CpmWriteErrorKind): DiskErrorKin
 }
 
 /**
+ * The kind of {@link DiskError} for a refusal by the MNFS writer.
+ */
+function mnfsWriteErrorKindToDiskErrorKind(kind: MnfsWriteErrorKind): DiskErrorKind {
+    switch (kind) {
+        case MnfsWriteErrorKind.OTHER:
+        case MnfsWriteErrorKind.NOT_MNFS:
+        case MnfsWriteErrorKind.EXISTS:
+        case MnfsWriteErrorKind.INVALID_NAME:
+        case MnfsWriteErrorKind.INVALID_PATH:
+        case MnfsWriteErrorKind.IS_A_DIRECTORY:
+        case MnfsWriteErrorKind.NOT_A_DIRECTORY:
+        case MnfsWriteErrorKind.NOT_EMPTY:
+        case MnfsWriteErrorKind.PROTECTED:
+        case MnfsWriteErrorKind.BOOT_FILE:
+        case MnfsWriteErrorKind.INVALID_MOVE:
+        case MnfsWriteErrorKind.TOO_LARGE:
+            return DiskErrorKind.GENERAL;
+        case MnfsWriteErrorKind.NOT_CLEAN:
+        case MnfsWriteErrorKind.READ_ONLY_VOLUME:
+        case MnfsWriteErrorKind.BACKUP_ONLY:
+            return DiskErrorKind.READ_ONLY;
+        case MnfsWriteErrorKind.WRITE_PROTECTED:
+            return DiskErrorKind.WRITE_PROTECTED;
+        case MnfsWriteErrorKind.NO_SPACE:
+            return DiskErrorKind.DISK_FULL;
+        case MnfsWriteErrorKind.NOT_FOUND:
+            return DiskErrorKind.NOT_FOUND;
+        default:
+            assertNever(kind);
+    }
+}
+
+/**
+ * Work out whether the session's MNFS volume is safe to write, and why not, as the family-independent gate.
+ * What stops MnfsWriter from opening a volume can't be forced past, and neither can a volume that isn't clean (see
+ * checkMnfs()), since the writer refuses it. Only write protection can be forced. There is no repair, so the
+ * access is writable or read-only, never repair-only.
+ *
+ * @param mnfs the volume as the session decoded it.
+ * @param image the floppy it's on.
+ */
+export function evaluateMnfsWriteGate(mnfs: Mnfs, image: FloppyDisk): DiskWriteGate {
+    const blockers: DiskWriteBlocker[] = [];
+
+    const protectionMessage = writeProtectionMessage(image);
+    if (protectionMessage !== undefined) {
+        blockers.push({message: protectionMessage, forceable: true, errorKind: DiskErrorKind.WRITE_PROTECTED});
+    }
+    if (mnfs.superblockUsed === MnfsSuperblockUsed.BACKUP || mnfs.staleBackup) {
+        blockers.push({
+            message: "This volume is known only by its backup superblock, and nothing should be written to such a volume.",
+            forceable: false,
+            errorKind: DiskErrorKind.READ_ONLY,
+        });
+    }
+    if (mnfs.readOnly) {
+        blockers.push({
+            message: "This volume has a feature that this program doesn't know, which allows reading it but not writing it.",
+            forceable: false,
+            errorKind: DiskErrorKind.READ_ONLY,
+        });
+    }
+    const check = checkMnfs(mnfs);
+    if (check.verdict !== MnfsVerdict.CLEAN) {
+        const first = check.findings.length > 0 ? " " + check.findings[0].message : "";
+        blockers.push({
+            message: `The volume isn't clean (${mnfsVerdictToString(check.verdict)}), so nothing will be written to ` +
+                `it.${first}`,
+            forceable: false,
+            errorKind: DiskErrorKind.READ_ONLY,
+        });
+    }
+
+    return {
+        access: blockers.length === 0 ? TrsdosWriteAccess.WRITABLE : TrsdosWriteAccess.READ_ONLY,
+        blockers,
+    };
+}
+
+/**
  * Why a CP/M disk with no files can't be saved, which is also what the session says when it refuses to.
  *
  * @param layoutName the name of the layout that the session reads the disk with: its preset, if it has one.
@@ -584,6 +665,9 @@ export class DiskSession {
     private writeGate: TrsdosWriteGate | undefined | null = null;
     /** Cache for getCpmWriteGate(), null until the first call (undefined is a valid result). */
     private cpmWriteGate: CpmWriteGate | undefined | null = null;
+
+    /** Cache for getMnfsWriteGate(), null until the first call (undefined is a valid result). */
+    private mnfsWriteGate: DiskWriteGate | undefined | null = null;
     /** Where the next save goes: the image, or the --output file (and then wherever the last save went). */
     private currentSaveName: string;
     /** Whether saving is pretended (--dry-run). */
@@ -1145,6 +1229,7 @@ export class DiskSession {
         this.granuleMap = null;
         this.writeGate = null;
         this.cpmWriteGate = null;
+        this.mnfsWriteGate = null;
         this.forceWarningShown = false;
         this.changed = true;
         this.modificationCount++;
@@ -1257,6 +1342,7 @@ export class DiskSession {
         this.granuleMap = null;
         this.writeGate = null;
         this.cpmWriteGate = null;
+        this.mnfsWriteGate = null;
         this.forceWarningShown = false;
         this.notifyChange();
     }
@@ -1273,6 +1359,14 @@ export class DiskSession {
             throw this.makeNoPartitionError();
         }
         return this.currentFileSystem;
+    }
+
+    /**
+     * Whether the user allows overriding blockers (--force), for operations that pass it on, such as deleting a file
+     * that the file system marks read-only.
+     */
+    public get forced(): boolean {
+        return this.force;
     }
 
     /**
@@ -1351,6 +1445,9 @@ export class DiskSession {
         }
         const fileSystem = this.currentFileSystem;
         const image = this.currentImage;
+        if (fileSystem instanceof Mnfs && image instanceof FloppyDisk) {
+            return this.getMnfsSaveBlocker(image);
+        }
         if (!(fileSystem instanceof Cpm) || !(image instanceof FloppyDisk)) {
             return undefined;
         }
@@ -1373,6 +1470,33 @@ export class DiskSession {
         return "Can't save: when it's opened again, this disk wouldn't be recognized as " +
             fileSystem.nameAndVersion + " with its current layout, because too few good directory entries are " +
             "left to tell. Add a file, or undo the change.";
+    }
+
+    /**
+     * The MNFS half of {@link getSaveBlocker}. A volume that we could write to (see {@link getMnfsWriteGate}) has to
+     * be a clean MNFS volume when it's opened afresh, as WRITER_RULES.md in the format's package says to check after
+     * saving, or the image isn't saved. A volume that was never writable, because it was damaged when it was opened,
+     * has only been changed in ways that don't touch its file system (its write-protect flag, say), so it saves.
+     *
+     * @param image the session's floppy.
+     */
+    private getMnfsSaveBlocker(image: FloppyDisk): string | undefined {
+        const gate = this.getMnfsWriteGate();
+        const wasWritable = gate !== undefined && gate.blockers.every(blocker => blocker.forceable);
+        if (!wasWritable) {
+            return undefined;
+        }
+
+        const reopened = decodeFloppyFileSystem(image);
+        if (!(reopened instanceof Mnfs)) {
+            return "Can't save: when it's opened again, this disk wouldn't be recognized as an MNFS disk.";
+        }
+        const check = checkMnfs(reopened);
+        if (check.verdict !== MnfsVerdict.CLEAN) {
+            return `Can't save: when it's opened again, this disk wouldn't be a clean MNFS volume (` +
+                `${mnfsVerdictToString(check.verdict)}).`;
+        }
+        return undefined;
     }
 
     /**
@@ -1532,6 +1656,7 @@ export class DiskSession {
         this.granuleMap = null;
         this.writeGate = null;
         this.cpmWriteGate = null;
+        this.mnfsWriteGate = null;
         this.forceWarningShown = false;
         this.changed = true;
         this.modificationCount++;
@@ -1556,6 +1681,7 @@ export class DiskSession {
         this.granuleMap = null;
         this.writeGate = null;
         this.cpmWriteGate = null;
+        this.mnfsWriteGate = null;
         this.currentRevision = state.revision;
         this.changed = state.revision !== this.savedRevision;
     }
@@ -1836,8 +1962,26 @@ export class DiskSession {
     }
 
     /**
+     * Whether the MNFS file system on the floppy is safe to write, and why not. It's computed on the first call and
+     * then kept.
+     *
+     * @returns the gate, or undefined if the disk has no file system, or its file system isn't MNFS, or the disk
+     * isn't a floppy.
+     */
+    public getMnfsWriteGate(): DiskWriteGate | undefined {
+        if (this.mnfsWriteGate === null) {
+            const fileSystem = this.currentFileSystem;
+            const image = this.currentImage;
+            this.mnfsWriteGate = fileSystem instanceof Mnfs && image instanceof FloppyDisk ?
+                evaluateMnfsWriteGate(fileSystem, image) : undefined;
+        }
+
+        return this.mnfsWriteGate;
+    }
+
+    /**
      * The family-independent write gate of the disk's file system, which the checks before a write use.
-     * TRSDOS-family and CP/M file systems have one.
+     * TRSDOS-family, CP/M, and MNFS file systems have one.
      *
      * @returns the gate, or undefined if we can't write the disk's file system family.
      */
@@ -1847,7 +1991,10 @@ export class DiskSession {
             return trsdosWriteGateToDiskWriteGate(trsdosGate);
         }
         const cpmGate = this.getCpmWriteGate();
-        return cpmGate === undefined ? undefined : cpmWriteGateToDiskWriteGate(cpmGate);
+        if (cpmGate !== undefined) {
+            return cpmWriteGateToDiskWriteGate(cpmGate);
+        }
+        return this.getMnfsWriteGate();
     }
 
     /**
@@ -1895,6 +2042,10 @@ export class DiskSession {
         if (this.fileSystem instanceof Cpm && purpose === DiskWritePurpose.REPAIR) {
             // The CP/M gate calls damage repair-only, but there's no CP/M repair.
             throw new DiskError("Repairing CP/M disks isn't supported.", DiskErrorKind.READ_ONLY);
+        }
+
+        if (this.fileSystem instanceof Mnfs && purpose === DiskWritePurpose.REPAIR) {
+            throw new DiskError("Repairing MNFS disks isn't supported.", DiskErrorKind.READ_ONLY);
         }
 
         const decision = decideWrite(this.getDiskWriteGate(), this.fileSystem.nameAndVersion, purpose, this.force);
@@ -1978,6 +2129,7 @@ export class DiskSession {
             this.granuleMap = null;
             this.writeGate = null;
             this.cpmWriteGate = null;
+            this.mnfsWriteGate = null;
             if (!(this.currentFileSystem instanceof Trsdos)) {
                 // The writer verified the change, so this shouldn't happen. But the floppy in memory
                 // has already changed, so make sure that nothing saves it.
@@ -2052,6 +2204,81 @@ export class DiskSession {
             this.granuleMap = null;
             this.writeGate = null;
             this.cpmWriteGate = null;
+            this.mnfsWriteGate = null;
+        }
+    }
+
+    /**
+     * Change the disk's MNFS file system. The change is made through an {@link MnfsWriter} on a
+     * {@link SectorOverlay}, so it is all or nothing: the writer verifies the result (see {@link MnfsWriter.flush}),
+     * and only then are the changed sectors written to the in-memory floppy, which counts as a change to be
+     * saved. Afterwards the file system is decoded again, so {@link fileSystem} and the caches reflect the new disk.
+     * Only floppies are supported.
+     *
+     * @param purpose why the command wants to write, which decides whether the disk's state allows it.
+     * @param change makes the changes with the writer. If it makes none then nothing is written.
+     * @throws DiskError if the disk can't be written, or the writer refuses or can't verify the change, in
+     * which case the disk is unchanged.
+     */
+    public changeMnfs(purpose: DiskWritePurpose, change: (writer: MnfsWriter) => void): void {
+        // The commit writes many sectors; announce them once, with the new file system in place.
+        this.holdNotifications();
+        try {
+            this.changeMnfsHeld(purpose, change);
+        } finally {
+            this.releaseNotifications();
+        }
+    }
+
+    /**
+     * The body of {@link changeMnfs}, run with notifications held.
+     */
+    private changeMnfsHeld(purpose: DiskWritePurpose, change: (writer: MnfsWriter) => void): void {
+        this.requireWritable(purpose);
+        this.clearWriteProtection();
+
+        const sessionMnfs = this.currentFileSystem;
+        const floppy = this.currentImage;
+        if (!(sessionMnfs instanceof Mnfs) || !(floppy instanceof FloppyDisk)) {
+            // requireWritable() has already refused anything that isn't an MNFS floppy.
+            throw new DiskError("Writing " + (sessionMnfs?.nameAndVersion ?? "this") + " disks isn't supported.",
+                DiskErrorKind.READ_ONLY);
+        }
+
+        const overlay = new SectorOverlay(floppy);
+        let flushed = false;
+        try {
+            const writer = MnfsWriter.open(overlay);
+            change(writer);
+            if (writer.hasChanges()) {
+                writer.flush();
+                overlay.commit();
+                flushed = true;
+            }
+        } catch (e) {
+            overlay.discard();
+            if (e instanceof MnfsWriteError) {
+                // The writer says "unless you insist", which here means --force.
+                const message = e.message.replace(" unless you insist.", " without --force.");
+                throw new DiskError(message, mnfsWriteErrorKindToDiskErrorKind(e.kind));
+            }
+            throw e;
+        }
+
+        if (flushed) {
+            this.currentFileSystem = decodeFloppyFileSystem(floppy);
+            this.layoutSettled = false;
+            this.granuleMap = null;
+            this.writeGate = null;
+            this.cpmWriteGate = null;
+            this.mnfsWriteGate = null;
+            if (!(this.currentFileSystem instanceof Mnfs)) {
+                // The writer verified the change, so this shouldn't happen. But the floppy in memory
+                // has already changed, so make sure that nothing saves it.
+                this.abort();
+                throw new DiskError("After the change, the disk's file system isn't recognized, so nothing " +
+                    "will be saved.");
+            }
         }
     }
 

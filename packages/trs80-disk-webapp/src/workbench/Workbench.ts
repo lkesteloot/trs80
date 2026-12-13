@@ -5,7 +5,7 @@ import {
 } from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
-    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, goToHistoryPosition, kill, unkill,
+    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, goToHistoryPosition, kill, makeFolders, unkill,
     label as changeLabel, protect, redo, rename, repair, type RepairOptions, revert, trim, undo,
 } from "../core/Actions.js";
 import {
@@ -40,6 +40,7 @@ import {NewDiskPanel, type NewDiskChoice} from "./NewDiskPanel.js";
 import {PartitionPicker} from "./PartitionPicker.js";
 import {renderPreviewPanel, describeRow} from "./PreviewPanel.js";
 import {makeSampleDisk} from "../core/Samples.js";
+import {openNewFolderSheet} from "./NewFolderSheet.js";
 import {openSaveAsSheet} from "./SaveAsSheet.js";
 import {confirmSheet} from "./Sheet.js";
 import {TopBar} from "./TopBar.js";
@@ -1182,6 +1183,19 @@ export class Workbench implements FilesViewHost {
             },
         });
         sheet.open();
+    }
+
+    /** @inheritDoc */
+    public newFolder(): void {
+        const disk = this.currentDisk();
+        if (disk === undefined) {
+            return;
+        }
+
+        openNewFolderSheet(disk.name, path => {
+            void this.run(disk, () => makeFolders(disk.session, [path]),
+                made => made.map(name => "Made folder " + name + "."));
+        });
     }
 
     /** @inheritDoc */

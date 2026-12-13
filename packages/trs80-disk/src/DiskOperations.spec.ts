@@ -70,7 +70,7 @@ describe("DiskCheck", () => {
         const result = checkDisk(makeMnfsSession("populated/tree-720"));
         expect(result.mnfsVerdict).to.equal(MnfsVerdict.CLEAN);
         expect(result.findings).to.eql([]);
-        expect(result.readOnlyReason).to.contain("MNFS");
+        expect(result.readOnlyReason).to.equal(undefined);
         expect(describeMnfsVerdict(MnfsVerdict.CLEAN)).to.equal("Verdict: clean.");
     });
 

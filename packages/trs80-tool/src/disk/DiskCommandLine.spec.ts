@@ -2,9 +2,9 @@ import {BasicDialect, Density, TrsdosFormatDos} from "trs80-base";
 import {
     addCommandLine, attribCommandLine, bootCommandLine, checkCommandLine, createCommandLine, createHardDiskCommandLine,
     dirCommandLine, extractCommandLine, formatCommandLine, formatFloppyCommandLine, formatHardDiskCommandLine,
-    freeCommandLine, infoCommandLine, killCommandLine, labelCommandLine, mapCommandLine, partitionAddCommandLine,
+    freeCommandLine, infoCommandLine, killCommandLine, labelCommandLine, mapCommandLine, mkdirCommandLine, partitionAddCommandLine,
     partitionCommandLine, partitionDeleteCommandLine, protectCommandLine, quoteCommandWord, renameCommandLine,
-    repairCommandLine, revertCommandLine, trimCommandLine,
+    repairCommandLine, revertCommandLine, rmdirCommandLine, trimCommandLine,
 } from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {commandLineText, DISK_COMMANDS, DISK_GLOBAL_OPTIONS} from "./DiskCommands.js";
@@ -77,6 +77,11 @@ describe("DiskCommandLine builders", () => {
     it("kill and rename", () => {
         check(killCommandLine(["A/BAS", "B/*"]), "kill", ["A/BAS", "B/*"], []);
         check(renameCommandLine("A/BAS", "B/BAS"), "rename", ["A/BAS", "B/BAS"], []);
+    });
+
+    it("mkdir and rmdir", () => {
+        check(mkdirCommandLine(["DOCS", "DOCS/MY LETTERS"]), "mkdir", ["DOCS", "DOCS/MY LETTERS"], []);
+        check(rmdirCommandLine(["DOCS/OLD"]), "rmdir", ["DOCS/OLD"], []);
     });
 
     it("add", () => {
