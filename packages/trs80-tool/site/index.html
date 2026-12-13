@@ -1014,6 +1014,25 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-13">December 13, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.10.0:
+                    <ul>
+                        <li>Reads, writes, checks, and creates <a href="https://github.com/jmccusker/mydos80">MyDOS/80</a>’s MNFS disks, with their directories
+                            (see <a href="disk.html#mnfs">MNFS disks</a>). <a href="disk.html"><code>disk</code></a>
+                            has new <a href="disk.html#mkdir"><code>mkdir</code></a> and
+                            <a href="disk.html#rmdir"><code>rmdir</code></a> commands.</li>
+                        <li>Writes TRSDOS 2.3 files too fragmented for one directory entry.</li>
+                        <li>Reads and writes disks made by FFORMAT and more of Kim Watt’s transfer disks.</li>
+                        <li>On Windows, <a href="#extract"><code>extract</code></a> renames files whose names
+                            Windows keeps for devices, such as <code>AUX</code>.</li>
+                        <li>More CP/M and TRSDOS 1.3 disks are writable, and DOSes are named more accurately.</li>
+                    </ul>
+                </li>
+                <li><a href="/disk/">Disk workbench</a> and <a href="/commander/">Commander</a>: Open, make,
+                    and format MNFS disks, with folders.</li>
+            </ul>
+
             <h3 id="2026-12-12">December 12, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.9.0:

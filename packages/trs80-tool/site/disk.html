@@ -949,15 +949,16 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             native file system, on a double-density floppy of 40 cylinders and one side (720 blocks), or two with
             <code>--sides 2</code> (1,440 blocks): the only sizes that MyDOS/80 mounts. It is a data disk, with no boot
             area, since MyDOS/80’s system disk isn’t something this tool can make; make a data disk, or use MyDOS/80’s
-            own. The volume is what MyDOS/80’s own <code>MKFS</code> makes: an inode table, an empty root directory, and a
-            new random volume ID, so that two disks made the same way differ only in their ID and time. The sectors
-            are in a 3:1 interleave, and unused ones hold 0xE5. <code>--name</code> is the volume’s label
+            own. <code>--name</code> is the volume’s label
             and <code>--date</code> the day it was made, in UTC (the default is the current time), and
             <code>--cluster-size</code> picks the cluster size (a volume needs at least 8 clusters, so the largest sizes
-            don’t fit a floppy). <code>--cylinders</code> and <code>--density</code> may only be 40 and double, and
-            <code>--system</code>, <code>--model</code>, <code>--minimal</code>, and the CP/M options are errors.
-            The disk can be written by later commands in the same run, as in <code>create mnfs : mkdir DOCS : add
-            LETTER.TXT --as DOCS/LETTER.TXT</code>; see <a href="#mnfs">MNFS disks</a>.</p>
+            don’t fit a floppy). <code>--cylinders</code> and <code>--density</code> may only be 40 and double.
+            The disk can be written by later commands in the same run:</p>
+
+
+            <div><pre><code>create mnfs : mkdir DOCS : add LETTER.TXT --as DOCS/LETTER.TXT</code></pre></div>
+
+            <p>See <a href="#mnfs">MNFS disks</a>.</p>
 
             <h3 id="format"><code>format</code></h3>
             <div><pre><code>format [DOS]
@@ -1334,36 +1335,20 @@ Saved new.hdv.</code></pre>
             version 2 format. A write-protected HDV (its header’s flag) can be written only with <code>--force</code>,
             and the saved image keeps its flag.</p>
 
+
             <h2 id="mnfs">MNFS disks</h2>
-            <p>MyDOS/80’s MNFS file system has directories, long names that keep their case, and a modified time on
-            every file. <a href="#add"><code>add</code></a>, <a href="#kill"><code>kill</code></a>,
-            <a href="#rename"><code>rename</code></a>, <a href="#mkdir"><code>mkdir</code></a>,
-            <a href="#rmdir"><code>rmdir</code></a>, <a href="#attrib"><code>attrib</code></a>,
-            <a href="#import"><code>import</code></a>, and <a href="#free"><code>free</code></a> work on it, and
-            every change is checked by reading the disk again before it’s kept. A volume is written only if its
-            <a href="#check"><code>check</code></a> says it’s clean, and never if it’s known only by its backup superblock; a
-            write-protected image needs <code>--force</code>. A file that was already damaged (a sector that can’t be
-            read) doesn’t stop a change elsewhere, but the command says that the file was already damaged and still is.
-            <code>unkill</code> doesn’t apply to it. <code>repair</code> isn’t supported yet, and
-            <code>label</code> shows the volume’s label but can’t change it yet.</p>
+            <p><a href="https://github.com/jmccusker/mydos80">MyDOS/80</a>’s MNFS file system has directories
+            (see <a href="#mkdir"><code>mkdir</code></a> and <a href="#rmdir"><code>rmdir</code></a>),
+            long names that keep their case, and file modified time.</p>
+
             <p>A name is a path with <code>/</code> between directories, such as <code>DOCS/Letter.txt</code>, and is
             matched without regard to case. A name without wildcards means that path from the root (a leading
             <code>/</code> is optional), or the file’s 8.3 alias in its directory, in every command that takes names, so
             <code>kill Letter.txt</code> and <code>extract Letter.txt</code> don’t touch <code>DOCS/Letter.txt</code>; a
             wildcard with no <code>/</code>, such as <code>*.txt</code>, matches in every directory, and
             <code>DOCS/*</code> only in DOCS. Wildcards never match
-            directories or system files. A read-only or system file is deleted or replaced only with
-            <code>--force</code>, which goes before the first command like the other options that apply to the
-            whole run.</p>
-            <p><code>add</code> keeps the host file’s name as it is, or takes the path that <code>--as</code> gives,
-            which has to be in a directory that exists. Names are 1 to 63 printable characters, none of
-            <code>/ : \ * ? "</code>, with no space at the start or end. The contents are copied byte for byte, with
-            no BASIC tokenizing and no other conversion; <code>--text</code> converts line endings to CR, and
-            <code>--ascii</code> and <code>--basic</code> don’t apply and are refused. Each file’s modified time is the host file’s,
-            in UTC, or the day that <code>--date</code> gives. <code>--system</code> sets the system attribute and
-            <code>--invisible</code> the hidden one. <code>attrib</code> changes the read-only, system, and hidden
-            attributes with <code>--read-only</code>, <code>--system</code>, and <code>--invisible</code> and their
-            opposites, and has no protection levels, passwords, or dates.</p>
+            directories or system files.</p>
+
             <p><a href="#create"><code>create mnfs</code></a> and <a href="#format"><code>format mnfs</code></a> make new,
             empty MNFS disks: 40 cylinders, one or two sides, double density, with a label, a cluster size, and a new
             random volume ID (see <a href="#create-mnfs">MNFS disks</a> under <code>create</code>). Only data disks can be made.</p>
