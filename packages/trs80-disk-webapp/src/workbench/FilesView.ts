@@ -3,7 +3,7 @@ import {
     fileKindToString, type FileRow, filterRows, hasDeletedFileSupport, omitHiddenRows, splitHostName,
 } from "../core/FileRows.js";
 import {
-    expandFolderRows, folderParts, folderPathOf, folderPrefix, listFolder, moveProblem, parentFolder, relativeName,
+    folderLeftFull, folderParts, folderPathOf, folderPrefix, listFolder, moveProblem, parentFolder, relativeName,
     resolveFolder,
 } from "../core/Folders.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
@@ -18,6 +18,11 @@ import type {DiskViewState} from "./ViewState.js";
 export interface FilesViewHost {
     /** The rows of the disk, with system files and deleted files if asked. */
     getRows(disk: OpenDisk, includeSystem: boolean, includeDeleted?: boolean): FileRow[];
+    /**
+     * The rows that extracting or dragging out some selected rows writes: on an MNFS disk, each selected folder is
+     * followed by what's in it, but not system files. On other disks, the rows themselves.
+     */
+    rowsToExtract(disk: OpenDisk, rows: FileRow[]): FileRow[];
     /** The color of a file's swatch, or undefined for none. */
     getColor(disk: OpenDisk, fullName: string): string | undefined;
     /** How many other disks are open, which decides whether "Copy To…" is available. */
@@ -286,6 +291,9 @@ export class FilesView {
     public render(disk: OpenDisk, state: DiskViewState): void {
         if (this.disk !== disk) {
             this.cancelRenameTimer();
+            // These belong to the view, not to a disk.
+            this.upSelected = false;
+            this.cursor = undefined;
         }
         this.disk = disk;
         this.state = state;
@@ -593,7 +601,7 @@ export class FilesView {
         }
 
         // A selected folder stands for what's in it, which the drag saves.
-        const toSave = navigable ? expandFolderRows(this.host.getRows(disk, false), rows) : rows;
+        const toSave = this.host.rowsToExtract(disk, rows);
         const canSave = toSave.some(candidate => !candidate.isFolder);
         const canMove = navigable && this.canChange();
         if (!canSave && !canMove) {
@@ -605,7 +613,6 @@ export class FilesView {
         if (canSave) {
             putFilesOnDrag(event.dataTransfer, toSave, zipNameForDisk(disk.name), {
                 lowercase: state.extractLowercase, markDamaged: state.extractMarkDamaged,
-                selected: rows,
             });
         }
         if (canMove) {
@@ -1000,13 +1007,14 @@ export class FilesView {
         // An MNFS file has attributes, though not the TRSDOS kind that a row's attributes holds.
         const attributesOk = count > 0 && rows.every(row => !row.isFolder && (row.attributes !== undefined || isMnfs));
 
-        // Folders (MNFS): they can be renamed, and removed when empty, but have no bytes and no attributes. A folder
-        // that holds something is extracted with what's in it.
+        // Folders (MNFS): they can be renamed, and removed when empty or when what's in them is selected too, but
+        // have no bytes and no attributes. A folder that holds something is extracted with what's in it.
         const folderCount = rows.filter(row => row.isFolder).length;
         const isEmptyFolder = (row: FileRow): boolean => row.isFolder && (row.folderContents?.items ?? 0) === 0;
         const onlyFolders = count > 0 && rows.every(isEmptyFolder);
         const needsFiles = "A folder with nothing in it has nothing to extract. Select files too.";
-        const fullFolder = rows.find(row => row.isFolder && !isEmptyFolder(row));
+        // A folder with something in it can be deleted if all that's in it is selected too.
+        const fullFolder = folderCount > 0 ? folderLeftFull(this.host.getRows(disk, true), rows) : undefined;
 
         // What a selection that includes deleted files changes. For live rows none of this applies.
         const deletedRows = rows.filter(row => row.deleted !== undefined);
@@ -1023,7 +1031,7 @@ export class FilesView {
                 "Can't undelete " + refused.name + (refused.extension === "" ? "" : "/" + refused.extension) +
                 ": " + refused.deleted?.unkillRefusal + ".";
         } else if (fullFolder !== undefined) {
-            deleteReason = folderPathOf(fullFolder) + " isn't empty. Delete what's in it first.";
+            deleteReason = folderPathOf(fullFolder) + " isn't empty. Select what's in it too, or delete that first.";
         } else {
             deleteReason = count > 0 ? undefined : needsFile;
         }

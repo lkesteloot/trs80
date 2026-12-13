@@ -3,9 +3,9 @@ import zlib from "zlib";
 import {DiskSession} from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {addPlanned, makeFolders, planAddFiles} from "./Actions.js";
-import {type FileRow, getFileRows} from "./FileRows.js";
+import {type FileRow, filterRows, getFileRows} from "./FileRows.js";
 import {planExtraction} from "./Extracting.js";
-import {expandFolderRows, listFolder, moveProblem, parentFolder, relativeName, resolveFolder, rowsToMove} from "./Folders.js";
+import {expandFolderRows, folderLeftFull, listFolder, moveProblem, parentFolder, relativeName, resolveFolder, rowsToMove, withoutNestedRows} from "./Folders.js";
 import {textFile} from "./TestHelpers.js";
 
 /**
@@ -72,6 +72,16 @@ describe("listFolder", () => {
     });
 });
 
+describe("filtering inside a folder", () => {
+    it("never matches rows outside the folder", async () => {
+        const {rows} = await makeTree();
+        // TOP.TXT is in no folder, and its name past "A/".length would otherwise be cut and compared.
+        const found = namesOf(filterRows(rows, "*.TXT", "A"));
+        expect(found).to.eql(["A/SUB/NOTE.TXT"]);
+        expect(namesOf(filterRows(rows, "*.TXT", "B"))).to.eql(["B/TWO.TXT"]);
+    });
+});
+
 describe("resolveFolder", () => {
     it("keeps a folder that exists, in the disk's spelling, and otherwise falls back to the nearest ancestor", async () => {
         const {rows} = await makeTree();
@@ -104,6 +114,23 @@ describe("moveProblem", () => {
         expect(moveProblem([byName("A/ONE.BAS"), byName("TOP.TXT")], "A")).to.equal(undefined);
         expect(namesOf(rowsToMove([byName("A/ONE.BAS"), byName("TOP.TXT")], "A"))).to.eql(["TOP.TXT"]);
         expect(moveProblem([byName("TOP.TXT")], "")).to.contain("already");
+    });
+});
+
+describe("rows inside a folder that's also selected", () => {
+    it("goes along with the folder when moving, and lets a folder be deleted if all of it is selected", async () => {
+        const {rows} = await makeTree();
+        const byName = (name: string): FileRow => rows.find(row => row.fullName === name)!;
+        const selected = [byName("A/"), byName("A/ONE.BAS"), byName("A/SUB/DEEP.BAS"), byName("TOP.TXT")];
+        expect(namesOf(withoutNestedRows(selected))).to.eql(["A/", "TOP.TXT"]);
+        expect(namesOf(rowsToMove(selected, "B"))).to.eql(["A/", "TOP.TXT"]);
+        expect(moveProblem([byName("A/"), byName("A/ONE.BAS")], "")).to.contain("already");
+
+        expect(folderLeftFull(rows, [byName("A/")])?.fullName).to.equal("A/");
+        expect(folderLeftFull(rows, [byName("EMPTY/")])).to.equal(undefined);
+        const everything = rows.filter(row => row.fullName.startsWith("A/"));
+        expect(folderLeftFull(rows, everything)).to.equal(undefined);
+        expect(folderLeftFull(rows, everything.filter(row => row.fullName !== "A/SUB/NOTE.TXT"))?.fullName).to.equal("A/");
     });
 });
 

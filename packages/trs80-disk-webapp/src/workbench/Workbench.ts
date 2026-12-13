@@ -12,6 +12,7 @@ import {
     downloadFile, downloadZip, extractToFolder, type ExtractOptions, type ExtractResult, zipNameForDisk,
 } from "../core/Extracting.js";
 import {type FileRow, filterRows, getFileRows, omitHiddenRows} from "../core/FileRows.js";
+import {rewordForPage} from "../core/ErrorText.js";
 import {expandFolderRows, folderPathOf, folderPrefix, listFolder, resolveFolder, rowsToMove} from "../core/Folders.js";
 import {boot, describeBoot} from "../core/Booting.js";
 import {installUndoKeys} from "../core/Keys.js";
@@ -49,15 +50,35 @@ import {TrimSheet} from "./TrimSheet.js";
 import {DiskViewState, VIEW_KINDS, ViewKind, viewKindToString} from "./ViewState.js";
 
 /**
+ * The count of files and folders, in words, such as "3 files" or "2 files and 1 folder".
+ *
+ * @param fileCount how many files.
+ * @param folderCount how many folders.
+ */
+function describeCounts(fileCount: number, folderCount: number): string {
+    const fileText = countOf(fileCount, "file");
+    return folderCount === 0 ? fileText : fileCount === 0 ? countOf(folderCount, "folder") :
+        fileText + " and " + countOf(folderCount, "folder");
+}
+
+/**
  * The count of what rows hold, in words, such as "3 files" or "2 files and 1 folder".
  *
  * @param rows the rows.
  */
 function describeRowCounts(rows: readonly FileRow[]): string {
     const folderCount = rows.filter(row => row.isFolder).length;
-    const fileText = countOf(rows.length - folderCount, "file");
-    return folderCount === 0 ? fileText : rows.length === folderCount ? countOf(folderCount, "folder") :
-        fileText + " and " + countOf(folderCount, "folder");
+    return describeCounts(rows.length - folderCount, folderCount);
+}
+
+/**
+ * The count of what extracted paths hold, in words, as describeRowCounts() does. A path that ends in "/" is a folder.
+ *
+ * @param paths the paths that were written.
+ */
+function describePathCounts(paths: readonly string[]): string {
+    const folderCount = paths.filter(path => path.endsWith("/")).length;
+    return describeCounts(paths.length - folderCount, folderCount);
 }
 
 /**
@@ -473,7 +494,7 @@ export class Workbench implements FilesViewHost {
     // ------------------------------------------------------------------ Facts about a disk, kept until it changes.
 
     /**
-     * The rows of a disk's files, and its empty folders if it has directories. Deleted files are scanned for only if
+     * The rows of a disk's files, and all its folders if it has directories. Deleted files are scanned for only if
      * they're asked for.
      */
     public getRows(disk: OpenDisk, includeSystem: boolean, includeDeleted = false): FileRow[] {
@@ -497,7 +518,7 @@ export class Workbench implements FilesViewHost {
      * How many user and system files a disk has.
      */
     private countFiles(disk: OpenDisk): {user: number, system: number} {
-        // An empty folder isn't a file.
+        // A folder isn't a file.
         const user = this.getRows(disk, false).filter(row => !row.isFolder).length;
         const all = this.getRows(disk, true).filter(row => !row.isFolder).length;
         return {user, system: Math.max(0, all - user)};
@@ -553,7 +574,8 @@ export class Workbench implements FilesViewHost {
     private reportFailure(disk: OpenDisk | undefined, e: unknown): string {
         let message: string;
         if (e instanceof DiskError) {
-            message = e.message;
+            // The page has no --force.
+            message = rewordForPage(e.message);
         } else {
             console.error(e);
             message = "Something went wrong. The browser's console has the details.";
@@ -1179,7 +1201,7 @@ export class Workbench implements FilesViewHost {
 
     /**
      * What extracting some selected rows needs: the naming options, and the rows to write, which on an MNFS disk
-     * include what's below each selected folder. Names are relative to the folder that the view is in.
+     * include what's below each selected folder. Names are whole paths, as trs80-tool's extract names them (see Extracting.ts).
      *
      * @param disk the disk.
      * @param state its view state.
@@ -1188,15 +1210,18 @@ export class Workbench implements FilesViewHost {
     private planExtract(disk: OpenDisk, state: DiskViewState, rows: FileRow[]):
         {options: ExtractOptions, expanded: FileRow[]} {
 
-        const navigable = disk.session.fileSystem instanceof Mnfs;
         const options: ExtractOptions = {
             lowercase: state.extractLowercase,
             markDamaged: state.extractMarkDamaged,
             selected: rows,
         };
+        return {options, expanded: this.rowsToExtract(disk, rows)};
+    }
+
+    /** @inheritDoc */
+    public rowsToExtract(disk: OpenDisk, rows: FileRow[]): FileRow[] {
         // A folder brings what's in it, but not system files, which a wildcard never selects.
-        const expanded = navigable ? expandFolderRows(this.getRows(disk, false), rows) : rows;
-        return {options, expanded};
+        return disk.session.fileSystem instanceof Mnfs ? expandFolderRows(this.getRows(disk, false), rows) : rows;
     }
 
     /** @inheritDoc */
@@ -1228,7 +1253,7 @@ export class Workbench implements FilesViewHost {
             }
 
             const result = await extractToFolder(folder, expanded, options);
-            const lines = ["Wrote " + describeRowCounts(expanded) + " to " + folder.name + "."];
+            const lines = ["Wrote " + describePathCounts(result.written) + " to " + folder.name + "."];
             for (const skipped of result.skipped) {
                 lines.push("Skipped " + skipped.path + ": " + skipped.reason + ".");
             }
@@ -1327,7 +1352,8 @@ export class Workbench implements FilesViewHost {
     }
 
     /**
-     * Delete the files and remove the empty folders among some rows. The files go first, as one undoable step, and
+     * Delete the files and remove the folders among some rows, which are empty or have only what's selected in them.
+     * The files go first, as one undoable step, and
      * then the folders, as another, so that if the files can't be deleted the folders are left alone.
      *
      * @param disk the disk.
@@ -1335,7 +1361,9 @@ export class Workbench implements FilesViewHost {
      */
     private async removeRows(disk: OpenDisk, rows: FileRow[]): Promise<void> {
         const fileNames = rows.filter(row => !row.isFolder).map(row => row.fullName);
-        const folderNames = rows.filter(row => row.isFolder).map(row => row.fullName);
+        // Deepest first, so that a folder is empty by the time it's removed.
+        const folderNames = rows.filter(row => row.isFolder).map(row => row.fullName)
+            .sort((a, b) => b.length - a.length);
         if (fileNames.length > 0) {
             const outcome = await this.run(disk, () => kill(disk.session, fileNames),
                 removed => removed.map(name => "Removed " + name + "."));

@@ -285,7 +285,7 @@ export class NewDiskPanel {
             this.update();
         });
         const labelLabel = el("label", "", "Label");
-        const clusterLabel = el("label", "", "Cluster Size");
+        const clusterLabel = el("label", "", "Cluster size");
         const nameLabel = Array.from(form.children).find(child => child.textContent === "File name") as HTMLElement;
         for (const element of [labelLabel, this.labelInput, clusterLabel, clusterChoice]) {
             form.insertBefore(element, nameLabel);

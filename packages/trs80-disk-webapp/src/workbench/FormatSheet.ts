@@ -244,7 +244,7 @@ export class FormatSheet {
                     this.draw();
                 }),
                 el("label", "", "Label"), el("div", "", this.nameInput),
-                el("label", "", "Cluster Size"), makeSegments(this.clusterSizes, this.clusterSize, clusterSizeToString,
+                el("label", "", "Cluster size"), makeSegments(this.clusterSizes, this.clusterSize, clusterSizeToString,
                     value => {
                         this.clusterSize = value;
                         this.draw();

@@ -184,11 +184,35 @@ export class HealthView {
      * @param problems the number of problems, without the notes.
      */
     private makeMnfsVerdict(check: CheckResult, verdict: MnfsVerdict, problems: number): HTMLElement {
-        const clean = verdict === MnfsVerdict.CLEAN;
-        const headline = clean ? "No problems found." : countOf(problems, "thing") + " to look at.";
+        let headline: string;
+        let markText: string;
+        let color: string;
+        switch (verdict) {
+            case MnfsVerdict.CLEAN:
+                headline = "No problems found.";
+                markText = "✓";
+                color = "var(--ok)";
+                break;
+
+            case MnfsVerdict.REPAIRABLE:
+            case MnfsVerdict.DAMAGED:
+                headline = countOf(problems, "thing") + " to look at.";
+                markText = "⚠︎";
+                color = "var(--warn)";
+                break;
+
+            case MnfsVerdict.NOT_CHECKED:
+                headline = "Not checked.";
+                markText = "–";
+                color = "var(--muted)";
+                break;
+
+            default:
+                assertNever(verdict);
+        }
         const detail = describeMnfsVerdict(verdict) + (check.readOnlyReason === undefined ? "" : " " + check.readOnlyReason);
-        const mark = el("span", "big", clean ? "✓" : "⚠︎");
-        mark.style.color = clean ? "var(--ok)" : "var(--warn)";
+        const mark = el("span", "big", markText);
+        mark.style.color = color;
         return el("div", "card", el("div", "verdict", mark, el("div", "", el("h4", "", headline), el("div", "kind", detail))));
     }
 

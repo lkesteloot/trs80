@@ -145,12 +145,25 @@ export function expandFolderRows(candidates: readonly FileRow[], selected: reado
 }
 
 /**
+ * Drop the rows that are inside another of the rows that's a folder, since the folder takes them along.
+ *
+ * @param rows the rows.
+ * @returns the rows that aren't below any folder among them, in their order.
+ */
+export function withoutNestedRows(rows: readonly FileRow[]): FileRow[] {
+    const folders = rows.filter(row => row.isFolder).map(row => folderPathOf(row) + "/");
+    return rows.filter(row => !folders.some(folder => row.fullName.length > folder.length &&
+        startsWithIgnoreCase(row.fullName, folder)));
+}
+
+/**
  * Why rows can't be moved into a folder, or undefined if they can.
  *
  * @param rows the rows to move.
  * @param target the folder to move them into, or "" for the top level.
  */
 export function moveProblem(rows: readonly FileRow[], target: string): string | undefined {
+    rows = withoutNestedRows(rows);
     for (const row of rows) {
         if (!row.isFolder) {
             continue;
@@ -167,11 +180,26 @@ export function moveProblem(rows: readonly FileRow[], target: string): string | 
 }
 
 /**
- * The rows that moving into a folder changes: those that aren't in it already.
+ * The rows that moving into a folder changes: those that aren't in it already. A row that's inside a folder that's
+ * also being moved isn't listed, since it goes along with the folder.
  *
  * @param rows the rows to move.
  * @param target the folder to move them into, or "" for the top level.
  */
 export function rowsToMove(rows: readonly FileRow[], target: string): FileRow[] {
-    return rows.filter(row => row.parentPath.toLowerCase() !== target.toLowerCase());
+    return withoutNestedRows(rows).filter(row => row.parentPath.toLowerCase() !== target.toLowerCase());
+}
+
+/**
+ * Whether deleting some rows would leave a folder among them with something in it, which can't be removed.
+ *
+ * @param candidates every live row of the disk, system and hidden ones too, with its folders.
+ * @param selected the rows to delete.
+ * @returns the first selected folder that has something in it that isn't also selected, or undefined if there's none.
+ */
+export function folderLeftFull(candidates: readonly FileRow[], selected: readonly FileRow[]): FileRow | undefined {
+    const names = new Set(selected.map(row => row.fullName.toLowerCase()));
+    return selected.find(row => row.isFolder && candidates.some(candidate =>
+        candidate.fullName.length > row.fullName.length && startsWithIgnoreCase(candidate.fullName, row.fullName) &&
+        !names.has(candidate.fullName.toLowerCase())));
 }

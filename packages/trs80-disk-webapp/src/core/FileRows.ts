@@ -639,8 +639,11 @@ export function filterRows(rows: FileRow[], pattern: string, folder = ""): FileR
 
     // A pattern that matches nothing isn't an error for a filter, so the unmatched part is ignored.
     // A folder is matched by its path without the trailing "/".
-    const prefixLength = folder === "" ? 0 : folder.length + 1;
-    return selectByPatterns(rows, patterns, {
+    const prefix = folder === "" ? "" : folder + "/";
+    const prefixLength = prefix.length;
+    const inFolder = prefix === "" ? rows :
+        rows.filter(row => row.hostName.substring(0, prefixLength).toLowerCase() === prefix.toLowerCase());
+    return selectByPatterns(inFolder, patterns, {
         name: row => {
             const name = row.isFolder ? row.hostName.substring(0, row.hostName.length - 1) : row.hostName;
             return name.substring(prefixLength);

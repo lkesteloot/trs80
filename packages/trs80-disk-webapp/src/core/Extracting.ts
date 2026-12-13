@@ -31,7 +31,7 @@ export interface ExtractedFile {
     bytes: Uint8Array;
     /** The file's date on the disk, or undefined. */
     date: Date | undefined;
-    /** Whether this is an empty folder, which is made as a folder with nothing in it and has no bytes. */
+    /** Whether this is a folder, which is made as a folder and has no bytes. */
     isFolder: boolean;
 }
 
@@ -66,7 +66,7 @@ function safeOutputName(name: string): string {
 
 /**
  * The components of the path that "extract" creates for a file, before it's made unique. On a file system with
- * directories (Xenix tar) a "/" in the name separates them, and empty components are dropped. Elsewhere the
+ * directories (MNFS and Xenix tar) a "/" in the name separates them, and empty components are dropped. Elsewhere the
  * whole name is one component.
  *
  * @param row the file.
@@ -75,8 +75,7 @@ function safeOutputName(name: string): string {
  */
 function outputPathComponents(row: FileRow, options: ExtractOptions, markDeleted = false): string[] {
     // An MNFS file keeps its whole path, even when the page is showing a folder, as trs80-tool's extract does.
-    const hostName = row.hostName;
-    const filename = options.lowercase === true ? hostName.toLowerCase() : hostName;
+    const filename = options.lowercase === true ? row.hostName.toLowerCase() : row.hostName;
     let components: string[];
     if (row.hasDirectories) {
         components = filename.split("/").filter(component => component !== "").map(safeOutputName);
@@ -116,7 +115,7 @@ function makeUniquePath(components: string[], usedPaths: Set<string>): void {
 /**
  * Get ready to write files: name each, as trs80-tool's "extract" does (a lowercase option, a " [DAMAGED]"
  * mark, unsafe characters replaced, and " (2)" for a name that clashes), and take its bytes (UCSD Pascal
- * text as host text). An empty folder (see FileRow.isFolder) is planned too, as a path with no bytes.
+ * text as host text). A folder (see FileRow.isFolder) is planned too, as a path with no bytes.
  *
  * @param rows the files to extract, in order. A selected folder's contents are not added here; see
  * expandFolderRows().
@@ -202,7 +201,7 @@ export async function downloadZip(rows: readonly FileRow[], zipName: string,
         // Some file systems don't record dates.
         const zipOptions = file.date === undefined ? {} : {date: file.date};
         if (file.isFolder) {
-            // An empty folder is an entry whose name ends in "/".
+            // A folder is an entry whose name ends in "/".
             zip.file(file.path.join("/") + "/", null, {...zipOptions, dir: true});
         } else {
             zip.file(file.path.join("/"), file.bytes, zipOptions);
@@ -284,7 +283,7 @@ function isPathClash(error: unknown): boolean {
  * would have the same name is skipped, with a reason, rather than stopping the rest.
  *
  * @param dirHandle the folder.
- * @param rows the files. An empty folder is made as a folder with nothing in it.
+ * @param rows the files. A folder is made as a folder, with what's in it only if its rows are given too.
  * @param options how to name them.
  * @returns what was written, and the command line that this equals (with the folder's name as its output folder).
  * @throws DiskError if the folder can't be written to.
