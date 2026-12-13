@@ -8,6 +8,10 @@ are the test images and expectations of his MNFS developer package, which we use
   unchanged.
 - `expectations/<group>/<name>.json.gz` are the package's `expectations/<group>/<name>.json`, gzipped and
   otherwise unchanged. They say what each image holds.
+- `sources/<name>.gz` are the package's `sources/<name>`, gzipped and otherwise unchanged: the files that
+  the operations copy onto the images (`/FD0/SRC/` in the commands).
+- `operations.json.gz` is the package's `operations.json`, gzipped and otherwise unchanged: the 17
+  operations, with the images before and after each, and the blocks that MyDOS/80 wrote.
 - `LICENSE` is the package's license (MIT, Copyright (c) 2026 Jim McCusker), which covers these files.
 
 To regenerate them, from the repo root:

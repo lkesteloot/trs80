@@ -1000,18 +1000,20 @@ enough to rebuild them.
 
 `Mnfs.ts` reads MNFS volumes and `MnfsCheck.ts` checks them (see "MNFS" in FLOPPY_FORMATS.md). The
 package's images in `testdata/mnfs/` pass: the check agrees with every `check` section (verdict, kinds
-of problem, and warnings), except for `damaged/free-sectors-odd`, which lacks its `unreadable-free`
-warning because of "Duplicate sectors" below. `disk check` and the disk web app's Health tab show the
+of problem, and warnings). `disk check` and the disk web app's Health tab show the
 result. What's not done:
 
 - **Smaller gaps in the check.** It judges everything but the pair's agreement on the copy that a reader
   takes (copy A, else B), so a problem that only the other copy of a pair has shows as the pair's `mirror`
   and nothing more. It doesn't read files' data, as the package says. It gives no advice on what a person
   should decide about a `damaged` volume.
-- **Writing, creating volumes, and repair.** Not started (a writer must start with `checkMnfs()` and refuse
-  a volume that isn't clean, and check its own output the same way): writing files (with the intent block, in
-  the package's order), making new volumes (MNFS_SPEC.md section 12), and repairing a damaged one.
-  Nothing should write to a volume that's read only, only identified by its backup, or not clean.
+- **Writing is done in trs80-base** (`MnfsWriter.ts`: write, replace, delete, rename, move, make and
+  remove directories, change attributes; it refuses a volume that isn't clean, and checks its own output
+  with `checkMnfs()` and by reading every file back). What's left: wiring it into the `disk` command and the
+  disk web app (the saving steps of `WRITER_RULES.md` section 8 are the caller's: a temporary file, opening
+  it again, and a new name), creating volumes (stage 5, `MNFS_SPEC.md` section 12, with a random volume ID),
+  and repair (stage 6, which must never run without the user's consent). The writer works only on floppies,
+  since the package defines no hard disk volumes.
 - **trs80-tool and the web apps.** `info`, `dir`, `extract`, and the others don't know MNFS yet, and the
   tool's file list leaves an MNFS disk's files out. The web apps get the file system's
   `FloppyDetails` only. Directories need thought: `getDirEntries()` returns files with their paths.
@@ -1028,8 +1030,14 @@ result. What's not done:
   revision but 2, as the package says to. Watch issue #170 and new editions of the package for
   changes, and update `testdata/mnfs/` with `tools/ImportMnfsPackage.ts`.
 - **Duplicate sectors.** A drive may return either of two sectors with the same number. The package's
-  reader takes the data only if every copy with a good CRC agrees. Our DMK reader keeps one copy
-  of them, so `damaged/free-sectors-odd`'s block 164 reads as good instead of unreadable.
+  reader takes the data only if every copy with a good CRC agrees, and its writer writes every copy. Our DMK
+  reader still keeps one copy, but it also notes the positions where a track has two or more *good* copies
+  (a valid ID CRC, a data field that fits on the track, and a good data CRC, so a re-read that runs off the
+  end and noise IDs don't count). Done: `DmkFloppyDisk.sectorWriteProblem()` refuses to write such a sector
+  for every writer (TRSDOS, CP/M, MNFS), `sectorCopiesDisagree()` says whether the good copies' data differ,
+  and MNFS reads a block whose copies disagree as unreadable (so `damaged/free-sectors-odd` gets its
+  `unreadable-free` warning), and `MnfsWriter` never allocates a cluster with a block it can't write. Not
+  done: writing every copy, as the package's writer does, which would let those sectors be written.
 
 ## Where things stand
 

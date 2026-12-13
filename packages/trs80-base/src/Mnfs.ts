@@ -5,28 +5,31 @@
  * The format is specified by Jim McCusker's developer package, https://github.com/jmccusker/mnfs (version 0.9.0
  * is the one this was written from; its format is MNFS 1.0, draft revision 2). Comments here cite the package's
  * documents by name and section, such as "MNFS_SPEC.md section 6". This reads volumes only. It doesn't check
- * them for validity beyond what's needed to read (MnfsCheck.ts does that), and it doesn't write them.
+ * them for validity beyond what's needed to read (MnfsCheck.ts does that), and it doesn't write them
+ * (MnfsWriter.ts does).
  */
 
 import {assertNever} from "z80-base";
 import {concatByteArrays} from "teamten-ts-utils";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
-import {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
+import {SectorPosition} from "./FloppyDisk.js";
+import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
-import {bytesToText} from "./DiskUtils.js";
 import {
     MnfsTime, MnfsAttribute, mnfsAttributesToStrings,
     type MnfsExtent, type MnfsInode, type MnfsSuperblock, mnfsNameHash, BLOCK_SIZE,
     SUPERBLOCK_MAGIC, MKFS_MAGIC, CLUSTERS_PER_BITMAP_PAIR, NO_CLUSTER, INODE_SIZE, INODES_PER_BLOCK, MAX_INODES,
-    MAX_OVERFLOW_BLOCKS, readU16, readU32, hasMagic, bytesToHex, parseInodeSlot, isInodeBlockValid,
+    MAX_OVERFLOW_BLOCKS, readU16, hasMagic, parseInodeSlot, isInodeBlockValid,
     SuperblockStatus, parseSuperblock, isMkfsMarker, MnfsBlockStatus, MnfsBlocks, type DirectoryRecord,
     parseDirectoryRecords, isDirectoryBlockValid, isBitmapBlockValid, isOverflowBlockValid, isIntentBlockValid,
+    type MnfsIntent, parseIntentBlock,
 } from "./MnfsFormat.js";
 
 // The parts of the format that are public API. The rest of MnfsFormat.ts is internal to trs80-base.
 export {
     MnfsTime, MnfsTimeKind, mnfsTimeKindToString, MnfsAttribute, mnfsAttributeToString, mnfsAttributesToStrings,
-    type MnfsExtent, type MnfsInode, type MnfsSuperblock, isMnfsBootable, mnfsCrc16, mnfsNameHash,
+    type MnfsExtent, type MnfsInode, type MnfsSuperblock, type MnfsIntent, isMnfsBootable, mnfsCrc16, mnfsNameHash,
+    mnfsTimeFromDate,
 } from "./MnfsFormat.js";
 
 /**
@@ -149,7 +152,7 @@ export interface MnfsIdentification {
  * Decide whether the floppy holds an MNFS volume, by the rules of MNFS_SPEC.md section 3.1 and
  * background/DETECTION.md. This reads block 0 and, if that isn't a valid superblock, the last block.
  */
-export function identifyMnfs(disk: FloppyDisk): MnfsIdentification {
+export function identifyMnfs(disk: DiskVolume): MnfsIdentification {
     return identifyWithBlocks(new MnfsBlocks(disk));
 }
 
@@ -224,25 +227,6 @@ export function mnfsSuperblockUsedToString(used: MnfsSuperblockUsed): string {
         default:
             assertNever(used);
     }
-}
-
-/**
- * The intent block, which names the last operation that changed the volume (MNFS_SPEC.md section 7). We show it
- * but don't use it.
- */
-export interface MnfsIntent {
-    sequence: number;
-    // See mnfsOperationToString().
-    operation: number;
-    inodeA: number;
-    inodeB: number;
-    inodeC: number;
-    name: string;
-    // The volume ID that the block names, as 16 hexadecimal digits in disk order.
-    volumeId: string;
-    // The state tag.
-    tag: number;
-    time: MnfsTime;
 }
 
 /**
@@ -421,7 +405,7 @@ interface CollectedExtents {
  * An MNFS volume. Its entries are read when it's made, and the contents of files when they're asked for.
  */
 export class Mnfs implements FloppyFileSystem<MnfsEntry> {
-    public readonly disk: FloppyDisk;
+    public readonly disk: DiskVolume;
     public readonly nameAndVersion: string;
     public readonly superblock: MnfsSuperblock;
     // Which superblock we used.
@@ -449,12 +433,12 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
     /**
      * Read the volume. Use decodeMnfs() or identifyMnfs() to find out whether there's one.
      *
-     * @param disk the floppy.
+     * @param disk the floppy, or a SectorOverlay on one.
      * @param superblock the valid superblock to use.
      * @param superblockUsed which superblock it is.
      * @param staleBackup whether it's the backup of a disk whose block 0 holds another system's data.
      */
-    constructor(disk: FloppyDisk, superblock: MnfsSuperblock, superblockUsed: MnfsSuperblockUsed,
+    constructor(disk: DiskVolume, superblock: MnfsSuperblock, superblockUsed: MnfsSuperblockUsed,
                 staleBackup: boolean) {
 
         this.disk = disk;
@@ -554,17 +538,7 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
             return undefined;
         }
 
-        return {
-            sequence: readU32(block, 4),
-            operation: block[8],
-            inodeA: readU16(block, 10),
-            inodeB: readU16(block, 12),
-            inodeC: readU16(block, 14),
-            name: bytesToText(block.subarray(17, 17 + block[16])),
-            volumeId: bytesToHex(block.subarray(80, 88)),
-            tag: readU16(block, 88),
-            time: new MnfsTime(readU32(block, 90)),
-        };
+        return parseIntentBlock(block);
     }
 
     /**
@@ -857,12 +831,12 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
 /**
  * Decode the MNFS volume on the floppy, or return undefined if there isn't one that we open.
  *
- * @param disk the floppy.
+ * @param disk the floppy, or a SectorOverlay on one.
  * @param useForeignBackup whether to open a volume that only a backup superblock in the last block shows, when
  * block 0 holds another system's data. Such a disk is probably not MNFS anymore (background/DETECTION.md), so
  * the default is no.
  */
-export function decodeMnfs(disk: FloppyDisk, useForeignBackup = false): Mnfs | undefined {
+export function decodeMnfs(disk: DiskVolume, useForeignBackup = false): Mnfs | undefined {
     const identification = identifyMnfs(disk);
     const superblock = identification.superblock;
     switch (identification.kind) {

@@ -525,6 +525,9 @@ export class DmkFloppyDisk extends FloppyDisk {
     private geometry: FloppyDiskGeometry | undefined = undefined;
     // Map from physical sector string to its sector.
     private readonly sectorMap = new Map<string,DmkSector>();
+    // Physical sector keys that have two or more good copies on their track (see
+    // computeDuplicateSectors()), mapped to whether the copies' data differ.
+    private readonly duplicateSectors = new Map<string,boolean>();
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
                 writeProtected: boolean, trackCount: number, trackLength: number, flags: number) {
@@ -555,6 +558,53 @@ export class DmkFloppyDisk extends FloppyDisk {
                 }
             }
         }
+
+        this.computeDuplicateSectors();
+    }
+
+    /**
+     * Find the positions that have two or more good copies, and whether their data differ. A good
+     * copy is complete (its data field fits on the track), has a valid ID CRC, and has a valid data
+     * CRC. A re-read of a track's first sector whose data runs off the end, or noise IDs, are
+     * not good copies. A drive may return any good copy, so writing only one is unsafe.
+     */
+    private computeDuplicateSectors(): void {
+        this.duplicateSectors.clear();
+
+        const goodCopies = new Map<string,Uint8Array[]>();
+        for (const track of this.tracks) {
+            for (const sector of track.sectors) {
+                const isGood = sector.dataIndex !== undefined && sector.hasValidIdCrc() &&
+                    sector.getDataCrc() === sector.computeDataCrc();
+                const data = isGood ? sector.getData() : undefined;
+                if (data !== undefined) {
+                    const key = sector.physicalSectorPosition.key();
+                    const copies = goodCopies.get(key);
+                    if (copies === undefined) {
+                        goodCopies.set(key, [data]);
+                    } else {
+                        copies.push(data);
+                    }
+                }
+            }
+        }
+
+        for (const [key, copies] of goodCopies) {
+            if (copies.length >= 2) {
+                const first = copies[0];
+                const differ = copies.some(copy => copy.length !== first.length ||
+                    copy.some((byte, i) => byte !== first[i]));
+                this.duplicateSectors.set(key, differ);
+            }
+        }
+    }
+
+    /**
+     * Whether the sector's track has two or more good copies of it whose data differ, so that a
+     * reader can't know which one it gets.
+     */
+    public sectorCopiesDisagree(sectorPosition: SectorPosition): boolean {
+        return this.duplicateSectors.get(sectorPosition.key()) === true;
     }
 
     public getDescription(): string {
@@ -642,13 +692,20 @@ export class DmkFloppyDisk extends FloppyDisk {
     }
 
     /**
-     * Why a sector that reads can't be written: it's on a track that the header doesn't count, which
+     * Why a sector that reads can't be written: the track has two good copies of it, or it's on a track that the header doesn't count, which
      * emulators don't read, so a file written there would be lost to them. Undefined for every other
      * sector.
      */
     public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
         const sector = this.sectorMap.get(sectorPosition.key());
-        if (sector === undefined || sector.track.countedByHeader) {
+        if (sector === undefined) {
+            return undefined;
+        }
+        if (this.duplicateSectors.has(sectorPosition.key())) {
+            return `the track has more than one sector numbered ${sectorPosition.sectorNumber}, ` +
+                "and writing one would leave the other";
+        }
+        if (sector.track.countedByHeader) {
             return undefined;
         }
         return `it's on cylinder ${sector.track.trackPosition.cylinderNumber}, past the ${this.trackCount} ` +

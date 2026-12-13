@@ -950,6 +950,10 @@ The rest of `ira/odderrors-420/`:
 
 ## Imaging artifacts that look like damage
 
+(A track that holds two good copies of a sector number, with valid CRCs and a data field that fits, is
+different: the DMK reader keeps one copy for reading, but refuses to write that sector, since a drive may
+return either copy. See "Duplicate sectors" in `FLOPPY_TODO.md`.)
+
 Five more artifacts from Ira's DMK repair work (GitHub issue #48), besides the stale IDAM tables,
 noise IDs, re-reads, 80-track stepping and pointers past the track end above. Each leaves a sector
 missing or bad in the image, but says nothing about the disk, which reimaging may well read
@@ -4697,7 +4701,7 @@ MNFS is the native file system of MyDOS/80, a Model III and 4 operating system b
 McCusker (issue #170). It's specified by his developer package, MIT licensed, at
 https://github.com/jmccusker/mnfs (package 0.9.0, format MNFS 1.0 draft revision 2): that
 package's `MNFS_SPEC.md` has every byte, and `CHECKLIST.md` is the one-page job. Our copy of its
-test images and expectation files is `testdata/mnfs/` (see its README), and `Mnfs.ts` reads
+test images, expectation files, and operations is `testdata/mnfs/` (see its README), and `Mnfs.ts` reads
 volumes. This section is what's needed to follow the code; it isn't the specification.
 
 - **Blocks** are 256 bytes, numbered by LSN. A floppy's block *n* is the sector at cylinder
@@ -4767,6 +4771,32 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   lost bitmap says nothing about free clusters. It deliberately ignores the hints, undefined fields, the
   intent block's state tag, and the files' data. Directories are checked as mirrored whatever the flag
   says, and a directory without the flag is a `flags` problem, which the reader doesn't mind.
+- **The writer** (`MnfsWriter.ts`) is a whole-image writer in the package's sense (`WRITER_RULES.md`
+  sections 1 to 3 and 6 to 8): it reads the whole volume's metadata into a model, changes the model, and
+  writes the changed blocks to a `SectorOverlay` only in `flush()`, so the order of writes doesn't matter.
+  `flush()` then decodes the overlay again, requires `checkMnfs()` to say `clean`, and compares the tree
+  (paths, types, sizes, attributes, aliases, inodes, times) and every file's contents, new, replaced, and
+  untouched, with what it meant. It also requires that every block it didn't mean to write is as it was. Any
+  difference throws `MnfsWriteError`, and the caller discards the overlay. Saving a file under a temporary
+  name, opening it again, and giving it its name (steps 3 to 6 of `WRITER_RULES.md` section 8) is the caller's job. It refuses to
+  start unless the check says `clean`, and refuses a volume with an unknown read-only-compatible bit, a
+  volume known only by a backup superblock (stale or not), and a write-protected disk. It refuses to move,
+  replace, or delete the file that the bootable flag names. Its choices are: a file goes in as few extents
+  as possible (the smallest free run that holds it all, else the longest runs first, with the overflow
+  chain's pairs taken first when the data would use up every pair), and a replaced file's old clusters are
+  free for the new contents; a cluster with a block that has no sector, or none that can be written, is
+  never used, and a free block with a bad data CRC is, which makes it good; the lowest free inode, with the
+  table growing by a quarter (at least one pair of blocks) when there is none; a record in the first
+  directory block with room, and the directory growing by one cluster (two when clusters are single blocks)
+  when there is none; times are what the caller gives, and unknown (zero) when it gives none; the
+  superblocks are rewritten, with both hints right, only when the inode table grows; and each flush that
+  changed anything writes one new intent block (operation 0, the next sequence number, the chained state
+  tag, and the latest time given). A rename remakes the alias (`MNFS_SPEC.md` section 8.2) and may move the
+  record to another directory block when the new name doesn't fit, which RC5 refuses. The block encoders
+  are in `MnfsFormat.ts` beside their parsers. The package's `operations.json` and `sources/` are in
+  `testdata/mnfs/`, and the writer's tests replay all 17 operations. Our DMK reader keeps one copy of a
+  sector number that a track has twice, so the writer can't tell that such a free block is odd, and writes
+  only that copy (see "Duplicate sectors" in `FLOPPY_TODO.md`).
 
 ## UCSD Pascal
 

@@ -41,15 +41,6 @@ describe("MNFS verdicts", () => {
 
 const fixtures = loadFixtures();
 
-// Images whose check we know to differ from the expectation, and why. The test is expected to fail, so that it
-// reports when the gap is closed.
-const KNOWN_GAPS = new Map<string, string>([
-    // The package's reader calls a sector number that appears twice on a track unreadable when the copies differ.
-    // Our DMK reader keeps one copy, so we see a good block and miss the "unreadable-free" warning. See "Duplicate
-    // sectors" in FLOPPY_TODO.md.
-    ["damaged/free-sectors-odd", "duplicate sectors"],
-]);
-
 describe("MNFS check", () => {
     for (const fixture of fixtures) {
         const check = fixture.expectation.check;
@@ -57,8 +48,7 @@ describe("MNFS check", () => {
             continue;
         }
 
-        const test = KNOWN_GAPS.has(fixture.name) ? it.fails : it;
-        test("checks " + fixture.name, () => {
+        it("checks " + fixture.name, () => {
             const mnfs = decodeMnfs(fixture.disk);
             if (!fixture.expectation.identify.is_mnfs) {
                 // There's no volume to check.

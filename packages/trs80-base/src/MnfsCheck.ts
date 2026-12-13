@@ -17,6 +17,7 @@ import {
     SuperblockStatus, MnfsTime, MnfsTimeKind, bytesToHex, mnfsNameHash, readU16, readU32, parseInodeSlot,
     parseSuperblock, BLOCK_SIZE, CLUSTERS_PER_BITMAP_PAIR, DIRECTORY_RECORDS_START, INODE_FLAG_MIRRORED,
     INODE_SIZE, INODES_PER_BLOCK, MAX_INODES, MAX_OVERFLOW_BLOCKS, NO_CLUSTER, SEAL_OFFSET,
+    foldMnfsName, isValidMnfsName, isValidMnfsAlias,
 } from "./MnfsFormat.js";
 import {Mnfs, MnfsSuperblockUsed} from "./Mnfs.js";
 
@@ -433,39 +434,6 @@ interface NameRecord {
     alias: string;
     // The full path, starting with "/".
     path: string;
-}
-
-/**
- * Fold A-Z to a-z, and nothing else, as names are compared (MNFS_SPEC.md section 8.1).
- */
-function foldName(name: string): string {
-    return name.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x20));
-}
-
-/**
- * Whether a name is one that the format allows (MNFS_SPEC.md section 8.1): 1 to 63 bytes, each 20h-7Eh except
- * "/", ":", "\", "*", "?", and a double quote, no space first or last, and not only dots.
- */
-function isValidName(name: string): boolean {
-    if (name.length < 1 || name.length > 63) {
-        return false;
-    }
-    if (!/^[\x20-\x7E]*$/.test(name) || /[/:\\*?"]/.test(name)) {
-        return false;
-    }
-    if (name.startsWith(" ") || name.endsWith(" ")) {
-        return false;
-    }
-    return !/^\.+$/.test(name);
-}
-
-/**
- * Whether an alias of 11 bytes (one character per byte) is one that the format allows (MNFS_SPEC.md section 8.2):
- * 1 to 8 characters and an extension of 0 to 3, from A-Z and 0-9, space padded, with a letter first.
- */
-function isValidAlias(alias: string): boolean {
-    return alias.length === INODE_ALIAS_LENGTH && /^[A-Z][A-Z0-9]* *$/.test(alias.substring(0, 8)) &&
-        /^[A-Z0-9]* *$/.test(alias.substring(8));
 }
 
 /**
@@ -1110,18 +1078,18 @@ class MnfsChecker {
                 `${hash.toString(16).toUpperCase().padStart(2, "0")}h, but its name hashes to ` +
                 `${expectedHash.toString(16).toUpperCase().padStart(2, "0")}h.`, [path]);
         }
-        if (!isValidName(name)) {
+        if (!isValidMnfsName(name)) {
             this.report(MnfsProblemKind.BADNAME, `The entry ${path} has a name that the format doesn't allow.`, [path]);
         }
-        if (!isValidAlias(alias)) {
+        if (!isValidMnfsAlias(alias)) {
             this.report(MnfsProblemKind.BADALIAS, `The entry ${path} has the alias "${aliasText}", which the ` +
                 `format doesn't allow.`, [path]);
         }
 
         // The name must differ from the earlier names and alias texts, in any case, and the alias text from the
         // earlier names.
-        const foldedName = foldName(name);
-        const foldedAliasText = foldName(aliasText);
+        const foldedName = foldMnfsName(name);
+        const foldedAliasText = foldMnfsName(aliasText);
         const clashesWith = foldedNames.get(foldedName) ?? foldedAliasTexts.get(foldedName) ??
             foldedNames.get(foldedAliasText);
         if (clashesWith !== undefined) {

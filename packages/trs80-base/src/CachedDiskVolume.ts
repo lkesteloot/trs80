@@ -78,6 +78,13 @@ export class CachedDiskVolume implements DiskVolume {
     }
 
     /**
+     * Whether the sector's copies disagree, from the disk each time, since it's rarely asked.
+     */
+    public sectorCopiesDisagree(sectorPosition: SectorPosition): boolean {
+        return this.disk.sectorCopiesDisagree?.(sectorPosition) ?? false;
+    }
+
+    /**
      * The boot track's text, asking the disk only the first time.
      */
     public getBootTrackText(): string {

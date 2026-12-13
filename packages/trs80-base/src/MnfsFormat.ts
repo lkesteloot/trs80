@@ -8,7 +8,8 @@
  */
 
 import {assertNever} from "z80-base";
-import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
+import {Density, SectorPosition} from "./FloppyDisk.js";
+import type {DiskVolume} from "./DiskVolume.js";
 import {CRC_16_CCITT} from "./Crc16.js";
 import {bytesToText} from "./DiskUtils.js";
 
@@ -723,19 +724,19 @@ export interface MnfsBlock {
 export const MISSING_BLOCK: MnfsBlock = {status: MnfsBlockStatus.MISSING, data: undefined};
 
 /**
- * The blocks of a floppy, which are its sectors in order (GEOMETRY.md section 2).
+ * The blocks of a floppy or other volume, which are its sectors in order (GEOMETRY.md section 2).
  */
 export class MnfsBlocks {
-    public readonly disk: FloppyDisk;
+    public readonly disk: DiskVolume;
     // The number of blocks on the device: its cylinders times its sides times 18.
     public readonly blockCount: number;
     private readonly sideCount: number;
     private readonly cache = new Map<number, MnfsBlock>();
 
     /**
-     * @param disk the floppy.
+     * @param disk the floppy, or a SectorOverlay on one.
      */
-    constructor(disk: FloppyDisk) {
+    constructor(disk: DiskVolume) {
         const geometry = disk.getGeometry();
         this.disk = disk;
         this.sideCount = Math.max(1, geometry.sideCount);
@@ -754,7 +755,7 @@ export class MnfsBlocks {
 
     /**
      * Read a block. A sector counts only when it's double density, 256 bytes, has a good ID CRC, and its ID names
-     * the position that we asked for (GEOMETRY.md section 3). A sector with a wrong data CRC is unreadable.
+     * the position that we asked for (GEOMETRY.md section 3). A sector with a wrong data CRC, or with two good copies that differ, is unreadable.
      */
     public read(lsn: number): MnfsBlock {
         if (lsn < 0 || lsn >= this.blockCount) {
@@ -779,7 +780,11 @@ export class MnfsBlocks {
 
             return MISSING_BLOCK;
         }
-        return {status: sector.crcError ? MnfsBlockStatus.UNREADABLE : MnfsBlockStatus.GOOD, data: sector.data};
+        // With two good copies that differ, a drive could return either, so the block can't be read (GEOMETRY.md
+        // section 4).
+        const copiesDisagree = this.disk.sectorCopiesDisagree?.(position) ?? false;
+        const unreadable = sector.crcError || copiesDisagree;
+        return {status: unreadable ? MnfsBlockStatus.UNREADABLE : MnfsBlockStatus.GOOD, data: sector.data};
     }
 
     /**
@@ -879,4 +884,441 @@ export function isOverflowBlockValid(block: Uint8Array): boolean {
  */
 export function isIntentBlockValid(block: Uint8Array): boolean {
     return isSealed(block) && hasMagic(block, INTENT_MAGIC) && block[16] <= MAX_NAME_LENGTH;
+}
+
+/**
+ * Write a little-endian 16-bit value.
+ */
+export function writeU16(bytes: Uint8Array, offset: number, value: number): void {
+    bytes[offset] = value & 0xFF;
+    bytes[offset + 1] = (value >>> 8) & 0xFF;
+}
+
+/**
+ * Write a little-endian 32-bit value.
+ */
+export function writeU32(bytes: Uint8Array, offset: number, value: number): void {
+    bytes[offset] = value & 0xFF;
+    bytes[offset + 1] = (value >>> 8) & 0xFF;
+    bytes[offset + 2] = (value >>> 16) & 0xFF;
+    bytes[offset + 3] = (value >>> 24) & 0xFF;
+}
+
+/**
+ * The bytes of a string of hexadecimal digits, as bytesToHex() makes them.
+ */
+export function hexToBytes(hex: string): Uint8Array {
+    const bytes = new Uint8Array(hex.length >> 1);
+    for (let i = 0; i < bytes.length; i++) {
+        bytes[i] = parseInt(hex.substring(i*2, i*2 + 2), 16);
+    }
+    return bytes;
+}
+
+/**
+ * Seal a block in place: store the CRC of bytes 0-253 at 254, low byte first (MNFS_SPEC.md section 1).
+ *
+ * @param block the 256-byte block.
+ * @return the same block.
+ */
+export function sealBlock(block: Uint8Array): Uint8Array {
+    writeU16(block, SEAL_OFFSET, mnfsCrc16(block, 0, SEAL_OFFSET));
+    return block;
+}
+
+/**
+ * A time for a Date, which is taken as UTC: the second of the day divided by 2 and the day since 1970-01-01
+ * (MNFS_SPEC.md section 9). The odd second is dropped. The one moment that can't be stored, 1970-01-01 00:00:00 or
+ * :01 UTC, comes out as unknown (all zeros).
+ *
+ * @throws RangeError if the Date is invalid, or before 1970 or after 2149-06-06.
+ */
+export function mnfsTimeFromDate(date: Date): MnfsTime {
+    const milliseconds = date.getTime();
+    const day = Math.floor(milliseconds/MILLISECONDS_PER_DAY);
+    if (Number.isNaN(milliseconds) || day < 0 || day > 0xFFFF) {
+        throw new RangeError("The date can't be stored as an MNFS time, which covers 1970 to 2149.");
+    }
+    const secondOfDay = Math.floor((milliseconds - day*MILLISECONDS_PER_DAY)/1000);
+    return new MnfsTime(day*0x10000 + (secondOfDay >> 1));
+}
+
+/**
+ * The 11 bytes of an alias from its text, "NAME.EXT" or "NAME": eight name characters and three extension
+ * characters, space padded (MNFS_SPEC.md section 8).
+ *
+ * @throws Error if the text doesn't split into a name of at most 8 characters and an extension of at most 3.
+ */
+export function aliasTextToBytes(text: string): Uint8Array {
+    const dot = text.lastIndexOf(".");
+    const name = dot < 0 ? text : text.substring(0, dot);
+    const extension = dot < 0 ? "" : text.substring(dot + 1);
+    if (name.length > 8 || extension.length > 3) {
+        throw new Error(`"${text}" is not an alias.`);
+    }
+    const bytes = new Uint8Array(11).fill(0x20);
+    for (let i = 0; i < name.length; i++) {
+        bytes[i] = name.charCodeAt(i);
+    }
+    for (let i = 0; i < extension.length; i++) {
+        bytes[8 + i] = extension.charCodeAt(i);
+    }
+    return bytes;
+}
+
+/**
+ * Fold A-Z to a-z, and nothing else, as names are compared (MNFS_SPEC.md section 8.1).
+ */
+export function foldMnfsName(name: string): string {
+    return name.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x20));
+}
+
+/**
+ * Why a name isn't one that the format allows (MNFS_SPEC.md section 8.1), as a clause such as "it is longer than 63
+ * characters", or undefined if it is allowed: 1 to 63 bytes, each 20h-7Eh except "/", ":", "\", "*", "?", and a
+ * double quote, no space first or last, and not only dots.
+ */
+export function mnfsNameProblem(name: string): string | undefined {
+    if (name.length < 1) {
+        return "it is empty";
+    }
+    if (name.length > MAX_NAME_LENGTH) {
+        return `it is ${name.length} characters, and the longest allowed is ${MAX_NAME_LENGTH}`;
+    }
+    if (!/^[\x20-\x7E]*$/.test(name)) {
+        return "it has a character that isn't printable ASCII";
+    }
+    const bad = /[/:\\*?"]/.exec(name);
+    if (bad !== null) {
+        return `it has the character ${bad[0]}, which a name can't have`;
+    }
+    if (name.startsWith(" ") || name.endsWith(" ")) {
+        return "it starts or ends with a space";
+    }
+    if (/^\.+$/.test(name)) {
+        return "it is only dots";
+    }
+    return undefined;
+}
+
+/**
+ * Whether a name is one that the format allows. See mnfsNameProblem().
+ */
+export function isValidMnfsName(name: string): boolean {
+    return mnfsNameProblem(name) === undefined;
+}
+
+/**
+ * Whether an alias of 11 bytes (one character per byte) is one that the format allows (MNFS_SPEC.md section 8.2):
+ * 1 to 8 characters and an extension of 0 to 3, from A-Z and 0-9, space padded, with a letter first.
+ */
+export function isValidMnfsAlias(alias: string): boolean {
+    return alias.length === 11 && /^[A-Z][A-Z0-9]* *$/.test(alias.substring(0, 8)) &&
+        /^[A-Z0-9]* *$/.test(alias.substring(8));
+}
+
+/**
+ * Make the alias of a name by the rules of MNFS_SPEC.md section 8.2, as text ("NAME.EXT" or "NAME").
+ *
+ * @param name the object's name, which is valid.
+ * @param isTaken whether another entry of the directory has this candidate alias text, or a name that equals it in
+ * any case. The object's own old entry shouldn't count.
+ */
+export function makeMnfsAlias(name: string, isTaken: (aliasText: string) => boolean): string {
+    // Split at the last dot, unless it's the first character.
+    const dot = name.lastIndexOf(".");
+    const rawBase = dot > 0 ? name.substring(0, dot) : name;
+    const rawExtension = dot > 0 ? name.substring(dot + 1) : "";
+
+    const clean = (text: string): string => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const extension = clean(rawExtension).substring(0, 3);
+    let base = clean(rawBase);
+    if (base === "") {
+        base = "F";
+    } else if (base[0] >= "0" && base[0] <= "9") {
+        base = "F" + base;
+    }
+    base = base.substring(0, 8);
+
+    const toText = (b: string): string => extension === "" ? b : b + "." + extension;
+    let candidate = toText(base);
+    for (let number = 1; isTaken(candidate); number++) {
+        const digits = String(number);
+        candidate = toText(base.substring(0, 8 - digits.length) + digits);
+    }
+    return candidate;
+}
+
+/**
+ * Write the fields of an inode into a 64-byte slot, sealing it (MNFS_SPEC.md section 6). The bytes that the format
+ * leaves undefined (58-61) are kept as the slot has them, so start from the old slot when rewriting one, and from
+ * zeros for a new one. The extents past the inline ones are the caller's, in overflow blocks.
+ *
+ * @param inode the fields. Its inline extents number at most 6, and its alias is at most "NAME.EXT" text.
+ * @param slot the slot to write into, in place.
+ * @param offset where the slot starts.
+ */
+export function encodeInodeSlot(inode: MnfsInode, slot: Uint8Array, offset = 0): void {
+    if (inode.extents.length > MAX_INLINE_EXTENTS) {
+        throw new Error("An inode has at most 6 inline extents.");
+    }
+    const bytes = slot.subarray(offset, offset + INODE_SIZE);
+    bytes[0] = inode.type;
+    bytes[1] = inode.attributes;
+    writeU16(bytes, 2, inode.generation);
+    writeU32(bytes, 4, inode.size);
+    writeU16(bytes, 8, inode.parent);
+    bytes.set(aliasTextToBytes(inode.alias), 10);
+    bytes[21] = inode.lrl;
+    bytes[22] = inode.extents.length;
+    bytes[23] = inode.flags;
+    writeU32(bytes, 24, inode.modified.raw);
+    writeU32(bytes, 28, inode.created.raw);
+    bytes.fill(0, 32, 56);
+    inode.extents.forEach((extent, i) => {
+        writeU16(bytes, 32 + i*4, extent.firstCluster);
+        writeU16(bytes, 34 + i*4, extent.clusterCount);
+    });
+    writeU16(bytes, 56, inode.overflowStart);
+    writeU16(bytes, INODE_SIZE - 2, mnfsCrc16(bytes, 0, INODE_SIZE - 2));
+}
+
+/**
+ * A freed inode slot (MNFS_SPEC.md section 6): type 0, its old generation, an alias of 11 spaces, FFFFh at offset
+ * 56, the right CRC, and the rest zero.
+ *
+ * @param generation the generation that the slot had.
+ */
+export function encodeFreedInodeSlot(generation: number): Uint8Array {
+    const slot = new Uint8Array(INODE_SIZE);
+    writeU16(slot, 2, generation);
+    slot.fill(0x20, 10, 21);
+    writeU16(slot, 56, NO_CLUSTER);
+    writeU16(slot, INODE_SIZE - 2, mnfsCrc16(slot, 0, INODE_SIZE - 2));
+    return slot;
+}
+
+/**
+ * Write every field of a superblock into a copy of a base block, and seal it (MNFS_SPEC.md section 3). Bytes that
+ * the format leaves undefined are the base's, and zero without one. The label's bytes are written only when the
+ * label is plain printable text, since otherwise it was shown with escapes and the base's bytes are the truth.
+ *
+ * @param superblock the fields.
+ * @param base the block to start from, such as the superblock that was read, or undefined for zeros.
+ * @return a new 256-byte block.
+ */
+export function encodeSuperblock(superblock: MnfsSuperblock, base: Uint8Array | undefined): Uint8Array {
+    const block = base === undefined ? new Uint8Array(BLOCK_SIZE) : new Uint8Array(base);
+    for (let i = 0; i < SUPERBLOCK_MAGIC.length; i++) {
+        block[i] = SUPERBLOCK_MAGIC.charCodeAt(i);
+    }
+    block[4] = superblock.majorVersion;
+    block[5] = superblock.minorVersion;
+    block[6] = BLOCK_SIZE_LOG2;
+    block[7] = superblock.clusterLog2;
+    writeU32(block, 8, superblock.blocks);
+    writeU32(block, 12, superblock.dataStart);
+    writeU16(block, 16, superblock.clusters);
+    writeU16(block, 18, superblock.bootBlocks);
+    writeU32(block, 20, superblock.bootBlocks + 1);
+    writeU16(block, 24, superblock.bitmapPairs);
+    writeU16(block, 26, superblock.draftRevision);
+    writeU32(block, 28, superblock.intentLsn);
+    writeU32(block, 32, superblock.compatibleFeatures);
+    writeU32(block, 36, superblock.readOnlyCompatibleFeatures);
+    writeU32(block, 40, superblock.incompatibleFeatures);
+    block.set(hexToBytes(superblock.volumeId), 44);
+    if (/^[\x20-\x7E]*$/.test(superblock.label) && !superblock.label.includes("\\x")) {
+        block.fill(0x20, 52, 68);
+        for (let i = 0; i < superblock.label.length && i < 16; i++) {
+            block[52 + i] = superblock.label.charCodeAt(i);
+        }
+    }
+    writeU32(block, 68, superblock.created.raw);
+    writeU16(block, 72, superblock.freeClustersHint);
+    writeU16(block, 74, superblock.rootInode);
+    writeU16(block, 76, superblock.inodesHint);
+    block[78] = superblock.flags;
+    writeU32(block, 80, superblock.systemImageBlock);
+    writeU16(block, 84, superblock.systemImageBlockCount);
+    encodeInodeSlot(superblock.tableInode, block, SUPERBLOCK_INODE_OFFSET);
+    return sealBlock(block);
+}
+
+/**
+ * One record of a directory block to write, which is all that a record has besides its hash (MNFS_SPEC.md
+ * section 8).
+ */
+export interface DirectoryRecordFields {
+    inode: number;
+    // The name, which is the alias's text when no name need be stored.
+    name: string;
+    // The text of the alias.
+    alias: string;
+}
+
+/**
+ * The bytes that a record takes in a directory block: 17, and the name's length unless the name equals the alias's
+ * text byte for byte, in which case no name is stored.
+ */
+export function directoryRecordSize(record: DirectoryRecordFields): number {
+    return DIRECTORY_RECORD_HEADER_SIZE + (record.name === record.alias ? 0 : record.name.length);
+}
+
+/**
+ * The bytes in a directory block that records can use.
+ */
+export const DIRECTORY_RECORDS_CAPACITY = SEAL_OFFSET - DIRECTORY_RECORDS_START;
+
+/**
+ * Make a sealed directory block (MNFS_SPEC.md section 8). The records are packed from the start.
+ *
+ * @param owner the directory's own inode.
+ * @param records the records, which must fit in the block's 248 bytes.
+ * @param undefinedBytes the two undefined bytes at offset 4, to keep, or undefined for zeros.
+ */
+export function encodeDirectoryBlock(owner: number, records: DirectoryRecordFields[],
+                                     undefinedBytes: Uint8Array | undefined): Uint8Array {
+
+    const block = new Uint8Array(BLOCK_SIZE);
+    block[0] = DIRECTORY_MAGIC.charCodeAt(0);
+    block[1] = DIRECTORY_MAGIC.charCodeAt(1);
+    writeU16(block, 2, owner);
+    if (undefinedBytes !== undefined) {
+        block.set(undefinedBytes.subarray(0, 2), 4);
+    }
+    let offset = DIRECTORY_RECORDS_START;
+    for (const record of records) {
+        const length = directoryRecordSize(record);
+        if (offset + length > SEAL_OFFSET) {
+            throw new Error("The records don't fit in a directory block.");
+        }
+        const storedName = record.name === record.alias ? "" : record.name;
+        block[offset] = length;
+        block[offset + 1] = 1;
+        writeU16(block, offset + 2, record.inode);
+        block[offset + 4] = mnfsNameHash(record.name);
+        block.set(aliasTextToBytes(record.alias), offset + 5);
+        block[offset + 16] = storedName.length;
+        for (let i = 0; i < storedName.length; i++) {
+            block[offset + 17 + i] = storedName.charCodeAt(i);
+        }
+        offset += length;
+    }
+    return sealBlock(block);
+}
+
+/**
+ * Make a sealed bitmap block (MNFS_SPEC.md section 5).
+ *
+ * @param allocated one byte per cluster of the volume, 1 for an allocated one.
+ * @param pair which bitmap pair this is, from 0.
+ */
+export function encodeBitmapBlock(allocated: Uint8Array, pair: number): Uint8Array {
+    const block = new Uint8Array(BLOCK_SIZE);
+    block[0] = BITMAP_MAGIC.charCodeAt(0);
+    block[1] = BITMAP_MAGIC.charCodeAt(1);
+    const first = pair*CLUSTERS_PER_BITMAP_PAIR;
+    const last = Math.min(allocated.length, first + CLUSTERS_PER_BITMAP_PAIR);
+    for (let cluster = first; cluster < last; cluster++) {
+        if (allocated[cluster] !== 0) {
+            const index = cluster - first;
+            block[2 + (index >> 3)] |= 1 << (index & 7);
+        }
+    }
+    return sealBlock(block);
+}
+
+/**
+ * Make a sealed overflow extent block (MNFS_SPEC.md section 6.1).
+ *
+ * @param owner the inode that owns the chain; 0 for the inode table.
+ * @param generation the owner's generation.
+ * @param place the place in the chain, from 0.
+ * @param next the first cluster of the next overflow block, or NO_CLUSTER.
+ * @param extents the extents in this block, at most 60.
+ */
+export function encodeOverflowBlock(owner: number, generation: number, place: number, next: number,
+                                    extents: MnfsExtent[]): Uint8Array {
+
+    if (extents.length > MAX_OVERFLOW_EXTENTS) {
+        throw new Error("An overflow block has at most 60 extents.");
+    }
+    const block = new Uint8Array(BLOCK_SIZE);
+    block[0] = OVERFLOW_MAGIC.charCodeAt(0);
+    block[1] = OVERFLOW_MAGIC.charCodeAt(1);
+    writeU16(block, 2, owner);
+    writeU16(block, 4, generation);
+    block[6] = extents.length;
+    writeU16(block, 8, next);
+    writeU16(block, 10, place);
+    extents.forEach((extent, i) => {
+        writeU16(block, 12 + i*4, extent.firstCluster);
+        writeU16(block, 14 + i*4, extent.clusterCount);
+    });
+    return sealBlock(block);
+}
+
+/**
+ * The intent block's fields (MNFS_SPEC.md section 7), as parseIntentBlock() reads them. The reader shows them but
+ * doesn't use them.
+ */
+export interface MnfsIntent {
+    sequence: number;
+    // See mnfsOperationToString().
+    operation: number;
+    inodeA: number;
+    inodeB: number;
+    inodeC: number;
+    name: string;
+    // The volume ID that the block names, as 16 hexadecimal digits in disk order.
+    volumeId: string;
+    // The state tag.
+    tag: number;
+    time: MnfsTime;
+}
+
+/**
+ * Read the fields of an intent block, which is valid.
+ */
+export function parseIntentBlock(block: Uint8Array): MnfsIntent {
+    return {
+        sequence: readU32(block, 4),
+        operation: block[8],
+        inodeA: readU16(block, 10),
+        inodeB: readU16(block, 12),
+        inodeC: readU16(block, 14),
+        name: bytesToText(block.subarray(17, 17 + block[16])),
+        volumeId: bytesToHex(block.subarray(80, 88)),
+        tag: readU16(block, 88),
+        time: new MnfsTime(readU32(block, 90)),
+    };
+}
+
+/**
+ * Make a sealed intent block (MNFS_SPEC.md section 7). Its state tag is the CRC of bytes 4-93 made with the
+ * previous tag in place of the new one.
+ *
+ * @param intent the fields. The tag in it is ignored: it's made from the previous tag.
+ * @param previousTag the state tag of the block that this replaces, or 0 for a new volume.
+ */
+export function encodeIntentBlock(intent: MnfsIntent, previousTag: number): Uint8Array {
+    const block = new Uint8Array(BLOCK_SIZE);
+    for (let i = 0; i < INTENT_MAGIC.length; i++) {
+        block[i] = INTENT_MAGIC.charCodeAt(i);
+    }
+    writeU32(block, 4, intent.sequence);
+    block[8] = intent.operation;
+    writeU16(block, 10, intent.inodeA);
+    writeU16(block, 12, intent.inodeB);
+    writeU16(block, 14, intent.inodeC);
+    block[16] = intent.name.length;
+    for (let i = 0; i < intent.name.length; i++) {
+        block[17 + i] = intent.name.charCodeAt(i);
+    }
+    block.set(hexToBytes(intent.volumeId), 80);
+    writeU16(block, 88, previousTag);
+    writeU32(block, 90, intent.time.raw);
+    writeU16(block, 88, mnfsCrc16(block, 4, 94));
+    return sealBlock(block);
 }

@@ -73,6 +73,13 @@ export class SectorOverlay implements DiskVolume {
     }
 
     /**
+     * Whether the sector's copies disagree, which is up to the base.
+     */
+    public sectorCopiesDisagree(sectorPosition: SectorPosition): boolean {
+        return this.base.sectorCopiesDisagree?.(sectorPosition) ?? false;
+    }
+
+    /**
      * The boot track as Latin-1 text, like FloppyDisk's, but reading through the overlay so that
      * uncommitted changes show. It isn't cached.
      */

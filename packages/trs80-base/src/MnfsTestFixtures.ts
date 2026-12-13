@@ -48,3 +48,47 @@ export function loadFixtures(): Fixture[] {
     }
     return fixtures;
 }
+
+/**
+ * Load one image of the package, as a new disk that the caller may change.
+ *
+ * @param name "group/name", such as "populated/tree-720".
+ */
+export function loadImage(name: string): FloppyDisk {
+    const disk = decodeDmkFloppyDisk(readGzipped(`fixtures/${name}.dmk.gz`), {requireBootTrack: false});
+    if (disk === undefined) {
+        throw new Error("Can't decode " + name);
+    }
+    return disk;
+}
+
+/**
+ * Load a file of the package's sources/ directory, which the operations copy onto the images.
+ *
+ * @param name the file's name, such as "S20000.DAT".
+ */
+export function loadSource(name: string): Uint8Array {
+    return readGzipped(`sources/${name}.gz`);
+}
+
+/**
+ * One operation of the package's operations.json: what was done to one image to make the next.
+ */
+export interface OperationStep {
+    // The operation's number, from 1.
+    step: number;
+    // A word for the operation, such as "mkdir" or "replace-larger".
+    name: string;
+    // The image before and after, as "fixtures/operations/step-NN.dmk".
+    before: string;
+    after: string;
+    // What was typed. The first few set the date and mode; the last one is the operation.
+    commands: string[];
+}
+
+/**
+ * Load the package's operations.json, as far as the tests use it.
+ */
+export function loadOperations(): OperationStep[] {
+    return JSON.parse(new TextDecoder().decode(readGzipped("operations.json.gz"))).operations;
+}

@@ -2,6 +2,9 @@
 // testdata/mnfs/, gzipped, along with the package's license and a README. The package is MIT licensed,
 // and the author asked us to commit what we need (https://github.com/lkesteloot/trs80/issues/170).
 //
+// Also copied: sources/ (the files that operations.json copies onto the images) and operations.json itself,
+// which the writer's tests replay.
+//
 // Not copied: mydos80-notice/ (a different license) and reference/.
 //
 // Run with "npx tsx packages/trs80-base/tools/ImportMnfsPackage.ts <path to the package's clone>".
@@ -52,6 +55,25 @@ function copyGroups(packageDir: string, subdirectory: string, extension: string)
 }
 
 /**
+ * Copy every file of the package's sources/ directory, which holds the files that its operations copy onto
+ * the images.
+ *
+ * @param packageDir the package's clone.
+ * @return the number of files copied.
+ */
+function copySources(packageDir: string): number {
+    let count = 0;
+    const sourceDir = path.join(packageDir, "sources");
+    for (const name of fs.readdirSync(sourceDir).sort()) {
+        if (fs.statSync(path.join(sourceDir, name)).isFile()) {
+            copyGzipped(path.join(sourceDir, name), path.join(OUTPUT_DIR, "sources", name));
+            count++;
+        }
+    }
+    return count;
+}
+
+/**
  * Find the package's version in the table at the top of its START_HERE.md.
  *
  * @param packageDir the package's clone.
@@ -82,6 +104,10 @@ are the test images and expectations of his MNFS developer package, which we use
   unchanged.
 - \`expectations/<group>/<name>.json.gz\` are the package's \`expectations/<group>/<name>.json\`, gzipped and
   otherwise unchanged. They say what each image holds.
+- \`sources/<name>.gz\` are the package's \`sources/<name>\`, gzipped and otherwise unchanged: the files that
+  the operations copy onto the images (\`/FD0/SRC/\` in the commands).
+- \`operations.json.gz\` is the package's \`operations.json\`, gzipped and otherwise unchanged: the 17
+  operations, with the images before and after each, and the blocks that MyDOS/80 wrote.
 - \`LICENSE\` is the package's license (MIT, Copyright (c) 2026 Jim McCusker), which covers these files.
 
 To regenerate them, from the repo root:
@@ -105,11 +131,13 @@ function main(): void {
 
     const imageCount = copyGroups(packageDir, "fixtures", ".dmk");
     const expectationCount = copyGroups(packageDir, "expectations", ".json");
+    const sourceCount = copySources(packageDir);
+    copyGzipped(path.join(packageDir, "operations.json"), path.join(OUTPUT_DIR, "operations.json"));
     fs.copyFileSync(path.join(packageDir, "LICENSE"), path.join(OUTPUT_DIR, "LICENSE"));
     const commit = execFileSync("git", ["-C", packageDir, "rev-parse", "HEAD"]).toString().trim();
     fs.writeFileSync(path.join(OUTPUT_DIR, "README.md"), makeReadme(readPackageVersion(packageDir), commit));
 
-    console.log(`Copied ${imageCount} images and ${expectationCount} expectations.`);
+    console.log(`Copied ${imageCount} images, ${expectationCount} expectations, ${sourceCount} source files, and operations.json.`);
 }
 
 main();

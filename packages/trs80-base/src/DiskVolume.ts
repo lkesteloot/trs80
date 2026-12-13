@@ -74,6 +74,12 @@ export interface DiskVolume {
     sectorWriteProblem?(sectorPosition: SectorPosition): string | undefined;
 
     /**
+     * Whether the disk has two or more good copies of the sector whose data differ, so that a
+     * reader can't know which it gets. Only a DMK can; other volumes leave this out.
+     */
+    sectorCopiesDisagree?(sectorPosition: SectorPosition): boolean;
+
+    /**
      * The contents of the boot track as Latin-1 text, one character per byte, for finding strings
      * that FORMAT wrote there. Returns an empty string if there's no boot track.
      */
