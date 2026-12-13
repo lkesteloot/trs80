@@ -440,7 +440,7 @@ export class Disasm {
     }
 
     /**
-     * Disassemble all instructions and assign labels.
+     * Disassemble all instructions and assign labels. With no content, there are none.
      */
     public disassemble(): Instruction[] {
         // First, see if there's a preamble that copies the program elsewhere in memory and jumps to it.
@@ -484,9 +484,7 @@ export class Disasm {
                     break;
                 }
             }
-            if (addressesToDecode.size === 0) {
-                throw new Error("no binary content was specified");
-            }
+            // With no content at all (a program with no load blocks), there's nothing to decode, and no instructions.
         } else {
             for (const address of this.entryPoints) {
                 addressesToDecode.add(address);

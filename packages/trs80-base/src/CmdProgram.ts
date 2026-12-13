@@ -353,7 +353,9 @@ export class CmdProgram extends AbstractTrs80File {
     }
 
     /**
-     * Does some sanity checks to see if we accidentally parsed this file as CMD.
+     * Does some sanity checks to see if we accidentally parsed this file as CMD: no error, every chunk of a known
+     * type, and at least one load block, since a program loads something. A text file that starts with a line
+     * feed (0x0A, a known type) otherwise passes, its first line taken as the chunk's data.
      */
     public isProbablyCmdProgram(): boolean {
         if (this.error !== undefined) {
@@ -364,7 +366,7 @@ export class CmdProgram extends AbstractTrs80File {
                 return false;
             }
         }
-        return true;
+        return this.chunks.some(chunk => chunk instanceof CmdLoadBlockChunk);
     }
 
     /**

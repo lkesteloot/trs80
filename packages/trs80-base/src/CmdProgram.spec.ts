@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {CmdIsamDirectoryEntryChunk, CmdProgram, decodeCmdProgram} from "./CmdProgram.js";
 import {disasmForTrs80Program} from "./Disasm.js";
+import {decodeTrs80File} from "./Trs80FileDecoder.js";
 
 /**
  * Decode a CMD program from bytes that must be valid.
@@ -37,6 +38,14 @@ describe("cmd program", () => {
         expect(chunk.sectorNumber).to.equal(3);
         expect(chunk.transferAddress).to.equal(0x5000);
     });
+    it("isn't guessed for a text file that starts with a line feed", () => {
+        // The 0x0A reads as an "end of ISAM directory" chunk holding the first line, and the decoder stops at the
+        // next byte, which no chunk type has, but nothing loads.
+        const text = new TextEncoder().encode("\n(Internal notes for developers.)\n\nTo add a dependency:\n");
+        expect(decodeCmdProgram(text)?.isProbablyCmdProgram()).to.equal(false);
+        expect(decodeTrs80File(text, {filename: "NOTES"}).className).to.not.equal("CmdProgram");
+    });
+
     it("has no entry point without a transfer address chunk", () => {
         // A load block of two bytes at 0x5000.
         const loadBlock = [0x01, 0x04, 0x00, 0x50, 0xC9, 0x00];

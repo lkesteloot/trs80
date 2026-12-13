@@ -97,4 +97,9 @@ describe("label", () => {
         expect(result.map((i) => i.toText(false))).to.eql(["jr label1", "defb 0x00", "nop"]);
         expect(result.map((i) => i.toText(true))).to.eql(["JR LABEL1", "DEFB 0X00", "NOP"]);
     });
+
+    it("disassembles nothing to no instructions", () => {
+        // A CMD program with no load blocks gives the disassembler no bytes and no entry point.
+        expect(new Disasm().disassemble()).to.eql([]);
+    });
 });
