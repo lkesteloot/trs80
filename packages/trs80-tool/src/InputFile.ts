@@ -12,7 +12,7 @@ import {
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
     TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
-import {decodeWithCpmFormat, parseDeletedFileSpec} from "trs80-disk";
+import {decodeWithCpmFormat, fileNameMatchesPattern, parseDeletedFileSpec} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {TRS80_FLOPPY_LOGGER} from "z80-logger";
 import {
@@ -1318,6 +1318,49 @@ export interface LoadedInput {
     // Only when deleted files were asked for, and the input is a container: whether its deleted files can be
     // listed, and a note about them (see DeletedSummary). Undefined otherwise.
     deletedSummary: DeletedSummary | undefined;
+    // The directories of an MNFS floppy that have no file below them (see mnfsEmptyDirectories()), which no input
+    // file implies. Empty for everything else.
+    emptyDirectories: string[];
+}
+
+/**
+ * The paths of the empty directories of an MNFS volume (see Mnfs.getEmptyDirectories()), such as "DOCS/OLD", parents
+ * first, in the form that input files' names have: no leading or trailing "/". A directory that holds a file is
+ * implied by the file's name, so it isn't listed. Any other file system has no directories, so it gives none.
+ *
+ * @param fileSystem the floppy's file system.
+ * @param includeSystemFiles whether to include directories with the system attribute.
+ */
+export function mnfsEmptyDirectories(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean): string[] {
+    if (!(fileSystem instanceof Mnfs)) {
+        return [];
+    }
+    return fileSystem.getEmptyDirectories(includeSystemFiles).map(entry => entry.getFilename("/"));
+}
+
+/**
+ * Whether a pattern names an empty directory, in the same way that it names a file: a name without wildcards
+ * names one path, and a wildcard matches (see fileNameMatchesPattern()).
+ *
+ * @param directory the directory's path, such as "DOCS/OLD".
+ * @param pattern the pattern.
+ */
+export function patternMatchesDirectory(directory: string, pattern: string): boolean {
+    return fileNameMatchesPattern(directory, true, pattern);
+}
+
+/**
+ * The empty directories that the patterns select, in their order. With no patterns they're all selected, as every
+ * file is.
+ *
+ * @param directories the empty directories (see {@link mnfsEmptyDirectories}).
+ * @param patterns the patterns, or an empty array for all.
+ */
+export function selectEmptyDirectories(directories: string[], patterns: string[]): string[] {
+    if (patterns.length === 0) {
+        return directories;
+    }
+    return directories.filter(directory => patterns.some(pattern => patternMatchesDirectory(directory, pattern)));
 }
 
 /**
@@ -1370,6 +1413,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
     let isContainer = true;
     let os: string | undefined = undefined;
     let deletedSummary: DeletedSummary | undefined = undefined;
+    let emptyDirectories: string[] = [];
 
     let buffer;
     try {
@@ -1416,6 +1460,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             const floppy = floppyInputFilesWithNote(fileSystem, includeSystemFiles, undefined, includeDeleted);
             inFiles.push(...floppy.inFiles);
             deletedSummary = floppy.deletedSummary;
+            emptyDirectories = mnfsEmptyDirectories(fileSystem, includeSystemFiles);
         } else if (isHardDisk(trs80File)) {
             const partitions = findHardDiskPartitions(trs80File);
             if (partitions.length === 0) {
@@ -1463,7 +1508,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
         deletedSummary = {supported: false, note: undefined};
     }
 
-    return { inFiles, isContainer, os, deletedSummary };
+    return { inFiles, isContainer, os, deletedSummary, emptyDirectories };
 }
 
 /**

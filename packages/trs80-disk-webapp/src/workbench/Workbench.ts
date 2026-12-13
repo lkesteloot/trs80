@@ -1,11 +1,11 @@
-import {Trsdos, type TrsdosDiskInfoChanges} from "trs80-base";
+import {Mnfs, Trsdos, type TrsdosDiskInfoChanges} from "trs80-base";
 import {
     type AddFilesResult, type AddPlanItem, DiskError, describeChanges, type AttributeRequest, type DiskSession,
-    type FormatFloppyRequest, type RepairResult, type TrimRequest, type TrimResult,
+    type FormatFloppyRequest, type FormatMnfsRequest, type RepairResult, type TrimRequest, type TrimResult,
 } from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
-    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, goToHistoryPosition, kill, makeFolders, unkill,
+    type ActionResult, type AddActionOptions, addPlanned, attrib, choosePartition, format, formatMnfs, goToHistoryPosition, kill, makeFolders, removeFolders, unkill,
     label as changeLabel, protect, redo, rename, repair, type RepairOptions, revert, trim, undo,
 } from "../core/Actions.js";
 import {
@@ -46,6 +46,18 @@ import {confirmSheet} from "./Sheet.js";
 import {TopBar} from "./TopBar.js";
 import {TrimSheet} from "./TrimSheet.js";
 import {DiskViewState, VIEW_KINDS, ViewKind, viewKindToString} from "./ViewState.js";
+
+/**
+ * The count of what rows hold, in words, such as "3 files" or "2 files and 1 empty folder".
+ *
+ * @param rows the rows.
+ */
+function describeRowCounts(rows: readonly FileRow[]): string {
+    const folderCount = rows.filter(row => row.isFolder).length;
+    const fileText = countOf(rows.length - folderCount, "file");
+    return folderCount === 0 ? fileText : rows.length === folderCount ? countOf(folderCount, "empty folder") :
+        fileText + " and " + countOf(folderCount, "empty folder");
+}
 
 /**
  * What an action that the page ran came to.
@@ -449,7 +461,8 @@ export class Workbench implements FilesViewHost {
     // ------------------------------------------------------------------ Facts about a disk, kept until it changes.
 
     /**
-     * The rows of a disk's files. Deleted files are scanned for only if they're asked for.
+     * The rows of a disk's files, and its empty folders if it has directories. Deleted files are scanned for only if
+     * they're asked for.
      */
     public getRows(disk: OpenDisk, includeSystem: boolean, includeDeleted = false): FileRow[] {
         let byInclude = this.rowCache.get(disk.id);
@@ -462,7 +475,7 @@ export class Workbench implements FilesViewHost {
         let rows = byInclude.get(key);
         if (rows === undefined) {
             rows = needsPartitionChoice(disk.session) ? [] :
-                getFileRows(disk.session, includeSystem, includeDeleted);
+                getFileRows(disk.session, includeSystem, includeDeleted, true);
             byInclude.set(key, rows);
         }
         return rows;
@@ -472,8 +485,9 @@ export class Workbench implements FilesViewHost {
      * How many user and system files a disk has.
      */
     private countFiles(disk: OpenDisk): {user: number, system: number} {
-        const user = this.getRows(disk, false).length;
-        const all = this.getRows(disk, true).length;
+        // An empty folder isn't a file.
+        const user = this.getRows(disk, false).filter(row => !row.isFolder).length;
+        const all = this.getRows(disk, true).filter(row => !row.isFolder).length;
         return {user, system: Math.max(0, all - user)};
     }
 
@@ -977,7 +991,11 @@ export class Workbench implements FilesViewHost {
     private openFormatSheet(): void {
         const disk = this.currentDisk();
         if (disk !== undefined) {
-            new FormatSheet({disk, perform: request => this.performFormat(disk, request)}).open();
+            new FormatSheet({
+                disk,
+                perform: request => this.performFormat(disk, request),
+                performMnfs: request => this.performFormatMnfs(disk, request),
+            }).open();
         }
     }
 
@@ -989,6 +1007,17 @@ export class Workbench implements FilesViewHost {
     private async performFormat(disk: OpenDisk, request: FormatFloppyRequest): Promise<string | undefined> {
         const outcome = await this.run(disk, () => format(disk.session, request), () =>
             ["Formatted the disk as a blank data disk."]);
+        return outcome.ok ? undefined : outcome.message;
+    }
+
+    /**
+     * Format a disk as an MNFS one from the sheet.
+     *
+     * @returns undefined on success, and otherwise the error for the sheet to show.
+     */
+    private async performFormatMnfs(disk: OpenDisk, request: FormatMnfsRequest): Promise<string | undefined> {
+        const outcome = await this.run(disk, () => formatMnfs(disk.session, request), () =>
+            ["Formatted the disk as a blank MNFS data disk."]);
         return outcome.ok ? undefined : outcome.message;
     }
 
@@ -1118,7 +1147,7 @@ export class Workbench implements FilesViewHost {
             } else {
                 const zipName = zipNameForDisk(disk.name);
                 result = await downloadZip(rows, zipName, options);
-                line = "Downloaded " + zipName + " with " + countOf(rows.length, "file") + ".";
+                line = "Downloaded " + zipName + " with " + describeRowCounts(rows) + ".";
             }
             this.messages.reportDone(disk.id, result.commandLine, [line]);
         } catch (e) {
@@ -1155,7 +1184,7 @@ export class Workbench implements FilesViewHost {
             }
 
             const result = await extractToFolder(folder, rows, options);
-            const lines = ["Wrote " + countOf(result.written.length, "file") + " to " + folder.name + "."];
+            const lines = ["Wrote " + describeRowCounts(rows) + " to " + folder.name + "."];
             for (const skipped of result.skipped) {
                 lines.push("Skipped " + skipped.path + ": " + skipped.reason + ".");
             }
@@ -1180,15 +1209,17 @@ export class Workbench implements FilesViewHost {
     /** @inheritDoc */
     public attributes(rows: FileRow[]): void {
         const disk = this.currentDisk();
-        const trsdos = disk?.session.fileSystem;
-        if (disk === undefined || !(trsdos instanceof Trsdos)) {
+        const fileSystem = disk?.session.fileSystem;
+        // An MNFS disk's sheet has no TRSDOS file system, and only a TRSDOS-family or MNFS disk has attributes here.
+        const isMnfs = fileSystem instanceof Mnfs;
+        if (disk === undefined || !(fileSystem instanceof Trsdos || isMnfs) || rows.some(row => row.isFolder)) {
             return;
         }
 
         const names = rows.map(row => row.fullName);
         const sheet = new AttributesSheet({
             rows,
-            trsdos,
+            trsdos: fileSystem instanceof Trsdos ? fileSystem : undefined,
             apply: async (request: AttributeRequest) => {
                 const outcome = await this.run(disk, () => attrib(disk.session, names, request), result =>
                     ["Changed " + result.files.join(", ") + ": " + describeChanges(result.changes, result.protectionNames) + "."]);
@@ -1225,8 +1256,30 @@ export class Workbench implements FilesViewHost {
         }
 
         // It doesn't ask first, since undo brings the files back.
-        const names = rows.map(row => row.fullName);
-        void this.run(disk, () => kill(disk.session, names), removed => removed.map(name => "Removed " + name + "."));
+        void this.removeRows(disk, rows);
+    }
+
+    /**
+     * Delete the files and remove the empty folders among some rows. The files go first, as one undoable step, and
+     * then the folders, as another, so that if the files can't be deleted the folders are left alone.
+     *
+     * @param disk the disk.
+     * @param rows the live rows, files and folders.
+     */
+    private async removeRows(disk: OpenDisk, rows: FileRow[]): Promise<void> {
+        const fileNames = rows.filter(row => !row.isFolder).map(row => row.fullName);
+        const folderNames = rows.filter(row => row.isFolder).map(row => row.fullName);
+        if (fileNames.length > 0) {
+            const outcome = await this.run(disk, () => kill(disk.session, fileNames),
+                removed => removed.map(name => "Removed " + name + "."));
+            if (!outcome.ok) {
+                return;
+            }
+        }
+        if (folderNames.length > 0) {
+            await this.run(disk, () => removeFolders(disk.session, folderNames),
+                removed => removed.map(name => "Removed folder " + name + "."));
+        }
     }
 
     /** @inheritDoc */

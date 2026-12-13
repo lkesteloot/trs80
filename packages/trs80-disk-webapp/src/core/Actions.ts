@@ -3,8 +3,8 @@ import {
     addCommandLine, type AddCommandOptions, addFiles, type AddFilesResult, type AddFileSource, type AddOptions,
     type AddPlanItem, type AttributeChangeResult, type AttributeRequest, attribCommandLine, changeAttributes,
     changeDiskInfo, DiskError, DiskSession, type DiskTemplateSource, formatFloppy, formatFloppyCommandLine,
-    type FormatFloppyRequest, formatYmd, killCommandLine, killFiles, labelCommandLine, makeDirectories, mkdirCommandLine, planAdd,
-    protectCommandLine, removeDirectories, rmdirCommandLine,
+    type FormatFloppyRequest, formatMnfsCommandLine, formatMnfsFloppy, type FormatMnfsRequest, formatYmd, killCommandLine, killFiles, labelCommandLine, makeDirectories, mkdirCommandLine, planAdd,
+    protectCommandLine, removeDirectories, rmdirCommandLine, type MnfsDiskResult,
     partitionCommandLine, renameCommandLine, renameFile, type RenameResult, repairCommandLine, repairDisk, type RepairResult,
     revertCommandLine, setWriteProtect, trimCommandLine, trimDisk, type TrimRequest, type TrimResult, unkillCommandLine, unkillFiles, type UnkillResult,
 } from "trs80-disk";
@@ -67,14 +67,19 @@ export async function makeFolders(session: DiskSession, paths: string[]): Promis
 }
 
 /**
- * Remove empty folders (directories) from an MNFS disk.
+ * Remove empty folders (directories) from an MNFS disk. A folder that holds only other folders in the list goes
+ * after them, since the engine removes the folders in order and a folder must be empty when its turn comes, so
+ * the paths are put deepest first (the order that the command line shows, too).
  *
  * @param session the disk's session.
- * @param paths the folders' paths.
- * @returns the names of the folders removed, as the disk shows them.
+ * @param paths the folders' paths, with or without a trailing "/".
+ * @returns the names of the folders removed, as the disk shows them, deepest first.
  */
 export async function removeFolders(session: DiskSession, paths: string[]): Promise<ActionResult<string[]>> {
-    return runAction(session, rmdirCommandLine(paths), () => removeDirectories(session, paths));
+    const depth = (path: string): number => path.replace(/^\/+|\/+$/g, "").split("/").length;
+    // The sort is stable, so folders at one depth keep their order.
+    const ordered = [...paths].sort((a, b) => depth(b) - depth(a));
+    return runAction(session, rmdirCommandLine(ordered), () => removeDirectories(session, ordered));
 }
 
 /**
@@ -222,6 +227,28 @@ export function trimDryRun(session: DiskSession, request: TrimRequest): ActionRe
  */
 export async function format(session: DiskSession, request: FormatFloppyRequest): Promise<ActionResult<void>> {
     return runAction(session, formatFloppyCommandLine(request), () => formatFloppy(session, request));
+}
+
+/**
+ * Erase a floppy and make it an empty MNFS disk (MyDOS/80's file system).
+ *
+ * @param session the disk's session.
+ * @param request what to make.
+ */
+export async function formatMnfs(session: DiskSession, request: FormatMnfsRequest): Promise<ActionResult<MnfsDiskResult>> {
+    return runAction(session, formatMnfsCommandLine(request), () => formatMnfsFloppy(session, request));
+}
+
+/**
+ * Do an MNFS format on a copy of the disk to see whether it would be accepted, changing nothing.
+ *
+ * @param session the disk's session, which isn't changed.
+ * @param request what to make.
+ * @throws DiskError if the format would be refused.
+ */
+export function formatMnfsDryRun(session: DiskSession, request: FormatMnfsRequest): ActionResult<MnfsDiskResult> {
+    const scratch = makeScratchSession(session);
+    return {commandLine: formatMnfsCommandLine(request), result: formatMnfsFloppy(scratch, request)};
 }
 
 /**

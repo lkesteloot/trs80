@@ -254,6 +254,9 @@ export function attribCommandLine(patterns: readonly string[], request: Attribut
     if (request.system !== undefined) {
         words.flag(request.system ? "--system" : "--no-system", true);
     }
+    if (request.readOnly !== undefined) {
+        words.flag(request.readOnly ? "--read-only" : "--no-read-only", true);
+    }
     words.value("--protect", request.protect);
     words.value("--password", request.updatePassword);
     words.value("--access-password", request.accessPassword);

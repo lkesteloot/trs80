@@ -3,7 +3,8 @@ import * as path from "path";
 import { type CpmVerifiedLayout, type XenixTarExtent } from "trs80-base";
 import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, deletedFileSkipReason, type InputFile, liveFileNames, loadInputFile,
-    notContainerError, selectDeletedInputFiles, selectInputFiles, XenixTarInputFile,
+    notContainerError, patternMatchesDirectory, selectDeletedInputFiles, selectEmptyDirectories, selectInputFiles,
+    XenixTarInputFile,
 } from "./InputFile.js";
 import {hostLineEnding, type LineEnding, lineEndingToString, textForHost, textHint} from "./hostText.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
@@ -291,13 +292,13 @@ export function extract(inFilename: string, outDirname: string, patterns: string
     // Check the destination before reading the input.
     checkOutputDirectory(outDirname);
 
-    const {inFiles, isContainer, deletedSummary} = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords,
+    const {inFiles, isContainer, deletedSummary, emptyDirectories} = loadInputFile(inFilename, includeSystemFiles, cpmWholeRecords,
         cpmFormat, deletedOptions.deleted);
     if (!isContainer) {
         throw notContainerError(inFilename);
     }
     extractInputFiles(inFiles, inFilename, outDirname, patterns, ucsdPascalRawText, textLineEnding, markDamaged,
-        lowercase, true, printReportLine, deletedOptions);
+        lowercase, true, printReportLine, deletedOptions, emptyDirectories);
     const deletedNote = deletedSummary?.note;
     if (deletedOptions.deleted && deletedNote !== undefined && !inFiles.some(inFile => inFile.deleted !== undefined)) {
         console.log(deletedNote);
@@ -336,7 +337,10 @@ export function extract(inFilename: string, outDirname: string, patterns: string
  * only those whose data looks intact are written (the others are reported as skipped), plus the partly
  * overwritten and conflicting ones with "includePartial". A deleted file's name gets " [DELETED]" added if
  * "markDeleted" is set, or if a live file in allFiles has the same name.
- * @returns the files written (not the parts appended to files).
+ * @param emptyDirectories the paths of the container's empty directories (see mnfsEmptyDirectories()). Those that
+ * the patterns select (all of them, with no patterns) are created in the output directory, since no file's path
+ * would make them, and a pattern that names only an empty directory isn't an error. Not used with "deleted".
+ * @returns the files written (not the parts appended to files, or the directories made).
  * @throws ToolError if the output path exists but isn't a directory, or if a pattern matches no file.
  * Nothing is written in either case.
  */
@@ -345,16 +349,32 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
                                   textLineEnding: LineEnding | undefined, markDamaged: boolean,
                                   lowercase: boolean, wildcardsMatchSystemFiles = true,
                                   line: (text: string) => void = printReportLine,
-                                  deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false}):
-    ExtractedFile[] {
+                                  deletedOptions: ExtractDeletedOptions = {deleted: false, markDeleted: false},
+                                  emptyDirectories: string[] = []): ExtractedFile[] {
 
     checkOutputDirectory(outDirname);
 
     const liveNames = liveFileNames(allFiles);
     const candidates = deletedOptions.deleted ? allFiles.filter(inFile => inFile.deleted !== undefined) : allFiles;
-    const { selected: inFiles, unmatchedPattern, unmatchedOnlySystem } =
+    const directories = deletedOptions.deleted ? [] : selectEmptyDirectories(emptyDirectories, patterns);
+    const { selected: inFiles, unmatchedPattern: firstUnmatched, unmatchedOnlySystem: firstOnlySystem } =
         deletedOptions.deleted ? selectDeletedInputFiles(candidates, patterns, wildcardsMatchSystemFiles) :
             selectInputFiles(candidates, patterns, wildcardsMatchSystemFiles);
+    let unmatchedPattern = firstUnmatched;
+    let unmatchedOnlySystem = firstOnlySystem;
+    if (firstUnmatched !== undefined && directories.length > 0) {
+        // A pattern that matches no file is fine if it names an empty directory, but another may still match nothing.
+        unmatchedPattern = undefined;
+        for (const pattern of patterns) {
+            const byFiles = selectInputFiles(candidates, [pattern], wildcardsMatchSystemFiles);
+            const isDirectory = emptyDirectories.some(directory => patternMatchesDirectory(directory, pattern));
+            if (byFiles.unmatchedPattern !== undefined && !isDirectory) {
+                unmatchedPattern = pattern;
+                unmatchedOnlySystem = byFiles.unmatchedOnlySystem;
+                break;
+            }
+        }
+    }
     if (unmatchedPattern !== undefined) {
         // People used to give the output directory here.
         const isDirectory = fs.statSync(unmatchedPattern, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -425,8 +445,27 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
         }
     }
 
+    // The directories that no file's path made. Each one is made only if nothing is in its way.
+    let madeCount = 0;
+    for (const directory of directories) {
+        const components = safeOutputPath(lowercase ? directory.toLowerCase() : directory, true);
+        const directoryPath = path.join(outDirname, ... components);
+        try {
+            fs.mkdirSync(directoryPath, { recursive: true });
+        } catch (error) {
+            if (!isPathClash(error)) {
+                throw error;
+            }
+            line("Skipped " + directoryPath + ": a file and a directory have the same name");
+            continue;
+        }
+        madeCount++;
+        line("Made directory " + directoryPath + ".");
+    }
+
     line("Extracted " + pluralizeWithCount(writtenCount, "file") +
-        (appendedCount > 0 ? ", appended " + pluralizeWithCount(appendedCount, "part") : ""));
+        (appendedCount > 0 ? ", appended " + pluralizeWithCount(appendedCount, "part") : "") +
+        (madeCount > 0 ? ", made " + pluralizeWithCount(madeCount, "empty directory", "empty directories") : ""));
     const hint = textHint(textHintNames);
     if (hint !== undefined) {
         line(hint);

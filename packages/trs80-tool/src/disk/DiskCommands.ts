@@ -10,7 +10,7 @@ import {dirListingLines} from "../dir.js";
 import {type ExtractedFile, extractInputFiles, extractOneInputFile} from "../extract.js";
 import {parseTextOptions} from "../hostText.js";
 import {floppyDetailLines, floppyGeometryToJson, osToJson} from "../info.js";
-import {selectInputFiles} from "../InputFile.js";
+import {mnfsEmptyDirectories, selectInputFiles} from "../InputFile.js";
 import {fileToJson} from "../json.js";
 import {imagingArtifactsToLines, imagingArtifactToJson} from "../artifacts.js";
 import {protectionSignsToLines, protectionSignToJson} from "../protection.js";
@@ -258,9 +258,12 @@ const EXTRACT_COMMAND: DiskCommand = {
             written = [extractOneInputFile(allFiles, session.name, asPathname, command.args, false, textLineEnding,
                 false, text => out.line(text))];
         } else {
+            // A wildcard never matches a system directory, as it never matches a system file.
+            const fileSystem = session.fileSystem;
+            const emptyDirectories = fileSystem === undefined ? [] : mnfsEmptyDirectories(fileSystem, false);
             written = extractInputFiles(allFiles, session.name, outDir ?? ".", command.args, false, textLineEnding,
                 command.options.has("--mark-damaged"), command.options.has("--lowercase"), false,
-                text => out.line(text));
+                text => out.line(text), undefined, emptyDirectories);
         }
         out.result({
             files: written.map(file => ({name: file.name, path: file.pathname, textConverted: file.textConverted})),

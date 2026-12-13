@@ -81,6 +81,11 @@ export class Inspector {
      * Show one file: its name, its previews, and buttons.
      */
     private renderFile(disk: OpenDisk, state: DiskViewState, row: FileRow): void {
+        if (row.isFolder) {
+            this.renderFolder(row);
+            return;
+        }
+
         const preview = el("div");
         renderPreviewPanel(preview, row, {state});
         this.container.replaceChildren(
@@ -90,6 +95,20 @@ export class Inspector {
             ...(row.deleted === undefined ? [] : [el("div", "sub", row.deleted.description)]),
             preview,
             el("div", "actions", this.makeExtractButton("Extract", [row])));
+    }
+
+    /**
+     * Show one empty folder: its name and date, and a note, since it has no preview or bytes to extract.
+     */
+    private renderFolder(row: FileRow): void {
+        const facts = ["Folder"];
+        if (row.dateText !== "") {
+            facts.push(row.dateText);
+        }
+        this.container.replaceChildren(
+            el("h3", "", row.fullName),
+            el("div", "sub", facts.join(" · ")),
+            el("p", "hint", "This folder is empty. Add files to put them in it, or delete it."));
     }
 
     /**
@@ -124,16 +143,21 @@ export class Inspector {
      * Show a summary of several selected files.
      */
     private renderSummary(disk: OpenDisk, rows: FileRow[]): void {
+        const folderCount = rows.filter(row => row.isFolder).length;
+        const fileCount = rows.length - folderCount;
         const bytes = rows.reduce((sum, row) => sum + row.size, 0);
         const list = el("div", "mono filelist");
         for (const row of rows) {
             list.append(...this.swatch(disk, row.fullName), row.fullName, el("br"));
         }
         this.container.replaceChildren(
-            el("h3", "", countOf(rows.length, "file")),
+            el("h3", "", folderCount === 0 ? countOf(fileCount, "file") :
+                fileCount === 0 ? countOf(folderCount, "folder") :
+                countOf(fileCount, "file") + " and " + countOf(folderCount, "folder")),
             el("div", "sub", formatNumber(bytes) + " bytes in all"),
             list,
-            el("div", "actions", this.makeExtractButton("Extract as ZIP", rows)));
+            // Only folders have nothing to put in a ZIP.
+            ...(fileCount === 0 ? [] : [el("div", "actions", this.makeExtractButton("Extract as ZIP", rows))]));
     }
 
     /**

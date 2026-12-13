@@ -1,13 +1,13 @@
 import fs from "fs";
 import zlib from "zlib";
-import {BasicDialect, Mnfs, TrsdosProtectionLevel} from "trs80-base";
+import {BasicDialect, Mnfs, MnfsAttribute, type MnfsEntry, TrsdosProtectionLevel} from "trs80-base";
 import {createHardDisk, DiskSession} from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {
-    addPlanned, attrib, choosePartition, format, formatDryRun, goToHistoryPosition, kill, label, makeFolders, planAddFiles,
+    addPlanned, attrib, choosePartition, format, formatDryRun, formatMnfs, formatMnfsDryRun, goToHistoryPosition, kill, label, makeFolders, planAddFiles,
     protect, redo, removeFolders, rename, repair, repairDryRun, revert, trim, trimDryRun, undo, unkill,
 } from "./Actions.js";
-import {getFileRows} from "./FileRows.js";
+import {FileKind, filterRows, getFileRows} from "./FileRows.js";
 import {planExtraction} from "./Extracting.js";
 import {TEMPLATES} from "./Templates.js";
 import {makeBlankDisk, makeDiskWithFiles, textFile} from "./TestHelpers.js";
@@ -413,5 +413,115 @@ describe("planExtraction", () => {
 
         undo(session);
         expect(names(session)).to.eql(["DOCS/Note.txt"]);
+    });
+});
+
+/**
+ * A session on an empty MNFS volume, made from the package's fixture.
+ */
+function makeMnfsSession(): DiskSession {
+    const url = new URL("../../../trs80-base/testdata/mnfs/fixtures/empty/empty-720.dmk.gz", import.meta.url);
+    return DiskSession.fromBinary("mnfs.dmk", new Uint8Array(zlib.gunzipSync(fs.readFileSync(url))));
+}
+
+describe("MNFS folders, attributes, and format", () => {
+    it("shows only empty folders as rows, which filters and removals treat as folders", async () => {
+        const session = makeMnfsSession();
+        await makeFolders(session, ["DOCS", "DOCS/OLD", "EMPTY"]);
+        const options = {...PLAIN_ADD, as: "DOCS/Letter.txt"};
+        await addPlanned(session, await planAddFiles(session, [textFile("letter.txt", "hi\n")], options), options);
+
+        // DOCS holds a file, so it has no row of its own. DOCS/OLD and EMPTY have nothing in them.
+        const rows = getFileRows(session, true, false, true);
+        expect(rows.map(row => row.fullName).sort()).to.eql(["DOCS/Letter.txt", "DOCS/OLD/", "EMPTY/"]);
+        expect(getFileRows(session, true).map(row => row.fullName)).to.eql(["DOCS/Letter.txt"]);
+
+        const folder = rows.find(row => row.fullName === "EMPTY/")!;
+        expect(folder.isFolder).to.equal(true);
+        expect(folder.kind).to.equal(FileKind.FOLDER);
+        expect(folder.size).to.equal(0);
+        expect(folder.bytes.length).to.equal(0);
+        expect(rows.find(row => row.fullName === "DOCS/Letter.txt")!.isFolder).to.equal(false);
+
+        // A filter for files leaves the folders out, and a name finds one.
+        expect(filterRows(rows, "*.TXT").map(row => row.fullName)).to.eql(["DOCS/Letter.txt"]);
+        expect(filterRows(rows, "empty").map(row => row.fullName)).to.eql(["EMPTY/"]);
+
+        // Extracting plans a folder as a path with no bytes.
+        const planned = planExtraction(rows).find(file => file.row.isFolder && file.path[0] === "EMPTY")!;
+        expect(planned.path).to.eql(["EMPTY"]);
+        expect(planned.isFolder).to.equal(true);
+        expect(planned.bytes.length).to.equal(0);
+    });
+
+    it("removes folders, deepest first, and renames one", async () => {
+        const session = makeMnfsSession();
+        await makeFolders(session, ["A", "A/B", "C"]);
+        // A and A/B hold no file, so both are rows, and A can go only after A/B.
+        const before = getFileRows(session, true, false, true).map(row => row.fullName);
+        expect(before).to.eql(["A/", "A/B/", "C/"]);
+
+        const renamed = await rename(session, "C/", "D");
+        expect(renamed.result).to.eql({oldName: "C", newName: "D"});
+        expect(getFileRows(session, true, false, true).map(row => row.fullName)).to.eql(["A/", "A/B/", "D/"]);
+
+        const removed = await removeFolders(session, ["A/", "A/B/"]);
+        expect(removed.commandLine).to.equal("rmdir A/B/ A/");
+        expect(removed.result).to.eql(["A/B", "A"]);
+        expect(getFileRows(session, true, false, true).map(row => row.fullName)).to.eql(["D/"]);
+
+        undo(session);
+        expect(getFileRows(session, true, false, true).map(row => row.fullName)).to.eql(["A/", "A/B/", "D/"]);
+    });
+
+    it("changes read-only, system, and hidden on a file", async () => {
+        const session = makeMnfsSession();
+        const options = {...PLAIN_ADD, as: "Letter.txt"};
+        await addPlanned(session, await planAddFiles(session, [textFile("letter.txt", "hi\n")], options), options);
+
+        const changed = await attrib(session, ["Letter.txt"], {readOnly: true, system: true, invisible: true});
+        expect(changed.commandLine).to.equal("attrib Letter.txt --invisible --system --read-only");
+        const row = getFileRows(session, true)[0];
+        const bits = (row.entry as MnfsEntry).attributes;
+        expect(bits & MnfsAttribute.READ_ONLY).to.equal(MnfsAttribute.READ_ONLY);
+        expect(row.isSystem).to.equal(true);
+        expect(row.isHidden).to.equal(true);
+
+        await attrib(session, ["Letter.txt"], {readOnly: false, system: false, invisible: false});
+        const after = getFileRows(session, true)[0];
+        expect((after.entry as MnfsEntry).attributes & (MnfsAttribute.READ_ONLY | MnfsAttribute.SYSTEM |
+            MnfsAttribute.HIDDEN)).to.equal(0);
+        expect(after.isHidden).to.equal(false);
+    });
+
+    it("formats an MNFS disk as MNFS, keeping its shape unless told otherwise", async () => {
+        const session = makeMnfsSession();
+        await makeFolders(session, ["DOCS"]);
+        const oldMnfs = session.fileSystem as Mnfs;
+        const oldLabel = oldMnfs.superblock.label;
+
+        // The dry run checks the format on a copy.
+        const dry = formatMnfsDryRun(session, {
+            sides: undefined, cylinders: undefined, density: undefined, label: undefined, date: undefined,
+            clusterSize: undefined, force: true,
+        });
+        expect(dry.commandLine).to.equal("format mnfs --force");
+        expect((session.fileSystem as Mnfs).entries.length).to.equal(1);
+
+        const made = await formatMnfs(session, {
+            sides: undefined, cylinders: undefined, density: undefined, label: "Fresh", date: undefined,
+            clusterSize: 1024, force: true,
+        });
+        expect(made.commandLine).to.equal("format mnfs --name Fresh --force --cluster-size 1024");
+        const mnfs = session.fileSystem as Mnfs;
+        expect(mnfs).to.be.instanceOf(Mnfs);
+        expect(mnfs.superblock.label).to.equal("Fresh");
+        expect(256 << mnfs.superblock.clusterLog2).to.equal(1024);
+        expect(mnfs.entries.length).to.equal(0);
+
+        // Undo brings the old disk back.
+        undo(session);
+        expect((session.fileSystem as Mnfs).superblock.label).to.equal(oldLabel);
+        expect((session.fileSystem as Mnfs).entries.length).to.equal(1);
     });
 });

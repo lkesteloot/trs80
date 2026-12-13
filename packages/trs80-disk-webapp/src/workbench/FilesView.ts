@@ -40,7 +40,7 @@ export interface FilesViewHost {
     attributes(rows: FileRow[]): void;
     /** Ask for a name and make a folder, on a disk that has folders. */
     newFolder(): void;
-    /** Delete the files. */
+    /** Delete the files, and remove the empty folders. */
     remove(rows: FileRow[]): void;
     /** Restore the deleted files, which are all deleted rows. */
     unkill(rows: FileRow[]): void;
@@ -114,7 +114,7 @@ export class FilesView {
         if (host.canExtractToFolder()) {
             add("folder", "Extract to Folder…", () => this.withSelection(rows => host.extractToFolder(rows)));
         }
-        add("view", "View", () => this.withSelection(rows => host.openFullScreen(rows[0])));
+        add("view", "View", () => this.withSelection(rows => this.openRow(rows[0])));
         separator();
         add("rename", "Rename", () => this.withSelection(rows => this.startRename(rows[0])));
         add("attributes", "Attributes", () => this.withSelection(rows => host.attributes(rows)));
@@ -182,6 +182,15 @@ export class FilesView {
         const extractOptions = el("div", "hint extractopts", "When extracting: ", this.lowercaseBox.element, " ",
             this.markDamagedBox.element);
         this.element.append(bar, this.tableWrap, hint, extractOptions);
+    }
+
+    /**
+     * Open a file's preview full screen. An empty folder has nothing to show, so it does nothing.
+     */
+    private openRow(row: FileRow): void {
+        if (!row.isFolder) {
+            this.host.openFullScreen(row);
+        }
     }
 
     /**
@@ -324,7 +333,7 @@ export class FilesView {
         }
 
         const tr = el("tr", (state.selected.has(row.fullName) ? "sel" : "") + (row.isHidden || row.deleted !== undefined ? " dim" : ""),
-            nameCell, el("td", "mono", renaming ? "" : row.extension), el("td", "num", formatNumber(row.size)),
+            nameCell, el("td", "mono", renaming ? "" : row.extension), el("td", "num", row.isFolder ? "" : formatNumber(row.size)),
             el("td", "", row.dateText), pills, el("td", "kind", fileKindToString(row.kind)));
         tr.dataset.name = row.fullName;
         tr.dataset.fo = ownerKey(row.fullName);
@@ -337,7 +346,7 @@ export class FilesView {
         tr.addEventListener("click", event => this.onRowClick(event, row, nameCell));
         tr.addEventListener("dblclick", () => {
             this.cancelRenameTimer();
-            this.host.openFullScreen(row);
+            this.openRow(row);
         });
         return tr;
     }
@@ -357,6 +366,11 @@ export class FilesView {
         this.cancelRenameTimer();
 
         const rows = state.selected.has(row.fullName) ? this.selectedRows() : [row];
+        if (rows.every(candidate => candidate.isFolder)) {
+            // An empty folder alone has nothing to save.
+            event.preventDefault();
+            return;
+        }
         if (rows.some(candidate => candidate.deleted?.extractable === false)) {
             // A deleted file whose data isn't all there isn't written out.
             event.preventDefault();
@@ -452,8 +466,9 @@ export class FilesView {
      * Rename a file to what the user typed. The box stays open if it fails, so they can fix the name.
      */
     private async commitRename(row: FileRow, newName: string): Promise<void> {
-        const trimmed = newName.trim();
-        if (trimmed === "" || trimmed.toUpperCase() === row.fullName.toUpperCase()) {
+        // A folder's name ends in "/", which the box may have lost or kept. Either names the same folder.
+        const trimmed = row.isFolder ? newName.trim().replace(/\/+$/, "") + "/" : newName.trim();
+        if (trimmed === "/" || trimmed.toUpperCase() === row.fullName.toUpperCase()) {
             this.cancelRename();
             return;
         }
@@ -600,7 +615,7 @@ export class FilesView {
             case "Enter":
                 if (this.selectedRows().length === 1) {
                     event.preventDefault();
-                    this.host.openFullScreen(this.selectedRows()[0]);
+                    this.openRow(this.selectedRows()[0]);
                 }
                 break;
 
@@ -710,10 +725,16 @@ export class FilesView {
         const readOnlyReason = disk.session.getReadOnlyReason();
         const needsFile = "Select a file.";
         const needsOne = "Select one file.";
-        const attributesOk = count > 0 && rows.every(row => row.attributes !== undefined);
         const otherDisks = this.host.otherDiskCount();
         // Only an MNFS disk has a write gate of its own kind, and the getter doesn't throw on a hard disk.
         const isMnfs = disk.session.getMnfsWriteGate() !== undefined;
+        // An MNFS file has attributes, though not the TRSDOS kind that a row's attributes holds.
+        const attributesOk = count > 0 && rows.every(row => !row.isFolder && (row.attributes !== undefined || isMnfs));
+
+        // Empty folders (MNFS): they can be removed and renamed, but have no bytes and no attributes.
+        const folderCount = rows.filter(row => row.isFolder).length;
+        const onlyFolders = count > 0 && folderCount === count;
+        const needsFiles = "A folder with nothing in it has nothing to extract. Select files too.";
 
         // What a selection that includes deleted files changes. For live rows none of this applies.
         const deletedRows = rows.filter(row => row.deleted !== undefined);
@@ -740,19 +761,21 @@ export class FilesView {
 
         const reasons: [string, string | undefined][] = [
             ["add", readOnlyReason],
-            ["extract", count > 0 ? extractOk : needsFile],
-            ["folder", count > 0 ? extractOk : needsFile],
-            ["view", count === 1 ? undefined : needsOne],
+            // With files, a folder is extracted too, as a folder with nothing in it.
+            ["extract", count === 0 ? needsFile : onlyFolders ? needsFiles : extractOk],
+            ["folder", count === 0 ? needsFile : onlyFolders ? needsFiles : extractOk],
+            ["view", count !== 1 ? needsOne : folderCount > 0 ? "A folder has nothing to view." : undefined],
             ["rename", readOnlyReason ?? (count !== 1 ? needsOne : deletedRows.length > 0 ?
                 "A deleted file can't be renamed. Undelete it first." : undefined)],
             ["attributes", readOnlyReason ?? (count === 0 ? needsFile : deletedRows.length > 0 ?
-                "A deleted file's attributes can't be changed. Undelete it first." : attributesOk ? undefined :
-                isMnfs ? "The Attributes sheet doesn't work on MNFS disks yet. The attrib command does." :
+                "A deleted file's attributes can't be changed. Undelete it first." : folderCount > 0 ?
+                "A folder has no attributes to change. Select only files." : attributesOk ? undefined :
                 "This disk's files have no attributes to change.")],
             ["newfolder", readOnlyReason],
             ["delete", readOnlyReason ?? deleteReason],
             ["copy", count === 0 ? needsFile : deletedRows.length > 0 ?
                 "Deleted files can't be copied. Undelete them first." :
+                folderCount > 0 ? "A folder can't be copied. Select only files." :
                 otherDisks > 0 ? undefined : "Open or make another disk to copy to."],
         ];
         for (const [id, reason] of reasons) {

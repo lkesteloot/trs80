@@ -3,20 +3,23 @@ import {
     trsdosFormatDosToString, trsdosProtectionLevels, trsdosProtectionLevelToString, TrsdosFormatDos,
 } from "trs80-base";
 import {
-    type AddFilesResult, type AddPlanItem, type AttributeRequest, createCommandLine, type CreateFloppyRequest, DiskError,
-    describeChanges, findSystemDiskTemplate, formatCommandLine, getWriteProtect, loadSystemDiskTemplate, readDiskInfo,
+    type AddFilesResult, type AddPlanItem, type AttributeRequest, createCommandLine, type CreateFloppyRequest,
+    createMnfsCommandLine, type CreateMnfsRequest, DiskError, describeChanges, findSystemDiskTemplate, formatCommandLine,
+    getWriteProtect, loadSystemDiskTemplate, MNFS_CLUSTER_SIZES, readDiskInfo,
 } from "trs80-disk";
 import {
     type ActionResult, type AddActionOptions, addPlanned, attrib, label as changeLabel, planAddFiles, protect, rename,
 } from "../core/Actions.js";
 import {describeAdd} from "../core/Describe.js";
 import {countOf, el, formatNumber} from "../core/Dom.js";
-import {getDosOptions, hasSystemDisk} from "../core/DosOptions.js";
+import {
+    clusterSizeToString, getDosOptions, hasSystemDisk, MNFS_DOS_NAME, MNFS_OFFERED_CLUSTER_SIZES, MNFS_SUMMARY,
+} from "../core/DosOptions.js";
 import {type ExtractOptions} from "../core/Extracting.js";
 import type {FileRow} from "../core/FileRows.js";
 import {gatDateToInputValue, getLabelLimits, inputValueToDate} from "../core/LabelLimits.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
-import {newDisk, type NewDiskResult} from "../core/Opening.js";
+import {newDisk, newMnfsDisk} from "../core/Opening.js";
 import {ensureSystemDisk, TEMPLATES} from "../core/Templates.js";
 import {type DialogLayer, formRow, makeCheck, makeRadio, makeText} from "./Dialogs.js";
 
@@ -603,14 +606,32 @@ interface SystemShape {
 const systemShapes = new Map<string, SystemShape>();
 
 /**
- * Ask what kind of disk to make, then make it.
+ * A disk that {@link openNewDiskDialog} made, whichever kind of disk it was.
+ */
+export interface NewDiskMade {
+    /** The new disk, not yet shown anywhere. Its changes are unsaved. */
+    disk: OpenDisk;
+    /** The command line that the choices equal. */
+    commandLine: string;
+    /** What was made, in a sentence for the message area, such as "Made a blank data disk.". */
+    description: string;
+}
+
+/**
+ * Ask what kind of disk to make, then make it. The choices are the TRSDOS-family DOSes and MNFS (MyDOS/80's file
+ * system), which makes a data disk only, with a label and a cluster size.
  *
  * @param host the page.
  * @param where where the disk will be saved from, such as "In the folder music", for the dialog's first line.
  * @param created called with the new disk.
  */
-export function openNewDiskDialog(host: ActionHost, where: string, created: (made: NewDiskResult) => void): void {
+export function openNewDiskDialog(host: ActionHost, where: string, created: (made: NewDiskMade) => void): void {
     let dos: TrsdosFormatDos = TrsdosFormatDos.LDOS_5_3;
+    // Whether the MNFS choice is chosen, in which case the DOS isn't used.
+    let mnfs = false;
+    let mnfsSides = 1;
+    let mnfsClusterSize = MNFS_CLUSTER_SIZES[0];
+    let mnfsLabel = "";
     let system = false;
     let cylinders = getDosOptions(dos).initialCylinders;
     let sides = 1;
@@ -677,6 +698,41 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
     }
 
     /**
+     * The "create mnfs" request that the choices equal. Choices that equal the defaults are left undefined, so that
+     * the command line stays short.
+     */
+    function makeMnfsRequest(): CreateMnfsRequest {
+        return {
+            sides: mnfsSides !== 1 ? mnfsSides : undefined,
+            cylinders: undefined,
+            density: undefined,
+            label: mnfsLabel === "" ? undefined : mnfsLabel,
+            date: undefined,
+            clusterSize: mnfsClusterSize !== MNFS_CLUSTER_SIZES[0] ? mnfsClusterSize : undefined,
+            force: false,
+        };
+    }
+
+    /**
+     * Show the command that the choices equal, in the form that the message area shows commands.
+     */
+    function updateCommandLine(): void {
+        commandLine.textContent = "Same as: " +
+            formatCommandLine(["trs80-tool", "disk", diskName() === "" ? "new.dmk" : diskName()]) + " " +
+            (mnfs ? createMnfsCommandLine(makeMnfsRequest()) : createCommandLine(makeRequest()));
+    }
+
+    /**
+     * The label's field, which stays the same element so that typing in it keeps the focus.
+     */
+    const labelInput = makeText("", 18, text => {
+        mnfsLabel = text;
+        updateCommandLine();
+    });
+    labelInput.maxLength = 16;
+    labelInput.placeholder = "MNFS";
+
+    /**
      * The file name, with ".dmk" added if the user left the extension off.
      */
     function diskName(): string {
@@ -711,9 +767,12 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
             system = false;
         }
 
+        // The names in a column, two spaces past the longest, which is MNFS's.
+        const nameWidth = MNFS_DOS_NAME.length + 2;
         doseBox.replaceChildren(...TRSDOS_FORMAT_DOSES.map(candidate => {
-            const radio = makeRadio("dos", trsdosFormatDosToString(candidate).padEnd(14) + getDosOptions(candidate).summary,
-                candidate === dos, () => {
+            const radio = makeRadio("dos", trsdosFormatDosToString(candidate).padEnd(nameWidth) + getDosOptions(candidate).summary,
+                !mnfs && candidate === dos, () => {
+                    mnfs = false;
                     dos = candidate;
                     const candidateOptions = getDosOptions(candidate);
                     cylinders = candidateOptions.initialCylinders;
@@ -722,7 +781,36 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
                     refresh();
                 });
             return radio.element;
-        }));
+        }), makeRadio("dos", MNFS_DOS_NAME.padEnd(nameWidth) + MNFS_SUMMARY, mnfs, () => {
+            mnfs = true;
+            system = false;
+            refresh();
+        }).element);
+
+        if (mnfs) {
+            // MyDOS/80's disk is a data disk of 40 cylinders and 1 or 2 sides, with a label and a cluster size.
+            const kindMnfs = makeRadio("kind", "Data disk (empty)", true, () => undefined);
+            const clusterSizes = MNFS_OFFERED_CLUSTER_SIZES;
+            kindBox.replaceChildren(kindMnfs.element);
+            shapeBox.replaceChildren(
+                ...formRow("Cylinders", makeSelect([40], 40, String, true, () => undefined)),
+                ...formRow("Sides", makeSelect([1, 2], mnfsSides, String, false, value => {
+                    mnfsSides = value;
+                    refresh();
+                })),
+                ...formRow("Label", labelInput),
+                ...formRow("Cluster size", makeSelect(clusterSizes, mnfsClusterSize, clusterSizeToString, false, value => {
+                    mnfsClusterSize = value;
+                    refresh();
+                })));
+            shapeNote.hidden = true;
+            if (!nameEdited) {
+                name = "new.dmk";
+                nameInput.value = name;
+            }
+            updateCommandLine();
+            return;
+        }
 
         const kindData = makeRadio("kind", "Data disk (empty)", !system, () => {
             system = false;
@@ -770,10 +858,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
             name = system ? trsdosFormatDosToString(dos).toLowerCase().replace(/[^a-z0-9.]+/g, "-") + "-system.dmk" : "new.dmk";
             nameInput.value = name;
         }
-        // The command that the choices equal, in the form that the message area shows commands.
-        commandLine.textContent = "Same as: " +
-            formatCommandLine(["trs80-tool", "disk", diskName() === "" ? "new.dmk" : diskName()]) + " " +
-            createCommandLine(makeRequest());
+        updateCommandLine();
     }
 
     const kindBox = el("div");
@@ -789,7 +874,18 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
                     return "Type a file name.";
                 }
                 try {
-                    created(await newDisk(makeRequest(), fileName));
+                    if (mnfs) {
+                        const made = newMnfsDisk(makeMnfsRequest(), fileName);
+                        created({disk: made.disk, commandLine: made.commandLine, description: "Made a blank MNFS data disk."});
+                    } else {
+                        const made = await newDisk(makeRequest(), fileName);
+                        created({
+                            disk: made.disk,
+                            commandLine: made.commandLine,
+                            description: made.result.systemCopy === undefined ? "Made a blank data disk." :
+                                "Made a copy of the " + made.result.systemCopy.description + ".",
+                        });
+                    }
                 } catch (e) {
                     if (e instanceof DiskError) {
                         return e.message;

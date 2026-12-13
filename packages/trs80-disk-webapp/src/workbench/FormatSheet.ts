@@ -1,11 +1,13 @@
-import {TRSDOS_FORMAT_DOSES, type TrsdosFormatDos, trsdosFormatDosToString} from "trs80-base";
+import {Mnfs, TRSDOS_FORMAT_DOSES, type TrsdosFormatDos, trsdosFormatDosToString} from "trs80-base";
 import {
-    countFilesToErase, DiskError, formatFloppyCommandLine, type FormatFloppyRequest, getSessionFormatDos,
-    saveNameCanHoldDmk,
+    countFilesToErase, DiskError, formatFloppyCommandLine, type FormatFloppyRequest, formatMnfsCommandLine,
+    type FormatMnfsRequest, getSessionFormatDos, MNFS_CLUSTER_SIZES, saveNameCanHoldDmk, sessionDiskIsMnfs,
 } from "trs80-disk";
-import {formatDryRun} from "../core/Actions.js";
+import {formatDryRun, formatMnfsDryRun} from "../core/Actions.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
-import {getDosOptions} from "../core/DosOptions.js";
+import {
+    clusterSizeToString, getDosOptions, MNFS_DOS_NAME, MNFS_OFFERED_CLUSTER_SIZES, MNFS_SUMMARY,
+} from "../core/DosOptions.js";
 import {countOf, el, makeButton, makeSegments} from "../core/Dom.js";
 import {Sheet} from "./Sheet.js";
 
@@ -22,6 +24,13 @@ export interface FormatSheetOptions {
      * @returns undefined on success, and otherwise the error for the sheet to show.
      */
     perform(request: FormatFloppyRequest): Promise<string | undefined>;
+    /**
+     * Do the format as an MNFS disk (MyDOS/80's file system).
+     *
+     * @param request what to make.
+     * @returns undefined on success, and otherwise the error for the sheet to show.
+     */
+    performMnfs(request: FormatMnfsRequest): Promise<string | undefined>;
 }
 
 /**
@@ -30,8 +39,9 @@ export interface FormatSheetOptions {
 type ModelChoice = 1 | 3 | undefined;
 
 /**
- * The "Format" sheet: the same choices of DOS and shape as New Disk, the number of files that would be lost, and
- * the command line that the choices equal. Every change tries the format on a copy of the disk, so that the engine's
+ * The "Format" sheet: the same choices of DOS (or MNFS) and shape as New Disk, the number of files that would be
+ * lost, and the command line that the choices equal. On an MNFS disk it starts with MNFS chosen, as "format" with no
+ * DOS makes an MNFS disk again, with the disk's own sides, label, and cluster size. Every change tries the format on a copy of the disk, so that the engine's
  * refusal (such as a disk that isn't saved as a DMK image) shows here, with the Format button off, before the user
  * commits.
  */
@@ -50,6 +60,14 @@ export class FormatSheet {
     private cylinders: number;
     private sides: number;
     private model: ModelChoice = undefined;
+    /** Whether the MNFS card is chosen, in which case the DOS above isn't used. */
+    private mnfs: boolean;
+    /** Whether the disk is an MNFS one, whose own label and cluster size are what a format keeps. */
+    private readonly diskIsMnfs: boolean;
+    /** The cluster size that a format makes unless told otherwise: the disk's own if it's MNFS, else the smallest. */
+    private readonly defaultClusterSize: number;
+    private clusterSize: number;
+    private readonly clusterSizes: number[];
 
     /**
      * Build the sheet. It isn't shown until {@link open} is called.
@@ -67,6 +85,22 @@ export class FormatSheet {
         this.cylinders = this.currentCylinders;
         this.sides = this.currentSides;
         this.resetShape();
+
+        // An MNFS disk keeps its shape, as "format" with no DOS does.
+        const fileSystem = session.fileSystem;
+        this.diskIsMnfs = sessionDiskIsMnfs(session);
+        this.mnfs = this.diskIsMnfs;
+        this.defaultClusterSize = fileSystem instanceof Mnfs ? 256 << fileSystem.superblock.clusterLog2 :
+            MNFS_CLUSTER_SIZES[0];
+        this.clusterSize = this.defaultClusterSize;
+        this.clusterSizes = [...MNFS_OFFERED_CLUSTER_SIZES];
+        if (!this.clusterSizes.includes(this.defaultClusterSize)) {
+            this.clusterSizes.push(this.defaultClusterSize);
+            this.clusterSizes.sort((a, b) => a - b);
+        }
+        if (this.mnfs) {
+            this.resetMnfsShape();
+        }
 
         this.nameInput.maxLength = 8;
         this.nameInput.placeholder = "default";
@@ -102,6 +136,41 @@ export class FormatSheet {
     }
 
     /**
+     * Set the MNFS choices to the disk's own where MNFS offers them: its sides if it has 1 or 2, and its cluster size.
+     */
+    private resetMnfsShape(): void {
+        this.sides = this.currentSides === 2 ? 2 : 1;
+        this.clusterSize = this.defaultClusterSize;
+    }
+
+    /**
+     * Choose the MNFS card, or the DOS's own.
+     */
+    private chooseMnfs(): void {
+        this.mnfs = true;
+        this.resetMnfsShape();
+        this.nameInput.value = "";
+        this.draw();
+    }
+
+    /**
+     * The "format mnfs" request that the choices equal. A choice that the disk already has is left out, so that the
+     * command line stays short and the format keeps what the disk has.
+     */
+    private makeMnfsRequest(): FormatMnfsRequest {
+        const label = this.nameInput.value;
+        return {
+            sides: this.sides === this.currentSides ? undefined : this.sides,
+            cylinders: undefined,
+            density: undefined,
+            label: label === "" ? undefined : label,
+            date: undefined,
+            clusterSize: this.clusterSize === this.defaultClusterSize ? undefined : this.clusterSize,
+            force: true,
+        };
+    }
+
+    /**
      * The request that the choices equal. A choice that the disk already has is left out, so that the command line
      * stays short.
      */
@@ -125,6 +194,8 @@ export class FormatSheet {
      * Draw the choices.
      */
     private draw(): void {
+        this.nameInput.maxLength = this.mnfs ? 16 : 8;
+        this.nameInput.placeholder = this.mnfs && this.diskIsMnfs ? "keep the disk's" : "default";
         const dosOptions = getDosOptions(this.dos);
 
         const warning = el("p", "formatwarning");
@@ -141,15 +212,47 @@ export class FormatSheet {
 
         const cards = el("div", "dosgrid");
         for (const dos of TRSDOS_FORMAT_DOSES) {
-            const card = el("button", "doscard" + (dos === this.dos ? " on" : ""), el("b", "", trsdosFormatDosToString(dos)),
-                el("span", "", getDosOptions(dos).summary));
+            const card = el("button", "doscard" + (!this.mnfs && dos === this.dos ? " on" : ""),
+                el("b", "", trsdosFormatDosToString(dos)), el("span", "", getDosOptions(dos).summary));
             card.type = "button";
             card.addEventListener("click", () => {
+                this.mnfs = false;
                 this.dos = dos;
                 this.resetShape();
+                this.nameInput.value = "";
                 this.draw();
             });
             cards.append(card);
+        }
+        const mnfsCard = el("button", "doscard" + (this.mnfs ? " on" : ""), el("b", "", MNFS_DOS_NAME),
+            el("span", "", MNFS_SUMMARY));
+        mnfsCard.type = "button";
+        mnfsCard.addEventListener("click", () => this.chooseMnfs());
+        cards.append(mnfsCard);
+
+        if (this.mnfs) {
+            // MyDOS/80 mounts only 40 cylinders, and the disk is always double density.
+            const cylinders = makeSegments([40], 40, String, () => undefined);
+            for (const button of Array.from(cylinders.children) as HTMLButtonElement[]) {
+                button.disabled = true;
+            }
+            cylinders.title = "MyDOS/80 mounts only disks of 40 cylinders";
+            const mnfsForm = el("div", "form",
+                el("label", "", "Cylinders"), cylinders,
+                el("label", "", "Sides"), makeSegments([1, 2], this.sides, String, value => {
+                    this.sides = value;
+                    this.draw();
+                }),
+                el("label", "", "Label"), el("div", "", this.nameInput),
+                el("label", "", "Cluster Size"), makeSegments(this.clusterSizes, this.clusterSize, clusterSizeToString,
+                    value => {
+                        this.clusterSize = value;
+                        this.draw();
+                    }));
+            const mnfsCommand = el("p", "hint", "The command line: ", this.commandElement);
+            this.body.replaceChildren(warning, el("h4", "", "DOS"), cards, el("div", "newopts", mnfsForm), mnfsCommand);
+            this.update();
+            return;
         }
 
         const form = el("div", "form",
@@ -180,8 +283,10 @@ export class FormatSheet {
      * Show the command line, and try the format on a copy of the disk to see whether it would be accepted.
      */
     private update(): void {
+        const mnfsRequest = this.mnfs ? this.makeMnfsRequest() : undefined;
         const request = this.makeRequest();
-        this.commandElement.textContent = formatFloppyCommandLine(request);
+        this.commandElement.textContent = mnfsRequest !== undefined ? formatMnfsCommandLine(mnfsRequest) :
+            formatFloppyCommandLine(request);
         // The engine's refusal of a disk that isn't saved as a DMK image gives the command line's way out (-o), which
         // a page doesn't have, so say the page's way.
         const canHoldDmk = saveNameCanHoldDmk(this.options.disk.session);
@@ -192,7 +297,11 @@ export class FormatSheet {
             return;
         }
         try {
-            formatDryRun(this.options.disk.session, request);
+            if (mnfsRequest !== undefined) {
+                formatMnfsDryRun(this.options.disk.session, mnfsRequest);
+            } else {
+                formatDryRun(this.options.disk.session, request);
+            }
             this.sheet.setStatus("", false);
             this.formatButton.disabled = false;
         } catch (e) {
@@ -208,7 +317,8 @@ export class FormatSheet {
      * Do the format, and close the sheet if it worked.
      */
     private async perform(): Promise<void> {
-        const error = await this.options.perform(this.makeRequest());
+        const error = this.mnfs ? await this.options.performMnfs(this.makeMnfsRequest()) :
+            await this.options.perform(this.makeRequest());
         if (error === undefined) {
             this.sheet.close();
         } else {

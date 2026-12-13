@@ -475,6 +475,28 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
     }
 
     /**
+     * The directories with no file anywhere below them, parents first, optionally leaving out the ones with the
+     * system attribute. A directory that holds only empty directories is one of them, as they are. A directory that
+     * holds a file, of any attribute, isn't, since the file's path implies it.
+     */
+    public getEmptyDirectories(includeSystemFiles: boolean): MnfsEntry[] {
+        // Every directory that has a file somewhere below it, by path.
+        const occupied = new Set<string>();
+        for (const entry of this.entries) {
+            if (entry.type === MnfsEntryType.FILE) {
+                let slash = entry.path.lastIndexOf("/");
+                while (slash > 0) {
+                    occupied.add(entry.path.substring(0, slash));
+                    slash = entry.path.lastIndexOf("/", slash - 1);
+                }
+            }
+        }
+
+        return this.entries.filter(entry => entry.type === MnfsEntryType.DIRECTORY && !occupied.has(entry.path) &&
+            (includeSystemFiles || !entry.isSystemFile()));
+    }
+
+    /**
      * The positions of the sectors that hold the entry's data, in order, one for each block that its extents
      * give for its size. This is fewer than its size needs if its extents don't cover it.
      */

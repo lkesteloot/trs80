@@ -29,6 +29,8 @@ export enum FileKind {
     DATA,
     /** A file with unreadable sectors or directory problems, whatever else it is. */
     DAMAGED,
+    /** An empty folder (directory) of an MNFS disk. It has no bytes. */
+    FOLDER,
 }
 
 /**
@@ -52,6 +54,8 @@ export function fileKindToString(kind: FileKind): string {
             return "Data";
         case FileKind.DAMAGED:
             return "Damaged";
+        case FileKind.FOLDER:
+            return "Folder";
         default:
             assertNever(kind);
     }
@@ -122,6 +126,11 @@ export interface FileRow {
     isSystem: boolean;
     /** The TRSDOS attributes, or undefined on any other file system. */
     attributes: TrsdosFileAttributes | undefined;
+    /**
+     * Whether this row is an empty folder of an MNFS disk rather than a file. Its names end in "/", it has no bytes,
+     * and most actions don't apply to it. Only getFileRows() with includeFolders makes one.
+     */
+    isFolder: boolean;
     /** What the file is. */
     kind: FileKind;
     /** What's wrong with the file, or undefined if nothing is. */
@@ -393,6 +402,7 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
         isHidden,
         isSystem: entry.isSystemFile(),
         attributes,
+        isFolder: false,
         kind: getFileKind(trs80File, binary, damaged),
         damage: damaged ? damage : undefined,
         bytes: binary,
@@ -401,6 +411,45 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
         hasDirectories: context.hasDirectories,
         deleted,
     };
+}
+
+/**
+ * The rows for the empty folders of an MNFS volume: those with no file anywhere below them, whether the file is
+ * shown or not. A folder that holds files is implied by their paths, so it gets no row. A row's names are the
+ * folder's path with a trailing "/", such as "DOCS/OLD/", which can't be a file's name.
+ *
+ * @param context the disk's facts.
+ * @param mnfs the volume.
+ * @param includeSystemFiles whether to include folders with the system attribute.
+ */
+function getFolderRows(context: RowContext, mnfs: Mnfs, includeSystemFiles: boolean): FileRow[] {
+    const rows: FileRow[] = [];
+    for (const entry of mnfs.getEmptyDirectories(includeSystemFiles)) {
+        const name = entry.path.substring(1) + "/";
+        const bytes = new Uint8Array(0);
+        rows.push({
+            entry,
+            name,
+            extension: "",
+            fullName: name,
+            hostName: name,
+            size: 0,
+            date: entry.getDate(),
+            dateText: entry.modified.toDisplayString(),
+            isHidden: entry.isHidden(),
+            isSystem: entry.isSystemFile(),
+            attributes: undefined,
+            isFolder: true,
+            kind: FileKind.FOLDER,
+            damage: undefined,
+            bytes,
+            extractBytes: bytes,
+            trs80File: decodeTrs80File(bytes, {filename: name, basicDialect: context.dialect}),
+            hasDirectories: true,
+            deleted: undefined,
+        });
+    }
+    return rows;
 }
 
 /**
@@ -456,9 +505,13 @@ function getDeletedRows(context: RowContext, trsdos: Trsdos, includeSystemFiles:
  * @param includeSystemFiles whether to include system files.
  * @param includeDeleted whether to add the deleted files of a TRSDOS-family disk after the live ones. That scans
  * the directory and the allocation map and reads every deleted file, so it's done only when asked for.
+ * @param includeFolders whether to add a row for each empty folder of an MNFS disk (see {@link FileRow.isFolder}),
+ * in among the files in the volume's own order. Pages that don't handle folder rows leave it off.
  * @returns the rows, or an empty array if the disk has no file system that we recognize.
  */
-export function getFileRows(session: DiskSession, includeSystemFiles: boolean, includeDeleted = false): FileRow[] {
+export function getFileRows(session: DiskSession, includeSystemFiles: boolean, includeDeleted = false,
+                            includeFolders = false): FileRow[] {
+
     const fileSystem: KnownFloppyFileSystem | undefined = session.fileSystem;
     if (fileSystem === undefined) {
         return [];
@@ -481,6 +534,13 @@ export function getFileRows(session: DiskSession, includeSystemFiles: boolean, i
 
     if (includeDeleted && fileSystem instanceof Trsdos) {
         rows.push(... getDeletedRows(context, fileSystem, includeSystemFiles));
+    }
+
+    if (includeFolders && fileSystem instanceof Mnfs) {
+        // The volume lists parents before what they hold, so merging by its order keeps each folder where it belongs.
+        const order = new Map<FloppyDirEntry, number>(fileSystem.entries.map((entry, index) => [entry, index]));
+        rows.push(... getFolderRows(context, fileSystem, includeSystemFiles));
+        rows.sort((a, b) => (order.get(a.entry) ?? 0) - (order.get(b.entry) ?? 0));
     }
 
     return rows;
@@ -515,8 +575,9 @@ export function filterRows(rows: FileRow[], pattern: string): FileRow[] {
     }
 
     // A pattern that matches nothing isn't an error for a filter, so the unmatched part is ignored.
+    // A folder is matched by its path without the trailing "/".
     return selectByPatterns(rows, patterns, {
-        name: row => row.hostName,
+        name: row => row.isFolder ? row.hostName.substring(0, row.hostName.length - 1) : row.hostName,
         hasDirectories: row => row.hasDirectories,
         isSystem: row => row.isSystem,
     }, true).selected;

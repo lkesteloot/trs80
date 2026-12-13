@@ -26,6 +26,8 @@ export interface ExtractedFile {
     bytes: Uint8Array;
     /** The file's date on the disk, or undefined. */
     date: Date | undefined;
+    /** Whether this is an empty folder, which is made as a folder with nothing in it and has no bytes. */
+    isFolder: boolean;
 }
 
 /**
@@ -107,7 +109,7 @@ function makeUniquePath(components: string[], usedPaths: Set<string>): void {
 /**
  * Get ready to write files: name each, as trs80-tool's "extract" does (a lowercase option, a " [DAMAGED]"
  * mark, unsafe characters replaced, and " (2)" for a name that clashes), and take its bytes (UCSD Pascal
- * text as host text).
+ * text as host text). An empty folder (see FileRow.isFolder) is planned too, as a path with no bytes.
  *
  * @param rows the files to extract, in order.
  * @param options how to name them.
@@ -124,7 +126,7 @@ export function planExtraction(rows: readonly FileRow[], options: ExtractOptions
             livePaths.has(outputPathComponents(row, options).join("/").toLowerCase());
         const path = outputPathComponents(row, options, clashes);
         makeUniquePath(path, usedPaths);
-        return {row, path, bytes: row.extractBytes, date: row.date};
+        return {row, path, bytes: row.extractBytes, date: row.date, isFolder: row.isFolder};
     });
 }
 
@@ -137,13 +139,23 @@ export function planExtraction(rows: readonly FileRow[], options: ExtractOptions
  * @param as the exact host name for a single file, or undefined.
  */
 function makeCommandLine(rows: readonly FileRow[], options: ExtractOptions, outDir?: string, as?: string): string {
-    return extractCommandLine(rows.map(row => row.fullName), {
+    // The tool names an empty directory without the "/" that its row ends in.
+    return extractCommandLine(rows.map(row => row.isFolder ? row.fullName.replace(/\/+$/, "") : row.fullName), {
         outDir,
         as,
         lowercase: options.lowercase === true ? true : undefined,
         markDamaged: options.markDamaged === true ? true : undefined,
         deleted: rows.length > 0 && rows.every(row => row.deleted !== undefined) ? true : undefined,
     });
+}
+
+/**
+ * The path that an extracted file or folder is written to, joined with "/", and with a "/" at the end for a folder.
+ *
+ * @param file the planned file.
+ */
+function pathOf(file: ExtractedFile): string {
+    return file.path.join("/") + (file.isFolder ? "/" : "");
 }
 
 /**
@@ -177,13 +189,18 @@ export async function downloadZip(rows: readonly FileRow[], zipName: string,
     for (const file of files) {
         // Some file systems don't record dates.
         const zipOptions = file.date === undefined ? {} : {date: file.date};
-        zip.file(file.path.join("/"), file.bytes, zipOptions);
+        if (file.isFolder) {
+            // An empty folder is an entry whose name ends in "/".
+            zip.file(file.path.join("/") + "/", null, {...zipOptions, dir: true});
+        } else {
+            zip.file(file.path.join("/"), file.bytes, zipOptions);
+        }
     }
 
     const blob = await zip.generateAsync({type: "blob"});
     downloadBlob(blob, zipName);
 
-    return {commandLine: makeCommandLine(rows, options), written: files.map(file => file.path.join("/")), skipped: []};
+    return {commandLine: makeCommandLine(rows, options), written: files.map(pathOf), skipped: []};
 }
 
 /** How long a dragged file's URL stays valid, which must cover the drop and the browser's fetch of it. */
@@ -216,12 +233,12 @@ export function putFilesOnDrag(dataTransfer: DataTransfer, rows: readonly FileRo
     let bytes: Uint8Array;
     let name: string;
     let type: string;
-    if (files.length === 1) {
+    if (files.length === 1 && !files[0].isFolder) {
         bytes = files[0].bytes;
         name = files[0].path[files[0].path.length - 1];
         type = "application/octet-stream";
     } else {
-        bytes = makeZip(files.map(file => ({path: file.path.join("/"), bytes: file.bytes, date: file.date})));
+        bytes = makeZip(files.map(file => ({path: pathOf(file), bytes: file.bytes, date: file.date})));
         name = zipName;
         type = "application/zip";
     }
@@ -255,7 +272,7 @@ function isPathClash(error: unknown): boolean {
  * would have the same name is skipped, with a reason, rather than stopping the rest.
  *
  * @param dirHandle the folder.
- * @param rows the files.
+ * @param rows the files. An empty folder is made as a folder with nothing in it.
  * @param options how to name them.
  * @returns what was written, and the command line that this equals (with the folder's name as its output folder).
  * @throws DiskError if the folder can't be written to.
@@ -266,11 +283,15 @@ export async function extractToFolder(dirHandle: FileSystemDirectoryHandle, rows
     const written: string[] = [];
     const skipped: {path: string, reason: string}[] = [];
     for (const file of planExtraction(rows, options)) {
-        const pathText = file.path.join("/");
+        const pathText = pathOf(file);
         try {
             let folder = dirHandle;
-            for (const component of file.path.slice(0, -1)) {
+            for (const component of file.isFolder ? file.path : file.path.slice(0, -1)) {
                 folder = await folder.getDirectoryHandle(component, {create: true});
+            }
+            if (file.isFolder) {
+                written.push(pathText);
+                continue;
             }
             const fileHandle = await folder.getFileHandle(file.path[file.path.length - 1], {create: true});
             const writable = await fileHandle.createWritable();

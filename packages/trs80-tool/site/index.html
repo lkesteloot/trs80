@@ -525,7 +525,8 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             <code>"*.CMD"</code> finds the <code>.CMD</code> files in every directory; a name with
             a <code>/</code> is matched against the whole path. Elsewhere a <code>/</code> in the name
             means <code>.</code>, so <code>HELLO/BAS</code> finds <code>HELLO.BAS</code>. It’s an error
-            if a name matches no files, and nothing is written.</p>
+            if a name matches no files, and nothing is written. An MNFS floppy’s empty directories are made
+            too, those the names select, or all of them with no names.</p>
 
             <table class="flags">
                 <tr>

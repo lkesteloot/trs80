@@ -2104,8 +2104,7 @@ export class Commander implements ActionHost {
         const folder = this.folderOf(this.active) ?? this.folderOf(this.other);
         const where = folder === undefined ? "In memory" : "In the folder " + folder.name;
         openNewDiskDialog(this, where, made => void this.adoptNewDisk(made.disk, folder, made.commandLine,
-            made.result.systemCopy === undefined ? "Made a blank data disk." :
-                "Made a copy of the " + made.result.systemCopy.description + "."));
+            made.description));
     }
 
     /**

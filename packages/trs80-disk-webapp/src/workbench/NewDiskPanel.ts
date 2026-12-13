@@ -4,7 +4,10 @@ import {
     loadSystemDiskTemplate, MNFS_CLUSTER_SIZES,
 } from "trs80-disk";
 import {el, makeButton} from "../core/Dom.js";
-import {type DosOptions, getDosOptions, hasSystemDisk} from "../core/DosOptions.js";
+import {
+    clusterSizeToString, type DosOptions, getDosOptions, hasSystemDisk, MNFS_DOS_NAME, MNFS_OFFERED_CLUSTER_SIZES,
+    MNFS_SUMMARY,
+} from "../core/DosOptions.js";
 import {ensureSystemDisk, TEMPLATES} from "../core/Templates.js";
 
 /**
@@ -44,19 +47,6 @@ export type NewDiskChoice =
         /** The file name, which ends in ".dmk". */
         name: string;
     };
-
-/**
- * The cluster sizes that the panel offers for an MNFS disk, in bytes: the smaller ones, since bigger clusters leave
- * a floppy with few of them.
- */
-const MNFS_PANEL_CLUSTER_SIZES = MNFS_CLUSTER_SIZES.slice(0, 5);
-
-/**
- * The text of a cluster size on a button, such as "256 B" or "2 KB".
- */
-function clusterSizeToString(bytes: number): string {
-    return bytes < 1024 ? bytes + " B" : bytes/1024 + " KB";
-}
 
 /**
  * The value of the dataset key that the card for MNFS has, where the others have their DOS's number.
@@ -113,8 +103,8 @@ export class NewDiskPanel {
             card.addEventListener("click", () => this.chooseDos(dos));
             this.grid.append(card);
         }
-        const mnfsCard = el("button", "doscard", el("b", "", "MyDOS/80 (MNFS)"),
-            el("span", "", "Model III · double density"));
+        const mnfsCard = el("button", "doscard", el("b", "", MNFS_DOS_NAME),
+            el("span", "", MNFS_SUMMARY));
         mnfsCard.type = "button";
         mnfsCard.dataset.dos = MNFS_CARD;
         mnfsCard.addEventListener("click", () => this.chooseMnfs());
@@ -290,7 +280,7 @@ export class NewDiskPanel {
         this.clearExtraRows();
 
         const clusterChoice = el("div", "segmented");
-        this.fillSegments(clusterChoice, MNFS_PANEL_CLUSTER_SIZES, this.clusterSize, clusterSizeToString, value => {
+        this.fillSegments(clusterChoice, MNFS_OFFERED_CLUSTER_SIZES, this.clusterSize, clusterSizeToString, value => {
             this.clusterSize = value;
             this.update();
         });

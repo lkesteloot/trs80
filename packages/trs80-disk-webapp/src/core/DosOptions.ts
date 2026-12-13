@@ -1,5 +1,5 @@
 import {TrsdosFormatDos} from "trs80-base";
-import {SYSTEM_DISK_TEMPLATES} from "trs80-disk";
+import {MNFS_CLUSTER_SIZES, SYSTEM_DISK_TEMPLATES} from "trs80-disk";
 import {assertNever} from "z80-base";
 
 // What each DOS offers when a floppy is made or formatted, shared by the New Disk panel and the Format sheet.
@@ -59,4 +59,29 @@ function makeDosOptions(cylinders: number[], defaultCylinders: number, sides: nu
  */
 export function hasSystemDisk(dos: TrsdosFormatDos): boolean {
     return SYSTEM_DISK_TEMPLATES.some(template => template.dos === dos);
+}
+
+/**
+ * The name of MyDOS/80's file system as a choice of DOS, which isn't one of the TRSDOS family's DOSes.
+ */
+export const MNFS_DOS_NAME = "MyDOS/80 (MNFS)";
+
+/**
+ * A phrase for the MNFS card, like {@link DosOptions.summary}.
+ */
+export const MNFS_SUMMARY = "Model III · double density";
+
+/**
+ * The cluster sizes to offer for an MNFS disk, in bytes: the smaller ones, since bigger clusters leave a floppy
+ * with few of them.
+ */
+export const MNFS_OFFERED_CLUSTER_SIZES = MNFS_CLUSTER_SIZES.slice(0, 5);
+
+/**
+ * The text of a cluster size on a button, such as "256 B" or "2 KB".
+ *
+ * @param bytes the cluster size in bytes.
+ */
+export function clusterSizeToString(bytes: number): string {
+    return bytes < 1024 ? bytes + " B" : bytes/1024 + " KB";
 }

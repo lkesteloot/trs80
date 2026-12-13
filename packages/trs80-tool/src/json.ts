@@ -7,7 +7,8 @@ import {assertNever} from "z80-base";
 import {type LineEnding, lineEndingToString, textForHost} from "./hostText.js";
 import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, type InputFile, liveFileNames, loadInputFile,
-    notContainerError, selectDeletedInputFiles, selectInputFiles, XenixTarInputFile,
+    notContainerError, patternMatchesDirectory, selectDeletedInputFiles, selectEmptyDirectories, selectInputFiles,
+    XenixTarInputFile,
 } from "./InputFile.js";
 import {
     combineExitCodes, outputPathComponents, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode,
@@ -852,6 +853,12 @@ export interface FilesInfileJson extends InfileJson {
      * WAV file), "dir" lists the input itself as the only file. Empty if the input had an error.
      */
     files: FileJson[];
+    /**
+     * Only for "extract" on an MNFS floppy that has empty directories (ones with no file anywhere below them) that
+     * the patterns select: their paths, such as "DOCS/OLD", parents first. Extracting writes them as directories,
+     * which no file's path would make. Missing if there are none.
+     */
+    emptyDirectories?: string[];
     /** Only with --deleted: whether this input's deleted files can be listed, and a note about them. */
     deletedFiles?: DeletedFilesSummaryJson;
 }
@@ -888,13 +895,14 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
 
     const {result, warnings} = captureLogs((): Omit<FilesInfileJson, "warnings"> => {
         try {
-            const {inFiles, isContainer, os, deletedSummary} = loadInputFile(inFilename, includeSystemFiles,
-                cpmWholeRecords, cpmFormat, includeDeleted);
+            const {inFiles, isContainer, os, deletedSummary, emptyDirectories} = loadInputFile(inFilename,
+                includeSystemFiles, cpmWholeRecords, cpmFormat, includeDeleted);
             if (forExtract !== undefined && !isContainer) {
                 throw notContainerError(inFilename);
             }
 
             let chosenFiles = inFiles;
+            let chosenDirectories: string[] = [];
             const liveNames = liveFileNames(inFiles);
             if (forExtract !== undefined) {
                 // With --deleted, names and wildcards match only deleted files.
@@ -902,8 +910,14 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
                 const { selected, unmatchedPattern } = forExtract.deleted ?
                     selectDeletedInputFiles(candidates, forExtract.patterns) :
                     selectInputFiles(candidates, forExtract.patterns);
-                if (unmatchedPattern !== undefined) {
-                    throw new ToolError("No file in \"" + inFilename + "\" matches \"" + unmatchedPattern + "\"",
+                chosenDirectories = forExtract.deleted ? [] : selectEmptyDirectories(emptyDirectories, forExtract.patterns);
+                // A pattern that matches no file is fine if it names an empty directory.
+                const missedPattern = unmatchedPattern === undefined ? undefined :
+                    forExtract.patterns.find(pattern => !emptyDirectories.some(directory => patternMatchesDirectory(directory, pattern)) &&
+                        (forExtract.deleted ? selectDeletedInputFiles(candidates, [pattern]) :
+                            selectInputFiles(candidates, [pattern])).unmatchedPattern !== undefined);
+                if (missedPattern !== undefined) {
+                    throw new ToolError("No file in \"" + inFilename + "\" matches \"" + missedPattern + "\"",
                         ToolErrorKind.NOT_FOUND);
                 }
                 chosenFiles = selected;
@@ -912,6 +926,9 @@ export function filesInfileJson(inFilename: string, includeSystemFiles: boolean,
             const files = chosenFiles.map(inFile => fileToJson(inFile, forExtract, liveNames));
             const infile: Omit<FilesInfileJson, "warnings"> = os === undefined ?
                 { infile: inFilename, files } : { infile: inFilename, os, files };
+            if (chosenDirectories.length > 0) {
+                infile.emptyDirectories = chosenDirectories;
+            }
             if (includeDeleted && deletedSummary !== undefined) {
                 infile.deletedFiles = deletedSummary.note === undefined ? {supported: deletedSummary.supported} :
                     {supported: deletedSummary.supported, note: deletedSummary.note};

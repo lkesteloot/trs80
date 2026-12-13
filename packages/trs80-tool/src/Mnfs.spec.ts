@@ -1,8 +1,11 @@
 import fs from "fs";
+import os from "os";
+import path from "path";
 import {fileURLToPath} from "url";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {decodeFloppyFileSystem, decodeTrs80File, isFloppy, MnfsTime, type Trs80Floppy} from "trs80-base";
 import {chooseBootModel} from "trs80-disk";
+import {extract, extractJson} from "./extract.js";
 import {floppyToInfoJson} from "./info.js";
 import {floppyInputFiles, MnfsInputFile, loadInputFile} from "./InputFile.js";
 import {infoJson, type ReportOutput} from "./report.js";
@@ -132,6 +135,58 @@ describe("MNFS volumes in the tool", () => {
             expect(big.flags).to.equal("---A-");
             expect(big.isSystem).to.equal(false);
             expect(big.isHidden).to.equal(false);
+        });
+    });
+
+    describe("extract", () => {
+        let dir: string;
+        beforeEach(() => {
+            dir = fs.mkdtempSync(path.join(os.tmpdir(), "trs80-tool-mnfs-"));
+            vi.spyOn(console, "log").mockImplementation(() => {});
+        });
+        afterEach(() => {
+            vi.restoreAllMocks();
+            fs.rmSync(dir, { recursive: true, force: true });
+        });
+
+        /** The lines that extract printed. */
+        function printed(): string[] {
+            return vi.mocked(console.log).mock.calls.map(call => String(call[0]));
+        }
+
+        it("makes the empty directories along with the files", () => {
+            const out = path.join(dir, "out");
+            extract(TREE_720, out, [], false, false, false, undefined, false, false);
+            expect(fs.statSync(path.join(out, "EMPTYDIR")).isDirectory()).to.equal(true);
+            expect(fs.readdirSync(path.join(out, "EMPTYDIR"))).to.eql([]);
+            expect(fs.statSync(path.join(out, "DOCS", "S3000.DAT")).size).to.equal(3000);
+            expect(printed()).to.contain("Made directory " + path.join(out, "EMPTYDIR") + ".");
+            expect(printed()).to.contain("Extracted 9 files, made 1 empty directory");
+        });
+
+        it("makes an empty directory that a pattern selects, and only then", () => {
+            const named = path.join(dir, "named");
+            extract(TREE_720, named, ["EMPTYDIR"], false, false, false, undefined, false, false);
+            expect(fs.readdirSync(named)).to.eql(["EMPTYDIR"]);
+
+            const files = path.join(dir, "files");
+            extract(TREE_720, files, ["*.DAT"], false, false, false, undefined, false, false);
+            expect(fs.existsSync(path.join(files, "EMPTYDIR"))).to.equal(false);
+
+            expect(() => extract(TREE_720, path.join(dir, "none"), ["EMPTYDIR", "NOPE"], false, false, false,
+                undefined, false, false)).toThrow(/matches "NOPE"/);
+        });
+
+        it("lowercases the directory's name with the files'", () => {
+            const out = path.join(dir, "lower");
+            extract(TREE_720, out, [], false, false, false, undefined, false, true);
+            expect(fs.readdirSync(out)).to.contain("emptydir");
+        });
+
+        it("records the empty directories in the JSON", () => {
+            extractJson(TREE_720, [], false, false, undefined, false, false);
+            const output = JSON.parse(printed()[0]) as {infiles: {emptyDirectories?: string[]}[]};
+            expect(output.infiles[0].emptyDirectories).to.eql(["EMPTYDIR"]);
         });
     });
 });

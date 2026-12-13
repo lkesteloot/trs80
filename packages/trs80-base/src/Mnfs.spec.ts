@@ -256,4 +256,12 @@ describe("MNFS reading", () => {
         expect(mnfs.getDirEntries(true).map(entry => entry.getFilename("."))).to.include("DOCS/LEVEL2/LEVEL3/" +
             "LEVEL4/LEVEL5/LEVEL6/note.txt");
     });
+
+    it("finds the directories that hold no file, however deep", () => {
+        const disk = fixtures.find(fixture => fixture.name === "populated/tree-720")!.disk;
+        const mnfs = decodeMnfs(disk)!;
+        // DOCS and its subdirectories hold files, so only the one that holds nothing is empty.
+        expect(mnfs.getEmptyDirectories(true).map(entry => entry.path)).to.eql(["/EMPTYDIR"]);
+        expect(mnfs.getEmptyDirectories(false).map(entry => entry.path)).to.eql(["/EMPTYDIR"]);
+    });
 });

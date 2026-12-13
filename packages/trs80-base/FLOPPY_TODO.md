@@ -998,25 +998,32 @@ enough to rebuild them.
 
 ## MNFS
 
-`Mnfs.ts` reads MNFS volumes and `MnfsCheck.ts` checks them (see "MNFS" in FLOPPY_FORMATS.md). The
-package's images in `testdata/mnfs/` pass: the check agrees with every `check` section (verdict, kinds
-of problem, and warnings). `disk check` and the disk web app's Health tab show the
-result. What's not done:
+`Mnfs.ts` reads MNFS volumes, `MnfsCheck.ts` checks them, `MnfsWriter.ts` writes them, and
+`MnfsCreate.ts` makes new ones (see "MNFS" in FLOPPY_FORMATS.md). That's stages 1 to 5 of the package.
+The package's images in `testdata/mnfs/` pass: the check agrees with every `check` section (verdict,
+kinds of problem, and warnings), the writer replays all 17 of `operations.json`'s operations, and a new
+volume equals each of the four `empty/` images block for block when given the same ID, label, time, and
+sizes. MyDOS/80 0.10 RC5's FSCK finds our written and new volumes clean, before and after RC5 writes to
+them. trs80-tool's `info`, `dir`, `extract`, `disk check`, `add`, `kill`, `rename`, `attrib`, `mkdir`,
+`rmdir`, `create mnfs`, and `format mnfs` all handle MNFS (`extract` makes empty directories too), and so does
+the disk web app, whose file list shows empty folders. What's not done:
 
+- **Repair** (stage 6, optional in the package). Each of the 26 expectation files in
+  `expectations/damaged/` whose verdict is `repairable` (20) or `damaged` (6) has a `repair` section to
+  test against: the tree afterward, the blocks written, the problems left, and the unreadable files. It
+  would go in `disk repair`, which repairs TRSDOS damage today and tells MNFS users that it can't yet (see
+  `site/disk.html`). The package says a repair must never run without the user asking for it, which a
+  command they type does. RC5's own `FSCK -R` truncates good files, so don't use it as a model or a test.
 - **Smaller gaps in the check.** It judges everything but the pair's agreement on the copy that a reader
   takes (copy A, else B), so a problem that only the other copy of a pair has shows as the pair's `mirror`
   and nothing more. It doesn't read files' data, as the package says. It gives no advice on what a person
   should decide about a `damaged` volume.
-- **Writing is done in trs80-base** (`MnfsWriter.ts`: write, replace, delete, rename, move, make and
-  remove directories, change attributes; it refuses a volume that isn't clean, and checks its own output
-  with `checkMnfs()` and by reading every file back). What's left: wiring it into the `disk` command and the
-  disk web app (the saving steps of `WRITER_RULES.md` section 8 are the caller's: a temporary file, opening
-  it again, and a new name), creating volumes (stage 5, `MNFS_SPEC.md` section 12, with a random volume ID),
-  and repair (stage 6, which must never run without the user's consent). The writer works only on floppies,
-  since the package defines no hard disk volumes.
-- **trs80-tool and the web apps.** `info`, `dir`, `extract`, and the others don't know MNFS yet, and the
-  tool's file list leaves an MNFS disk's files out. The web apps get the file system's
-  `FloppyDetails` only. Directories need thought: `getDirEntries()` returns files with their paths.
+- **Bootable volumes.** `create mnfs` makes data volumes only (R = 0, no boot loader). A system disk
+  needs MyDOS/80's own files, which aren't ours to copy.
+- **Attributes.** `attrib` changes read-only, system, and hidden (`--invisible`); MNFS's archive and
+  executable bits can't be changed yet.
+- **The writer works only on floppies**, since the package defines no hard disk volumes.
+- **The Commander's Attributes dialog** is still TRSDOS-only; the workbench's Attributes sheet handles MNFS.
 - **JV3 images.** The package only tried DMK. A JV3 image can hold a volume in theory, with
   double density, 18 sectors of 256 bytes numbered from 0, and both sides.
 - **The 42-cylinder leniency.** GEOMETRY.md section 1 of the package lets a reader take the first 40

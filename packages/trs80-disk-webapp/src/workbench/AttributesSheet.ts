@@ -1,5 +1,5 @@
 import {
-    type Trsdos, type TrsdosProtectionLevel, trsdosProtectionLevels, trsdosProtectionLevelToString,
+    MnfsAttribute, MnfsEntry, type Trsdos, type TrsdosProtectionLevel, trsdosProtectionLevels, trsdosProtectionLevelToString,
 } from "trs80-base";
 import {type AttributeRequest, formatYmd} from "trs80-disk";
 import type {FileRow} from "../core/FileRows.js";
@@ -18,10 +18,14 @@ function commonValue<T>(values: readonly T[]): {same: true, value: T} | {same: f
  * How the Attributes sheet is opened.
  */
 export interface AttributesSheetOptions {
-    /** The selected files, which are on a TRSDOS-family disk, so each has attributes. */
+    /** The selected files, which are on a TRSDOS-family or MNFS disk, so each has attributes. */
     rows: FileRow[];
-    /** The disk's file system, for its protection names and whether it has an access password. */
-    trsdos: Trsdos;
+    /**
+     * The disk's file system, for its protection names and whether it has an access password, or undefined for an
+     * MNFS disk, whose files have only read-only, system, and hidden to change (no protection level, passwords, or
+     * date).
+     */
+    trsdos: Trsdos | undefined;
     /**
      * Apply the changes.
      *
@@ -77,7 +81,8 @@ class TriStateField {
 /**
  * The sheet that changes the attributes of the selected files: invisible, system, protection level (with the
  * DOS's names), the passwords, and the date. A field where the files differ shows "mixed" and is left alone
- * unless the user changes it. A field that the DOS doesn't have is left out, with a note.
+ * unless the user changes it. A field that the DOS doesn't have is left out, with a note. On an MNFS disk the
+ * sheet has read-only, system, and hidden (which the command line calls invisible), and nothing else.
  */
 export class AttributesSheet {
     private readonly options: AttributesSheetOptions;
@@ -85,6 +90,7 @@ export class AttributesSheet {
     private readonly applyButton: HTMLButtonElement;
     private readonly invisible: TriStateField;
     private readonly system: TriStateField;
+    private readonly readOnly: TriStateField | undefined;
     private readonly protection = el("select");
     private readonly originalProtection: TrsdosProtectionLevel | undefined;
     private readonly updatePassword = el("input");
@@ -104,9 +110,30 @@ export class AttributesSheet {
     constructor(options: AttributesSheetOptions) {
         this.options = options;
         const rows = options.rows;
-        const attributes = rows.map(row => row.attributes!);
         const update = (): void => this.update();
+        this.applyButton = makeButton("Apply", () => this.apply(), "primary");
+        const title = rows.length === 1 ? "Attributes of " + rows[0].fullName :
+            "Attributes of " + rows.length + " files";
+        if (options.trsdos === undefined) {
+            this.invisible = new TriStateField(rows.map(row => row.isHidden), update);
+            this.system = new TriStateField(rows.map(row => row.isSystem), update);
+            this.readOnly = new TriStateField(rows.map(row => row.entry instanceof MnfsEntry &&
+                (row.entry.attributes & MnfsAttribute.READ_ONLY) !== 0), update);
+            this.originalProtection = undefined;
+            this.originalDate = undefined;
+            this.datesMixed = false;
+            this.sheet = new Sheet({
+                title,
+                subtitle: "Only what you change is changed.",
+                content: this.makeMnfsForm(),
+                buttons: [makeButton("Cancel", () => this.sheet.close()), this.applyButton],
+            });
+            this.update();
+            return;
+        }
 
+        const attributes = rows.map(row => row.attributes!);
+        this.readOnly = undefined;
         this.invisible = new TriStateField(attributes.map(a => a.invisible), update);
         this.system = new TriStateField(attributes.map(a => a.system), update);
 
@@ -178,9 +205,6 @@ export class AttributesSheet {
             el("div", "", this.dateInput, " ",
                 el("label", "inline", this.noDate, " No date"), mixedNote(this.datesMixed)));
 
-        this.applyButton = makeButton("Apply", () => this.apply(), "primary");
-        const title = rows.length === 1 ? "Attributes of " + rows[0].fullName :
-            "Attributes of " + rows.length + " files";
         this.sheet = new Sheet({
             title,
             subtitle: "Only what you change is changed.",
@@ -188,6 +212,25 @@ export class AttributesSheet {
             buttons: [makeButton("Cancel", () => this.sheet.close()), this.applyButton],
         });
         this.update();
+    }
+
+    /**
+     * The form of an MNFS disk's sheet: hidden, system, and read-only, each with the command-line option that it
+     * equals.
+     */
+    private makeMnfsForm(): HTMLElement {
+        const mixedNote = (isMixed: boolean): HTMLElement => el("span", "note", isMixed ? " (mixed)" : "");
+        const readOnly = this.readOnly as TriStateField;
+        return el("div", "form",
+            el("label", "", "Visibility"),
+            el("div", "opts", el("label", "", this.invisible.input, " Hidden ", el("code", "", "--invisible"),
+                mixedNote(this.invisible.isMixed))),
+            el("label", "", "Kind"),
+            el("div", "opts", el("label", "", this.system.input, " System file ", el("code", "", "--system"),
+                mixedNote(this.system.isMixed))),
+            el("label", "", "Access"),
+            el("div", "opts", el("label", "", readOnly.input, " Read-only ", el("code", "", "--read-only"),
+                mixedNote(readOnly.isMixed))));
     }
 
     /**
@@ -249,6 +292,16 @@ export class AttributesSheet {
         if (system !== undefined) {
             request.system = system;
             changed = true;
+        }
+
+        if (this.options.trsdos === undefined) {
+            // An MNFS disk has no protection level, passwords, or date.
+            const readOnly = this.readOnly?.change;
+            if (readOnly !== undefined) {
+                request.readOnly = readOnly;
+                changed = true;
+            }
+            return changed ? request : undefined;
         }
 
         if (this.protection.value !== "" && Number(this.protection.value) !== this.originalProtection) {

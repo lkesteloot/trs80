@@ -31,6 +31,15 @@ describe("makeZip", () => {
             read.getUTCMinutes(), read.getUTCSeconds()]).to.eql([1983, 4, 17, 13, 45, 30]);
     });
 
+    it("makes an entry for an empty folder, which has a name ending in a slash", async () => {
+        const zip = await JSZip.loadAsync(makeZip([
+            {path: "DOCS/OLD/", bytes: new Uint8Array(0), date: undefined},
+            {path: "hello.bas", bytes: new Uint8Array([1, 2, 3]), date: undefined},
+        ]));
+        expect(zip.files["DOCS/OLD/"].dir).to.equal(true);
+        expect(zip.files["hello.bas"].dir).to.equal(false);
+    });
+
     it("makes an empty ZIP", async () => {
         const zip = await JSZip.loadAsync(makeZip([]));
         expect(Object.keys(zip.files)).to.eql([]);
