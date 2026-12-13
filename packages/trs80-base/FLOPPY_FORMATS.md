@@ -349,6 +349,30 @@ every file clean, as do four disks whose directories are damaged (`Torpedo
 74 on `50VFRED`). Ignoring the HIT
 also lists entries the DOS can't reach (see below), so it's only a fallback.
 
+**A name with a lower-case letter can't be reached through the DOS, so its HIT byte
+doesn't matter.** Forty DOSPLUS 3.3 disks in Ira's archive carry one or two entries
+that are labels, not files: attribute byte 0x57 (system, visible, no access), no
+extents, EOF 0, in the last two slots of the last directory sector (DEC 0xC7 and
+0xE7). The Instant Software disks (`Easy Calc`, `Kitchen Sink`, `Sparrow
+Commander`, `SysDump`) have `Instant` (no extension) and `Software/Inc`, `Scriptr` has
+`Instant/(c)` and `Software/Inc`, LOAD-80 issues 35 to 40 have `80micro/(c)` and
+the anniversary issue 47B has `LOAD80/(c)`. `DIR (S)` lists them last, which is the
+point. The HIT bytes are 0x07 and 0xA5 on all forty: the hashes of `Instant` and of
+`Software` with no extension, so the names were edited in place on the master and
+the HIT was left. The LOAD-80 disks still have 0x07 at HIT 0xC7 over an empty slot.
+
+DOSPLUS 3.3 can't name any of them. `KILL 80micro/(c)` and `RENAME 80micro/(c) TO
+X/Y` answer "Illegal file specification", `KILL 80MICRO/C` "Improper File Name",
+and `KILL Instant:1` on `Easy Calc`, where the HIT byte *is* the hash of the stored
+name, "File Not In Directory", as does `KILL INSTANT:1`: the DOS upper-cases what
+is typed before it hashes it, so it looks for 0xFB and never for 0x07. Creating
+and killing other files on the disk leaves the label and its HIT byte as they were.
+
+So `checkHitByte()` reports a wrong HIT byte on a primary entry whose name has a
+lower-case letter as a note (`HIT_MISMATCH_UNTYPEABLE`), not as damage, and the
+repair leaves the byte alone, since it's what the publisher shipped. A wrong byte
+under an upper-case name is still damage: the DOS can't open that file.
+
 **An extended entry's (FXDE's) HIT byte is the hash of the name its file had when
 the entry was made**, though the FXDE itself has no name. The DOS writes the name's
 hash there with the entry, but its RENAME rewrites one HIT byte, the primary

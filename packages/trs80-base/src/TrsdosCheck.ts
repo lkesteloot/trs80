@@ -98,6 +98,13 @@ export enum TrsdosFindingKind {
      * past their EOF byte" in FLOPPY_FORMATS.md.
      */
     PROGRAM_PAST_EOF,
+    /**
+     * A file's HIT byte isn't the hash of its name, but the name has a lower-case letter, so no DOS command
+     * can name the file and the hash is never looked up. Publishers used such entries as labels that DIR
+     * shows. See "A name with a lower-case letter" under "The HIT" in
+     * FLOPPY_FORMATS.md.
+     */
+    HIT_MISMATCH_UNTYPEABLE,
 }
 
 /**
@@ -131,6 +138,8 @@ export function trsdosFindingKindToString(kind: TrsdosFindingKind): string {
             return "free-but-missing";
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
             return "boot-sys-overlap";
+        case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
+            return "hit-mismatch-untypeable";
         default:
             assertNever(kind);
     }
@@ -156,6 +165,7 @@ export function trsdosFindingKindSeverity(kind: TrsdosFindingKind): TrsdosFindin
         case TrsdosFindingKind.FREE_BUT_MISSING:
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
         case TrsdosFindingKind.PROGRAM_PAST_EOF:
+        case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
             return TrsdosFindingSeverity.NOTE;
         default:
             assertNever(kind);
@@ -399,7 +409,11 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
         for (const slot of slots) {
             const finding = checkHitByte(trsdos, slot);
             if (finding !== undefined) {
-                damageFindings.push(finding);
+                if (finding.kind === TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE) {
+                    noteFindings.push(finding);
+                } else {
+                    damageFindings.push(finding);
+                }
             }
         }
     }
@@ -573,6 +587,17 @@ export function findPrimariesOfExtendedEntries(files: TrsdosDirEntry[]): Map<Trs
 }
 
 /**
+ * Whether a file's name is one that no DOS command can name, because it has a lower-case letter. The DOS
+ * upper-cases a file specification before it hashes it, so the hash of the stored name is never the one
+ * it looks for, and the file can't be opened, killed or renamed whatever its HIT byte holds.
+ *
+ * @param rawFilename the 11 characters of the name as the directory entry stores them.
+ */
+export function isUntypeableName(rawFilename: string): boolean {
+    return /[a-z]/.test(rawFilename);
+}
+
+/**
  * Compare a primary entry's HIT byte with the hash of its file's name. (Exported for the repair, which fixes
  * the bytes that this reports.)
  *
@@ -583,7 +608,8 @@ export function findPrimariesOfExtendedEntries(files: TrsdosDirEntry[]): Map<Trs
  *
  * @param trsdos the file system.
  * @param slot the slot to check.
- * @return a finding if the byte is wrong, or undefined if it's right or can't be checked.
+ * @return a finding if the byte is wrong, or undefined if it's right or can't be checked. The finding is
+ * a note, not damage, for a file that {@link isUntypeableName no command can name}.
  */
 export function checkHitByte(trsdos: Trsdos, slot: TrsdosDirSlot): TrsdosFinding | undefined {
     const hitByte = slot.hitByte;
@@ -596,6 +622,17 @@ export function checkHitByte(trsdos: Trsdos, slot: TrsdosDirSlot): TrsdosFinding
     const expected = hashForFilename(dirEntry.rawFilename);
     if (hitByte === expected || isOldDirSysHashInAnySlot(trsdos.version, dirEntry.rawFilename, hitByte)) {
         return undefined;
+    }
+
+    if (isUntypeableName(dirEntry.rawFilename)) {
+        return {
+            kind: TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE,
+            message: `The HIT byte for ${dirEntry.getFilename("/")} is ${toHexByte(hitByte)}, not the hash of its ` +
+                `name (${toHexByte(expected)}), but no DOS command can name a file with lower-case letters, so the ` +
+                `hash is never looked up. It's probably a label for DIR to show.`,
+            dirEntries: [dirEntry],
+            granules: [],
+        };
     }
 
     return {

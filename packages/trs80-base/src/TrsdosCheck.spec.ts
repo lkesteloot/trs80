@@ -172,6 +172,20 @@ describe("checkTrsdos", () => {
         expect(result.findings[0].dirEntries.map(entry => entry.getFilename("/"))).to.eql(["HELLO/BAS"]);
     });
 
+    it("only notes a wrong HIT byte on a file whose name has a lower-case letter", () => {
+        // LOAD-80's label: the HIT byte is the hash of "Software", the name the entry had before.
+        const result = check([
+            {name: "80micro/(c)", extents: [], size: 0, system: true, hitByte: 0xA5},
+            {name: "WORLD/TXT", extents: [{lump: 4, granuleOffset: 0, granuleCount: 1}]},
+        ]);
+
+        expect(kinds(result)).to.eql([TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE]);
+        expect(result.findings[0].message).to.equal("The HIT byte for 80micro/(c) is A5, not the hash of its name " +
+            "(EE), but no DOS command can name a file with lower-case letters, so the hash is never looked up. " +
+            "It's probably a label for DIR to show.");
+        expect(result.findings.every(finding => trsdosFindingKindSeverity(finding.kind) === TrsdosFindingSeverity.NOTE)).to.equal(true);
+    });
+
     it("accepts an extended entry's HIT byte that isn't the hash of the name, as a rename leaves it", () => {
         const extents: TestFile["extents"] = [{lump: 3, granuleOffset: 0, granuleCount: 1}, {lump: 4, granuleOffset: 0, granuleCount: 1}, {lump: 5, granuleOffset: 0, granuleCount: 1}, {lump: 6, granuleOffset: 0, granuleCount: 1}, {lump: 7, granuleOffset: 0, granuleCount: 1}];
         const result = check([{name: "BIG/DAT", extents, extendedHitByte: 0x99}]);
@@ -245,6 +259,7 @@ describe("TrsdosFindingKind", () => {
             [TrsdosFindingKind.ORPHAN_EXTENDED_ENTRY, TrsdosFindingSeverity.DAMAGE],
             [TrsdosFindingKind.DAMAGED_FILE, TrsdosFindingSeverity.DAMAGE],
             [TrsdosFindingKind.PROGRAM_PAST_EOF, TrsdosFindingSeverity.NOTE],
+            [TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.USED_BUT_UNCLAIMED, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.FREE_BUT_MISSING, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.BOOT_SYS_OVERLAP, TrsdosFindingSeverity.NOTE],

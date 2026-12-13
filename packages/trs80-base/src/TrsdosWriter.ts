@@ -2747,6 +2747,7 @@ export class TrsdosWriter {
             case TrsdosFindingKind.USED_BUT_UNCLAIMED:
             case TrsdosFindingKind.FREE_BUT_MISSING:
             case TrsdosFindingKind.BOOT_SYS_OVERLAP:
+            case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
                 return null;
             default:
                 assertNever(kind);
@@ -2781,14 +2782,16 @@ export class TrsdosWriter {
 
     /**
      * Set, in memory, the HIT byte of every primary entry that holds something other than the hash of its file's
-     * name. An extended entry's byte is left as it is (see {@link checkHitByte}).
+     * name. An extended entry's byte is left as it is (see {@link checkHitByte}), and so is that of a file that no
+     * command can name.
      *
      * @param changes the user-facing lines, to which the lines for this fix are added.
      */
     private repairHitBytes(changes: RepairChanges): void {
         for (const slot of this.directory.slots) {
             const finding = checkHitByte(this.trsdos, slot);
-            if (finding === undefined) {
+            if (finding === undefined || finding.kind === TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE) {
+                // Nothing wrong, or a label whose byte the publisher left as it is.
                 continue;
             }
             const dirEntry = slot.dirEntry;

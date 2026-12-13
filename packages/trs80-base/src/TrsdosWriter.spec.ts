@@ -2504,6 +2504,19 @@ describe("TrsdosWriter.repair", () => {
         expect(readBytes(overlay, newTrsdos.getHitPosition())).to.eql(expectedHit);
     });
 
+    it("leaves the HIT byte of a file with a lower-case name alone", () => {
+        const label: TestFile = {name: "80micro/(c)", extents: [], size: 0, system: true, hitByte: 0xA5};
+        const {disk, overlay, trsdos, writer} = makeFixture([label, HELLO]);
+        expect(problemKinds(trsdos)).to.eql([]);
+        const oldHit = readBytes(disk, trsdos.getHitPosition()).slice();
+
+        const result = writer.repair();
+        expect(result.changes).to.eql([]);
+        expect(result.remaining).to.eql([]);
+        const newTrsdos = writer.flush();
+        expect(readBytes(overlay, newTrsdos.getHitPosition())).to.eql(oldHit);
+    });
+
     it("fixes a primary entry's HIT byte and leaves an extended entry's as a rename left it", () => {
         const renamed: TestFile = {...FRAGMENTED, hitByte: 0x11, extendedHitByte: 0x22};
         for (const ruleSet of [TrsdosRuleSet.LDOS_5, TrsdosRuleSet.TRSDOS_2]) {

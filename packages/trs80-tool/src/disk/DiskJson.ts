@@ -853,6 +853,8 @@ export type FindingKindJson =
     "bootSysOverlap" |
     /** A program whose directory size ends before its transfer record. */
     "programPastEof" |
+    /** A HIT byte that isn't the hash of the name, on a file whose lower-case name no command can type. */
+    "hitMismatchUntypeable" |
     /**
      * A problem of an MNFS volume: "mnfs-" and the word for the kind of problem in the MNFS package's documents, such
      * as "mnfs-dangling", "mnfs-leak", or "mnfs-mirror". The kinds are in EXPECTATIONS.md of that package, under
@@ -1130,6 +1132,8 @@ export function findingKindToJson(kind: TrsdosFindingKind): FindingKindJson {
             return "bootSysOverlap";
         case TrsdosFindingKind.PROGRAM_PAST_EOF:
             return "programPastEof";
+        case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
+            return "hitMismatchUntypeable";
         default:
             assertNever(kind);
     }
