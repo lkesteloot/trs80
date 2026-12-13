@@ -830,21 +830,26 @@ describe("Trsdos DOS name from the boot sector", () => {
 
     it("doesn't take a user file's text on the boot track for MultiDOS's", () => {
         // A data file in the boot track's free granule that names MultiDOS's publisher doesn't make the disk
-        // MultiDOS's. The same text outside any file still does.
+        // MultiDOS's, nor does the file's text once it's killed and the GAT has the granule free again. The
+        // same text outside any file, in a granule the GAT has allocated, still does.
         const text = new Uint8Array([..."Cosmopolitan Elec.P.O. Box 234"].map(c => c.charCodeAt(0)));
-        const nameWith = (files: TestFile[]) => {
+        const nameWith = (files: TestFile[], allocated: boolean) => {
             const disk = makeTrsdos23TestDisk(files);
             const binary = disk.binary;
             const dirCylinder = binary[2];
             binary.set(TRSDOS_2_BOOT, 0);
             binary[2] = dirCylinder;
             binary[GAT_OFFSET + 0xCB] = 0x33;
+            if (allocated) {
+                binary[GAT_OFFSET] |= 0x02;
+            }
             binary.set(text, 7*256);
             return decodeTrsdos(disk)!.nameAndVersion;
         };
-        expect(nameWith([{name: "DATA/ML", extents: [{lump: 0, granuleOffset: 1, granuleCount: 1}], size: 1280}]))
+        expect(nameWith([{name: "DATA/ML", extents: [{lump: 0, granuleOffset: 1, granuleCount: 1}], size: 1280}], true))
             .to.eql("DOSPLUS 3.3");
-        expect(nameWith([])).to.eql("MultiDOS");
+        expect(nameWith([], false)).to.eql("DOSPLUS 3.3");
+        expect(nameWith([], true)).to.eql("MultiDOS");
     });
 
     it("doesn't take MULTIDOS in a list of DOSes, or glued to other text, for MultiDOS's", () => {
@@ -855,6 +860,7 @@ describe("Trsdos DOS name from the boot sector", () => {
             binary.set(TRSDOS_2_BOOT, 0);
             binary[2] = dirCylinder;
             binary[GAT_OFFSET + 0xCB] = 0x33;
+            binary[GAT_OFFSET] |= 0x02;
             binary.set(new Uint8Array([...note].map(c => c.charCodeAt(0))), 7*256);
             return decodeTrsdos(disk)!.nameAndVersion;
         };

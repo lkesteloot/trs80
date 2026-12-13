@@ -4733,7 +4733,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
     /**
      * The boot track's text, as from getBootTrackText(), but without the sectors that user (non-system) files
-     * own. On DOSes that let files use the boot track's free granules, as LDOS and NEWDOS/80 do, a file's data
+     * own or that the GAT says are free. On DOSes that let files use the boot track's free granules, as LDOS and NEWDOS/80 do, a file's data
      * there is the user's, not the DOS's, and may name another DOS. System files stay in, since MultiDOS's own
      * resident is one on some disks. See "MultiDOS, Z'DOS and Esoteric" in FLOPPY_FORMATS.md.
      */
@@ -4742,15 +4742,31 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         if (bootTrack === undefined) {
             return "";
         }
-        const owned = new Set<string>();
+        const skipped = new Set<string>();
         for (const dirEntry of this.getDirEntries(false)) {
             for (const position of this.getFileSectorPositions(dirEntry)) {
-                owned.add(position.key());
+                skipped.add(position.key());
+            }
+        }
+        // Nor the granules that the GAT says are free: they hold what a killed file left there, and
+        // killing a file mustn't change the disk's DOS (a mailing list or a document's trademark
+        // notice names Cosmopolitan Electronics or MultiDOS often enough).
+        const gatInfo = this.getGatInfo();
+        if (typeof gatInfo !== "string") {
+            const lumpCount = Math.min(this.lumpCount, gatInfo.gat.length);
+            for (let lump = 0; lump < lumpCount; lump++) {
+                for (let granule = 0; granule < this.granulesPerLump; granule++) {
+                    if ((gatInfo.gat[lump] & (1 << granule)) === 0) {
+                        for (const position of this.getGranuleSectorPositions(lump, granule)) {
+                            skipped.add(position.key());
+                        }
+                    }
+                }
             }
         }
         let text = "";
         for (const sectorPosition of bootTrack.sectorPositions()) {
-            const data = owned.has(sectorPosition.key()) ? undefined : this.disk.readSector(sectorPosition)?.data;
+            const data = skipped.has(sectorPosition.key()) ? undefined : this.disk.readSector(sectorPosition)?.data;
             if (data !== undefined) {
                 text += bytesToText(data);
             }

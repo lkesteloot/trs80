@@ -2212,7 +2212,10 @@ of the banner as text beside it. All three keep it in the resident system file:
   (LDOS 5.1) has a mailing list there with a dealer "Cosmopolitan Elec.", and two Alternate Source public domain
   disks (NEWDOS/80) have CLRDIR/CMD there saying "Model I/III MULTIDOS 1.x required." So the boot track's text
   counts only outside the sectors that user files own. System files stay in, since MultiDOS's own resident
-  (SYSRES/SYS on the Model I double-density disks) is one (Ira, #182, December 2026).
+  (SYSRES/SYS on the Model I double-density disks) is one (Ira, #182, December 2026). Nor do the granules that
+  the GAT says are free: killing DATA/ML on that PowerMail disk leaves the mailing list in free granules of the
+  boot track, and killing TRACK/DOC on Public Domain Disk 09 Set 2 leaves its "MULTIDOS is a Trademark of
+  Cosmopolitan Electronics", and either disk then read as MultiDOS, so one kill made the next write impossible.
 - **Nor does "MULTIDOS" in a list of DOSes, or glued to other text.** Programs shipped on disks that any DOS
   can read say so in their notes ("LDOS, DOSPLUS, MULTIDOS use COPY" in SuperMOVE; "such as MULTIDOS, DOSPLUS,
   LDOS, and LS-DOS 6" in ZIPCOPY), in their system files and on the boot track, and MultiDOS's fill can be left
