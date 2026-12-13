@@ -2504,22 +2504,19 @@ describe("TrsdosWriter.repair", () => {
         expect(readBytes(overlay, newTrsdos.getHitPosition())).to.eql(expectedHit);
     });
 
-    it("fixes the HIT bytes of an extended entry unless the rules are TRSDOS 2.x's", () => {
-        const damaged: TestFile = {...FRAGMENTED, hitByte: 0x11, extendedHitByte: 0x22};
-
-        // Under LDOS rules, both bytes are the hash of the name.
-        const ldos = makeFixture([damaged], {}, TrsdosRuleSet.LDOS_5);
-        expect(problemKinds(ldos.trsdos)).to.eql([TrsdosFindingKind.HIT_MISMATCH, TrsdosFindingKind.HIT_MISMATCH]);
-        expect(ldos.writer.repair().changes).to.eql(["Fixed 2 HIT bytes of BIG/DAT."]);
-        expect(problemKinds(ldos.writer.flush())).to.eql([]);
-
-        // Under TRSDOS 2.x's, the extended entry's byte is left alone and reported.
-        const trsdos2 = makeFixture([damaged], {}, TrsdosRuleSet.TRSDOS_2);
-        const result = trsdos2.writer.repair();
-        expect(result.changes).to.eql(["Fixed the HIT byte of BIG/DAT."]);
-        expect(result.remaining.map(remaining => remaining.finding.kind)).to.eql([TrsdosFindingKind.HIT_MISMATCH]);
-        expect(result.remaining[0].advice).to.contain("aren't understood");
-        expect(problemKinds(trsdos2.writer.flush())).to.eql([TrsdosFindingKind.HIT_MISMATCH]);
+    it("fixes a primary entry's HIT byte and leaves an extended entry's as a rename left it", () => {
+        const renamed: TestFile = {...FRAGMENTED, hitByte: 0x11, extendedHitByte: 0x22};
+        for (const ruleSet of [TrsdosRuleSet.LDOS_5, TrsdosRuleSet.TRSDOS_2]) {
+            const {trsdos, writer} = makeFixture([renamed], {}, ruleSet);
+            expect(problemKinds(trsdos)).to.eql([TrsdosFindingKind.HIT_MISMATCH]);
+            const result = writer.repair();
+            expect(result.changes).to.eql(["Fixed the HIT byte of BIG/DAT."]);
+            expect(result.remaining).to.eql([]);
+            const newTrsdos = writer.flush();
+            expect(problemKinds(newTrsdos)).to.eql([]);
+            const extendedSlot = newTrsdos.getDirectory().slots.find(slot => slot.dirEntry.isExtendedEntry());
+            expect(extendedSlot?.hitByte).to.equal(0x22);
+        }
     });
 
     it("deletes an extended entry that no file reaches", () => {

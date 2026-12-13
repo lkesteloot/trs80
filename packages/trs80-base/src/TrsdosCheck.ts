@@ -397,7 +397,7 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
     // HIT bytes that don't match the names.
     if (!trsdos.hitIgnored) {
         for (const slot of slots) {
-            const finding = checkHitByte(trsdos, slot, primaryOfExtended);
+            const finding = checkHitByte(trsdos, slot);
             if (finding !== undefined) {
                 damageFindings.push(finding);
             }
@@ -573,42 +573,36 @@ export function findPrimariesOfExtendedEntries(files: TrsdosDirEntry[]): Map<Trs
 }
 
 /**
- * Compare a slot's HIT byte with the hash of its file's name. (Exported for the repair, which fixes
+ * Compare a primary entry's HIT byte with the hash of its file's name. (Exported for the repair, which fixes
  * the bytes that this reports.)
+ *
+ * An extended entry's byte isn't checked. The DOS writes the hash of the file's name there when it makes the
+ * entry, but RENAME rewrites only the primary entry's byte and nothing looks a file up by an extended entry's,
+ * so after a rename it holds the old name's hash (see "The HIT" in FLOPPY_FORMATS.md). All the DOS needs is
+ * that it isn't zero, and an entry whose byte is zero isn't in the directory we read.
  *
  * @param trsdos the file system.
  * @param slot the slot to check.
- * @param primaryOfExtended the primary entry whose chain reaches each extended entry.
  * @return a finding if the byte is wrong, or undefined if it's right or can't be checked.
  */
-export function checkHitByte(trsdos: Trsdos, slot: TrsdosDirSlot,
-                      primaryOfExtended: Map<TrsdosDirEntry, TrsdosDirEntry>): TrsdosFinding | undefined {
-
+export function checkHitByte(trsdos: Trsdos, slot: TrsdosDirSlot): TrsdosFinding | undefined {
     const hitByte = slot.hitByte;
-    if (hitByte === undefined || slot.nameWasBlank) {
+    const dirEntry = slot.dirEntry;
+    if (hitByte === undefined || slot.nameWasBlank || dirEntry.isExtendedEntry()) {
         // Nothing to compare, or no name to hash.
         return undefined;
     }
 
-    // An extended entry has no name; its HIT byte is the hash of its primary's name. An orphan
-    // has no primary and is reported as such.
-    const dirEntry = slot.dirEntry;
-    const isExtended = dirEntry.isExtendedEntry();
-    const primary = isExtended ? primaryOfExtended.get(dirEntry) : dirEntry;
-    if (primary === undefined) {
+    const expected = hashForFilename(dirEntry.rawFilename);
+    if (hitByte === expected || isOldDirSysHashInAnySlot(trsdos.version, dirEntry.rawFilename, hitByte)) {
         return undefined;
     }
 
-    const expected = hashForFilename(primary.rawFilename);
-    if (hitByte === expected || (!isExtended && isOldDirSysHashInAnySlot(trsdos.version, primary.rawFilename, hitByte))) {
-        return undefined;
-    }
-
-    const subject = isExtended ? `an extended entry of ${primary.getFilename("/")}` : primary.getFilename("/");
     return {
         kind: TrsdosFindingKind.HIT_MISMATCH,
-        message: `The HIT byte for ${subject} is ${toHexByte(hitByte)}, but the hash of its name is ${toHexByte(expected)}.`,
-        dirEntries: [primary],
+        message: `The HIT byte for ${dirEntry.getFilename("/")} is ${toHexByte(hitByte)}, but the hash of its ` +
+            `name is ${toHexByte(expected)}.`,
+        dirEntries: [dirEntry],
         granules: [],
     };
 }

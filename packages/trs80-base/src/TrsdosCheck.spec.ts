@@ -172,12 +172,11 @@ describe("checkTrsdos", () => {
         expect(result.findings[0].dirEntries.map(entry => entry.getFilename("/"))).to.eql(["HELLO/BAS"]);
     });
 
-    it("compares an extended entry's HIT byte with its primary's hash", () => {
+    it("accepts an extended entry's HIT byte that isn't the hash of the name, as a rename leaves it", () => {
         const extents: TestFile["extents"] = [{lump: 3, granuleOffset: 0, granuleCount: 1}, {lump: 4, granuleOffset: 0, granuleCount: 1}, {lump: 5, granuleOffset: 0, granuleCount: 1}, {lump: 6, granuleOffset: 0, granuleCount: 1}, {lump: 7, granuleOffset: 0, granuleCount: 1}];
         const result = check([{name: "BIG/DAT", extents, extendedHitByte: 0x99}]);
 
-        expect(kinds(result)).to.eql([TrsdosFindingKind.HIT_MISMATCH]);
-        expect(result.findings[0].message).to.match(/^The HIT byte for an extended entry of BIG\/DAT is 99, /);
+        expect(kinds(result)).to.eql([]);
     });
 
     it("finds an extended entry that no file reaches", () => {

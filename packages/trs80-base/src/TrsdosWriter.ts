@@ -690,11 +690,6 @@ export interface TrsdosRepairResult {
  */
 interface RepairExpectation {
     /**
-     * The number of HIT mismatches that the repair left alone.
-     */
-    unfixedHitMismatches: number;
-
-    /**
      * The number of orphaned extended entries that the repair left alone.
      */
     unfixedOrphans: number;
@@ -1703,7 +1698,7 @@ export class TrsdosWriter {
             dirCopy.bytes.set(entryBytes, offset);
             dirCopy.dirty = true;
 
-            // An FXDE's HIT byte is its primary entry's hash (see "The HIT" in FLOPPY_FORMATS.md).
+            // A new FXDE's HIT byte is its primary entry's hash (see "The HIT" in FLOPPY_FORMATS.md).
             this.hit.bytes[decs[i]] = hash;
         });
         this.hit.dirty = true;
@@ -2155,7 +2150,8 @@ export class TrsdosWriter {
         }
 
         // Everything has been checked; now change the working copies. The name is in the primary
-        // entry only, but every entry's HIT byte is the hash of it.
+        // entry only. The DOS's RENAME rewrites only that entry's HIT byte; we give the extended
+        // entries the new hash too, which the DOS doesn't mind (it only wants them non-zero).
         const rawFilename = trsdosFilenameToRaw(newFilename);
         const hash = hashForFilename(rawFilename);
         const {sectorPosition, offset} = this.trsdos.getDirEntryLocation(slots[0].hitIndex);
@@ -2650,9 +2646,8 @@ export class TrsdosWriter {
      * verifies that the fixed findings are gone, that no problem is new, and that every file reads as before.
      *
      * - A granule that a file uses but the GAT says is free is marked used.
-     * - A HIT byte that isn't the hash of its file's name is set to it. The byte of an extended entry under
-     *   TRSDOS 2.x's rules is left alone, since we don't know what the DOS puts there (see "An FXDE" in
-     *   FLOPPY_FORMATS.md), and the entry is reported as remaining.
+     * - A primary entry's HIT byte that isn't the hash of its file's name is set to it. An extended entry's byte
+     *   is left alone: after the DOS's RENAME it holds the old name's hash (see "The HIT" in FLOPPY_FORMATS.md).
      * - An extended entry that no file's chain reaches is deleted, if it looks like one: it has no name. One with
      *   a name may be a file with an unusual flag byte, so it is left alone and reported as remaining. (TRSDOS 1.3
      *   has no extended entries, so there is nothing of the kind to find there.)
@@ -2694,7 +2689,7 @@ export class TrsdosWriter {
         const remaining: TrsdosRepairRemaining[] = [];
 
         this.repairClaimedButFree(changes);
-        const unfixedHitMismatches = this.repairHitBytes(changes, remaining);
+        this.repairHitBytes(changes);
         const unfixedOrphans = this.repairOrphanExtendedEntries(changes, remaining);
         const {kept: keptUnclaimed, freeable: freeableUnclaimed} =
             this.repairUnclaimed(options.freeUnclaimed === true, changes);
@@ -2703,7 +2698,7 @@ export class TrsdosWriter {
         const {marked: markedMissing, markable: markableMissing} =
             this.repairMissing(options.markMissingUsed === true, changes);
 
-        // The damage that can't be fixed. The HIT mismatches that were left alone were added above, so sort
+        // The damage that can't be fixed. The orphans that were left alone were added above, so sort
         // by kind (a stable sort) to put everything in the check's order.
         for (const finding of originalFindings) {
             const advice = TrsdosWriter.repairAdvice(finding.kind);
@@ -2714,7 +2709,6 @@ export class TrsdosWriter {
         remaining.sort((a, b) => a.finding.kind - b.finding.kind);
 
         this.repairExpectation = {
-            unfixedHitMismatches,
             unfixedOrphans,
             // The granules marked used are claimed by no file, so they're unclaimed now too.
             keptUnclaimedGranules: keptUnclaimed.length + markedMissing,
@@ -2786,48 +2780,23 @@ export class TrsdosWriter {
     }
 
     /**
-     * Set, in memory, the HIT byte of every slot that holds something other than the hash of its file's name,
-     * except those that aren't understood (see {@link repair}).
+     * Set, in memory, the HIT byte of every primary entry that holds something other than the hash of its file's
+     * name. An extended entry's byte is left as it is (see {@link checkHitByte}).
      *
      * @param changes the user-facing lines, to which the lines for this fix are added.
-     * @param remaining the damage that isn't fixed, to which the mismatches left alone are added.
-     * @return the number of mismatches left alone.
      */
-    private repairHitBytes(changes: RepairChanges, remaining: TrsdosRepairRemaining[]): number {
-        const primaryOfExtended = findPrimariesOfExtendedEntries(this.directory.files);
-
-        // The number of bytes fixed for each file, by primary entry, in directory order.
-        const fixedCounts = new Map<TrsdosDirEntry, number>();
-        let unfixed = 0;
+    private repairHitBytes(changes: RepairChanges): void {
         for (const slot of this.directory.slots) {
-            const finding = checkHitByte(this.trsdos, slot, primaryOfExtended);
+            const finding = checkHitByte(this.trsdos, slot);
             if (finding === undefined) {
                 continue;
             }
-            const primary = finding.dirEntries[0];
-            const isExtended = slot.dirEntry.isExtendedEntry();
-            if (isExtended && this.extendedEntriesUnsupported() !== undefined) {
-                // We don't know what the DOS puts in an FXDE's HIT byte.
-                remaining.push({
-                    finding,
-                    advice: `${trsdosRuleSetToString(this.ruleSet)}'s HIT bytes for extended entries aren't ` +
-                        `understood, so it was left alone.`,
-                });
-                unfixed += 1;
-                continue;
-            }
-
-            this.hit.bytes[slot.hitIndex] = hashForFilename(primary.rawFilename);
+            const dirEntry = slot.dirEntry;
+            this.hit.bytes[slot.hitIndex] = hashForFilename(dirEntry.rawFilename);
             this.hit.dirty = true;
-            fixedCounts.set(primary, (fixedCounts.get(primary) ?? 0) + 1);
-        }
-
-        for (const [primary, count] of fixedCounts) {
-            const what = count === 1 ? `the HIT byte of ${primary.getFilename("/")}.` :
-                `${count.toLocaleString()} HIT bytes of ${primary.getFilename("/")}.`;
+            const what = `the HIT byte of ${dirEntry.getFilename("/")}.`;
             changes.add("Fixed " + what, "Fix " + what);
         }
-        return unfixed;
     }
 
     /**
@@ -3040,9 +3009,9 @@ export class TrsdosWriter {
                 `instead of ${expectation.unfixedOrphans}`);
         }
         const mismatches = findings.filter(finding => finding.kind === TrsdosFindingKind.HIT_MISMATCH);
-        if (mismatches.length !== expectation.unfixedHitMismatches) {
-            throw new TrsdosWriteError(`After the repair, the disk has ${mismatches.length} HIT mismatches ` +
-                `instead of ${expectation.unfixedHitMismatches}`);
+        if (mismatches.length !== 0) {
+            throw new TrsdosWriteError("After the repair, the disk still has a problem it should have fixed: " +
+                mismatches[0].message);
         }
         if (expectation.freedUnclaimed) {
             const unclaimedCount = findings

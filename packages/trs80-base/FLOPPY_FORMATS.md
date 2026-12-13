@@ -349,9 +349,27 @@ every file clean, as do four disks whose directories are damaged (`Torpedo
 74 on `50VFRED`). Ignoring the HIT
 also lists entries the DOS can't reach (see below), so it's only a fallback.
 
-**An extended entry's (FXDE's) HIT byte is the hash of its file's name**, though
-the FXDE itself has no name. `evaluate()` follows the FXDE's back links (byte 1)
-to the primary entry and compares that entry's hash. Comparing the FXDE's own
+**An extended entry's (FXDE's) HIT byte is the hash of the name its file had when
+the entry was made**, though the FXDE itself has no name. The DOS writes the name's
+hash there with the entry, but its RENAME rewrites one HIT byte, the primary
+entry's (TRSDOS 2.3 SYS6 at 601EH, TRSDOS 6.2 SYS2 at 22B8H, NEWDOS/80 2.0 SYS2 at
+4D6DH, LDOS 5.3.1 SYS6 at 52B7H, DOSPLUS 3.5 SYS15 at 56B0H), and nothing looks a
+file up by an FXDE's byte: open reads each entry whose HIT byte matches and skips
+it when bit 7 of its first byte is set (TRSDOS 2.3 SYS2 at 4E77H). So a renamed
+file's FXDEs keep the old name's hash until KILL zeroes them. Under TRSDOS 2.3 and
+under LDOS 5.1.4, `RENAME KRIEGSPL:1 TO WARGAME` on SoftSide's November 1980 disk
+changed HIT byte 0xE3 from 0xBC to 0xC4 and left the FXDE's (0x44) at 0xBC; TRSDOS
+then loaded the program, and both DOSes' KILL zeroed both bytes. 28 of Ira's disks
+have such a byte (30 FXDEs, against 324 that match), on TRSDOS 2.3, NEWDOS 2.1,
+NEWDOS/80, LDOS 5.1, DOSPLUS 3.3 and 3.4 and TRSDOS 6.2: `Crush, Crumble & Chomp`
+(`MONSTER`, 0x93), Infocom's `Cutthroats`, `Hollywood Hijinx` and `Planetfall` for
+the Model 4, and `Grade Figurer`, whose `GRADES/OLD` has the hash of `GRADES`. So
+`checkHitByte()` checks primary entries only, and the repair leaves an FXDE's byte
+alone. (One that is zero never gets that far: the entry isn't read, and its file
+is reported as damaged.) The writer's own rename gives the FXDEs the new hash.
+`evaluate()` still scores an FXDE by the hash: it follows the FXDE's back links
+(byte 1) to the primary entry and compares that entry's hash, so a renamed file's
+FXDE counts as one miss. Comparing the FXDE's own
 blank name counted each one as a miss, which lost half a directory on two disks
 in `ira/no-extract`: `DiskMan` (LDOS 5.1.3, a 500 KB file `DIR` with seven
 FXDEs, all with HIT 0x5C) and `SmartNet ... [86-04-29 Drive 1]` (NEWDOS/80). The
@@ -2746,7 +2764,8 @@ Where they differ:
   (`peter/Crush Crumble & Chomp (1981)(Automated Simulations)[M1][Original].dmk`
   and its two siblings, and `peter/Athletics Tracking System (19xx)(A Tetley)[M1][Disk 1 of 3][Drive 0][Error in CREATE file].dmk`) agree on byte 0,
   bytes 2-21 and byte 1, but their HIT bytes (0x93 and 0x34) aren't the primary's
-  hash (0x6a and 0x7b), and we don't know the rule. (The one TRSDOS 6 FXDE, in
+  hash (0x6a and 0x7b): they are what a RENAME leaves (see "The HIT"; 0x34 is the
+  hash of `ATH`). (The one TRSDOS 6 FXDE, in
   `peter/Bobby Lee (100).dmk`, has the same bytes but no usable HIT.) `TrsdosWriter` writes the
   LDOS 5 and DOSPLUS form under LDOS 5, TRSDOS 6 and DOSPLUS rules, and refuses a
   file that would need an FXDE under TRSDOS 2.x rules until that HIT byte is understood.
@@ -2757,8 +2776,8 @@ Where they differ:
   them (the primary, then the first FXDE), zeros in bytes 2-21, `FE nn` to the next
   and `FF FF` on the last; the primary has `FE nn` in bytes 30-31 and its sector count
   is the file's. Our `extract` returns the file intact and `check` finds nothing wrong. So this
-  TRSDOS 2.3 behaves like LDOS; the disks with other HIT bytes (0x93, 0x34) were
-  written by something else, or an earlier TRSDOS 2.x. TRSDOS 2.3 put its primary at DEC 0xE7
+  TRSDOS 2.3 behaves like LDOS; the disks with other HIT bytes (0x93, 0x34) hold
+  files that were renamed after they were written. TRSDOS 2.3 put its primary at DEC 0xE7
   and its FXDEs at 0x40 and 0x60 (entries 2 and 3 of the first directory sector), a
   choice we don't copy: our writer takes the lowest free slots.
 - **Bit 7 on a primary entry.** Four Sunburst disks for the Model III (`Thinking
