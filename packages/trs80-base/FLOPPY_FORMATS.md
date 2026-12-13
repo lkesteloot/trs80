@@ -2121,6 +2121,13 @@ Model III ROM boots), and doesn't depend on what the GAT says.
     disks. So a boot sector alone gives no rules. (Ira, #179, gave all 24 of his disks the transfer
     rules from the boot sector alone; we leave the ones with no sign-on to `--dos`.)
 
+  The File Transfer Utility's disks list only the programs they carry, with no BOOT/SYS or DIR/SYS, so the
+  TRSDOS 2.3 layout's need for two hash hits failed on a disk with one program: Cribbage (19xx) and Faster 1.0
+  Set 1 were read through the Model III directory that their dual-boot editions keep on cylinder 6 (TRSDOS 1.3
+  layout, its files on cylinders 28 on, which the Model I GAT marks used), and killing one of two programs on
+  Cribbage 2.5, TASMON 2.12 or Trakcess 1.4 was refused after the change. One hit is enough when Kim Watt's boot
+  sector names the directory's lump in its byte 2, as DIR/SYS naming it is.
+
 - **ZIPCOPY** is David Goben's 1991 disk copier, in ZIPCOPY/SYS. Its sign-on is `ZIPCOPY 3.0 - ... Disk File
   Transfer Utility` (the version is the first number, and the loader shows as "ZIPCOPY 3.0"), and its note
   says that any DOS "such as MULTIDOS, DOSPLUS, LDOS, and LS-DOS 6" that reads double-density LDOS-type disks

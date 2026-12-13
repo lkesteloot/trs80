@@ -3328,11 +3328,14 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         const hashesVouch = hashHits > 0 && hashHits >= 2*hashMisses;
         switch (this.version) {
             case TrsdosVersion.V2_3:
-                if (hashHits < 2 && !(hashHits === 1 && dirSysConfirmsDir) &&
+                if (hashHits < 2 && !(hashHits === 1 && (dirSysConfirmsDir || this.kimWattBootSectorNamesDir())) &&
                     !this.isSparseTrsdos23BDirectory(hashMisses, badExtentEntries)) {
                     // Even blank disks have DIR/SYS and BOOT/SYS, except on DOSes whose directory
                     // doesn't list BOOT/SYS (MultiDOS 1.x and 2.00), where DIR/SYS naming this
-                    // directory's lump is enough, and TRSDOS 2.3B, which lists neither.
+                    // directory's lump is enough, and TRSDOS 2.3B, which lists neither. Nor do Kim Watt's
+                    // transfer disks, which list only the programs they carry, so one hit is
+                    // enough when his boot sector names this lump in its byte 2, as DIR/SYS would.
+                    // Otherwise killing one of a disk's two programs leaves a disk we can't read.
                     return { score: -1, reason: "Didn't find required system files" };
                 }
                 break;
@@ -4939,6 +4942,18 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         }
         const bootSector = this.disk.readSector(bootTrack.firstSectorPosition());
         return bootSector !== undefined && bytes.every((b, i) => bootSector.data[i] === b);
+    }
+
+    /**
+     * Whether the boot sector is one of Kim Watt's and names this candidate's directory lump in its byte 2.
+     * His transfer disks list no BOOT/SYS or DIR/SYS, so this stands in for DIR/SYS. See "Kim Watt's transfer
+     * programs" in FLOPPY_FORMATS.md.
+     */
+    private kimWattBootSectorNamesDir(): boolean {
+        const bootTrack = this.geometry.bootTrack;
+        const bootSector = bootTrack === undefined ? undefined : this.disk.readSector(bootTrack.firstSectorPosition());
+        return bootSector !== undefined && matchBootLoader(bootSector.data)?.loader === BootLoader.KIM_WATT_BOOT &&
+            this.getBootSectorDirLump() === this.dirLumpNumber;
     }
 
     /**
