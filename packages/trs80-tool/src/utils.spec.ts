@@ -3,8 +3,8 @@ import * as os from "os";
 import * as path from "path";
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from "vitest";
 import {
-    combineExitCodes, expandInputPattern, expandInputPatterns, expandHostPattern, fileNameMatchesPattern, hostFileError, ToolError,
-    ToolErrorKind, toolErrorExitCode, ToolExitCode, wordsAfterSubcommand, wrapMessage, wrapText, writeFileAtomically,
+    combineExitCodes, expandInputPattern, expandInputPatterns, expandHostPattern, fileNameMatchesPattern, hostFileError,
+    isWindowsDeviceName, renamedDeviceNames, safeOutputPath, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode, wordsAfterSubcommand, wrapMessage, wrapText, writeFileAtomically,
 } from "./utils.js";
 
 describe("fileNameMatchesPattern", () => {
@@ -265,6 +265,37 @@ describe("expandHostPattern", () => {
 
     it("lists every file under a directory with a final **, without following symbolic links", () => {
         expect(expand("sub/**")).to.eql(["sub/NOTES", "sub/d.dmk", "sub/deeper/e.dmk"]);
+    });
+});
+
+describe("isWindowsDeviceName", () => {
+    it("matches the device names with any extension, in any case", () => {
+        for (const name of ["AUX", "aux", "AUX.DOC", "CON.CHN", "COM1.BAS", "LPT9", "NUL", "PRN.TXT", "AUX .DOC"]) {
+            expect(isWindowsDeviceName(name), name).to.equal(true);
+        }
+    });
+
+    it("doesn't match names that only start like one", () => {
+        for (const name of ["AUXI", "AUX1.DOC", "COM0", "COM10", "LPT", "CONFIG.SYS", "XAUX", ".AUX"]) {
+            expect(isWindowsDeviceName(name), name).to.equal(false);
+        }
+    });
+});
+
+describe("safeOutputPath", () => {
+    it("renames a device name on Windows, before its extension", () => {
+        expect(safeOutputPath("AUX", false, true)).to.eql(["AUX [RENAMED]"]);
+        expect(safeOutputPath("AUX.DOC", false, true)).to.eql(["AUX [RENAMED].DOC"]);
+        expect(safeOutputPath("com1.bas", false, true)).to.eql(["com1 [RENAMED].bas"]);
+        expect(safeOutputPath("usr/con/notes", true, true)).to.eql(["usr", "con [RENAMED]", "notes"]);
+        expect(renamedDeviceNames("usr/con/AUX.DOC", true, true)).to.eql(["con", "AUX.DOC"]);
+    });
+
+    it("keeps device names elsewhere, and other names everywhere", () => {
+        expect(safeOutputPath("AUX.DOC", false, false)).to.eql(["AUX.DOC"]);
+        expect(renamedDeviceNames("AUX.DOC", false, false)).to.eql([]);
+        expect(safeOutputPath("HELLO.BAS", false, true)).to.eql(["HELLO.BAS"]);
+        expect(renamedDeviceNames("HELLO.BAS", false, true)).to.eql([]);
     });
 });
 

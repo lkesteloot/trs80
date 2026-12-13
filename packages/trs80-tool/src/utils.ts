@@ -437,30 +437,74 @@ export const DAMAGED_SUFFIX = " [DAMAGED]";
 // Added to the name of a deleted file, if the user asked for that or a live file has the same name.
 export const DELETED_SUFFIX = " [DELETED]";
 
+// Added to the part before the extension of a name that Windows keeps for a device, on Windows.
+export const RENAMED_SUFFIX = " [RENAMED]";
+
+// Whether we're on Windows, where some names are kept for devices.
+const ON_WINDOWS = process.platform === "win32";
+
+/**
+ * Whether Windows takes a file name for a device: AUX, CON, NUL, PRN, COM1 to COM9, or LPT1 to LPT9, in any
+ * case and with any extension, so that "AUX.DOC" is the device too. Windows ignores spaces and dots at the end
+ * of the part before the extension, so "AUX .DOC" is as well. Windows makes such a file, but its own commands
+ * then open the device instead.
+ */
+export function isWindowsDeviceName(name: string): boolean {
+    const stem = name.split(".")[0].replace(/ +$/, "");
+    return /^(AUX|CON|NUL|PRN|COM[1-9]|LPT[1-9])$/i.test(stem);
+}
+
 /**
  * Return a file or directory name that's safe to create in its directory. Names can come
  * from a disk image, which can hold anything, so replace the characters that would let a
  * name leave its directory (path separators, and the colon, which starts a drive on
- * Windows) and don't allow a name that's empty or only dots, such as "..". Normal TRS-80
- * names, like "FOO.CMD", are unchanged.
+ * Windows) and don't allow a name that's empty or only dots, such as "..". On Windows, a
+ * name that Windows keeps for a device gets {@link RENAMED_SUFFIX} before its extension, as
+ * in "AUX [RENAMED].DOC". Normal TRS-80 names, like "FOO.CMD", are unchanged.
+ *
+ * @param name the name from the disk image.
+ * @param windows whether to rename the names that Windows keeps for devices.
  */
-function safeOutputName(name: string): string {
-    return name.replace(/[\/\\:\0]/g, "_").replace(/^\.*$/, "_");
+function safeOutputName(name: string, windows: boolean): string {
+    const safe = name.replace(/[\/\\:\0]/g, "_").replace(/^\.*$/, "_");
+    const renamed = windows && isWindowsDeviceName(safe);
+    if (!renamed) {
+        return safe;
+    }
+    const dot = safe.indexOf(".");
+    return dot === -1 ? safe + RENAMED_SUFFIX : safe.slice(0, dot) + RENAMED_SUFFIX + safe.slice(dot);
 }
 
 /**
  * Return the components of the path to create in the output directory for a file. On file
  * systems with directories, a "/" in the filename separates them (as in "usr/bin/vi" on a
  * Xenix tar disk), and we recreate them, dropping empty components (as in "a//b").
- * Elsewhere the whole filename is one name.
+ * Elsewhere the whole filename is one name. Each component is made safe by safeOutputName().
+ *
+ * @param filename the name of the file as decoded.
+ * @param hasDirectories whether a "/" in the name separates directories.
+ * @param windows whether to rename the names that Windows keeps for devices (default: whether we're on Windows).
  */
-export function safeOutputPath(filename: string, hasDirectories: boolean): string[] {
+export function safeOutputPath(filename: string, hasDirectories: boolean, windows = ON_WINDOWS): string[] {
     if (!hasDirectories) {
-        return [safeOutputName(filename)];
+        return [safeOutputName(filename, windows)];
     }
 
-    const components = filename.split("/").filter(component => component !== "").map(safeOutputName);
+    const components = filename.split("/").filter(component => component !== "")
+        .map(component => safeOutputName(component, windows));
     return components.length === 0 ? ["_"] : components;
+}
+
+/**
+ * The parts of a file's output path that safeOutputPath() renames because Windows keeps them for devices,
+ * as they were before, or none if it renames nothing (as everywhere but on Windows).
+ *
+ * @param filename the name of the file as decoded.
+ * @param hasDirectories whether a "/" in the name separates directories.
+ * @param windows whether the names that Windows keeps for devices are renamed (default: whether we're on Windows).
+ */
+export function renamedDeviceNames(filename: string, hasDirectories: boolean, windows = ON_WINDOWS): string[] {
+    return windows ? safeOutputPath(filename, hasDirectories, false).filter(isWindowsDeviceName) : [];
 }
 
 /**

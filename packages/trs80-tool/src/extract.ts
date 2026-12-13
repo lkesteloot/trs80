@@ -9,7 +9,7 @@ import {
 import {hostLineEnding, type LineEnding, lineEndingToString, textForHost, textHint} from "./hostText.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
 import {
-    DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
+    DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, renamedDeviceNames, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
     writeOutputFile,
 } from "./utils.js";
 
@@ -102,6 +102,23 @@ function isPathClash(error: unknown): boolean {
 function damageNotes(infile: InputFile): string {
     return (infile.damage !== undefined ? ", damaged: " + infile.damage.toString() : "") +
         (infile.trs80File.error !== undefined ? ", " + infile.trs80File.error : "");
+}
+
+/**
+ * The part of a "Wrote" line after the byte count that says why parts of the path were renamed on Windows
+ * (see safeOutputPath()), or an empty string if none were. The result goes inside the parentheses.
+ *
+ * @param deviceNames the parts of the path that Windows keeps for devices, as they were before.
+ */
+function renameNote(deviceNames: string[]): string {
+    switch (deviceNames.length) {
+        case 0:
+            return "";
+        case 1:
+            return ", renamed because " + deviceNames[0] + " is a Windows device name";
+        default:
+            return ", renamed because " + deviceNames.join(" and ") + " are Windows device names";
+    }
 }
 
 /**
@@ -437,7 +454,7 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
         }
         line("Wrote " + outpath + " (" +
             pluralizeWithCount(binary.length, "byte") + textNote(textConverted, textLineEnding) +
-            damageNotes(infile) + ")");
+            damageNotes(infile) + renameNote(renamedDeviceNames(filename, infile.hasDirectories())) + ")");
         if (extent !== undefined) {
             line("  Only part " + extent.number + " of " + extent.count + " of a " +
                 extent.fileSize.toLocaleString() + "-byte file. Extract the disks with the other parts " +

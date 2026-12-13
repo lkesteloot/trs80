@@ -508,6 +508,11 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             </div>
             <p>A hard disk’s files go into a subdirectory for each partition, named for the
             partition, as in <code>out/LDM3HDB/BASIC.CMD</code>.</p>
+            <p>On Windows, a file whose name Windows keeps for a device (<code>AUX</code>, <code>CON</code>,
+            <code>NUL</code>, <code>PRN</code>, <code>COM1</code> to <code>COM9</code>, or <code>LPT1</code> to
+            <code>LPT9</code>, with any extension) gets “ [RENAMED]” before its extension, as in
+            <code>AUX [RENAMED].DOC</code>, since Windows’ own commands would open the device instead of the
+            file. The line that reports the file says so.</p>
             <p>To extract only some of the files, name them after the input file. Each name is matched
             against the names of the files on the disk (as <a href="#dir"><code>dir</code></a>
             shows them), not against files on your computer, and may have wildcards:</p>
