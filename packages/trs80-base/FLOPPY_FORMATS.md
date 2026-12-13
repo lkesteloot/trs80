@@ -3651,9 +3651,15 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
   lump N: a 1 bit means that granule doesn't exist, must never be used, and has its allocation bit set too. FORMAT
   writes 0xFC per lump with two granules, and 0xFF past the formatted lumps, and never marks an existing granule
   non-existent. With more than 96 lumps the allocation table runs through 0xBF and there is no existence table; 192
-  lumps is the most the GAT holds. `TrsdosGatInfo.lockOut` is cut at the cylinder count, which is short of the lump
-  count here, so the writer reads the raw GAT. A disk whose existence table has a bit that the allocation table lacks
-  isn't written. Lumps past the PDRIVE table's lump count are never allocated either.
+  lumps is the most the GAT holds. A disk of 96 lumps or fewer whose GAT byte 0x60 is 0xFF has no existence table
+  either: lump 0 always has a granule that exists, so a table never starts with 0xFF, and DIRCHECK assumes there is
+  none (NEWDOS/80 Version 2.0 manual, PDF page 117). 35 disks in Ira's archive are like that (Infocom's NEWDOS/80
+  releases, WordStar 3.00, PAC-80, Post Man): 33 have 0xFF in all of 0x60-0xBF, and two have it in the bytes of their
+  own 70 lumps. On PAC-80, NEWDOS/80 v2.0's FREE counts the 94 granules that the allocation table has free, COPY takes
+  12 of them, KILL gives one back, and DIRCHECK reports "0 LOCKED-OUT GRANULES"; none of it changes bytes 0x60-0xBF.
+  `TrsdosGatInfo.lockOut` is cut at the cylinder count, which is short of the lump count here, so the writer reads the
+  raw GAT. A disk whose existence table has a bit that the allocation table lacks isn't written. Lumps past the PDRIVE
+  table's lump count are never allocated either.
 - **Directory size.** HIT byte 0x1F is the number of entry sectors beyond 8 (0, 5, 10, 15 or 20), so the directory
   is `GAT + HIT + 8 + that` sectors, in granules of 5. The writer insists on the match, and then treats the size as
   proven even without DIR/SYS's extents.

@@ -64,9 +64,23 @@ export function newdos80DosLumpCount(trsdos: Trsdos): number {
 }
 
 /**
+ * Whether the GAT has a granule existence table at 0x60: the disk has 96 lumps or fewer, and GAT
+ * byte 0x60 isn't 0xFF. A table's first byte is lump 0's, which always has a granule that exists
+ * (the boot sector's), so 0xFF there means that whatever formatted the disk wrote no table, and the
+ * DOS's own DIRCHECK reads it that way. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
+ *
+ * @param trsdos the file system.
+ * @param gatBytes the raw bytes of the GAT sector.
+ */
+export function newdos80HasExistenceTable(trsdos: Trsdos, gatBytes: Uint8Array): boolean {
+    return trsdos.lumpCount <= NEWDOS80_MAX_LUMPS_WITH_EXISTENCE_TABLE &&
+        (gatBytes[GAT_EXISTENCE_OFFSET] ?? 0) !== 0xFF;
+}
+
+/**
  * Whether the DOS must never allocate (or free) a granule: it's in a lump past what the DOS
- * allocates, or the GAT's existence table says it doesn't exist. See "Writing NEWDOS/80" in
- * FLOPPY_FORMATS.md.
+ * allocates, or the GAT's existence table, if it has one ({@link newdos80HasExistenceTable}), says
+ * it doesn't exist. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  *
  * @param trsdos the file system.
  * @param gatBytes the raw bytes of the GAT sector.
@@ -81,7 +95,7 @@ export function newdos80GranuleNeverAllocated(trsdos: Trsdos, gatBytes: Uint8Arr
     if (lump >= dosLumpCount) {
         return true;
     }
-    if (trsdos.lumpCount > NEWDOS80_MAX_LUMPS_WITH_EXISTENCE_TABLE) {
+    if (!newdos80HasExistenceTable(trsdos, gatBytes)) {
         return false;
     }
     const existence = gatBytes[GAT_EXISTENCE_OFFSET + lump] ?? 0;
@@ -349,7 +363,7 @@ export function newdos80LayoutProblem(trsdos: Trsdos): string | undefined {
         }
     }
 
-    if (trsdos.lumpCount <= NEWDOS80_MAX_LUMPS_WITH_EXISTENCE_TABLE) {
+    if (newdos80HasExistenceTable(trsdos, gat.data)) {
         const mask = (1 << trsdos.granulesPerLump) - 1;
         for (let lump = 0; lump < trsdos.lumpCount; lump++) {
             const allocation = gat.data[lump] ?? 0;

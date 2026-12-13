@@ -721,6 +721,38 @@ describe("NEWDOS/80 granule existence table", () => {
     });
 });
 
+describe("NEWDOS/80 disks whose GAT byte 0x60 is 0xFF", () => {
+    it("reads the GAT as having no existence table, and allocates and frees by the allocation table", () => {
+        const {overlay, trsdos, makeWriter} = makeDdFixture({
+            patch: gat => {
+                gat.fill(0xFF, 0x60, 0xC0);
+            },
+        });
+        expect(layoutBlockers(trsdos)).to.eql([]);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+        const gat = readBytes(trsdos.disk, trsdos.getGatPosition());
+        expect(newdos80GranuleNeverAllocated(trsdos, gat, 72, 30, 0)).to.be.false;
+
+        const allocationBefore = gat.slice(0, 72);
+        const writer = makeWriter();
+        const contents = makeContents(3000, 2);
+        writer.addFile(name("NEW/DAT"), contents);
+        let newTrsdos = writer.flush();
+        expect(newTrsdos.readFile(getFile(newTrsdos, "NEW/DAT"))).to.eql(contents);
+        expect(readBytes(overlay, newTrsdos.getGatPosition()).slice(0, 72)).to.not.eql(allocationBefore);
+        expect(problems(newTrsdos)).to.eql([]);
+
+        // Killing the file gives its granules back, and the bytes from 0x60 are left as they were.
+        const killer = makeWriter();
+        killer.deleteFile(getFile(killer, "NEW/DAT"));
+        newTrsdos = killer.flush();
+        const after = readBytes(overlay, newTrsdos.getGatPosition());
+        expect(after.slice(0, 72)).to.eql(allocationBefore);
+        expect(after.slice(0x60, 0xC0)).to.eql(new Uint8Array(0x60).fill(0xFF));
+        expect(problems(newTrsdos)).to.eql([]);
+    });
+});
+
 describe("NEWDOS/80 disks with more than 96 lumps", () => {
     it("writes a data disk with no PDRIVE table whose GAT ends where the image does, into lumps past 96", () => {
         const usedLumps = Array.from({length: 96}, (_, lump) => lump);
