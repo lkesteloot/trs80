@@ -1,6 +1,14 @@
-import {convertFloppy, FloppyImageFormat, makeTrsdos23TestDisk, type TestFile} from "trs80-base";
+import fs from "fs";
+import {fileURLToPath} from "url";
+import {gunzipSync} from "zlib";
+import {
+    convertFloppy, FloppyImageFormat, makeTrsdos23TestDisk, MnfsVerdict, type MnfsFinding, type MnfsWarning, TrsdosFindingSeverity, type TestFile,
+} from "trs80-base";
 import {describe, expect, it} from "vitest";
-import {checkDisk, describeFixablePrograms, describeFreeableUnclaimed, repairDisk} from "./DiskCheck.js";
+import {
+    checkDisk, describeFixablePrograms, describeFreeableUnclaimed, describeMnfsVerdict, diskFindingFileNames,
+    diskFindingGranules, diskFindingSeverity, isTrsdosFinding, mnfsFindingKindName, repairDisk,
+} from "./DiskCheck.js";
 import {DiskError} from "./DiskError.js";
 import {getWriteProtect, setWriteProtect} from "./DiskImageOperations.js";
 import {AllocationUnit, DiskSession} from "./DiskSession.js";
@@ -41,11 +49,56 @@ describe("DiskImageOperations", () => {
     });
 });
 
+/**
+ * Open one of the MNFS package's images, which trs80-base keeps in its testdata.
+ *
+ * @param name the image's group and name, such as "populated/tree-720".
+ */
+function makeMnfsSession(name: string): DiskSession {
+    const pathname = fileURLToPath(new URL(`../../trs80-base/testdata/mnfs/fixtures/${name}.dmk.gz`, import.meta.url));
+    return DiskSession.fromBinary(name + ".dmk", new Uint8Array(gunzipSync(fs.readFileSync(pathname))));
+}
+
 describe("DiskCheck", () => {
     it("checks a clean disk", () => {
         const result = checkDisk(makeSession());
         expect(result.findings.filter(finding => finding.kind !== undefined)).to.be.an("array");
         expect(result.readOnlyReason).to.equal(undefined);
+    });
+
+    it("checks a clean MNFS volume", () => {
+        const result = checkDisk(makeMnfsSession("populated/tree-720"));
+        expect(result.mnfsVerdict).to.equal(MnfsVerdict.CLEAN);
+        expect(result.findings).to.eql([]);
+        expect(result.readOnlyReason).to.contain("MNFS");
+        expect(describeMnfsVerdict(MnfsVerdict.CLEAN)).to.equal("Verdict: clean.");
+    });
+
+    it("checks a damaged MNFS volume, with its findings told apart from TRSDOS ones", () => {
+        const result = checkDisk(makeMnfsSession("damaged/dangling-entry"));
+        expect(result.mnfsVerdict).to.equal(MnfsVerdict.REPAIRABLE);
+        expect(result.findings.length).to.equal(1);
+        const finding = result.findings[0];
+        expect(isTrsdosFinding(finding)).to.equal(false);
+        expect(diskFindingSeverity(finding)).to.equal(TrsdosFindingSeverity.DAMAGE);
+        expect(diskFindingFileNames(finding, ".")).to.eql(["EMPTYDIR/GONE.TXT"]);
+        expect(diskFindingGranules(finding)).to.eql([]);
+        expect(mnfsFindingKindName(finding as MnfsFinding)).to.equal("mnfs-dangling");
+    });
+
+    it("turns an MNFS warning into a note", () => {
+        const result = checkDisk(makeMnfsSession("damaged/rename-intent-left-behind"));
+        expect(result.mnfsVerdict).to.equal(MnfsVerdict.CLEAN);
+        expect(result.findings.length).to.equal(1);
+        expect(diskFindingSeverity(result.findings[0])).to.equal(TrsdosFindingSeverity.NOTE);
+        expect(mnfsFindingKindName(result.findings[0] as MnfsWarning)).to.equal("mnfs-warning-stale-rename");
+        expect(diskFindingFileNames(result.findings[0], ".")).to.eql([]);
+    });
+
+    it("doesn't give a TRSDOS check an MNFS verdict", () => {
+        const result = checkDisk(makeSession());
+        expect(result.mnfsVerdict).to.equal(undefined);
+        expect(result.findings.every(isTrsdosFinding)).to.equal(true);
     });
 
     it("has nothing to repair on a clean disk", () => {

@@ -5,7 +5,8 @@ import {
     trsdosProtectionLevelToString, type TrsdosAttributeAbilities, type TrsdosRuleSet, type TrsdosVersion,
 } from "trs80-base";
 import {
-    AllocationUnit, allocationUnitToString, type DiskMapModel, type DiskSession, type FreeSpace, formatYmd, MapCellKind, mapGridToString, trsdosPasswordIsSet,
+    AllocationUnit, allocationUnitToString, diskFindingFileNames, diskFindingGranules, diskFindingSeverity,
+    type DiskFinding, type DiskMapModel, isTrsdosFinding, mnfsFindingKindName, type DiskSession, type FreeSpace, formatYmd, MapCellKind, mapGridToString, trsdosPasswordIsSet,
     TrimCylindersReason, type TrimDoneResult, TrimNothingReason, type TrimNothingResult,
 } from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -791,7 +792,18 @@ export type FindingKindJson =
     /** BOOT/SYS shares granules of the boot cylinder with another file. */
     "bootSysOverlap" |
     /** A program whose directory size ends before its transfer record. */
-    "programPastEof";
+    "programPastEof" |
+    /**
+     * A problem of an MNFS volume: "mnfs-" and the word for the kind of problem in the MNFS package's documents, such
+     * as "mnfs-dangling", "mnfs-leak", or "mnfs-mirror". The kinds are in EXPECTATIONS.md of that package, under
+     * "check".
+     */
+    `mnfs-${string}` |
+    /**
+     * Something about an MNFS volume that's no damage, but should be known: "mnfs-warning-" and the word for the
+     * warning, which is "stale-rename", "label", "missing-free", or "unreadable-free".
+     */
+    `mnfs-warning-${string}`;
 
 /**
  * One thing that "check" found.
@@ -803,9 +815,12 @@ export interface FindingJson {
     severity: FindingSeverityJson;
     /** A complete sentence for a person. */
     message: string;
-    /** The names of the files involved, such as "HELLO.BAS", in the order the finding gives them. Possibly empty. */
+    /**
+     * The names of the files involved, such as "HELLO.BAS", in the order the finding gives them. Possibly empty. On an
+     * MNFS volume they are paths without the leading "/", such as "DOCS/LETTER.TXT", of files and directories.
+     */
     files: string[];
-    /** The granules involved, in order. Possibly empty. */
+    /** The granules involved, in order. Possibly empty (always, for MNFS, which has clusters instead of granules). */
     granules: GranuleJson[];
 }
 
@@ -825,6 +840,12 @@ export interface GranuleJson {
 export interface CheckResultJson {
     /** What's inconsistent in the file system, in order of severity (layout, then damage, then notes). Empty if nothing is. */
     findings: FindingJson[];
+    /**
+     * What the check decided about an MNFS volume: "clean" (no problem), "repairable" (damaged, but it can be repaired
+     * without guessing), or "damaged" (at least one problem needs a person's judgement). Only for MNFS volumes, which
+     * the other file systems' checks have no such verdict for. The warnings don't affect it.
+     */
+    verdict?: string;
     /** Whether the disk can be written to. */
     writable: boolean;
     /** Why it can't be. Only when it's not writable. */
@@ -1080,13 +1101,15 @@ export function mapCellKindToJson(kind: MapCellKind): MapCellKindJson {
 /**
  * Convert one of "check"'s findings to JSON.
  */
-export function findingToJson(finding: TrsdosFinding): FindingJson {
+export function findingToJson(finding: DiskFinding): FindingJson {
+    const kind = isTrsdosFinding(finding) ? findingKindToJson(finding.kind) :
+        mnfsFindingKindName(finding) as FindingKindJson;
     return {
-        kind: findingKindToJson(finding.kind),
-        severity: findingSeverityToJson(trsdosFindingKindSeverity(finding.kind)),
+        kind,
+        severity: findingSeverityToJson(diskFindingSeverity(finding)),
         message: finding.message,
-        files: finding.dirEntries.map(dirEntry => dirEntry.getFilename(".")),
-        granules: finding.granules.map(granule => ({lump: granule.lump, granule: granule.granule})),
+        files: diskFindingFileNames(finding, "."),
+        granules: diskFindingGranules(finding).map(granule => ({lump: granule.lump, granule: granule.granule})),
     };
 }
 

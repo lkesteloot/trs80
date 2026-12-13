@@ -4753,6 +4753,20 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   a lost block is kept with the entries of its other blocks. A directory that reaches an ancestor
   isn't entered again. Directories are read as mirrored whatever their inode's flag says. The
   intent block is displayed only.
+- **The check** (`MnfsCheck.ts`) applies the nine rules of `WRITER_RULES.md` section 1 and the
+  extra rules of `EXPECTATIONS.md` ("check"), and reads both copies of every pair, which a reader
+  doesn't: both superblocks, the bitmap, the intent block, every block of the inode table, every
+  directory block, and every overflow block. Each problem has a kind (the package's words, such as
+  `dangling`, `leak`, or `mirror`). The verdict is `clean` with none, `damaged` when any kind needs a
+  person's judgement (bad times, extents outside the volume, shared clusters, sizes past the extents,
+  duplicate aliases, a wrong boot pointer, and the rules that RC5's FSCK doesn't look at), and otherwise
+  `repairable`. A broken overflow chain is one `torn`, and what it led to is then `leak`. An inode with
+  an extent outside the volume gets no `size`. A lost bitmap pair reads as free, so what's owned in it is
+  `unallocated`. The warnings (a stale rename in the intent block, a label with bytes outside 20h-7Eh,
+  and free clusters with a block that has no sector or can't be read) never change the verdict, and a
+  lost bitmap says nothing about free clusters. It deliberately ignores the hints, undefined fields, the
+  intent block's state tag, and the files' data. Directories are checked as mirrored whatever the flag
+  says, and a directory without the flag is a `flags` problem, which the reader doesn't mind.
 
 ## UCSD Pascal
 

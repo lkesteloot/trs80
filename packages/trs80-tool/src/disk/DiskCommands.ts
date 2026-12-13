@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import {
     findImagingArtifacts, findProtectionSigns, FloppyDisk, Trsdos, trsdosAttributeAbilities, type TrsdosDiskInfo,
-    type TrsdosDiskInfoChanges, type TrsdosFindingSeverity, trsdosFindingKindSeverity, trsdosRuleSetCliName,
+    type TrsdosDiskInfoChanges, type TrsdosFindingSeverity, mnfsVerdictToString, trsdosRuleSetCliName,
     trsdosRuleSetToString,
 } from "trs80-base";
 import {assertNever} from "z80-base";
@@ -23,7 +23,7 @@ import {REPAIR_COMMAND} from "./DiskRepair.js";
 import {REDO_COMMAND, REVERT_COMMAND, UNDO_COMMAND} from "./DiskUndo.js";
 import {
     type AddFileSource, type AddOptions, type AttributeRequest, changeAttributes, changeDiskInfo,
-    checkDisk, describeAttributes, describeAutoCommand, describeChanges, describeMasterPassword, DiskSession,
+    checkDisk, describeAttributes, describeMnfsVerdict, diskFindingSeverity, describeAutoCommand, describeChanges, describeMasterPassword, DiskSession,
     findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, planAdd, readDiskInfo, renameFile,
     unkillFiles,
 } from "trs80-disk";
@@ -1003,14 +1003,17 @@ const CHECK_COMMAND: DiskCommand = {
      * artifacts (if it has any), then whether the disk can be written and why not.
      */
     run(session, command, globalOptions, out) {
-        const {findings, readOnlyReason} = checkDisk(session);
-        if (findings.length === 0) {
+        const {findings, mnfsVerdict, readOnlyReason} = checkDisk(session);
+        if (mnfsVerdict !== undefined) {
+            // An MNFS check has a verdict, which says what the findings add up to.
+            out.line(describeMnfsVerdict(mnfsVerdict));
+        } else if (findings.length === 0) {
             out.line("No problems found.");
         }
         let previousSeverity: TrsdosFindingSeverity | undefined = undefined;
         for (const finding of findings) {
             // The findings are in order of severity.
-            const severity = trsdosFindingKindSeverity(finding.kind);
+            const severity = diskFindingSeverity(finding);
             if (severity !== previousSeverity) {
                 out.line(findingSeverityHeading(severity));
                 previousSeverity = severity;
@@ -1045,6 +1048,9 @@ const CHECK_COMMAND: DiskCommand = {
             findings: findings.map(findingToJson),
             writable: readOnlyReason === undefined,
         };
+        if (mnfsVerdict !== undefined) {
+            result.verdict = mnfsVerdictToString(mnfsVerdict);
+        }
         if (readOnlyReason !== undefined) {
             result.readOnlyReason = readOnlyReason;
         }

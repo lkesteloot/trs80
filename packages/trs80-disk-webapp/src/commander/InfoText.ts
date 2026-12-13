@@ -1,5 +1,5 @@
-import {TrsdosFindingSeverity, trsdosFindingKindSeverity} from "trs80-base";
-import {checkDisk, DiskError, findingSeverityHeading} from "trs80-disk";
+import {TrsdosFindingSeverity} from "trs80-base";
+import {checkDisk, describeMnfsVerdict, DiskError, diskFindingSeverity, findingSeverityHeading} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {getDiskDetails} from "../core/DiskFacts.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
@@ -33,21 +33,26 @@ function severityClass(severity: TrsdosFindingSeverity): string {
  */
 function checkLines(disk: OpenDisk): string[] {
     let findings;
+    let mnfsVerdict;
     try {
-        findings = checkDisk(disk.session).findings;
+        ({findings, mnfsVerdict} = checkDisk(disk.session));
     } catch (e) {
         if (e instanceof DiskError) {
             return ["  " + spanHtml(e.message, "muted")];
         }
         throw e;
     }
+    // An MNFS check has a verdict, which says what the findings add up to.
     if (findings.length === 0) {
-        return ["  " + spanHtml("No problems found.", "ok")];
+        return ["  " + spanHtml(mnfsVerdict === undefined ? "No problems found." : describeMnfsVerdict(mnfsVerdict), "ok")];
     }
 
     const lines: string[] = [];
+    if (mnfsVerdict !== undefined) {
+        lines.push("  " + escapeHtml(describeMnfsVerdict(mnfsVerdict)));
+    }
     for (const severity of [TrsdosFindingSeverity.LAYOUT, TrsdosFindingSeverity.DAMAGE, TrsdosFindingSeverity.NOTE]) {
-        const group = findings.filter(finding => trsdosFindingKindSeverity(finding.kind) === severity);
+        const group = findings.filter(finding => diskFindingSeverity(finding) === severity);
         if (group.length === 0) {
             continue;
         }

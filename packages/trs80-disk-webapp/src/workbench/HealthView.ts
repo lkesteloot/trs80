@@ -1,5 +1,8 @@
-import {type TrsdosFinding, TrsdosFindingSeverity, trsdosFindingKindSeverity} from "trs80-base";
-import {type CheckResult, checkDisk, DiskError, type DiskSession, findingSeverityHeading, type RepairResult} from "trs80-disk";
+import {MnfsVerdict, TrsdosFindingSeverity} from "trs80-base";
+import {
+    type CheckResult, checkDisk, describeMnfsVerdict, DiskError, type DiskFinding, diskFindingFileNames,
+    diskFindingGranules, diskFindingSeverity, type DiskSession, findingSeverityHeading, type RepairResult,
+} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {type RepairOptions, repairDryRun} from "../core/Actions.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
@@ -48,8 +51,8 @@ function tryCheck(session: DiskSession): CheckResult | string {
  * Whether a finding is a problem, as the tab's badge counts them: layout doubts and damage, not the notes, which
  * are normal and harmless.
  */
-function isProblem(finding: TrsdosFinding): boolean {
-    return trsdosFindingKindSeverity(finding.kind) !== TrsdosFindingSeverity.NOTE;
+function isProblem(finding: DiskFinding): boolean {
+    return diskFindingSeverity(finding) !== TrsdosFindingSeverity.NOTE;
 }
 
 /**
@@ -158,6 +161,9 @@ export class HealthView {
      */
     private makeVerdict(check: CheckResult): HTMLElement {
         const problems = check.findings.filter(isProblem).length;
+        if (check.mnfsVerdict !== undefined) {
+            return this.makeMnfsVerdict(check, check.mnfsVerdict, problems);
+        }
         const writable = check.readOnlyReason === undefined;
         const headline = (problems === 0 ? "No problems found" : countOf(problems, "thing") + " to look at") + ". " +
             (writable ? "Safe to write." : "Not safe to write.");
@@ -170,13 +176,30 @@ export class HealthView {
     }
 
     /**
+     * Make the verdict at the top for an MNFS volume, whose check says clean, repairable, or damaged. Writing MNFS isn't
+     * supported at all, so whether it's safe to write isn't news, and the detail says why instead.
+     *
+     * @param check the check's result.
+     * @param verdict the volume's verdict.
+     * @param problems the number of problems, without the notes.
+     */
+    private makeMnfsVerdict(check: CheckResult, verdict: MnfsVerdict, problems: number): HTMLElement {
+        const clean = verdict === MnfsVerdict.CLEAN;
+        const headline = clean ? "No problems found." : countOf(problems, "thing") + " to look at.";
+        const detail = describeMnfsVerdict(verdict) + (check.readOnlyReason === undefined ? "" : " " + check.readOnlyReason);
+        const mark = el("span", "big", clean ? "✓" : "⚠︎");
+        mark.style.color = clean ? "var(--ok)" : "var(--warn)";
+        return el("div", "card", el("div", "verdict", mark, el("div", "", el("h4", "", headline), el("div", "kind", detail))));
+    }
+
+    /**
      * Make the card that lists the findings, by severity.
      */
-    private makeFindings(findings: TrsdosFinding[]): HTMLElement {
+    private makeFindings(findings: DiskFinding[]): HTMLElement {
         const card = el("div", "card");
         card.append(el("h4", "", "What the check found"));
         for (const severity of SEVERITIES) {
-            const ofSeverity = findings.filter(finding => trsdosFindingKindSeverity(finding.kind) === severity);
+            const ofSeverity = findings.filter(finding => diskFindingSeverity(finding) === severity);
             if (ofSeverity.length === 0) {
                 continue;
             }
@@ -191,16 +214,17 @@ export class HealthView {
     /**
      * Make one finding's row.
      */
-    private makeFinding(finding: TrsdosFinding, severity: TrsdosFindingSeverity): HTMLElement {
-        const names = finding.dirEntries.map(dirEntry => dirEntry.getFilename("/")).filter(name => name.trim() !== "");
+    private makeFinding(finding: DiskFinding, severity: TrsdosFindingSeverity): HTMLElement {
+        const names = diskFindingFileNames(finding, "/").filter(name => name.trim() !== "");
         const body = el("div", "", finding.message);
         if (names.length > 0) {
             body.append(el("div", "fix", "Files: ", el("span", "mono", names.join(", "))));
         }
 
         const actions = el("span", "");
-        if (finding.granules.length > 0) {
-            const granules = new Set(finding.granules.map(granule => granule.lump + ":" + granule.granule));
+        const findingGranules = diskFindingGranules(finding);
+        if (findingGranules.length > 0) {
+            const granules = new Set(findingGranules.map(granule => granule.lump + ":" + granule.granule));
             const button = makeButton("Show on Map", () => this.host.showOnMap(finding.message, granules));
             button.title = "Switch to the Map, lit up at " + countOf(granules.size, "granule") + ".";
             actions.append(button);
@@ -221,6 +245,11 @@ export class HealthView {
     private makeRepairCard(disk: OpenDisk, state: DiskViewState, check: CheckResult): HTMLElement | undefined {
         const session = disk.session;
         const problems = check.findings.filter(isProblem).length;
+        if (check.mnfsVerdict !== undefined) {
+            // There's no repair of an MNFS volume to offer, so don't try one.
+            return problems === 0 ? undefined :
+                el("div", "card", el("h4", "", "Repair"), el("p", "", "Repairing MNFS disks isn't supported yet."));
+        }
         const none: RepairOptions = {freeUnclaimed: false, fixProgramSizes: false, markMissingUsed: false};
         const base = tryRepair(session, none);
         if (!base.ok) {

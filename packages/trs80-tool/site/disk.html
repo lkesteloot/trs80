@@ -704,6 +704,14 @@ partition --delete [N|NAME] [--force]</code></pre>
             or cut short, and CRCs that a converter made up. The damage they explain is still damage to
             the image, so it stays among the findings, and they don’t change whether the disk can be
             written either. It also says whether the disk would be safe to write, and if not, why not.</p>
+            <p>It also checks MyDOS/80’s MNFS volumes, looking at both copies of everything the volume
+            stores twice. It starts with the verdict: <code>clean</code>, <code>repairable</code> (the damage can
+            be repaired without guessing, but repairing MNFS isn’t supported yet), or <code>damaged</code> (some
+            problem needs a person’s judgement). With <code>--json</code> that is <code>verdict</code>, and a
+            finding’s <code>kind</code> is <code>mnfs-</code> and the
+            <a href="https://github.com/jmccusker/mnfs">MNFS package</a>’s word for the problem, such as
+            <code>mnfs-dangling</code>. What’s no damage but worth knowing (a stale rename in the intent block,
+            free clusters that can’t be written) is a note. Writing MNFS isn’t supported either.</p>
 
             <h3 id="repair"><code>repair</code></h3>
             <p>Fix the damage that <code>check</code> finds, where it can be fixed without guessing, in

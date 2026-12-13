@@ -56,6 +56,7 @@ export * from "./TrsdosII.js";
 export * from "./UcsdPascal.js";
 export * from "./XenixTar.js";
 export * from "./Mnfs.js";
+export * from "./MnfsCheck.js";
 export * from "./FileDamage.js";
 export * from "./FloppyFileSystem.js";
 export * from "./FloppyDetails.js";

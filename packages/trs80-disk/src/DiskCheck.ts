@@ -1,6 +1,7 @@
 import {
-    Cpm, findBlockingProtectionSigns, FloppyDisk, protectionSignKindToString, type TrsdosFinding, TrsdosFindingSeverity,
-    type TrsdosRepairResult, TrsdosWriteAccess,
+    checkMnfs, Cpm, findBlockingProtectionSigns, FloppyDisk, Mnfs, type MnfsFinding, mnfsProblemKindToString,
+    MnfsVerdict, type MnfsWarning, mnfsWarningKindToString, protectionSignKindToString, type TrsdosFinding,
+    TrsdosFindingSeverity, trsdosFindingKindSeverity, type TrsdosGranule, type TrsdosRepairResult, TrsdosWriteAccess,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {DiskError, DiskErrorKind} from "./DiskError.js";
@@ -16,11 +17,27 @@ import {pluralizeWithCount} from "./Plural.js";
 const MAX_PROGRAMS_SHOWN = 4;
 
 /**
+ * One thing that checkDisk() found, which depends on the file system: a TRSDOS-family finding, an MNFS problem, or an
+ * MNFS warning (something that's no damage but should be known). Don't look inside one; the functions below say
+ * what a consumer needs, with a case for each.
+ */
+export type DiskFinding = TrsdosFinding | MnfsFinding | MnfsWarning;
+
+/**
  * What checkDisk() found.
  */
 export interface CheckResult {
-    /** What's inconsistent in the file system, in order of severity (layout first, then damage, then notes). */
-    findings: TrsdosFinding[];
+    /**
+     * What's inconsistent in the file system, in order of severity (layout first, then damage, then notes). For an
+     * MNFS volume, its problems come first (all damage), then its warnings (notes).
+     */
+    findings: DiskFinding[];
+
+    /**
+     * The verdict of the check of an MNFS volume (clean, repairable, or damaged), or undefined for any other file
+     * system, which has no verdict.
+     */
+    mnfsVerdict?: MnfsVerdict | undefined;
 
     /** Why the disk can't be written, in one or more sentences, or undefined if it can. */
     readOnlyReason: string | undefined;
@@ -60,12 +77,114 @@ export function findingSeverityHeading(severity: TrsdosFindingSeverity): string 
 }
 
 /**
+ * Whether a finding is a TRSDOS-family one, which has files and granules, rather than one of MNFS's, which have paths.
+ * The three kinds of finding have different fields, and this tells them apart by what only a TRSDOS-family one has.
+ */
+export function isTrsdosFinding(finding: DiskFinding): finding is TrsdosFinding {
+    return "dirEntries" in finding;
+}
+
+/**
+ * Whether a finding is an MNFS problem, which has paths and a count, rather than an MNFS warning.
+ */
+function isMnfsProblem(finding: MnfsFinding | MnfsWarning): finding is MnfsFinding {
+    return "paths" in finding;
+}
+
+/**
+ * How serious a finding is. Every MNFS problem is damage, since the format has no layout to doubt, and every MNFS
+ * warning is a note.
+ */
+export function diskFindingSeverity(finding: DiskFinding): TrsdosFindingSeverity {
+    if (isTrsdosFinding(finding)) {
+        return trsdosFindingKindSeverity(finding.kind);
+    } else if (isMnfsProblem(finding)) {
+        return TrsdosFindingSeverity.DAMAGE;
+    } else {
+        return TrsdosFindingSeverity.NOTE;
+    }
+}
+
+/**
+ * The words that name the kind of an MNFS finding for JSON: "mnfs-" and the package's word for the problem, such as
+ * "mnfs-dangling", or "mnfs-warning-" and the word for the warning, such as "mnfs-warning-stale-rename". They can't
+ * collide with the TRSDOS-family kinds.
+ */
+export function mnfsFindingKindName(finding: MnfsFinding | MnfsWarning): string {
+    if (isMnfsProblem(finding)) {
+        return "mnfs-" + mnfsProblemKindToString(finding.kind);
+    } else {
+        return "mnfs-warning-" + mnfsWarningKindToString(finding.kind);
+    }
+}
+
+/**
+ * The names of the files that a finding is about, possibly empty. A TRSDOS-family finding names its directory
+ * entries, and an MNFS finding the paths of its files and directories, without the leading "/".
+ *
+ * @param finding the finding.
+ * @param extensionSeparator what separates a TRSDOS-family file's name from its extension, such as "." or "/". It
+ * means nothing for MNFS, whose names are as stored.
+ */
+export function diskFindingFileNames(finding: DiskFinding, extensionSeparator: string): string[] {
+    if (isTrsdosFinding(finding)) {
+        return finding.dirEntries.map(dirEntry => dirEntry.getFilename(extensionSeparator));
+    } else if (isMnfsProblem(finding)) {
+        return finding.paths;
+    } else {
+        return [];
+    }
+}
+
+/**
+ * The granules that a finding is about, possibly empty. MNFS has none (it has clusters, and its findings name
+ * those in their messages).
+ */
+export function diskFindingGranules(finding: DiskFinding): TrsdosGranule[] {
+    if (isTrsdosFinding(finding)) {
+        return finding.granules;
+    } else {
+        return [];
+    }
+}
+
+/**
+ * The first line of a report of an MNFS check: the verdict, and what it means for a program that can't repair MNFS
+ * yet. For example "Verdict: clean." or "Verdict: damaged (some problems need a person's judgement)."
+ */
+export function describeMnfsVerdict(verdict: MnfsVerdict): string {
+    switch (verdict) {
+        case MnfsVerdict.CLEAN:
+            return "Verdict: clean.";
+        case MnfsVerdict.REPAIRABLE:
+            return "Verdict: repairable (the damage can be repaired without guessing, but repairing MNFS isn't " +
+                "supported yet).";
+        case MnfsVerdict.DAMAGED:
+            return "Verdict: damaged (some problems need a person's judgement).";
+        case MnfsVerdict.NOT_CHECKED:
+            return "Verdict: not checked.";
+        default:
+            assertNever(verdict);
+    }
+}
+
+/**
  * Check the file system for problems, changing nothing.
  *
  * @param session the session.
- * @throws DiskError if the disk has no file system, or its file system isn't TRSDOS-family.
+ * @throws DiskError if the disk has no file system, or its file system isn't TRSDOS-family or MNFS.
  */
 export function checkDisk(session: DiskSession): CheckResult {
+    const fileSystem = session.fileSystem;
+    if (fileSystem instanceof Mnfs) {
+        const result = checkMnfs(fileSystem);
+        return {
+            findings: [...result.findings, ...result.warnings],
+            mnfsVerdict: result.verdict,
+            readOnlyReason: session.getReadOnlyReason(),
+        };
+    }
+
     const gate = session.getWriteGate();
     if (gate === undefined) {
         if (session.fileSystem === undefined) {

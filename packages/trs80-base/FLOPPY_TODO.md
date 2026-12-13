@@ -998,13 +998,18 @@ enough to rebuild them.
 
 ## MNFS
 
-`Mnfs.ts` reads MNFS volumes (see "MNFS" in FLOPPY_FORMATS.md), and the package's images in
-`testdata/mnfs/` pass. What's not done:
+`Mnfs.ts` reads MNFS volumes and `MnfsCheck.ts` checks them (see "MNFS" in FLOPPY_FORMATS.md). The
+package's images in `testdata/mnfs/` pass: the check agrees with every `check` section (verdict, kinds
+of problem, and warnings), except for `damaged/free-sectors-odd`, which lacks its `unreadable-free`
+warning because of "Duplicate sectors" below. `disk check` and the disk web app's Health tab show the
+result. What's not done:
 
-- **Validation verdicts.** The package's expectation files have a `check` section (clean,
-  repairable, or damaged, with problem counts, as `WRITER_RULES.md` section 1 defines them). We don't
-  compute them. The reader keeps the entries it can read, and notes only the problems it needs to.
-- **Writing, creating volumes, and repair.** Not started: writing files (with the intent block, in
+- **Smaller gaps in the check.** It judges everything but the pair's agreement on the copy that a reader
+  takes (copy A, else B), so a problem that only the other copy of a pair has shows as the pair's `mirror`
+  and nothing more. It doesn't read files' data, as the package says. It gives no advice on what a person
+  should decide about a `damaged` volume.
+- **Writing, creating volumes, and repair.** Not started (a writer must start with `checkMnfs()` and refuse
+  a volume that isn't clean, and check its own output the same way): writing files (with the intent block, in
   the package's order), making new volumes (MNFS_SPEC.md section 12), and repairing a damaged one.
   Nothing should write to a volume that's read only, only identified by its backup, or not clean.
 - **trs80-tool and the web apps.** `info`, `dir`, `extract`, and the others don't know MNFS yet, and the
