@@ -288,6 +288,32 @@ describe("CpmWriter", () => {
         expect(cpm.evaluation.badEntryCount).to.equal(1);
     });
 
+    it("keeps the entries that CP/M makes: a blank-named empty file, a run-down $$$.SUB, an empty extent", () => {
+        // What a program run without a file name leaves.
+        const blank = new Uint8Array(DIR_ENTRY_SIZE);
+        blank.set(Array.from("        PRN", c => c.charCodeAt(0)), 1);
+        // The CCP has run every line of $$$.SUB; block 12 is still listed.
+        const sub = new Uint8Array(DIR_ENTRY_SIZE);
+        sub.set(Array.from("$$$     SUB", c => c.charCodeAt(0)), 1);
+        sub[16] = 12;
+        // A second, empty entry for extent 0 of C.TXT, as MAKE writes it.
+        const empty = new Uint8Array(DIR_ENTRY_SIZE);
+        empty.set(Array.from("C       TXT", c => c.charCodeAt(0)), 1);
+        const disk = makeCpmTestDisk(standard, [...seedFiles(), {name: "C.TXT", contents: pattern(100, 3)}],
+            {rawEntries: [{slot: 7, bytes: blank}, {slot: 8, bytes: sub}, {slot: 9, bytes: empty}]});
+        const {writer} = openWriter(disk);
+        expect(writer.cpm.evaluation.badEntryCount).to.equal(0);
+        const files = writer.cpm.getDirEntries(true);
+        expect(files.find(file => file.getFilename(".") === ".PRN")?.getSize()).to.equal(0);
+        expect(files.find(file => file.getFilename(".") === "$$$.SUB")?.getBlocks()).to.eql([12]);
+        expect(files.find(file => file.getFilename(".") === "C.TXT")?.getRecordSize()).to.equal(128);
+
+        const cpm = change(disk, w => w.addFile(name("NEW.BIN"), pattern(8*BLOCK_SIZE, 5)));
+        const file = cpm.getDirEntries(true).find(file => file.getFilename(".") === "NEW.BIN")!;
+        expect(file.getBlocks()).not.to.include(12);
+        expect(cpm.evaluation.badEntryCount).to.equal(0);
+    });
+
     it("never allocates a block with a sector that has a CRC error", () => {
         let disk = makeCpmTestDisk(standard, seedFiles());
         // Block 5's first record.

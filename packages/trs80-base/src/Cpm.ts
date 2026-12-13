@@ -569,6 +569,32 @@ export interface CpmFileStamps {
 }
 
 /**
+ * Whether an entry whose blocks don't match its record count is one that CP/M itself makes and keeps:
+ *
+ * - An entry with no records and no blocks. That's what MAKE writes before the first record goes in, and it
+ *   stays that way if nothing is written. It owns nothing.
+ * - SUBMIT's $$$.SUB with more blocks than its records need. The CCP runs the file's last record and lowers
+ *   the record count by one each time, and nothing frees the blocks that it no longer reaches; they stay
+ *   allocated until the file is erased. The blocks can't be more than the entry could hold up to its
+ *   extent.
+ *
+ * @param name the entry's file name, without trailing spaces.
+ * @param extension the entry's extension, without trailing spaces.
+ * @param recordCount the record count of the entry's last logical extent.
+ * @param blockCount how many blocks the entry lists.
+ * @param expectedBlockCount how many blocks its records need.
+ * @param maxBlockCount how many blocks the entry could hold up to its extent number.
+ */
+function isCpmMadeShape(name: string, extension: string, recordCount: number, blockCount: number,
+                        expectedBlockCount: number, maxBlockCount: number): boolean {
+
+    if (recordCount === 0 && blockCount === 0) {
+        return true;
+    }
+    return name === "$$$" && extension === "SUB" && blockCount > expectedBlockCount && blockCount <= maxBlockCount;
+}
+
+/**
  * The size in bytes, a whole number of 128-byte records, that a file's extents record.
  * The extents must be in order of extent number.
  */
@@ -1021,10 +1047,16 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
             }
         }
         const name = decodeFilenameField(bytes.subarray(1, 9));
-        if (name === "" || name.startsWith(" ")) {
+        const extension = decodeFilenameField(bytes.subarray(9, 12));
+        // A program run without a file name (most likely ASM or LOAD, by the extensions found) makes its
+        // output file from a blank name, so a blank name is a file CP/M made, as long as it's the empty file
+        // that the program left: extent 0, no records and no blocks. CP/M Plus's DIR lists it and
+        // "ERA ????????.PRN" erases it.
+        const blankEmptyFile = name === "" && extension !== "" && bytes[12] === 0 && bytes[14] === 0 &&
+            bytes[15] === 0 && bytes.subarray(16, DIR_ENTRY_SIZE).every(b => b === 0);
+        if ((name === "" && !blankEmptyFile) || name.startsWith(" ")) {
             return "bad filename";
         }
-        const extension = decodeFilenameField(bytes.subarray(9, 12));
 
         // Extent number, low 5 bits in EX and the rest in S2.
         const ex = bytes[12];
@@ -1059,7 +1091,11 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         // its earlier logical extents, and recordCount of its last.
         const recordsInEntry = (extentNumber & this.extentMask)*RECORDS_PER_EXTENT + recordCount;
         const expectedBlockCount = Math.ceil(recordsInEntry*RECORD_SIZE/this.format.blockSize);
-        if (blocks.length !== expectedBlockCount) {
+        const maxBlockCount = Math.ceil(((extentNumber & this.extentMask) + 1)*RECORDS_PER_EXTENT*RECORD_SIZE/
+            this.format.blockSize);
+        const cpmMadeShape = isCpmMadeShape(name, extension, recordCount, blocks.length, expectedBlockCount,
+            maxBlockCount);
+        if (blocks.length !== expectedBlockCount && !cpmMadeShape) {
             return `has ${blocks.length} blocks for ${recordsInEntry} records`;
         }
 
@@ -1211,7 +1247,10 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         }
 
         const files = Array.from(extentsByFile.values(), extents => {
-            extents.sort((a, b) => a.extentNumber - b.extentNumber);
+            // An empty entry (see isCpmMadeShape()) beside a full one of the same extent number goes first, so
+            // that the file's size comes from the full one.
+            extents.sort((a, b) => a.extentNumber - b.extentNumber || a.blocks.length - b.blocks.length ||
+                a.recordCount - b.recordCount);
             // CP/M 3 stamps only on a disk with a label, which says what the fields hold. Other systems' stamps
             // (Z-System's on a CP/M 2.2 disk) use the same entries for other fields.
             const field = label === undefined ? undefined : getCpm3StampField(dir, extents[0].slot);

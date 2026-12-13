@@ -4522,6 +4522,26 @@ One Multiplan disk has three entries (`MP.HLP`, `MP.COD`, `INSTALL.LD`) whose
 extent number is 0 although they hold more blocks than one 16K logical extent;
 another copy of the same disk has them with extent numbers that match.
 
+### Directory entries that CP/M makes and keeps
+
+Three shapes of entry don't follow the rule that an entry's blocks hold exactly its records, or that a name
+starts with a letter, yet CP/M made them and handles them as files. On 24 disks of the archive (Ira, December
+2026) they were the only thing called damage:
+
+- **A blank name**, extension `PRN`, `HEX`, `COM` or `AIN`, extent 0, no records, no blocks. The extensions
+  are those of the output of ASM, LOAD and ALGOL-M, so most likely they were run without a file name and made
+  their output file from the blank name in the default FCB. On 22 disks, among them 10 of the 11 CP/M Plus
+  Disk 1 images. CP/M Plus's DIR lists `        PRN`; its CCP answers `ERA .PRN` with `.PRN?`, but
+  `ERA ????????.PRN` erases it.
+- **`$$$.SUB` with a record count lower than its blocks need.** The CCP runs the last record and lowers the
+  record count each time, and nothing frees the blocks it no longer reaches. Montezuma CP/M (BIOS 2.32) found one
+  with record count 0 and block ACh at boot and erased it (only the user byte changes).
+- **An entry with no records and no blocks** beside the real entries of a file: what MAKE writes. Colossal Cave
+  Adventure's `ADVT.DAT` has a second entry for extent 3 (EXM 1) with neither. Montezuma CP/M's DIR lists the file
+  once, STAT counts five extents for it, and ERA erases all five entries.
+
+The decoder accepts all three; the free-block count was already conservative about any listed block.
+
 ### Naming CP/M disks
 
 The format (the DPB) names a vendor, but vendors share formats: FMG's and TPM's
