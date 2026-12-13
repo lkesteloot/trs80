@@ -1,5 +1,5 @@
 import {assertNever} from "z80-base";
-import {decodeMnfs, Mnfs, MnfsEntry, MnfsEntryType, MnfsSuperblockUsed} from "./Mnfs.js";
+import {decodeMnfs, Mnfs, MnfsEntry, MnfsEntryType, MnfsOperation, MnfsSuperblockUsed} from "./Mnfs.js";
 import {checkMnfs, MnfsVerdict, mnfsVerdictToString} from "./MnfsCheck.js";
 import {
     BLOCK_SIZE, DIRECTORY_RECORDS_CAPACITY, INODE_FLAG_MIRRORED, INODE_SIZE, INODES_PER_BLOCK, MAX_INLINE_EXTENTS,
@@ -8,8 +8,11 @@ import {
     encodeDirectoryBlock, encodeFreedInodeSlot, encodeInodeSlot, encodeIntentBlock, encodeOverflowBlock,
     encodeSuperblock, foldMnfsName, isBitmapBlockValid, isDirectoryBlockValid, isInodeBlockValid, isMnfsBootable,
     isOverflowBlockValid, makeMnfsAlias, mnfsNameProblem, mnfsTimeFromDate, parseDirectoryRecords, parseInodeSlot,
-    readU16, CLUSTERS_PER_BITMAP_PAIR,
+    readU16, CLUSTERS_PER_BITMAP_PAIR, INODE_FLAG_OVERFLOW, INODE_TYPE_DIRECTORY, INODE_TYPE_FILE, BAD_CLUSTER_INODE,
+    FIRST_USER_INODE, SUPERBLOCK_INODE_OFFSET,
 } from "./MnfsFormat.js";
+import {FileDamage} from "./FileDamage.js";
+import {SectorPosition} from "./FloppyDisk.js";
 import {findWritableSector, SectorOverlay} from "./SectorOverlay.js";
 
 /**
@@ -70,52 +73,6 @@ export enum MnfsWriteErrorKind {
 
     /** The file is larger than the format allows. */
     TOO_LARGE,
-}
-
-/**
- * A short description of a kind of write error, for logs and tests.
- */
-export function mnfsWriteErrorKindToString(kind: MnfsWriteErrorKind): string {
-    switch (kind) {
-        case MnfsWriteErrorKind.OTHER:
-            return "Other";
-        case MnfsWriteErrorKind.NOT_CLEAN:
-            return "Volume not clean";
-        case MnfsWriteErrorKind.READ_ONLY_VOLUME:
-            return "Volume read only";
-        case MnfsWriteErrorKind.BACKUP_ONLY:
-            return "Known only by its backup";
-        case MnfsWriteErrorKind.WRITE_PROTECTED:
-            return "Disk write-protected";
-        case MnfsWriteErrorKind.NOT_MNFS:
-            return "Not an MNFS volume";
-        case MnfsWriteErrorKind.NO_SPACE:
-            return "No room";
-        case MnfsWriteErrorKind.NOT_FOUND:
-            return "Not found";
-        case MnfsWriteErrorKind.EXISTS:
-            return "Already exists";
-        case MnfsWriteErrorKind.INVALID_NAME:
-            return "Invalid name";
-        case MnfsWriteErrorKind.INVALID_PATH:
-            return "Invalid path";
-        case MnfsWriteErrorKind.IS_A_DIRECTORY:
-            return "Is a directory";
-        case MnfsWriteErrorKind.NOT_A_DIRECTORY:
-            return "Not a directory";
-        case MnfsWriteErrorKind.NOT_EMPTY:
-            return "Directory not empty";
-        case MnfsWriteErrorKind.PROTECTED:
-            return "Protected";
-        case MnfsWriteErrorKind.BOOT_FILE:
-            return "Boot file";
-        case MnfsWriteErrorKind.INVALID_MOVE:
-            return "Invalid move";
-        case MnfsWriteErrorKind.TOO_LARGE:
-            return "Too large";
-        default:
-            assertNever(kind);
-    }
 }
 
 /**
@@ -212,33 +169,16 @@ const ALL_ATTRIBUTES = MnfsAttribute.READ_ONLY | MnfsAttribute.SYSTEM | MnfsAttr
 // The attributes that protect a file from being replaced or deleted unless the caller insists.
 const PROTECTED_ATTRIBUTES = MnfsAttribute.READ_ONLY | MnfsAttribute.SYSTEM;
 
-// The bit of an inode's flags that says that an overflow chain follows.
-const INODE_FLAG_OVERFLOW = 1;
-
-// Inode types (MNFS_SPEC.md section 6).
-const TYPE_FILE = 1;
-const TYPE_DIRECTORY = 2;
-
-// The inode of the bad-cluster file, and the first inode that holds something the user made.
-const BAD_CLUSTER_INODE = 2;
-const FIRST_USER_INODE = 3;
-
 // The most blocks that the inode table can have: inodes number at most 65,535, four to a logical block, and each
 // logical block is two physical blocks.
 const MAX_TABLE_BLOCKS = 2*Math.floor(MAX_INODES/INODES_PER_BLOCK);
-
-/**
- * A record of a directory, as the writer holds it. It's replaced, not changed.
- */
-interface WriterRecord extends DirectoryRecordFields {
-}
 
 /**
  * A logical block of a directory (two physical blocks, copies A and B), as the writer holds it.
  */
 class WriterDirBlock {
     // The records, packed.
-    public records: WriterRecord[];
+    public records: DirectoryRecordFields[];
     // The block's two undefined bytes at offset 4, which are kept.
     public readonly undefinedBytes: Uint8Array;
     // Whether the block must be written.
@@ -249,7 +189,7 @@ class WriterDirBlock {
      * @param undefinedBytes the undefined bytes at offset 4.
      * @param dirty whether the block must be written.
      */
-    constructor(records: WriterRecord[], undefinedBytes: Uint8Array, dirty: boolean) {
+    constructor(records: DirectoryRecordFields[], undefinedBytes: Uint8Array, dirty: boolean) {
         this.records = records;
         this.undefinedBytes = undefinedBytes;
         this.dirty = dirty;
@@ -336,7 +276,7 @@ class WriterNode {
      * Whether the node is a directory.
      */
     public get isDirectory(): boolean {
-        return this.type === TYPE_DIRECTORY;
+        return this.type === INODE_TYPE_DIRECTORY;
     }
 
     /**
@@ -389,7 +329,7 @@ class WriterState {
     public dirtySlots = new Set<number>();
     // One byte per cluster: 1 if allocated.
     public allocated: Uint8Array;
-    // The latest time given in this session, as the raw value, or undefined.
+    // The latest time given in this session, or undefined.
     public latestTime: MnfsTime | undefined;
     // How many operations have changed something.
     public changeCount = 0;
@@ -430,7 +370,7 @@ class WriterState {
  */
 interface FoundRecord {
     block: WriterDirBlock;
-    record: WriterRecord;
+    record: DirectoryRecordFields;
 }
 
 /**
@@ -476,7 +416,7 @@ interface Run {
  * - A cluster is never used if any of its blocks has no sector, or a sector that can't be written. A free block
  *   with a bad data CRC is used, which makes it good.
  * - The lowest free inode is used. If there's none, the inode table grows by a quarter, at least one pair of
- *   clusters (two clusters when clusters are single blocks, since a mirrored file's extents hold whole pairs).
+ *   blocks, which is one cluster, or two when clusters are single blocks (a mirrored file's extents hold whole pairs).
  * - A record goes into the first block of its directory that has room. If none has, the directory grows by one
  *   cluster (two when clusters are single blocks).
  * - The superblocks are written only when the inode table grows, and then with both hints right.
@@ -515,6 +455,8 @@ export class MnfsWriter {
     private state: WriterState;
     // Whether flush() has succeeded, after which the writer's model is out of date.
     private flushed = false;
+    // The paths of the files that stay and that had unreadable sectors before the change, found by flush().
+    private readonly damagedFilesBefore: string[] = [];
 
     /**
      * @param overlay the overlay over the disk to change.
@@ -556,7 +498,7 @@ export class MnfsWriter {
 
         const allocated = this.loadBitmap();
         const table = this.loadNode(superblock.tableInode, 0, superblock.tableInode.generation,
-            this.blocks.readGood(0)!.slice(128, 128 + INODE_SIZE));
+            this.blocks.readGood(0)!.slice(SUPERBLOCK_INODE_OFFSET, SUPERBLOCK_INODE_OFFSET + INODE_SIZE));
         this.state = new WriterState(table, mnfs.inodeCount, allocated);
         this.originalTableLsns = this.extentLsns(table.extents);
         this.originalTableBlocks = Math.floor(this.originalTableLsns.length/2);
@@ -564,7 +506,7 @@ export class MnfsWriter {
         this.loadDirectories();
 
         if (isMnfsBootable(superblock)) {
-            this.bootInode = [...this.state.nodes.values()].find(node => node.type === TYPE_FILE &&
+            this.bootInode = [...this.state.nodes.values()].find(node => node.type === INODE_TYPE_FILE &&
                 node.extents.length === 1 && this.lsnOfCluster(node.extents[0].firstCluster) ===
                 superblock.systemImageBlock)?.inode;
         }
@@ -657,7 +599,7 @@ export class MnfsWriter {
             if (inode === undefined) {
                 throw new MnfsWriteError("The inode table can't be read.");
             }
-            if (inode.type === TYPE_FILE || inode.type === TYPE_DIRECTORY) {
+            if (inode.type === INODE_TYPE_FILE || inode.type === INODE_TYPE_DIRECTORY) {
                 state.nodes.set(number, this.loadNode(inode, number, inode.generation,
                     block.slice(offset, offset + INODE_SIZE)));
             } else {
@@ -671,7 +613,7 @@ export class MnfsWriter {
      */
     private loadDirectories(): void {
         for (const node of this.state.nodes.values()) {
-            if (node.type !== TYPE_DIRECTORY) {
+            if (node.type !== INODE_TYPE_DIRECTORY) {
                 continue;
             }
             const lsns = this.extentLsns(node.extents);
@@ -1008,7 +950,8 @@ export class MnfsWriter {
     }
 
     /**
-     * Make the inode table bigger: by a quarter, at least one pair of blocks, with zeroed blocks in both copies
+     * Make the inode table bigger: by a quarter, at least one pair of blocks (one cluster, or two when clusters
+     * are single blocks), with zeroed blocks in both copies
      * (MNFS_SPEC.md section 6; WRITER_RULES.md section 3). The extents and size of inode 0 change, and so do both
      * superblocks, which flush() writes.
      */
@@ -1069,7 +1012,7 @@ export class MnfsWriter {
      * Put a record into a directory: in the preferred block or else the first block with room, growing the
      * directory if none has.
      */
-    private addRecord(directory: WriterNode, record: WriterRecord, preferred?: WriterDirBlock): void {
+    private addRecord(directory: WriterNode, record: DirectoryRecordFields, preferred?: WriterDirBlock): void {
         const size = directoryRecordSize(record);
         let block = preferred !== undefined && preferred.hasRoomFor(size) ? preferred : undefined;
         block ??= directory.dirBlocks!.find(b => b.hasRoomFor(size));
@@ -1274,7 +1217,7 @@ export class MnfsWriter {
     /**
      * The writer's view of a node that a record names.
      */
-    private makeEntry(record: WriterRecord, prefix: string): MnfsWriterEntry {
+    private makeEntry(record: DirectoryRecordFields, prefix: string): MnfsWriterEntry {
         const node = this.state.nodes.get(record.inode)!;
         return {
             path: prefix + "/" + record.name, name: record.name, alias: record.alias,
@@ -1447,7 +1390,7 @@ export class MnfsWriter {
             const inode = this.allocateInode();
             const alias = this.makeAlias(directory, name);
             const node = new WriterNode({
-                inode, type: TYPE_FILE, attributes: (options.attributes ?? MnfsAttribute.ARCHIVE) & ALL_ATTRIBUTES,
+                inode, type: INODE_TYPE_FILE, attributes: (options.attributes ?? MnfsAttribute.ARCHIVE) & ALL_ATTRIBUTES,
                 generation: ((this.state.slotGenerations.get(inode) ?? 0) + 1) & 0xFFFF, size: data.length,
                 parent: directory.inode, alias, lrl: 0, flags: 0, modified: time, created: time, extents: [],
                 overflowClusters: [], raw: new Uint8Array(INODE_SIZE),
@@ -1510,7 +1453,7 @@ export class MnfsWriter {
             const inode = this.allocateInode();
             const alias = this.makeAlias(directory, name);
             const node = new WriterNode({
-                inode, type: TYPE_DIRECTORY, attributes: 0,
+                inode, type: INODE_TYPE_DIRECTORY, attributes: 0,
                 generation: ((this.state.slotGenerations.get(inode) ?? 0) + 1) & 0xFFFF,
                 size: unit*this.clusterBytes, parent: directory.inode, alias, lrl: 0, flags: INODE_FLAG_MIRRORED,
                 modified: time, created: time, extents: [], overflowClusters: [], raw: new Uint8Array(INODE_SIZE),
@@ -1653,6 +1596,16 @@ export class MnfsWriter {
     // Flushing.
 
     /**
+     * The paths (after the change) of the files that the change left alone and that already had sectors that
+     * couldn't be read, a missing sector or a data CRC error. They are no better afterwards, which is why the
+     * change isn't refused (WRITER_RULES.md section 8, step 7), but the caller should say so. Empty until
+     * {@link flush} has succeeded.
+     */
+    public get alreadyDamagedFiles(): readonly string[] {
+        return this.damagedFilesBefore;
+    }
+
+    /**
      * Write every change to the overlay, decode it again, and check that it is what was meant. With no changes,
      * nothing is written, and the volume is verified all the same.
      *
@@ -1664,11 +1617,17 @@ export class MnfsWriter {
         this.checkNotFlushed();
         const state = this.state;
 
-        // What the files that stay hold, before anything is written.
-        const contentsBefore = new Map<number, Uint8Array>();
+        // What the files that stay hold, and which of their sectors can't be read, before anything is written.
+        const contentsBefore = new Map<number, FileBefore>();
         for (const node of state.nodes.values()) {
-            if (node.type === TYPE_FILE && node.inode !== BAD_CLUSTER_INODE && node.contents === undefined) {
-                contentsBefore.set(node.inode, this.contentsOf(node));
+            if (node.type === INODE_TYPE_FILE && node.inode !== BAD_CLUSTER_INODE && node.contents === undefined) {
+                const entry = this.oldEntries.get(node.inode);
+                if (entry === undefined) {
+                    contentsBefore.set(node.inode, {bytes: new Uint8Array(0), damage: ""});
+                } else {
+                    const read = this.mnfs.readFileWithDamage(entry);
+                    contentsBefore.set(node.inode, {bytes: read.binary, damage: damageSignature(read.damage)});
+                }
             }
         }
 
@@ -1712,7 +1671,7 @@ export class MnfsWriter {
 
         // The contents of files that were written.
         for (const node of nodes) {
-            if (node.type === TYPE_FILE && node.contents !== undefined) {
+            if (node.type === INODE_TYPE_FILE && node.contents !== undefined) {
                 const lsns = this.extentLsns(node.extents);
                 lsns.forEach((lsn, i) => {
                     const block = new Uint8Array(BLOCK_SIZE);
@@ -1811,7 +1770,7 @@ export class MnfsWriter {
         const old = this.mnfs.intent;
         return encodeIntentBlock({
             sequence: ((old?.sequence ?? 0) + 1) >>> 0,
-            operation: 0,
+            operation: MnfsOperation.NONE,
             inodeA: 0,
             inodeB: 0,
             inodeC: 0,
@@ -1828,7 +1787,7 @@ export class MnfsWriter {
      * @throws MnfsWriteError if a block has no sector that can be written, which no allocation should lead to.
      */
     private writeBlocks(writes: Map<number, Uint8Array>): void {
-        for (const [lsn, bytes] of writes) {
+        for (const lsn of writes.keys()) {
             const position = this.blocks.position(lsn);
             const problem = findWritableSector(this.overlay, position, BLOCK_SIZE);
             if (typeof problem === "string") {
@@ -1845,16 +1804,16 @@ export class MnfsWriter {
      * Check the decoded overlay against what the writer meant (WRITER_RULES.md section 8, step 4).
      *
      * @param after the volume decoded from the changed overlay.
-     * @param contentsBefore the contents of each file that stays as it was, by inode.
+     * @param contentsBefore the contents and unreadable sectors of each file that stays as it was, by inode.
      * @param writes the blocks that the writer meant to write.
      * @param blocksBefore the data of every block before the writes.
      * @param positionsBefore the keys of the sectors that the overlay had changed before the writes.
      * @throws MnfsWriteError if anything is wrong.
      */
-    private verify(after: Mnfs, contentsBefore: Map<number, Uint8Array>, writes: Map<number, Uint8Array>,
+    private verify(after: Mnfs, contentsBefore: Map<number, FileBefore>, writes: Map<number, Uint8Array>,
                    blocksBefore: (Uint8Array | undefined)[], positionsBefore: Set<string>): void {
         const state = this.state;
-        const fail = (reason: string): never => {
+        const fail: (reason: string) => never = reason => {
             throw new MnfsWriteError(`After the change, the volume doesn't read back as it should: ${reason}`);
         };
 
@@ -1894,7 +1853,6 @@ export class MnfsWriter {
             const actual = actualByPath.get(item.path);
             if (actual === undefined) {
                 fail(`${item.path} is missing.`);
-                continue;
             }
             const node = item.node;
             const type = node.isDirectory ? MnfsEntryType.DIRECTORY : MnfsEntryType.FILE;
@@ -1907,10 +1865,18 @@ export class MnfsWriter {
                 fail(`${item.path} has the wrong fields.`);
             }
             if (!node.isDirectory) {
-                const wanted = node.contents ?? contentsBefore.get(node.inode)!;
+                // A file that stays reads back as it did, damage and all, since the check doesn't read data and
+                // a volume can be clean with a file whose sectors can't be read (WRITER_RULES.md section 8,
+                // step 7). A file that was written must read back with no damage.
+                const before = contentsBefore.get(node.inode);
+                const wanted = node.contents ?? before!.bytes;
                 const read = after.readFileWithDamage(actual);
-                if (read.damage.isDamaged() || !bytesEqual(read.binary, wanted)) {
+                const damage = damageSignature(read.damage);
+                if (damage !== (before?.damage ?? "") || !bytesEqual(read.binary, wanted)) {
                     fail(`${item.path} doesn't read back with its contents.`);
+                }
+                if (damage !== "") {
+                    this.damagedFilesBefore.push(item.path);
                 }
             }
         }
@@ -1932,7 +1898,7 @@ export class MnfsWriter {
             const intent = after.intent;
             const wanted = this.mnfs.intent;
             if (intent === undefined || intent.sequence !== (((wanted?.sequence ?? 0) + 1) >>> 0) ||
-                intent.operation !== 0 || intent.volumeId !== sb.volumeId) {
+                intent.operation !== MnfsOperation.NONE || intent.volumeId !== sb.volumeId) {
 
                 fail("its intent block didn't move on.");
             }
@@ -1970,6 +1936,30 @@ export class MnfsWriter {
         walk(this.root(), "");
         return items;
     }
+}
+
+/**
+ * What a file held before a change, for checking that it reads back the same.
+ */
+interface FileBefore {
+    /** The bytes the file read as. */
+    bytes: Uint8Array;
+    /** The unreadable sectors, as {@link damageSignature} says; empty if there were none. */
+    damage: string;
+}
+
+/**
+ * The sectors of a file that couldn't be read, as one string, so that two reads can be compared. It's empty if every
+ * sector was read.
+ *
+ * @param damage what reading the file found.
+ */
+function damageSignature(damage: FileDamage): string {
+    const keys = (positions: SectorPosition[]): string => positions.map(position => position.key()).sort().join(",");
+    if (damage.crcErrorSectors.length === 0 && damage.missingSectors.length === 0) {
+        return "";
+    }
+    return "crc:" + keys(damage.crcErrorSectors) + ";missing:" + keys(damage.missingSectors);
 }
 
 /**

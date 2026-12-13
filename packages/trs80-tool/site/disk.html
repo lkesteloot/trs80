@@ -132,7 +132,8 @@
                 <tr>
                     <td><code>--force</code></td>
                     <td>Write even where the disk looks doubtful (a layout that had to be guessed, a damaged file
-                        system), after printing a warning. It can’t override a problem with no safe way
+                        system), after printing a warning. On an MNFS disk it also lets <code>kill</code>,
+                        <code>rmdir</code>, and <code>add --overwrite</code> change read-only and system files. It can’t override a problem with no safe way
                         around, such as a disk whose DOS can’t be identified, which <code>--dos</code> settles.
                         Put it before the first command.</td>
                 </tr>
@@ -295,7 +296,8 @@
                 </tr>
                 <tr>
                     <td><code>--as NAME</code></td>
-                    <td>Give the TRSDOS name of the one host file, instead of making it from the host name.</td>
+                    <td>Give the TRSDOS name of the one host file, instead of making it from the host name. On an
+                        <a href="#mnfs">MNFS disk</a> it’s a path, such as <code>DOCS/Letter.txt</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--into DIR</code></td>
@@ -334,7 +336,9 @@
                         lands on the old one’s sectors; only if it wouldn’t fit that way does it take over the
                         old copy’s space, and the command warns when that happens. As with every change, nothing
                         is saved unless every file can be added or replaced (or <code>--keep-going</code> skips
-                        it).</td>
+                        it). On an <a href="#mnfs">MNFS disk</a> the replacement keeps the old file’s attributes
+                        but gets the host file’s modified time, or the day <code>--date</code> gives, and replacing
+                        a read-only or system file needs <code>--force</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--keep-going</code></td>
@@ -354,7 +358,10 @@
             nothing is copied.</p>
             <p>The files are copied byte for byte, with one exception: a tokenized BASIC program is converted when the two disks run different BASICs (e.g., Model III and Model 4).</p>
             <p>A system file stays a system file, and a hidden file stays hidden. Protection levels and passwords are not
-            copied. Each copy gets the original’s date, if the disk’s DOS can represent it.</p>
+            copied. Each copy gets the original’s date, if the disk’s DOS can represent it. On an
+            <a href="#mnfs">MNFS disk</a> the files all land in one directory, the top level or the one <code>--into</code>
+            names, each under its own name without the directories it was in, so two files with the same name in
+            different directories of the image can’t both be imported without <code>--as</code>.</p>
             <p>Nothing is copied unless every file can be: a problem with any file, a name that’s already on the disk
             (unless you give <code>--overwrite</code>), or too little room is an error. With
             <code>--keep-going</code> the files that can’t be copied are skipped instead,
@@ -367,7 +374,12 @@
                 <tr>
                     <td><code>--as NAME</code></td>
                     <td>Give the TRSDOS (or CP/M) name of the one file selected, instead of making it from its name in
-                        the image.</td>
+                        the image. On an <a href="#mnfs">MNFS disk</a> it’s a path, such as <code>DOCS/Letter.txt</code>.</td>
+                </tr>
+                <tr>
+                    <td><code>--into DIR</code></td>
+                    <td>On an <a href="#mnfs">MNFS disk</a>, put the files in this directory, which must exist, each
+                        named from its name in the image. Not with <code>--as</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--binary</code></td>
@@ -471,7 +483,7 @@ rename OLDNAME... DIR</code></pre>
                 </tr>
                 <tr>
                     <td><code>--read-only</code>, <code>--no-read-only</code></td>
-                    <td>Make the files read-only (CP/M’s R/O), or read-write. Only on CP/M disks, since TRSDOS has
+                    <td>Make the files read-only (CP/M’s R/O), or read-write. Only on CP/M and MNFS disks, since TRSDOS has
                         protection levels instead.</td>
                 </tr>
                 <tr>
@@ -740,7 +752,9 @@ partition --delete [N|NAME] [--force]</code></pre>
             finding’s <code>kind</code> is <code>mnfs-</code> and the
             <a href="https://github.com/jmccusker/mnfs">MNFS package</a>’s word for the problem, such as
             <code>mnfs-dangling</code>. What’s no damage but worth knowing (a stale rename in the intent block,
-            free clusters that can’t be written) is a note. <code>check</code> is also the gate for writing an MNFS volume: only a clean one is written (see <a href="#mnfs">MNFS disks</a>).</p>
+            free clusters that can’t be written) is a note, whose <code>kind</code> is <code>mnfs-warning-</code> and a
+            word for it: <code>stale-rename</code>, <code>label</code>, <code>missing-free</code>, or
+            <code>unreadable-free</code>. <code>check</code> is also the gate for writing an MNFS volume: only a clean one is written (see <a href="#mnfs">MNFS disks</a>).</p>
 
             <h3 id="repair"><code>repair</code></h3>
             <p>Fix the damage that <code>check</code> finds, where it can be fixed without guessing, in
@@ -1324,22 +1338,28 @@ Saved new.hdv.</code></pre>
             <p>MyDOS/80’s MNFS file system has directories, long names that keep their case, and a modified time on
             every file. <a href="#add"><code>add</code></a>, <a href="#kill"><code>kill</code></a>,
             <a href="#rename"><code>rename</code></a>, <a href="#mkdir"><code>mkdir</code></a>,
-            <a href="#rmdir"><code>rmdir</code></a>, and <a href="#attrib"><code>attrib</code></a> work on it, and
+            <a href="#rmdir"><code>rmdir</code></a>, <a href="#attrib"><code>attrib</code></a>,
+            <a href="#import"><code>import</code></a>, and <a href="#free"><code>free</code></a> work on it, and
             every change is checked by reading the disk again before it’s kept. A volume is written only if its
             <a href="#check"><code>check</code></a> says it’s clean, and never if it’s known only by its backup superblock; a
-            write-protected image needs <code>--force</code>. <code>repair</code>, <code>unkill</code>, and
-            <code>label</code> don’t apply to it.</p>
+            write-protected image needs <code>--force</code>. A file that was already damaged (a sector that can’t be
+            read) doesn’t stop a change elsewhere, but the command says that the file was already damaged and still is.
+            <code>unkill</code> doesn’t apply to it. <code>repair</code> isn’t supported yet, and
+            <code>label</code> shows the volume’s label but can’t change it yet.</p>
             <p>A name is a path with <code>/</code> between directories, such as <code>DOCS/Letter.txt</code>, and is
-            matched without regard to case. A name without wildcards means that path from the root, so
-            <code>kill Letter.txt</code> doesn’t touch <code>DOCS/Letter.txt</code>; a wildcard with no <code>/</code>, such as
-            <code>*.txt</code>, matches in every directory, and <code>DOCS/*</code> only in DOCS. Wildcards never match
+            matched without regard to case. A name without wildcards means that path from the root (a leading
+            <code>/</code> is optional), or the file’s 8.3 alias in its directory, in every command that takes names, so
+            <code>kill Letter.txt</code> and <code>extract Letter.txt</code> don’t touch <code>DOCS/Letter.txt</code>; a
+            wildcard with no <code>/</code>, such as <code>*.txt</code>, matches in every directory, and
+            <code>DOCS/*</code> only in DOCS. Wildcards never match
             directories or system files. A read-only or system file is deleted or replaced only with
-            <code>--force</code>.</p>
+            <code>--force</code>, which goes before the first command like the other options that apply to the
+            whole run.</p>
             <p><code>add</code> keeps the host file’s name as it is, or takes the path that <code>--as</code> gives,
             which has to be in a directory that exists. Names are 1 to 63 printable characters, none of
             <code>/ : \ * ? "</code>, with no space at the start or end. The contents are copied byte for byte, with
             no BASIC tokenizing and no other conversion; <code>--text</code> converts line endings to CR, and
-            <code>--ascii</code> and <code>--basic</code> don’t apply. Each file’s modified time is the host file’s,
+            <code>--ascii</code> and <code>--basic</code> don’t apply and are refused. Each file’s modified time is the host file’s,
             in UTC, or the day that <code>--date</code> gives. <code>--system</code> sets the system attribute and
             <code>--invisible</code> the hidden one. <code>attrib</code> changes the read-only, system, and hidden
             attributes with <code>--read-only</code>, <code>--system</code>, and <code>--invisible</code> and their

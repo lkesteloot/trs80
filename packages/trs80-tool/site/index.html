@@ -520,10 +520,13 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             number of characters except <code>/</code>, a <code>?</code> matches one character other
             than <code>/</code>, and <code>**</code> matches any characters including <code>/</code>.
             Every other character matches itself, and <code>"*.*"</code> matches every file, even one with no
-            extension (see <a href="#wildcards">Wildcards</a>). On a hard disk, or a Xenix or MNFS floppy, whose files are in directories, a
+            extension (see <a href="#wildcards">Wildcards</a>). On a hard disk, or a Xenix floppy, whose files are in directories, a
             name without a <code>/</code> is matched against the last part of each path, so
             <code>"*.CMD"</code> finds the <code>.CMD</code> files in every directory; a name with
-            a <code>/</code> is matched against the whole path. Elsewhere a <code>/</code> in the name
+            a <code>/</code> is matched against the whole path. On an MNFS floppy a name without wildcards is
+            that path from the root (or the file’s 8.3 alias in its directory), so <code>LETTER.TXT</code> doesn’t
+            find <code>DOCS/LETTER.TXT</code>, and only a wildcard without a <code>/</code> is matched against the
+            last part of each path. Elsewhere a <code>/</code> in the name
             means <code>.</code>, so <code>HELLO/BAS</code> finds <code>HELLO.BAS</code>. It’s an error
             if a name matches no files, and nothing is written. An MNFS floppy’s empty directories are made
             too, those the names select, or all of them with no names.</p>

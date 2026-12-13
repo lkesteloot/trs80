@@ -719,6 +719,13 @@ function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): v
         return;
     }
 
+    // A disk that only has an MNFS backup superblock, which an older volume may have left.
+    const staleMnfs = decodeMnfs(disk, true);
+    if (staleMnfs !== undefined) {
+        reportMnfs(staleMnfs, report);
+        return;
+    }
+
     const bootTrackDos = decodeBootTrackDos(disk);
     if (bootTrackDos !== undefined) {
         reportBootTrackDos(bootTrackDos, report);

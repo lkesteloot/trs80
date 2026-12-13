@@ -126,6 +126,14 @@ function main(): void {
     }
     const packageDir = process.argv[2];
 
+    // Don't delete anything unless this looks like the package.
+    const looksLikePackage = fs.existsSync(path.join(packageDir, "START_HERE.md")) &&
+        fs.existsSync(path.join(packageDir, "fixtures"));
+    if (!looksLikePackage) {
+        console.error(`"${packageDir}" isn't the MNFS package: it has no START_HERE.md and fixtures/ directory.`);
+        process.exit(1);
+    }
+
     fs.rmSync(OUTPUT_DIR, {recursive: true, force: true});
     fs.mkdirSync(OUTPUT_DIR, {recursive: true});
 

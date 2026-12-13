@@ -17,34 +17,21 @@ import {
     SuperblockStatus, MnfsTime, MnfsTimeKind, bytesToHex, mnfsNameHash, readU16, readU32, parseInodeSlot,
     parseSuperblock, BLOCK_SIZE, CLUSTERS_PER_BITMAP_PAIR, DIRECTORY_RECORDS_START, INODE_FLAG_MIRRORED,
     INODE_SIZE, INODES_PER_BLOCK, MAX_INODES, MAX_OVERFLOW_BLOCKS, NO_CLUSTER, SEAL_OFFSET,
-    foldMnfsName, isValidMnfsName, isValidMnfsAlias,
+    foldMnfsName, isValidMnfsName, isValidMnfsAlias, INODE_FLAG_OVERFLOW, INODE_TYPE_FREE, INODE_TYPE_FILE,
+    INODE_TYPE_DIRECTORY, FIRST_USER_INODE, SUPERBLOCK_INODE_OFFSET, ROOT_INODE, aliasStringToText,
 } from "./MnfsFormat.js";
-import {Mnfs, MnfsSuperblockUsed} from "./Mnfs.js";
-
-// The bits of an inode's flags (MNFS_SPEC.md section 6).
-const INODE_FLAG_OVERFLOW = 1;
-
-// Inode types (MNFS_SPEC.md section 6).
-const TYPE_FREE = 0;
-const TYPE_FILE = 1;
-const TYPE_DIRECTORY = 2;
-
-// The first inode that holds a file or directory the user made (inodes 0, 1, and 2 are the table, the root, and the
-// bad-cluster file).
-const FIRST_USER_INODE = 3;
+import {Mnfs, MnfsOperation, mnfsSuperblockUsedLsn} from "./Mnfs.js";
 
 // Offsets in the intent block (MNFS_SPEC.md section 7).
 const INTENT_OPERATION_OFFSET = 8;
 const INTENT_INODE_A_OFFSET = 10;
 const INTENT_VOLUME_ID_OFFSET = 80;
 const INTENT_TIME_OFFSET = 90;
-const INTENT_OPERATION_RENAME = 4;
 
 // Offsets in a superblock (MNFS_SPEC.md section 3).
 const SUPERBLOCK_LABEL_OFFSET = 52;
 const SUPERBLOCK_LABEL_LENGTH = 16;
 const SUPERBLOCK_CREATED_OFFSET = 68;
-const SUPERBLOCK_INODE_OFFSET = 128;
 const INODE_ALIAS_OFFSET = 10;
 const INODE_ALIAS_LENGTH = 11;
 
@@ -437,16 +424,6 @@ interface NameRecord {
 }
 
 /**
- * The text of an 11-byte alias given as a string with one character per byte: the name without its trailing spaces,
- * then, if there's an extension, a dot and the extension (MNFS_SPEC.md section 8).
- */
-function aliasToText(alias: string): string {
-    const name = alias.substring(0, 8).replace(/ +$/, "");
-    const extension = alias.substring(8).replace(/ +$/, "");
-    return extension === "" ? name : name + "." + extension;
-}
-
-/**
  * Whether a label has only bytes that the format allows, 20h-7Eh (MNFS_SPEC.md section 3).
  */
 function isValidLabel(label: Uint8Array): boolean {
@@ -710,7 +687,7 @@ class MnfsChecker {
         }
 
         // The superblock that we read from, for the time and the label.
-        const usedLsn = this.mnfs.superblockUsed === MnfsSuperblockUsed.PRIMARY ? 0 : lastLsn;
+        const usedLsn = mnfsSuperblockUsedLsn(this.mnfs.superblockUsed, this.blocks.blockCount);
         const used = this.blocks.readGood(usedLsn);
         if (used !== undefined) {
             this.checkTime(readU32(used, SUPERBLOCK_CREATED_OFFSET), "The time that the volume was made");
@@ -912,7 +889,7 @@ class MnfsChecker {
                 }
                 const slot = parseInodeSlot(data, offset);
                 const inode = slot.inode;
-                if (slot.status === InodeSlotStatus.INVALID || inode === undefined || inode.type === TYPE_FREE) {
+                if (slot.status === InodeSlotStatus.INVALID || inode === undefined || inode.type === INODE_TYPE_FREE) {
                     continue;
                 }
                 this.infos.set(n, {
@@ -931,7 +908,7 @@ class MnfsChecker {
      */
     private tableAlias(): string {
         const lastLsn = this.blocks.blockCount - 1;
-        const usedLsn = this.mnfs.superblockUsed === MnfsSuperblockUsed.PRIMARY ? 0 : lastLsn;
+        const usedLsn = mnfsSuperblockUsedLsn(this.mnfs.superblockUsed, this.blocks.blockCount);
         const used = this.blocks.readGood(usedLsn);
         if (used === undefined) {
             return "";
@@ -958,7 +935,7 @@ class MnfsChecker {
             seen.add(number);
 
             const info = number >= 1 ? this.infos.get(number) : undefined;
-            if (info === undefined || info.inode.type !== TYPE_DIRECTORY) {
+            if (info === undefined || info.inode.type !== INODE_TYPE_DIRECTORY) {
                 this.report(MnfsProblemKind.DIR, `There's no usable root directory: inode ${number} is not a ` +
                     `directory.`);
                 continue;
@@ -1036,7 +1013,7 @@ class MnfsChecker {
         const aliasBytes = block.subarray(offset + RECORD_ALIAS_OFFSET, offset + RECORD_ALIAS_OFFSET +
             INODE_ALIAS_LENGTH);
         const alias = bytesToText(aliasBytes);
-        const aliasText = aliasToText(alias);
+        const aliasText = aliasStringToText(alias);
         const nameLength = block[offset + RECORD_NAME_LENGTH_OFFSET];
         const name = nameLength === 0 ? aliasText : bytesToText(block.subarray(offset + RECORD_NAME_OFFSET,
             offset + RECORD_NAME_OFFSET + nameLength));
@@ -1099,7 +1076,7 @@ class MnfsChecker {
         foldedNames.set(foldedName, path);
         foldedAliasTexts.set(foldedAliasText, path);
 
-        if (target.inode.type === TYPE_DIRECTORY) {
+        if (target.inode.type === INODE_TYPE_DIRECTORY) {
             todo.push({number: inodeNumber, path});
         }
     }
@@ -1118,14 +1095,14 @@ class MnfsChecker {
             const paths = this.pathOf(number);
             const isTable = number === 0;
 
-            if (!isTable && inode.type !== TYPE_FILE && inode.type !== TYPE_DIRECTORY) {
+            if (!isTable && inode.type !== INODE_TYPE_FILE && inode.type !== INODE_TYPE_DIRECTORY) {
                 this.report(MnfsProblemKind.TYPE, `${what} has the type ${inode.type}, which the format leaves ` +
                     `undefined.`, paths);
             }
 
             // The flags: a directory is mirrored, and the overflow flag goes with offset 56.
             const flagProblems: string[] = [];
-            if (inode.type === TYPE_DIRECTORY && (inode.flags & INODE_FLAG_MIRRORED) === 0) {
+            if (inode.type === INODE_TYPE_DIRECTORY && (inode.flags & INODE_FLAG_MIRRORED) === 0) {
                 flagProblems.push("a directory without the mirrored flag");
             }
             const hasChainFlag = (inode.flags & INODE_FLAG_OVERFLOW) !== 0;
@@ -1143,7 +1120,7 @@ class MnfsChecker {
             this.checkTime(inode.created.raw, `The created time of ${what}`, paths);
 
             // The extents.
-            const mirrored = isTable || inode.type === TYPE_DIRECTORY || (inode.flags & INODE_FLAG_MIRRORED) !== 0;
+            const mirrored = isTable || inode.type === INODE_TYPE_DIRECTORY || (inode.flags & INODE_FLAG_MIRRORED) !== 0;
             let outsideVolume = false;
             let space = 0;
             for (const extent of info.chain.extents) {
@@ -1197,7 +1174,7 @@ class MnfsChecker {
                     if (inode.size > space) {
                         this.report(MnfsProblemKind.SIZE, `${what} has a size of ${inode.size} bytes, but its ` +
                             `extents hold only ${space}.`, paths);
-                    } else if (inode.type === TYPE_DIRECTORY && inode.size < space) {
+                    } else if (inode.type === INODE_TYPE_DIRECTORY && inode.size < space) {
                         this.report(MnfsProblemKind.DIRSIZE, `${what} has a size of ${inode.size} bytes, but its ` +
                             `blocks hold ${space}.`, paths);
                     }
@@ -1207,7 +1184,7 @@ class MnfsChecker {
 
         // The root's parent is the root.
         const root = this.infos.get(superblock.rootInode);
-        if (root !== undefined && root.inode.type === TYPE_DIRECTORY && root.inode.parent !== 1) {
+        if (root !== undefined && root.inode.type === INODE_TYPE_DIRECTORY && root.inode.parent !== ROOT_INODE) {
             this.report(MnfsProblemKind.ROOT, `The root directory's parent is inode ${root.inode.parent}, not 1.`);
         }
     }
@@ -1235,13 +1212,13 @@ class MnfsChecker {
             const info = this.infos.get(number)!;
             const records = this.names.get(number) ?? [];
             if (records.length === 0) {
-                this.report(MnfsProblemKind.ORPHAN, `Inode ${number} (alias ${aliasToText(info.alias)}) is in use, but no directory has an entry for it.`);
+                this.report(MnfsProblemKind.ORPHAN, `Inode ${number} (alias ${aliasStringToText(info.alias)}) is in use, but no directory has an entry for it.`);
             } else if (records.length > 1) {
                 this.report(MnfsProblemKind.NAMES, `${this.describe(number)} has ${records.length} names: ` +
                     `${records.map(record => record.path).join(", ")}.`, records.map(record => record.path));
             } else if (records[0].directory !== info.inode.parent || records[0].alias !== info.alias) {
                 this.report(MnfsProblemKind.BACKPTR, `${this.describe(number)} says that its parent is inode ` +
-                    `${info.inode.parent} and its alias is ${aliasToText(info.alias)}, ` +
+                    `${info.inode.parent} and its alias is ${aliasStringToText(info.alias)}, ` +
                     `which isn't what its entry in inode ${records[0].directory} says.`, [records[0].path]);
             }
         }
@@ -1258,7 +1235,7 @@ class MnfsChecker {
         }
         let found = false;
         for (const [number, info] of this.infos) {
-            if (number >= 1 && info.inode.type === TYPE_FILE && info.chain.extents.length === 1 &&
+            if (number >= 1 && info.inode.type === INODE_TYPE_FILE && info.chain.extents.length === 1 &&
                 this.clusterLsn(info.chain.extents[0].firstCluster) === superblock.systemImageBlock &&
                 Math.ceil(info.inode.size/BLOCK_SIZE) === superblock.systemImageBlockCount) {
 
@@ -1308,7 +1285,7 @@ class MnfsChecker {
 
         // The label, from the superblock that we read from.
         const lastLsn = this.blocks.blockCount - 1;
-        const usedLsn = this.mnfs.superblockUsed === MnfsSuperblockUsed.PRIMARY ? 0 : lastLsn;
+        const usedLsn = mnfsSuperblockUsedLsn(this.mnfs.superblockUsed, this.blocks.blockCount);
         const used = this.blocks.readGood(usedLsn);
         if (used !== undefined &&
             !isValidLabel(used.subarray(SUPERBLOCK_LABEL_OFFSET, SUPERBLOCK_LABEL_OFFSET + SUPERBLOCK_LABEL_LENGTH))) {
@@ -1318,7 +1295,7 @@ class MnfsChecker {
 
         // A rename in the intent block of something that's gone.
         const intent = this.intent;
-        if (intent !== undefined && intent[INTENT_OPERATION_OFFSET] === INTENT_OPERATION_RENAME) {
+        if (intent !== undefined && intent[INTENT_OPERATION_OFFSET] === MnfsOperation.RENAME) {
             const inodeA = readU16(intent, INTENT_INODE_A_OFFSET);
             const inodeB = readU16(intent, INTENT_INODE_A_OFFSET + 2);
             const inodeC = readU16(intent, INTENT_INODE_A_OFFSET + 4);
@@ -1326,8 +1303,8 @@ class MnfsChecker {
             const b = this.infos.get(inodeB);
             const c = this.infos.get(inodeC);
             const isLive = inodeA >= 1 && a !== undefined;
-            const directoriesLive = inodeB >= 1 && b !== undefined && b.inode.type === TYPE_DIRECTORY &&
-                inodeC >= 1 && c !== undefined && c.inode.type === TYPE_DIRECTORY;
+            const directoriesLive = inodeB >= 1 && b !== undefined && b.inode.type === INODE_TYPE_DIRECTORY &&
+                inodeC >= 1 && c !== undefined && c.inode.type === INODE_TYPE_DIRECTORY;
             if (!isLive || !directoriesLive) {
                 const where = inodeB === inodeC ? `in inode ${inodeB}` : `from inode ${inodeB} to inode ${inodeC}`;
                 this.warn(MnfsWarningKind.STALE_RENAME, `The intent block names a rename of inode ${inodeA} ` +

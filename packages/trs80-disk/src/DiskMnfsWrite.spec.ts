@@ -7,7 +7,9 @@ import {
     type AddOptions, addFiles, changeAttributes, changeDiskInfo, killFiles, listAttributes, makeDirectories, moveFiles, planAdd,
     readDiskInfo, removeDirectories, renameFile, unkillFiles,
 } from "./DiskFileOperations.js";
-import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
+import {AllocationUnit, DiskSession, DiskWritePurpose} from "./DiskSession.js";
+import {countFilesToErase, describeFilesToErase} from "./DiskCreate.js";
+import {readMnfsLabel} from "./DiskFileOperations.js";
 
 const DEFAULT_OPTIONS: AddOptions = {
     ascii: false, binary: false, text: false, basic: BasicDialect.MODEL_III, system: false, invisible: false,
@@ -261,6 +263,18 @@ describe("writing MNFS disks", () => {
             expect(killFiles(session, ["/docs/s3000.dat"])).to.eql(["DOCS/S3000.DAT"]);
         });
 
+        it("takes a file's alias as its name, in its directory, but not in a wildcard", () => {
+            const session = openFixture("populated/tree-720");
+            add(session, "Letter to Bob.txt", "x");
+            const alias = (session.fileSystem as Mnfs).entries.find(entry => entry.path === "/Letter to Bob.txt")!.alias;
+            expect(alias).to.not.equal("Letter to Bob.txt");
+
+            // The alias names the file at the top, and not one that's in a directory.
+            expect(errorOf(() => killFiles(session, ["docs/" + alias])).kind).to.equal(DiskErrorKind.NOT_FOUND);
+            expect(errorOf(() => killFiles(session, [alias.slice(0, -1) + "?"])).kind).to.equal(DiskErrorKind.NOT_FOUND);
+            expect(killFiles(session, [alias.toLowerCase()])).to.eql(["Letter to Bob.txt"]);
+        });
+
         it("limits a wildcard with a directory to it", () => {
             const session = openFixture("populated/tree-720");
             expect(killFiles(session, ["docs/*.dat"])).to.eql(["DOCS/S3000.DAT"]);
@@ -293,7 +307,7 @@ describe("writing MNFS disks", () => {
             const session = openFixture("populated/tree-720");
             changeAttributes(session, ["LETTER.TXT"], {readOnly: true});
             const error = errorOf(() => killFiles(session, ["LETTER.TXT"]));
-            expect(error.message).to.contain("can't be deleted without --force");
+            expect(error.message).to.contain("can't be deleted without --force (which goes before the first command).");
             expect(paths(session)).to.contain("LETTER.TXT");
 
             const forced = openFixture("populated/tree-720", true);
@@ -400,7 +414,25 @@ describe("writing MNFS disks", () => {
 
         it("isn't for disks without directories", () => {
             const session = trsdosSession();
-            expect(errorOf(() => moveFiles(session, ["A", "B"], "C")).message).to.contain("no directories");
+            const message = errorOf(() => moveFiles(session, ["A", "B"], "C")).message;
+            expect(message).to.contain("no directories");
+            expect(message).to.contain("several files");
+        });
+
+        it("says that a name ending in a slash must be a directory", () => {
+            const session = openFixture("populated/tree-720");
+            expect(errorOf(() => renameFile(session, "LETTER.TXT", "NOSUCH/")).message)
+                .to.equal("No directory on the disk is called NOSUCH");
+            expect(errorOf(() => renameFile(session, "S1.DAT", "LETTER.TXT/")).message)
+                .to.equal("LETTER.TXT is a file, not a directory");
+            expect(session.hasChanges()).to.equal(false);
+            expect(renameFile(session, "LETTER.TXT", "docs/").newName).to.equal("DOCS/LETTER.TXT");
+        });
+
+        it("shows paths in a writer's error without the leading slash", () => {
+            const session = openFixture("populated/tree-720");
+            expect(errorOf(() => makeDirectories(session, ["DOCS"])).message).to.not.contain("\"/");
+            expect(errorOf(() => renameFile(session, "DOCS", "DOCS/LEVEL2")).message).to.not.contain("\"/");
         });
     });
 
@@ -482,6 +514,11 @@ describe("writing MNFS disks", () => {
             expect(errorOf(() => readDiskInfo(session)).message).to.contain("MNFS");
         });
 
+        it("shows its label but can't change it", () => {
+            const session = openFixture("populated/tree-720");
+            expect(readMnfsLabel(session)).to.equal("TREE720");
+        });
+
         it("has no repair", () => {
             const session = openFixture("populated/tree-720");
             expect(errorOf(() => session.requireWritable(DiskWritePurpose.REPAIR)).message)
@@ -551,5 +588,42 @@ describe("writing MNFS disks", () => {
             makeDirectories(forced, ["A"]);
             expect(paths(forced)).to.eql(["A/"]);
         });
+    });
+});
+
+describe("MNFS free space, format messages, and damaged files", () => {
+    it("counts the free clusters", () => {
+        const session = openFixture("empty/empty-720");
+        const free = session.getFreeSpace();
+        expect(free.unit).to.equal(AllocationUnit.CLUSTER);
+        const mnfs = session.fileSystem as Mnfs;
+        expect(free.freeBytes).to.equal(mnfs.freeClusters!*256);
+        expect(session.getFreeSpaceText()).to.match(/^\d+ KB free \([\d,]+ clusters of 256 bytes each\)$/);
+    });
+
+    it("counts files and directories that a format would erase", () => {
+        const session = openFixture("populated/tree-720");
+        const count = countFilesToErase(session)!;
+        expect(describeFilesToErase(session, count)).to.equal("9 files and 7 directories");
+    });
+
+    it("warns about a file that was already damaged, and writes anyway", () => {
+        const warnings: string[] = [];
+        const binary = new Uint8Array(zlib.gunzipSync(fs.readFileSync(new URL(
+            "../../trs80-base/testdata/mnfs/fixtures/populated/tree-720.dmk.gz", import.meta.url))));
+        const session = DiskSession.fromBinary("test.dmk", binary, {warn: message => warnings.push(message)});
+        const mnfs = session.fileSystem as Mnfs;
+        const victim = mnfs.entries.find(entry => entry.path === "/LETTER.TXT")!;
+        const position = mnfs.getFileSectorPositions(victim)[0];
+        const dmk = session.floppy as any;
+        const sector = dmk.sectorMap.get(position.key());
+        dmk.binary[sector.track.offset + sector.offset + (sector.dataIndex + 5)*sector.getByteStride()] ^= 0x55;
+        sector.dataChanged();
+        const damaged = DiskSession.fromBinary("test.dmk", dmk.binary, {warn: message => warnings.push(message)});
+        expect(checkMnfs(damaged.fileSystem as Mnfs).verdict).to.equal(MnfsVerdict.CLEAN);
+
+        add(damaged, "new.txt", "hello");
+        expect(warnings).to.eql(["LETTER.TXT was already damaged before this change, and still is."]);
+        expect(paths(damaged)).to.contain("new.txt");
     });
 });

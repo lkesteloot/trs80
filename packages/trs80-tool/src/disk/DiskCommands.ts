@@ -24,7 +24,7 @@ import {REDO_COMMAND, REVERT_COMMAND, UNDO_COMMAND} from "./DiskUndo.js";
 import {
     type AddFileSource, type AddOptions, type AttributeRequest, changeAttributes, changeDiskInfo,
     checkDisk, describeAttributes, describeMnfsVerdict, diskFindingSeverity, describeAutoCommand, describeChanges, describeMasterPassword, DiskSession,
-    findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, makeDirectories, moveFiles, planAdd, readDiskInfo, removeDirectories,
+    findingSeverityHeading, formatCommandLine, getWriteProtect, killFiles, listAttributes, makeDirectories, moveFiles, planAdd, readDiskInfo, readMnfsLabel, removeDirectories,
     renameFile, unkillFiles,
 } from "trs80-disk";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
@@ -129,7 +129,8 @@ export const DISK_GLOBAL_OPTIONS: DiskOptionSpec[] = [
     {
         name: "--force",
         valueName: undefined,
-        description: "write even where the disk looks doubtful, if the doubt can be overridden",
+        description: "write even where the disk looks doubtful, if the doubt can be overridden, and change MNFS " +
+            "read-only and system files",
     },
     {
         name: "--json",
@@ -641,7 +642,7 @@ const ADD_COMMAND: DiskCommand = {
         aliases: ["put"],
         args: "<HOSTFILE...>",
         hostPathArgs: HostPathKind.FILE,
-        summary: "copy files from the host onto the disk, converting BASIC, system programs, and text (not on MNFS disks)",
+        summary: "copy files from the host onto the disk, converting BASIC, system programs, and text (no conversion on MNFS disks)",
         options: [
             {
                 name: "--as",
@@ -674,7 +675,7 @@ const ADD_COMMAND: DiskCommand = {
             {
                 name: "--basic",
                 valueName: "3|4",
-                description: "tokenize BASIC for Model III or Model 4 BASIC (default: the disk's DOS's)",
+                description: "tokenize BASIC for Model III or Model 4 BASIC (default: the disk's DOS's; not on MNFS disks)",
             },
             {
                 name: "--system",
@@ -696,7 +697,8 @@ const ADD_COMMAND: DiskCommand = {
                 name: "--overwrite",
                 valueName: undefined,
                 description: "replace files that are already on the disk, keeping their attributes, passwords, " +
-                    "and date unless --system, --invisible, or --date say otherwise",
+                    "and date unless --system, --invisible, or --date say otherwise (on an MNFS disk the " +
+                    "replacement keeps the attributes and gets the host file's time, or the --date)",
             },
             {
                 name: "--keep-going",
@@ -725,6 +727,10 @@ const ADD_COMMAND: DiskCommand = {
         const date = dateText === undefined ? undefined : parseAddDate(dateText);
 
         const basicText = command.options.getString("--basic");
+        if (basicText !== undefined && session.fileSystem instanceof Mnfs) {
+            throw new ToolError("--basic doesn't apply to MNFS disks, which keep BASIC programs as they are; use " +
+                "--text to convert a text file's line endings");
+        }
         const addOptions: AddOptions = {
             as: asText,
             into: command.options.getString("--into"),
@@ -814,7 +820,7 @@ const LABEL_COMMAND: DiskCommand = {
         name: "label",
         aliases: [],
         args: "",
-        summary: "show or change the disk's name, date, master password, and AUTO command",
+        summary: "show or change the disk's name, date, master password, and AUTO command (an MNFS disk's label can only be shown)",
         options: [
             {
                 name: "--name",
@@ -869,6 +875,13 @@ const LABEL_COMMAND: DiskCommand = {
         }
 
         const changing = Object.values(changes).some(value => value !== undefined);
+        if (!changing && session.fileSystem instanceof Mnfs) {
+            // An MNFS disk has only a label.
+            const label = readMnfsLabel(session);
+            out.line("Label: " + label);
+            out.result({label});
+            return;
+        }
         if (!changing) {
             // Just show the information.
             const info = readDiskInfo(session);

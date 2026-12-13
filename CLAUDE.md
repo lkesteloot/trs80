@@ -168,8 +168,15 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   `FLOPPY_TODO.md` ("Hard disks") the gaps.
 - **CP/M** has its own decoder, `trs80-base/src/Cpm.ts`, with a table of known
   formats, because CP/M disks don't record their layout. `decodeFloppyFileSystem()`
-  tries TRSDOS, then CP/M; call it rather than `decodeTrsdos()` wherever any
-  file system will do, and use the `FloppyFileSystem` interface.
+  tries the strict decoders (MNFS first) before TRSDOS, then CP/M; call it rather
+  than `decodeTrsdos()` wherever any file system will do, and use the
+  `FloppyFileSystem` interface.
+- **MNFS** is MyDOS/80's native file system (issue #170), with directories:
+  `Mnfs.ts` reads it, `MnfsCheck.ts` checks it, `MnfsWriter.ts` writes it, and
+  `MnfsCreate.ts` makes new volumes. It's tested against Jim McCusker's MIT
+  developer package, imported into `trs80-base/testdata/mnfs/` by
+  `tools/ImportMnfsPackage.ts`. MyDOS/80 itself is proprietary: never commit its
+  disks or files. Its RC5 release disks are in the regression suite instead.
 - **SCP is untested.** There are no SCP images in the suite, so that reader
   compiles but nothing exercises it.
 - **JV1 deleted marks are synthesized** by our reader for track 17, so they must

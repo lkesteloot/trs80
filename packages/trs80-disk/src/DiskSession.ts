@@ -31,6 +31,9 @@ export enum AllocationUnit {
 
     /** A CP/M allocation block. */
     BLOCK,
+
+    /** An MNFS cluster. */
+    CLUSTER,
 }
 
 /**
@@ -43,6 +46,8 @@ export function allocationUnitToString(unit: AllocationUnit): string {
             return "granule";
         case AllocationUnit.BLOCK:
             return "block";
+        case AllocationUnit.CLUSTER:
+            return "cluster";
         default:
             assertNever(unit);
     }
@@ -82,6 +87,31 @@ export function computeCpmFreeSpace(cpm: Cpm): BlockFreeSpace {
         blockBytes,
         freeBytes: free.length*blockBytes,
         missingBlocks: unusable.length,
+    };
+}
+
+/**
+ * The bytes in an MNFS block, which a cluster holds 2^k of.
+ */
+const MNFS_BLOCK_BYTES = 256;
+
+/**
+ * The space available for new files on an MNFS disk: the clusters that the bitmap calls free.
+ *
+ * @param mnfs the volume.
+ * @throws DiskError if the bitmap can't be read.
+ */
+export function computeMnfsFreeSpace(mnfs: Mnfs): ClusterFreeSpace {
+    const freeClusters = mnfs.freeClusters;
+    if (freeClusters === undefined) {
+        throw new DiskError("Can't find the free space: the volume's bitmap can't be read");
+    }
+    const clusterBytes = MNFS_BLOCK_BYTES << mnfs.superblock.clusterLog2;
+    return {
+        unit: AllocationUnit.CLUSTER,
+        freeClusters,
+        clusterBytes,
+        freeBytes: freeClusters*clusterBytes,
     };
 }
 
@@ -153,9 +183,23 @@ export interface BlockFreeSpace {
 }
 
 /**
+ * The space available for new files on an MNFS disk, counted in clusters, which the volume's bitmap says are free.
+ */
+export interface ClusterFreeSpace {
+    /** What the space is counted in. */
+    unit: AllocationUnit.CLUSTER;
+    /** How many clusters are free. */
+    freeClusters: number;
+    /** How many bytes each cluster holds. */
+    clusterBytes: number;
+    /** How many bytes are free in all. */
+    freeBytes: number;
+}
+
+/**
  * The space available for new files on a disk, in the units of its file system.
  */
-export type FreeSpace = GranuleFreeSpace | BlockFreeSpace;
+export type FreeSpace = GranuleFreeSpace | BlockFreeSpace | ClusterFreeSpace;
 
 /**
  * Why a command wants to write to the disk, which decides whether a damaged file system blocks it.
@@ -1426,7 +1470,8 @@ export class DiskSession {
     }
 
     /**
-     * Why the disk can't be saved as it is, or undefined if it can. Only CP/M disks are ever refused. A CP/M disk
+     * Why the disk can't be saved as it is, or undefined if it can. Only CP/M and MNFS disks are ever refused (see
+     * {@link getMnfsSaveBlocker} for MNFS). A CP/M disk
      * doesn't record its layout, so it's found by trying each layout and keeping the one whose directory reads best
      * (see decodeCpm() in trs80-base), or, for a disk with no files, the layouts that the blank-disk rules leave
      * (see decodeBlankCpm()). A session remembers the layout of a disk that it changed, so it can work on a disk that
@@ -2254,12 +2299,18 @@ export class DiskSession {
                 writer.flush();
                 overlay.commit();
                 flushed = true;
+                for (const path of writer.alreadyDamagedFiles) {
+                    this.warn(path.substring(1) + " was already damaged before this change, and still is.");
+                }
             }
         } catch (e) {
             overlay.discard();
             if (e instanceof MnfsWriteError) {
-                // The writer says "unless you insist", which here means --force.
-                const message = e.message.replace(" unless you insist.", " without --force.");
+                // The writer says "unless you insist", which here means --force, the run-wide option. It shows paths
+                // from the root, as "/DOCS", where the commands show them without the "/".
+                const message = e.message
+                    .replace(" unless you insist.", " without --force (which goes before the first command).")
+                    .replace(/"\/([^"]+)"/g, "\"$1\"");
                 throw new DiskError(message, mnfsWriteErrorKindToDiskErrorKind(e.kind));
             }
             throw e;
@@ -2349,9 +2400,9 @@ export class DiskSession {
 
     /**
      * The space available for new files, as numbers, in the units of the disk's file system: granules for a
-     * TRSDOS-family disk and blocks for a CP/M one (see {@link FreeSpace}).
+     * TRSDOS-family disk, blocks for a CP/M one, and clusters for an MNFS one (see {@link FreeSpace}).
      *
-     * @throws DiskError if the disk has no file system, if its file system is neither TRSDOS-family nor CP/M, or
+     * @throws DiskError if the disk has no file system, if its file system is none of TRSDOS-family, CP/M, or MNFS, or
      * if the granule map can't be made.
      */
     public getFreeSpace(): FreeSpace {
@@ -2361,6 +2412,9 @@ export class DiskSession {
         }
         if (fileSystem instanceof Cpm) {
             return computeCpmFreeSpace(fileSystem);
+        }
+        if (fileSystem instanceof Mnfs) {
+            return computeMnfsFreeSpace(fileSystem);
         }
         const granuleMap = this.getGranuleMap();
         if (granuleMap === undefined) {
@@ -2378,7 +2432,7 @@ export class DiskSession {
      * disk, followed by what else the GAT calls free (see {@link unusableFreeText}), or "170 KB free (85 blocks of
      * 2,048 bytes each)" for a CP/M disk, followed by any free blocks that can't be used.
      *
-     * @throws DiskError if the disk has no file system, if its file system is neither TRSDOS-family nor CP/M, or
+     * @throws DiskError if the disk has no file system, if its file system is none of TRSDOS-family, CP/M, or MNFS, or
      * if the granule map can't be made.
      */
     public getFreeSpaceText(): string {
@@ -2399,6 +2453,12 @@ export class DiskSession {
                     " a sector that is missing or bad";
                 return kilobytes + pluralizeWithCount(freeBlocks, "block") + " of " + blockBytes.toLocaleString() +
                     " bytes" + (freeBlocks === 1 ? "" : " each") + ")" + unusable;
+            }
+
+            case AllocationUnit.CLUSTER: {
+                const {freeClusters, clusterBytes} = freeSpace;
+                return kilobytes + pluralizeWithCount(freeClusters, "cluster") + " of " +
+                    clusterBytes.toLocaleString() + " bytes" + (freeClusters === 1 ? "" : " each") + ")";
             }
 
             default:

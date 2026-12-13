@@ -337,9 +337,9 @@ export const MONTEZUMA_SUPER_DATA_TRACK_LAYOUT: TrackLayout = {
 /**
  * MyDOS/80's MNFS volumes in double density: eighteen 256-byte sectors numbered from 0, with the gaps of the MNFS
  * package's images (GEOMETRY.md section 6): 32 bytes of lead gap, 8 zeros before each ID, 22 bytes of gap 2, 12 zeros
- * before each data field, and 24 bytes of gap 3, filled with 0xE5 as MyDOS/80's FORMAT leaves it. The data mark is
- * FBh, and the ID's side byte is the side, as {@link buildFormattedTrack} writes them. The interleave has no meaning
- * to MNFS; this one is the images' 3:1 order, 0 6 12 1 7 13 and so on (their cylinder 0 starts at the 6, and their
+ * before each data field, and 24 bytes of gap 3. The gaps are 0x4E bytes, and the sectors are filled with 0xE5 as
+ * MyDOS/80's FORMAT leaves them. The data mark is FBh, and the ID's side byte is the side, as
+ * {@link buildFormattedTrack} writes them. The interleave has no meaning to MNFS; this one is the images' 3:1 order, 0 6 12 1 7 13 and so on (their cylinder 0 starts at the 6, and their
  * other cylinders at the 10, which no skew in this layout's fields can reproduce), the same on every cylinder and
  * side, as the images' other cylinders are.
  */

@@ -53,6 +53,42 @@ export function fileNameMatchesPattern(filename: string, hasDirectories: boolean
 }
 
 /**
+ * Make the pattern that is matched against MNFS paths (which start with "/") from what the user typed. A name
+ * without wildcards names one path, from the root, so "LETTER.TXT" doesn't also find DOCS/LETTER.TXT; a leading "/" is
+ * optional. A pattern with wildcards and no "/" matches the last part of a path in every directory, and one with a
+ * "/" matches the whole path (see fileNameMatchesPattern()).
+ *
+ * @param text the pattern as typed, such as "DOCS/*.TXT", "*.TXT", or "/LETTER.TXT".
+ */
+export function mnfsPattern(text: string): string {
+    const stripped = text.replace(/^\/+/, "");
+    const anchored = patternHasWildcards(stripped) ? stripped.includes("/") : true;
+    return anchored ? "/" + stripped : stripped;
+}
+
+/**
+ * Whether a file or directory of an MNFS volume matches a pattern as typed by the user, by one rule for every
+ * command (see {@link mnfsPattern}). A name without wildcards also matches the entry's 8.3 alias in the entry's own
+ * directory, as the commands that look a name up do ("rename", for one); wildcards never match aliases.
+ *
+ * @param path the entry's path, with or without the leading "/", such as "DOCS/Letter to Bob.txt".
+ * @param alias the entry's alias text, such as "LETTER~1.TXT", or undefined if it isn't known.
+ * @param text the pattern as typed.
+ */
+export function mnfsPathMatchesPattern(path: string, alias: string | undefined, text: string): boolean {
+    const rooted = path.startsWith("/") ? path : "/" + path;
+    const pattern = mnfsPattern(text);
+    if (fileNameMatchesPattern(rooted, true, pattern)) {
+        return true;
+    }
+    if (alias === undefined || patternHasWildcards(text)) {
+        return false;
+    }
+    const aliasPath = rooted.substring(0, rooted.lastIndexOf("/") + 1) + alias;
+    return fileNameMatchesPattern(aliasPath, true, pattern);
+}
+
+/**
  * Whether a file name pattern has wildcards (see fileNameMatchesPattern()), as opposed to naming one file.
  *
  * @param pattern the pattern to check.
@@ -84,6 +120,21 @@ export interface PatternSelectionAccessors<T> {
 
     /** Whether the file is a system file. */
     isSystem(file: T): boolean;
+
+    /**
+     * Whether the file's name matches a pattern, for file systems that have their own rules, such as
+     * {@link mnfsPathMatchesPattern}. If it's missing, {@link fileNameMatchesPattern} decides, from {@link name} and
+     * {@link hasDirectories}.
+     */
+    matches?(file: T, pattern: string): boolean;
+}
+
+/**
+ * Whether a file matches a pattern, by the accessors' own rule if they have one.
+ */
+function accessorsMatch<T>(accessors: PatternSelectionAccessors<T>, file: T, pattern: string): boolean {
+    return accessors.matches !== undefined ? accessors.matches(file, pattern) :
+        fileNameMatchesPattern(accessors.name(file), accessors.hasDirectories(file), pattern);
 }
 
 /**
@@ -130,7 +181,7 @@ export function selectByPatterns<T>(files: T[], patterns: string[], accessors: P
     for (const file of files) {
         let isSelected = false;
         for (const pattern of patterns) {
-            const nameMatches = fileNameMatchesPattern(accessors.name(file), accessors.hasDirectories(file), pattern);
+            const nameMatches = accessorsMatch(accessors, file, pattern);
             const allowed = wildcardsMatchSystemFiles || !accessors.isSystem(file) || !patternHasWildcards(pattern);
             if (nameMatches && allowed) {
                 isSelected = true;
@@ -145,8 +196,7 @@ export function selectByPatterns<T>(files: T[], patterns: string[], accessors: P
     const unmatchedPattern = patterns.find(pattern => !matchedPatterns.has(pattern));
     const unmatchedOnlySystem = unmatchedPattern !== undefined && !wildcardsMatchSystemFiles &&
         patternHasWildcards(unmatchedPattern) &&
-        files.some(file => accessors.isSystem(file) &&
-            fileNameMatchesPattern(accessors.name(file), accessors.hasDirectories(file), unmatchedPattern));
+        files.some(file => accessors.isSystem(file) && accessorsMatch(accessors, file, unmatchedPattern));
     return { selected, unmatchedPattern, unmatchedOnlySystem };
 }
 

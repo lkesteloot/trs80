@@ -4,7 +4,7 @@ import {
     makeCpmDisk, requireCreatableCpmLayout,
 } from "trs80-base";
 import {assertNever} from "z80-base";
-import {countFilesToErase, describeShape, requireDmkPathname, type SystemDiskCopy} from "./DiskCreate.js";
+import {countFilesToErase, describeFilesToErase, describeShape, requireDmkPathname, type SystemDiskCopy} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
 import {DiskSession} from "./DiskSession.js";
 import {
@@ -389,7 +389,7 @@ export function formatCpmFloppy(session: DiskSession, request: FormatCpmRequest)
                 "would erase; use --force to format it anyway");
         }
         if (fileCount > 0) {
-            throw new DiskError("format would erase " + pluralizeWithCount(fileCount, "file") +
+            throw new DiskError("format would erase " + describeFilesToErase(session, fileCount) +
                 " from the disk; use --force to go ahead");
         }
     }

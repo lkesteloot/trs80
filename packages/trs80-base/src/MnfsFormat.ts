@@ -1,7 +1,7 @@
 /**
  * MNFS's on-disk structures and block access: the constants, the checksums and hashes, the parsers for the
  * superblock, inode slots, and directory records, the block validators, and the block reader. They're shared by
- * Mnfs.ts (the reader), MnfsCheck.ts (the checker), and a future writer.
+ * Mnfs.ts (the reader), MnfsCheck.ts (the checker), MnfsWriter.ts (the writer), and MnfsCreate.ts.
  *
  * This file is internal to trs80-base: index.ts doesn't export it. The types here that are public are
  * re-exported by Mnfs.ts. See "MNFS" in FLOPPY_FORMATS.md.
@@ -53,7 +53,19 @@ export const MAX_OVERFLOW_EXTENTS = 60;
 export const MAX_INODES = 65535;
 
 // Inode flag bits (MNFS_SPEC.md section 6).
+export const INODE_FLAG_OVERFLOW = 1;
 export const INODE_FLAG_MIRRORED = 2;
+
+// Inode types (MNFS_SPEC.md section 6).
+export const INODE_TYPE_FREE = 0;
+export const INODE_TYPE_FILE = 1;
+export const INODE_TYPE_DIRECTORY = 2;
+
+// The inodes that every volume has (MNFS_SPEC.md section 6): 0 is the table, 1 the root directory, and 2 the
+// bad-cluster file, which no directory has a record for. The first inode that can hold something the user made is 3.
+export const ROOT_INODE = 1;
+export const BAD_CLUSTER_INODE = 2;
+export const FIRST_USER_INODE = 3;
 
 // The longest overflow chain that we follow, to stop a chain that the checks above somehow don't stop.
 export const MAX_OVERFLOW_BLOCKS = 100_000;
@@ -155,8 +167,16 @@ export function mnfsNameHash(name: string): number {
  * spaces, then, if there's an extension, a dot and the extension (MNFS_SPEC.md section 8).
  */
 export function aliasToText(bytes: Uint8Array): string {
-    const name = bytesToText(bytes.subarray(0, 8)).replace(/ +$/, "");
-    const extension = bytesToText(bytes.subarray(8, 11)).replace(/ +$/, "");
+    return aliasStringToText(bytesToText(bytes.subarray(0, 11)));
+}
+
+/**
+ * The text of an 11-byte alias given as a string with one character per byte, as {@link aliasToText} makes it from
+ * bytes.
+ */
+export function aliasStringToText(alias: string): string {
+    const name = alias.substring(0, 8).replace(/ +$/, "");
+    const extension = alias.substring(8, 11).replace(/ +$/, "");
     return extension === "" ? name : name + "." + extension;
 }
 
@@ -653,7 +673,7 @@ export function parseSuperblock(block: Uint8Array, deviceBlocks: number): Superb
 
     const tableSlot = parseInodeSlot(block, SUPERBLOCK_INODE_OFFSET);
     const tableInode = tableSlot.inode;
-    if (tableSlot.status !== InodeSlotStatus.VALID || tableInode === undefined || tableInode.type !== 1 ||
+    if (tableSlot.status !== InodeSlotStatus.VALID || tableInode === undefined || tableInode.type !== INODE_TYPE_FILE ||
         (tableInode.flags & INODE_FLAG_MIRRORED) === 0) {
 
         return invalid("Inode 0 isn't a valid mirrored file");
@@ -1265,7 +1285,7 @@ export function encodeOverflowBlock(owner: number, generation: number, place: nu
  */
 export interface MnfsIntent {
     sequence: number;
-    // See mnfsOperationToString().
+    // One of the values of MnfsOperation, or another that the format doesn't define.
     operation: number;
     inodeA: number;
     inodeB: number;

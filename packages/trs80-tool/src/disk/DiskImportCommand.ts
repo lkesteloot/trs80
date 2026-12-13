@@ -89,7 +89,14 @@ export const IMPORT_COMMAND: DiskCommand = {
             {
                 name: "--as",
                 valueName: "NAME",
-                description: "the TRSDOS (or CP/M) name for the one selected file (default: made from its name in the image)",
+                description: "the TRSDOS (or CP/M) name for the one selected file, or on an MNFS disk its path, such " +
+                    "as DOCS/Letter.txt (default: made from its name in the image)",
+            },
+            {
+                name: "--into",
+                valueName: "DIR",
+                description: "on an MNFS disk, the existing directory to put the files in, such as DOCS/LETTERS, " +
+                    "each named from its name in the image (default: the top level; not with --as)",
             },
             {
                 name: "--binary",
@@ -127,6 +134,9 @@ export const IMPORT_COMMAND: DiskCommand = {
         extraHelp: [
             "With no PATTERN, every file but the system files is copied. A wildcard never matches a system file; " +
             "to copy one, give its name.",
+            "On an MNFS disk the files all land in one directory, the top level or the one --into names, each under its " +
+            "own name without the directories it was in, so two files with one name in different directories of the " +
+            "image can't both be imported without --as.",
             "Files are copied byte for byte, except that BASIC programs are converted between Model III and " +
             "Model 4 BASIC when the two disks differ, and the programs in a CAS or WAV file are converted as " +
             "\"add\" would convert them.",
@@ -173,6 +183,7 @@ export const IMPORT_COMMAND: DiskCommand = {
 
         const addOptions: AddOptions = {
             as: asText,
+            into: options.getString("--into"),
             ascii: false,
             binary,
             text: false,

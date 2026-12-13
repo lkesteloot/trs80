@@ -184,4 +184,52 @@ describe("disk commands that write MNFS disks", () => {
         const commands = await runJson(image, "mkdir", "NEW");
         expect(commands[0].error).to.match(/ has no directories\.$/);
     });
+
+    it("imports into a directory with --into, and refuses --into with --as and --basic on MNFS", async () => {
+        const image = copyFixture("populated/tree-720");
+        const source = path.join(directory, "source.dmk");
+        fs.writeFileSync(source, zlib.gunzipSync(fs.readFileSync(fixture("populated/tree-720"))));
+
+        const commands = await runJson(image, "import", source, "docs/*.dat", "--into", "EMPTYDIR");
+        expect(commands[0].error).to.equal(undefined);
+        const withAs = await runJson(image, "import", source, "S1.DAT", "--into", "EMPTYDIR", "--as", "X");
+        expect(withAs[0].error).to.contain("--into and --as");
+        const basic = await runJson(image, "add", source, "--basic", "3");
+        expect(basic[0].error).to.contain("--basic doesn't apply to MNFS");
+        expect(openClean(image).entries.map(entry => entry.path)).to.include("/EMPTYDIR/S3000.DAT");
+    });
+
+    it("shows and frees: free space in clusters, and the label", async () => {
+        const image = copyFixture("populated/tree-720");
+        const free = await runJson(image, "free");
+        expect(free[0].result).to.include({unit: "cluster", clusterBytes: 256});
+        expect((await run(image, "free"))[0]).to.match(/KB free \([\d,]+ clusters of 256 bytes each\)/);
+        expect(await run(image, "label")).to.eql(["Label: TREE720"]);
+        const changed = await runJson(image, "label", "--name", "X");
+        expect(changed[0].error).to.contain("isn't supported");
+    });
+
+    it("selects a name without wildcards only at the top in extract and dir, and says --force's place", async () => {
+        const image = copyFixture("populated/tree-720");
+        const outDir = path.join(directory, "out");
+        const extracted = await runJson(image, "extract", "s3000.dat", "--out-dir", outDir);
+        expect(extracted[0].error).to.contain("matches");
+        expect(fs.existsSync(path.join(outDir, "DOCS", "S3000.DAT"))).to.equal(false);
+        const lines = await run(image, "dir", "S1.DAT");
+        expect(lines.some(line => line.includes("S1.DAT"))).to.equal(true);
+
+        await run(image, "attrib", "LETTER.TXT", "--read-only");
+        const commands = await runJson(image, "kill", "LETTER.TXT");
+        expect(commands[0].error).to.contain("without --force (which goes before the first command)");
+    });
+
+    it("knows that an MNFS volume covers the whole image when it trims", async () => {
+        const image = copyFixture("populated/tree-720");
+        const plain = await runJson(image, "trim");
+        expect(plain[0].error).to.equal(undefined);
+        expect(JSON.stringify(plain[0].result)).to.not.contain("don't record their size");
+
+        const shorter = await runJson(image, "trim", "--cylinders", "39");
+        expect(shorter[0].error).to.contain("the MNFS volume covers cylinders 0-39, with its backup superblock on cylinder 39");
+    });
 });

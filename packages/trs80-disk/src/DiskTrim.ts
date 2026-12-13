@@ -1,7 +1,7 @@
 import {
     analyzeFloppyTail, canTrimFloppy, decodeFloppyFileSystem, describeTailKeepReason, findProtectionSigns,
     findReReadCylinder, findTrsdosCylinderUse, type FloppyDisk, type FloppyFileSystem, type FloppyTail,
-    isFillerSector, isProtectionSign, type KnownFloppyFileSystem, type ProtectionSign, ProtectionSignKind, protectionSignKindToString,
+    isFillerSector, isProtectionSign, type KnownFloppyFileSystem, Mnfs, type ProtectionSign, ProtectionSignKind, protectionSignKindToString,
     sectorsReadTheSame, type TailCylinder, TailTrackKind, Trsdos, TrackPosition, trimFloppy, TRIMMABLE_FLOPPY_FORMATS,
 } from "trs80-base";
 import {assertNever} from "z80-base";
@@ -36,6 +36,12 @@ interface CylinderAnalysis {
     sideOneNames: string[];
     /** The TRSDOS-family file system, or undefined if the disk has none (or another family's). */
     trsdos: Trsdos | undefined;
+    /**
+     * The cylinders that an MNFS volume covers, from cylinder 0, or undefined if the disk has no MNFS volume. The
+     * volume's blocks are the image's sectors in order, with the backup superblock in the last one, so none of
+     * these cylinders, and neither side, can be dropped.
+     */
+    mnfsCylinders: number | undefined;
 }
 
 /**
@@ -128,14 +134,17 @@ function analyzeCylinders(session: DiskSession): CylinderAnalysis {
     const sideOneNames: string[] = [];
     const fileSystem = session.fileSystem;
     let trsdos: Trsdos | undefined = undefined;
+    let mnfsCylinders: number | undefined = undefined;
     if (fileSystem instanceof Trsdos) {
         trsdos = fileSystem;
         analyzeTrsdosCylinders(session, trsdos, cylinders);
+    } else if (fileSystem instanceof Mnfs) {
+        mnfsCylinders = fileSystem.blocks.position(fileSystem.superblock.blocks - 1).cylinderNumber + 1;
     } else if (fileSystem !== undefined) {
         analyzeGenericCylinders(fileSystem, cylinders, sideOneNames);
     }
 
-    return {cylinders, sideOneNames, trsdos};
+    return {cylinders, sideOneNames, trsdos, mnfsCylinders};
 }
 
 /**
@@ -372,6 +381,12 @@ function checkRequestedCylinders(analysis: CylinderAnalysis, requested: number, 
         }
     }
 
+    if (analysis.mnfsCylinders !== undefined && requested < analysis.mnfsCylinders) {
+        throw new DiskError("Can't keep only " + pluralizeWithCount(requested, "cylinder") + ": the MNFS volume " +
+            "covers cylinders 0-" + (analysis.mnfsCylinders - 1) + ", with its backup superblock on cylinder " +
+            (analysis.mnfsCylinders - 1) + ", and it can't be shortened.");
+    }
+
     const fileSystemEnd = analysis.trsdos === undefined ? undefined :
         endOfCylinders(cylinders, use => use.claimedBy.length > 0 || use.hasFreeSpace);
     const covers = fileSystemEnd === undefined ? "" : "the file system covers cylinders 0-" + (fileSystemEnd - 1) + ", and ";
@@ -399,6 +414,9 @@ function checkRequestedCylinders(analysis: CylinderAnalysis, requested: number, 
 function checkSideDrop(analysis: CylinderAnalysis): void {
     if (analysis.trsdos !== undefined && analysis.trsdos.allocationSides >= 2) {
         throw new DiskError("Can't drop side 1: the file system allocates on both sides.");
+    }
+    if (analysis.mnfsCylinders !== undefined) {
+        throw new DiskError("Can't drop side 1: the MNFS volume's blocks are on both sides.");
     }
     if (analysis.sideOneNames.length > 0) {
         throw new DiskError("Can't drop side 1: " + namesText(analysis.sideOneNames) + " " +

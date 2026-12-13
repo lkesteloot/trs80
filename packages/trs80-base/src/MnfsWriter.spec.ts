@@ -9,7 +9,7 @@ import {
 } from "./MnfsFormat.js";
 import {MnfsWriteError, MnfsWriteErrorKind, MnfsWriter} from "./MnfsWriter.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import type {FloppyDisk} from "./FloppyDisk.js";
+import type {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 
 /**
  * The hexadecimal SHA-256 of the bytes.
@@ -1247,4 +1247,51 @@ describe("MNFS writer: every clean image of the package", () => {
             expect(after.size).to.eql(kept + [...before].filter(([, item]) => item.type === MnfsEntryType.DIRECTORY).length);
         });
     }
+});
+
+/**
+ * Give a data sector of the disk a bad data CRC by changing one of its bytes without recomputing the CRC.
+ *
+ * @param disk a DMK disk.
+ * @param position the sector to damage.
+ */
+function damageDataSector(disk: FloppyDisk, position: SectorPosition): void {
+    const dmk = disk as any;
+    const sector = dmk.sectorMap.get(position.key());
+    const index = sector.track.offset + sector.offset + (sector.dataIndex + 5)*sector.getByteStride();
+    dmk.binary[index] ^= 0x55;
+    sector.dataChanged();
+}
+
+describe("MNFS writer: files that were damaged before the change", () => {
+    it("writes elsewhere, names the damaged file, and leaves its bytes as they were", () => {
+        const disk = loadImage("populated/programs-720");
+        const original = decodeMnfs(disk)!;
+        const victim = original.entries.find(entry => entry.type === MnfsEntryType.FILE && entry.size > 0)!;
+        const position = original.getFileSectorPositions(victim)[0];
+        damageDataSector(disk, position);
+
+        // The check doesn't read data, so the volume is still clean, but the file doesn't read cleanly.
+        const damaged = decodeMnfs(disk)!;
+        expectClean(damaged);
+        const damagedEntry = damaged.entries.find(entry => entry.path === victim.path)!;
+        const before = damaged.readFileWithDamage(damagedEntry);
+        expect(before.damage.crcErrorSectors.map(p => p.key())).to.eql([position.key()]);
+
+        const overlay = new SectorOverlay(disk);
+        const writer = MnfsWriter.open(overlay);
+        writer.writeFile("/NEW.TXT", new TextEncoder().encode("hello"));
+        const after = writer.flush();
+        expectClean(after);
+        expect(writer.alreadyDamagedFiles).to.eql([victim.path]);
+
+        // The file's bytes and its damage are as they were, and the new file reads cleanly.
+        const afterEntry = after.entries.find(entry => entry.path === victim.path)!;
+        const read = after.readFileWithDamage(afterEntry);
+        expect(sha256(read.binary)).to.eql(sha256(before.binary));
+        expect(read.damage.crcErrorSectors.map(p => p.key())).to.eql([position.key()]);
+        const added = after.readFileWithDamage(after.entries.find(entry => entry.path === "/NEW.TXT")!);
+        expect(added.damage.isDamaged()).to.eql(false);
+        expect(new TextDecoder().decode(added.binary)).to.eql("hello");
+    });
 });

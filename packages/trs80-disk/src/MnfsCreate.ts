@@ -2,10 +2,9 @@ import {
     Density, type DmkFloppyDisk, makeMnfsFloppy, Mnfs, MNFS_DEFAULT_LABEL, MnfsCreateError, mnfsLabelProblem,
     mnfsTimeFromDate, newMnfsVolumeId,
 } from "trs80-base";
-import {countFilesToErase, requireDmkPathname} from "./DiskCreate.js";
+import {countFilesToErase, describeFilesToErase, requireDmkPathname} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
 import {DiskSession} from "./DiskSession.js";
-import {pluralizeWithCount} from "./Plural.js";
 
 // The operations behind "create mnfs" and "format mnfs": making new, empty MNFS volumes, MyDOS/80's native file
 // system, on floppies. They're kept apart from DiskCreate.ts's TRSDOS-family operations, since an MNFS disk has none
@@ -204,7 +203,7 @@ export function formatMnfsFloppy(session: DiskSession, request: FormatMnfsReques
                 "would erase; use --force to format it anyway");
         }
         if (fileCount > 0) {
-            throw new DiskError("format would erase " + pluralizeWithCount(fileCount, "file") +
+            throw new DiskError("format would erase " + describeFilesToErase(session, fileCount) +
                 " from the disk; use --force to go ahead");
         }
     }

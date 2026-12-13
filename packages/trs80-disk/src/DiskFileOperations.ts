@@ -13,12 +13,12 @@ import {
 } from "./DiskImport.js";
 import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
 import {
-    fileNameMatchesPattern, parseDeletedFileSpec, patternHasWildcards, selectByPatterns, systemWildcardHint,
+    mnfsPathMatchesPattern, parseDeletedFileSpec, patternHasWildcards, selectByPatterns, systemWildcardHint,
 } from "./Patterns.js";
 import {pluralizeWithCount} from "./Plural.js";
 
-// The operations behind the disk commands that change files and labels ("kill", "rename", "attrib", "add"
-// and "label"). Each does its work on a DiskSession and returns what it did as data, without printing, so
+// The operations behind the disk commands that change files and labels ("kill", "rename", "attrib", "add",
+// "mkdir", "rmdir", and "label"). Each does its work on a DiskSession and returns what it did as data, without printing, so
 // that the command line and a web page can each show the result their own way. Each works on TRSDOS-family
 // disks, on CP/M disks, and on MNFS disks, branching on the session's file system. A CP/M disk's files are in every user area
 // (see "CP/M" in FLOPPY_FORMATS.md), which the operations treat as follows: "add" writes user 0, and the others
@@ -57,9 +57,9 @@ function requireOneUserPerName(files: CpmFile[]): void {
 const CPM_NO_DISK_INFO = "CP/M 2.2 disks have no name or date.";
 
 /**
- * What "label" says when it's asked to show an MNFS disk's information.
+ * What readDiskInfo() says on an MNFS disk, which has a label and none of the rest.
  */
-const MNFS_NO_DISK_INFO = "Showing an MNFS disk's label isn't supported.";
+const MNFS_NO_DISK_INFO = "An MNFS disk has a label, not a TRSDOS-style name, date, master password, and AUTO command.";
 
 /**
  * The words for what CP/M 2.2 lacks, for the attributes that only TRSDOS has.
@@ -67,9 +67,9 @@ const MNFS_NO_DISK_INFO = "Showing an MNFS disk's label isn't supported.";
 const CPM_LACKS_PROTECTION = "CP/M 2.2 has no protection levels, passwords, or dates";
 
 /**
- * What an MNFS file or directory needs for the commands to pick it: the path, the type, and the attributes. Both
- * {@link MnfsEntry} (from a volume that was read) and {@link MnfsWriterEntry} (from a writer, with the changes made
- * so far) have these.
+ * What an MNFS file or directory needs for the commands to pick it: the path, the type, the attributes, and the
+ * alias. Both {@link MnfsEntry} (from a volume that was read) and {@link MnfsWriterEntry} (from a writer, with the
+ * changes made so far) have these.
  */
 interface MnfsNamed {
     /** The full path, starting with "/". */
@@ -78,6 +78,8 @@ interface MnfsNamed {
     type: MnfsEntryType;
     /** The attribute bits (see MnfsAttribute). */
     attributes: number;
+    /** The alias, as text, such as "LETTER~1.TXT". */
+    alias: string;
 }
 
 /**
@@ -124,22 +126,8 @@ function listMnfsWriterTree(writer: MnfsWriter): MnfsWriterEntry[] {
 }
 
 /**
- * Make the pattern that is matched against MNFS paths (which start with "/") from what the user typed. A name
- * without wildcards names one path, from the root, so "LETTER.TXT" doesn't also find DOCS/LETTER.TXT. A pattern with
- * wildcards and no "/" matches the last part of a path in every directory, and one with a "/" matches the whole
- * path (see fileNameMatchesPattern()).
- *
- * @param text the pattern as typed, such as "DOCS/*.TXT", "*.TXT", or "/LETTER.TXT".
- */
-function mnfsPattern(text: string): string {
-    const stripped = text.replace(/^\/+/, "");
-    const anchored = patternHasWildcards(stripped) ? stripped.includes("/") : true;
-    return anchored ? "/" + stripped : stripped;
-}
-
-/**
- * Choose the files of an MNFS volume that the patterns select. Patterns are matched in any case, as {@link mnfsPattern}
- * says. Directories are never selected. As with the other file systems, a name without wildcards selects a system
+ * Choose the files of an MNFS volume that the patterns select. Patterns are matched in any case, as
+ * {@link mnfsPathMatchesPattern} says. Directories are never selected. As with the other file systems, a name without wildcards selects a system
  * file, and a wildcard never does; hidden files are selected by wildcards.
  *
  * @param all every file and directory of the volume.
@@ -150,21 +138,20 @@ function mnfsPattern(text: string): string {
  * @throws DiskError if a pattern matches no file.
  */
 function selectMnfsFiles<T extends MnfsNamed>(all: T[], patterns: string[], directoryAdvice: string): T[] {
-    const mapped = patterns.map(mnfsPattern);
     const files = all.filter(entry => entry.type === MnfsEntryType.FILE);
-    const {selected, unmatchedPattern, unmatchedOnlySystem} = selectByPatterns<T>(files, mapped, {
+    const {selected, unmatchedPattern, unmatchedOnlySystem} = selectByPatterns<T>(files, patterns, {
         name: entry => entry.path,
         hasDirectories: () => true,
         isSystem: entry => (entry.attributes & MnfsAttribute.SYSTEM) !== 0,
+        matches: (entry, pattern) => mnfsPathMatchesPattern(entry.path, entry.alias, pattern),
     }, false);
     if (unmatchedPattern !== undefined) {
         const directory = all.find(entry => entry.type === MnfsEntryType.DIRECTORY &&
-            fileNameMatchesPattern(entry.path, true, unmatchedPattern));
+            mnfsPathMatchesPattern(entry.path, entry.alias, unmatchedPattern));
         if (directory !== undefined) {
             throw new DiskError("\"" + directory.path.substring(1) + "\" is a directory; " + directoryAdvice);
         }
-        const typed = patterns[mapped.indexOf(unmatchedPattern)];
-        throw new DiskError("No file on the disk matches \"" + typed + "\"" +
+        throw new DiskError("No file on the disk matches \"" + unmatchedPattern + "\"" +
             systemWildcardHint(unmatchedOnlySystem), DiskErrorKind.NOT_FOUND);
     }
 
@@ -452,6 +439,8 @@ function renameMnfsFile(session: DiskSession, oldText: string, newText: string):
     const oldPath = mnfsPathFromText(oldText);
     const toRoot = isMnfsRootText(newText);
     const newPath = toRoot ? "" : mnfsPathFromText(newText);
+    // A "/" at the end of the new name says that it's a directory to move into.
+    const wantsDirectory = !toRoot && newText.trim().endsWith("/");
 
     let shownOldName = oldPath;
     let shownNewName = newPath;
@@ -466,6 +455,14 @@ function renameMnfsFile(session: DiskSession, oldText: string, newText: string):
         // The new name is a directory to move into if there's one by that name, other than the object itself (which
         // makes a change of case a rename).
         const destination = toRoot ? undefined : writer.find("/" + newPath);
+        if (wantsDirectory) {
+            if (destination === undefined) {
+                throw new DiskError("No directory on the disk is called " + newPath, DiskErrorKind.NOT_FOUND);
+            }
+            if (destination.type !== MnfsEntryType.DIRECTORY) {
+                throw new DiskError(destination.path.substring(1) + " is a file, not a directory");
+            }
+        }
         let target: string;
         if (toRoot) {
             target = "/" + entry.name;
@@ -497,7 +494,7 @@ function renameMnfsFile(session: DiskSession, oldText: string, newText: string):
  * is a file, a name is already taken there, a directory would move into itself, or the disk can't be written.
  */
 export function moveFiles(session: DiskSession, oldTexts: string[], directoryText: string): RenameResult[] {
-    requireDirectories(session);
+    requireDirectories(session, "Moving several files into a directory (rename with several names)");
     const toRoot = isMnfsRootText(directoryText);
     const directoryPath = toRoot ? "" : "/" + mnfsPathFromText(directoryText);
 
@@ -948,6 +945,21 @@ export function readDiskInfo(session: DiskSession): TrsdosDiskInfo {
         throw new DiskError("Can't read the disk's information: " + info);
     }
     return info;
+}
+
+/**
+ * Read the volume label of an MNFS disk. "label" shows it, but can't change it yet.
+ *
+ * @param session the open disk.
+ * @return the label, which is up to 16 characters.
+ * @throws DiskError if the disk isn't MNFS.
+ */
+export function readMnfsLabel(session: DiskSession): string {
+    const mnfs = session.fileSystem;
+    if (!(mnfs instanceof Mnfs)) {
+        throw new DiskError("The disk isn't an MNFS disk.");
+    }
+    return mnfs.superblock.label;
 }
 
 /**
@@ -1660,14 +1672,17 @@ export function removeDirectories(session: DiskSession, paths: string[]): string
  * Throw unless the session's disk has directories, which only MNFS does among the file systems that we write.
  *
  * @param session the open disk.
+ * @param need what needs directories, for the message, such as "Moving several files into a directory", or
+ * undefined to say only that the disk has none.
  * @throws DiskError if the disk has no file system or no directories.
  */
-function requireDirectories(session: DiskSession): void {
+function requireDirectories(session: DiskSession, need?: string): void {
     const fileSystem = session.fileSystem;
     if (fileSystem === undefined) {
         throw new DiskError("Can't find a DOS directory on \"" + session.name + "\"");
     }
     if (!(fileSystem instanceof Mnfs)) {
-        throw new DiskError(fileSystem.nameAndVersion + " has no directories.");
+        throw new DiskError(need === undefined ? fileSystem.nameAndVersion + " has no directories." :
+            need + " needs a disk with directories (MNFS), and " + fileSystem.nameAndVersion + " has no directories.");
     }
 }

@@ -4710,9 +4710,10 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   too. A block has a sector only if the track has one whose ID has a good CRC and names this
   cylinder, side, and sector number, with a data mark after it. Otherwise the block is *missing*; a
   sector with a wrong data CRC is *unreadable*. Our DMK reader ignores the ID's cylinder and side
-  (it finds sectors by where they are on the disk), so `Mnfs.ts` checks them itself, as the
-  package's `damaged/free-sectors-odd` image needs. That image's block 164 also has two sectors
-  with different data, which the package reads as unreadable. Ours returns one of them.
+  (it finds sectors by where they are on the disk), so `MnfsBlocks` in `MnfsFormat.ts` checks them
+  itself, as the package's `damaged/free-sectors-odd` image needs. That image's block 164 also has
+  two sectors with different data, which the package reads as unreadable, and so does
+  `MnfsBlocks.readUncached`, since the disk says that the copies disagree.
 - **Sealed blocks** end with the CRC of their first 254 bytes, low byte first. The CRC is the
   floppy's CRC-16 (polynomial 1021h) with an initial value of FFFFh.
 - **The superblock** is block 0, with a backup in the last block (*N* − 1, where *N* is the
@@ -4777,7 +4778,11 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   `flush()` then decodes the overlay again, requires `checkMnfs()` to say `clean`, and compares the tree
   (paths, types, sizes, attributes, aliases, inodes, times) and every file's contents, new, replaced, and
   untouched, with what it meant. It also requires that every block it didn't mean to write is as it was. Any
-  difference throws `MnfsWriteError`, and the caller discards the overlay. Saving a file under a temporary
+  difference throws `MnfsWriteError`, and the caller discards the overlay. A file that the change leaves
+  alone must read back with the same bytes and the same unreadable sectors (missing, or a data CRC error) as
+  before, not with none: the check doesn't read data, so a clean volume can hold a damaged file, and that file
+  is no worse afterwards (`WRITER_RULES.md` section 8, step 7). `MnfsWriter.alreadyDamagedFiles` names such
+  files after a flush, and the glue says so. Saving a file under a temporary
   name, opening it again, and giving it its name (steps 3 to 6 of `WRITER_RULES.md` section 8) is the caller's job. It refuses to
   start unless the check says `clean`, and refuses a volume with an unknown read-only-compatible bit, a
   volume known only by a backup superblock (stale or not), and a write-protected disk. It refuses to move,
@@ -4795,8 +4800,9 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   record to another directory block when the new name doesn't fit, which RC5 refuses. The block encoders
   are in `MnfsFormat.ts` beside their parsers. The package's `operations.json` and `sources/` are in
   `testdata/mnfs/`, and the writer's tests replay all 17 operations. Our DMK reader keeps one copy of a
-  sector number that a track has twice, so the writer can't tell that such a free block is odd, and writes
-  only that copy (see "Duplicate sectors" in `FLOPPY_TODO.md`).
+  sector number that a track has twice, so `DmkFloppyDisk.sectorWriteProblem` refuses to write such a
+  sector, and the writer never allocates a cluster with such a block (see "Duplicate sectors" in
+  `FLOPPY_TODO.md`).
 
 ## UCSD Pascal
 

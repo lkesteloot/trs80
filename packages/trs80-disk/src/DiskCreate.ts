@@ -1,6 +1,6 @@
 import {
     Density, densityToString, type FloppyDisk, formatLdosPartition, formatTrsdosDataDisk, hardDiskDosProblem,
-    HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, makeBlankHdvHardDisk, Mnfs, PARTITION_MAX_CYLINDERS,
+    HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, makeBlankHdvHardDisk, Mnfs, MnfsEntryType, PARTITION_MAX_CYLINDERS,
     PARTITION_MIN_CYLINDERS, DosFamily, Trsdos, TrsdosFormatDos, type TrsdosFormatOptions, TrsdosRuleSet,
     withoutGzipSuffix,
 } from "trs80-base";
@@ -527,6 +527,30 @@ export function countFilesToErase(session: DiskSession): number | undefined {
 }
 
 /**
+ * What "format" would erase, for its message: "3 files", or on an MNFS disk, which counts directories too, "9 files
+ * and 7 directories" (a zero part is left out).
+ *
+ * @param session the session, whose disk has a file system.
+ * @param fileCount what {@link countFilesToErase} said for the session.
+ */
+export function describeFilesToErase(session: DiskSession, fileCount: number): string {
+    const fileSystem = session.fileSystem;
+    if (!(fileSystem instanceof Mnfs)) {
+        return pluralizeWithCount(fileCount, "file");
+    }
+
+    const directoryCount = fileSystem.entries.filter(entry => entry.type === MnfsEntryType.DIRECTORY).length;
+    const parts: string[] = [];
+    if (fileCount > directoryCount) {
+        parts.push(pluralizeWithCount(fileCount - directoryCount, "file"));
+    }
+    if (directoryCount > 0) {
+        parts.push(pluralizeWithCount(directoryCount, "directory", "directories"));
+    }
+    return parts.join(" and ");
+}
+
+/**
  * What the user asked "format" to make on a floppy.
  */
 export interface FormatFloppyRequest {
@@ -558,7 +582,7 @@ export function formatFloppy(session: DiskSession, request: FormatFloppyRequest)
                 "would erase; use --force to format it anyway");
         }
         if (fileCount > 0) {
-            throw new DiskError("format would erase " + pluralizeWithCount(fileCount, "file") +
+            throw new DiskError("format would erase " + describeFilesToErase(session, fileCount) +
                 " from the disk; use --force to go ahead");
         }
     }

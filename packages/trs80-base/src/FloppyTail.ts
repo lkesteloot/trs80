@@ -13,6 +13,7 @@ import {
 } from "./CopyProtection.js";
 import {FloppyDisk, SectorData, SectorInfo, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import type {FloppyFileSystem} from "./FloppyFileSystem.js";
+import {Mnfs} from "./Mnfs.js";
 import {Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {type DosDiskSize, findDosDiskSize, findTrsdosCylinderUse, type TrsdosCylinderUse} from "./TrsdosDiskSize.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
@@ -302,19 +303,39 @@ export function analyzeFloppyTail(floppy: FloppyDisk, fileSystem: FloppyFileSyst
     const noTail = (unproven: string): FloppyTail =>
         ({size: undefined, unproven, cylinders: [], dropFrom: imageCylinders, diskSigns});
 
-    if (!(fileSystem instanceof Trsdos)) {
+    // What the file system says about the disk's size and its use of each cylinder.
+    let size: DosDiskSize;
+    let use: TrsdosCylinderUse[];
+    let bootCylinder: number | undefined;
+    let freeSpaceKeepsCylinder: boolean;
+    if (fileSystem instanceof Mnfs) {
+        // The volume's blocks are the sectors of the whole image in order, and its superblock records how many
+        // there are. The backup superblock is in the last block, so every cylinder up to it is part of the volume.
+        const lastBlock = fileSystem.superblock.blocks - 1;
+        const volumeCylinders = fileSystem.blocks.position(lastBlock).cylinderNumber + 1;
+        size = {cylinderCount: volumeCylinders, source: "the MNFS superblock's block count"};
+        use = [];
+        for (let cylinder = 0; cylinder < imageCylinders; cylinder++) {
+            use.push({claimedBy: cylinder < volumeCylinders ? ["the MNFS volume"] : [], hasFreeSpace: false});
+        }
+        bootCylinder = undefined;
+        freeSpaceKeepsCylinder = false;
+    } else if (fileSystem instanceof Trsdos) {
+        const map = granuleMap ?? TrsdosGranuleMap.make(fileSystem);
+        if (typeof map === "string") {
+            return noTail("its GAT can't be read (" + map + ")");
+        }
+        use = findTrsdosCylinderUse(fileSystem, map, imageCylinders);
+        const dosSize = findDosDiskSize(fileSystem, floppy, use);
+        if (typeof dosSize === "string") {
+            return noTail(dosSize);
+        }
+        size = dosSize;
+        bootCylinder = bootSectorDirectoryCylinder(floppy, fileSystem);
+        freeSpaceKeepsCylinder = fileSystem.version !== TrsdosVersion.V1_3;
+    } else {
         return noTail(fileSystem === undefined ? "the disk has no file system that we recognize" :
             fileSystem.nameAndVersion + " disks don't record their size");
-    }
-    const trsdos = fileSystem;
-    const map = granuleMap ?? TrsdosGranuleMap.make(trsdos);
-    if (typeof map === "string") {
-        return noTail("its GAT can't be read (" + map + ")");
-    }
-    const use = findTrsdosCylinderUse(trsdos, map, imageCylinders);
-    const size = findDosDiskSize(trsdos, floppy, use);
-    if (typeof size === "string") {
-        return noTail(size);
     }
 
     // The signs on each track.
@@ -327,7 +348,6 @@ export function analyzeFloppyTail(floppy: FloppyDisk, fileSystem: FloppyFileSyst
         }
     }
 
-    const bootCylinder = bootSectorDirectoryCylinder(floppy, trsdos);
     const tailLength = imageCylinders - size.cylinderCount;
     const cylinders: TailCylinder[] = [];
     for (let cylinder = size.cylinderCount; cylinder < imageCylinders; cylinder++) {
@@ -357,7 +377,7 @@ export function analyzeFloppyTail(floppy: FloppyDisk, fileSystem: FloppyFileSyst
             keepReason = TailKeepReason.CLAIMED;
         } else if (bootPointer) {
             keepReason = TailKeepReason.BOOT_POINTER;
-        } else if (hasFreeSpace && trsdos.version !== TrsdosVersion.V1_3) {
+        } else if (hasFreeSpace && freeSpaceKeepsCylinder) {
             keepReason = TailKeepReason.FREE_SPACE;
         } else if (cylinderSigns.length > 0) {
             keepReason = TailKeepReason.PROTECTION_SIGN;

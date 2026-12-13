@@ -22,7 +22,7 @@ import {
     MAX_OVERFLOW_BLOCKS, readU16, hasMagic, parseInodeSlot, isInodeBlockValid,
     SuperblockStatus, parseSuperblock, isMkfsMarker, MnfsBlockStatus, MnfsBlocks, type DirectoryRecord,
     parseDirectoryRecords, isDirectoryBlockValid, isBitmapBlockValid, isOverflowBlockValid, isIntentBlockValid,
-    type MnfsIntent, parseIntentBlock,
+    type MnfsIntent, parseIntentBlock, INODE_TYPE_FREE, INODE_TYPE_FILE, INODE_TYPE_DIRECTORY,
 } from "./MnfsFormat.js";
 
 // The parts of the format that are public API. The rest of MnfsFormat.ts is internal to trs80-base.
@@ -55,7 +55,8 @@ export function mnfsEntryTypeToString(type: MnfsEntryType): string {
 }
 
 /**
- * The operations that the intent block can name (MNFS_SPEC.md section 7).
+ * The operations that the intent block can name (MNFS_SPEC.md section 7). An intent block can hold a number that
+ * isn't one of these.
  */
 export enum MnfsOperation {
     NONE = 0,
@@ -66,32 +67,6 @@ export enum MnfsOperation {
     MAKE_DIRECTORY = 5,
     DELETE_DIRECTORY = 6,
     GROW_INODE_TABLE = 7,
-}
-
-/**
- * A description of an operation number from an intent block, which can be one that the format doesn't define.
- */
-export function mnfsOperationToString(operation: number): string {
-    switch (operation) {
-        case MnfsOperation.NONE:
-            return "None";
-        case MnfsOperation.CREATE_FILE:
-            return "Create file";
-        case MnfsOperation.WRITE_FILE:
-            return "Write file";
-        case MnfsOperation.DELETE_FILE:
-            return "Delete file";
-        case MnfsOperation.RENAME:
-            return "Rename or move";
-        case MnfsOperation.MAKE_DIRECTORY:
-            return "Make directory";
-        case MnfsOperation.DELETE_DIRECTORY:
-            return "Delete directory";
-        case MnfsOperation.GROW_INODE_TABLE:
-            return "Grow inode table";
-        default:
-            return `Unknown (${operation})`;
-    }
 }
 
 /**
@@ -113,28 +88,6 @@ export enum MnfsIdentifyKind {
     // backup may be what an older volume left, so it should be used only when the user asks, or when no other
     // format fits (background/DETECTION.md).
     FOREIGN_BACKUP,
-}
-
-/**
- * A description of what identifyMnfs() found.
- */
-export function mnfsIdentifyKindToString(kind: MnfsIdentifyKind): string {
-    switch (kind) {
-        case MnfsIdentifyKind.NONE:
-            return "Not MNFS";
-        case MnfsIdentifyKind.PRIMARY:
-            return "MNFS, primary superblock";
-        case MnfsIdentifyKind.BACKUP:
-            return "MNFS, backup superblock";
-        case MnfsIdentifyKind.REFUSED:
-            return "MNFS of another revision";
-        case MnfsIdentifyKind.UNFINISHED:
-            return "MNFS format unfinished";
-        case MnfsIdentifyKind.FOREIGN_BACKUP:
-            return "Backup superblock only, on a disk of another system";
-        default:
-            assertNever(kind);
-    }
 }
 
 /**
@@ -224,6 +177,23 @@ export function mnfsSuperblockUsedToString(used: MnfsSuperblockUsed): string {
             return "primary";
         case MnfsSuperblockUsed.BACKUP:
             return "backup";
+        default:
+            assertNever(used);
+    }
+}
+
+/**
+ * The block that holds the superblock that a volume was opened from.
+ *
+ * @param used which superblock it was.
+ * @param blockCount the blocks on the volume, whose last block holds the backup.
+ */
+export function mnfsSuperblockUsedLsn(used: MnfsSuperblockUsed, blockCount: number): number {
+    switch (used) {
+        case MnfsSuperblockUsed.PRIMARY:
+            return 0;
+        case MnfsSuperblockUsed.BACKUP:
+            return blockCount - 1;
         default:
             assertNever(used);
     }
@@ -701,10 +671,10 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
             return {status: InodeReadStatus.UNREADABLE, inode: undefined};
         }
         switch (inode.type) {
-            case 0:
+            case INODE_TYPE_FREE:
                 return {status: InodeReadStatus.FREE, inode};
-            case 1:
-            case 2:
+            case INODE_TYPE_FILE:
+            case INODE_TYPE_DIRECTORY:
                 return {status: InodeReadStatus.OK, inode};
             default:
                 return {status: InodeReadStatus.UNDEFINED_TYPE, inode};
@@ -717,7 +687,7 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
      */
     private readTree(): void {
         const root = this.readInode(this.superblock.rootInode);
-        if (root.status !== InodeReadStatus.OK || root.inode === undefined || root.inode.type !== 2) {
+        if (root.status !== InodeReadStatus.OK || root.inode === undefined || root.inode.type !== INODE_TYPE_DIRECTORY) {
             this.problems.push({path: "/", reason: "the root directory's inode isn't a directory"});
             return;
         }
@@ -757,7 +727,7 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
             }
             const inode = read.inode;
 
-            const isDirectory = inode.type === 2;
+            const isDirectory = inode.type === INODE_TYPE_DIRECTORY;
             const collected = this.collectExtents(inode, record.inode);
             const entry = new MnfsEntry({
                 path,

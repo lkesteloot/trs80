@@ -7,7 +7,7 @@ import {decodeFloppyFileSystem, decodeTrs80File, isFloppy, MnfsTime, type Trs80F
 import {chooseBootModel} from "trs80-disk";
 import {extract, extractJson} from "./extract.js";
 import {floppyToInfoJson} from "./info.js";
-import {floppyInputFiles, MnfsInputFile, loadInputFile} from "./InputFile.js";
+import {floppyInputFiles, MnfsInputFile, loadInputFile, patternMatchesDirectory, selectInputFiles} from "./InputFile.js";
 import {infoJson, type ReportOutput} from "./report.js";
 import {mnfsTimeToJsonString, mnfsTimeToListingString} from "./utils.js";
 
@@ -62,6 +62,25 @@ describe("MNFS volumes in the tool", () => {
         expect(big.hasDirectories()).to.equal(true);
         expect(big.getJsonDate()).to.equal("2026-12-12T10:30Z");
         expect(byName.get("LETTER.TXT")!.binary.length).to.equal(318);
+    });
+
+    it("takes a name without wildcards as a path from the root, but a wildcard in every directory", () => {
+        const fileSystem = decodeFloppyFileSystem(readTree());
+        const inFiles = floppyInputFiles(fileSystem!, false);
+        const select = (pattern: string): string[] =>
+            selectInputFiles(inFiles, [pattern]).selected.map(inFile => inFile.filename);
+
+        expect(select("s1.dat")).to.eql(["S1.DAT"]);
+        expect(select("/S1.DAT")).to.eql(["S1.DAT"]);
+        // S3000.DAT is in DOCS, not at the top.
+        expect(selectInputFiles(inFiles, ["S3000.DAT"]).unmatchedPattern).to.equal("S3000.DAT");
+        expect(select("docs/s3000.dat")).to.eql(["DOCS/S3000.DAT"]);
+        expect(select("s3*.dat")).to.eql(["DOCS/S3000.DAT"]);
+        expect(select("DOCS/*.DAT")).to.eql(["DOCS/S3000.DAT"]);
+        expect(select("DOCS/**.DAT")).to.eql(["DOCS/LEVEL2/S20000.DAT", "DOCS/S3000.DAT"]);
+        expect(patternMatchesDirectory("EMPTYDIR", "emptydir")).to.equal(true);
+        expect(patternMatchesDirectory("DOCS/EMPTYDIR", "emptydir")).to.equal(false);
+        expect(patternMatchesDirectory("DOCS/EMPTYDIR", "*dir")).to.equal(true);
     });
 
     it("gives the container JSON", () => {

@@ -1022,6 +1022,11 @@ the disk web app, whose file list shows empty folders. What's not done:
   needs MyDOS/80's own files, which aren't ours to copy.
 - **Attributes.** `attrib` changes read-only, system, and hidden (`--invisible`); MNFS's archive and
   executable bits can't be changed yet.
+- **Import keeps no tree.** `import` into an MNFS disk puts every file in one directory (the root, or
+  `--into DIR`) under its own name, even from another MNFS disk. Keeping the source's directories, and
+  making the ones that don't exist, isn't done.
+- **The label.** `label` shows an MNFS disk's label but can't change it; the writer has no superblock-label
+  operation.
 - **The writer works only on floppies**, since the package defines no hard disk volumes.
 - **The Commander's Attributes dialog** is still TRSDOS-only; the workbench's Attributes sheet handles MNFS.
 - **JV3 images.** The package only tried DMK. A JV3 image can hold a volume in theory, with

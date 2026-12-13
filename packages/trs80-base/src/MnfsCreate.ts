@@ -10,6 +10,7 @@ import type {WritableDiskVolume} from "./DiskVolume.js";
 import {Density} from "./FloppyDisk.js";
 import {
     BLOCK_SIZE,
+    BAD_CLUSTER_INODE,
     bytesToHex,
     CLUSTERS_PER_BITMAP_PAIR,
     DRAFT_INCOMPATIBLE_FEATURES,
@@ -20,6 +21,8 @@ import {
     encodeSuperblock,
     INODE_FLAG_MIRRORED,
     INODE_SIZE,
+    INODE_TYPE_DIRECTORY,
+    INODE_TYPE_FILE,
     MAX_CLUSTER_LOG2,
     MAX_CLUSTERS,
     MKFS_MAGIC,
@@ -28,6 +31,7 @@ import {
     type MnfsInode,
     type MnfsTime,
     NO_CLUSTER,
+    ROOT_INODE,
     SECTORS_PER_TRACK,
     sealBlock,
     SUPPORTED_DRAFT_REVISION,
@@ -60,11 +64,6 @@ const MKFS_MARKER_TEXT = "MNFS MKFS INCOMPLETE: MAKE THE FILESYSTEM AGAIN";
  * The label that a new volume gets when the caller gives none.
  */
 export const MNFS_DEFAULT_LABEL = "MNFS";
-
-/**
- * The inode of the root directory.
- */
-const ROOT_INODE = 1;
 
 /**
  * Why a volume couldn't be made. The message is a sentence for the user.
@@ -105,8 +104,8 @@ export interface MnfsVolumeOptions {
     time: MnfsTime;
 
     /**
-     * How many pairs of inode blocks the table has, at most 1024. The default is max(4, N div 128), and the table is
-     * made whole clusters long, so it may hold more.
+     * How many pairs of inode blocks the table has, at most 1024. The default is max(4, N div 128), but at most 1024,
+     * and the table is made whole clusters long, so it may hold more.
      */
     inodeTablePairs?: number | undefined;
 }
@@ -143,7 +142,8 @@ function roundUp(value: number, multiple: number): number {
  * @param blocks the blocks on the device, N.
  * @param clusterLog2 k.
  * @param inodeTablePairs the pairs of inode blocks that the table must hold, at least.
- * @throws MnfsCreateError if the volume would have too few or too many clusters.
+ * @throws MnfsCreateError if the volume would have too few or too many clusters, or the inode table and the root
+ * directory wouldn't leave at least one cluster free.
  */
 export function layoutNewMnfsVolume(blocks: number, clusterLog2: number, inodeTablePairs: number): MnfsNewVolumeLayout {
     const clusterBlocks = 1 << clusterLog2;
@@ -171,6 +171,14 @@ export function layoutNewMnfsVolume(blocks: number, clusterLog2: number, inodeTa
             `use a larger cluster size.`);
     }
 
+    const tableClusters = Math.ceil(2*inodeTablePairs/clusterBlocks);
+    const rootClusters = Math.ceil(2/clusterBlocks);
+    if (tableClusters + rootClusters >= clusters) {
+        throw new MnfsCreateError(`The inode table (${tableClusters} clusters) and the root directory ` +
+            `(${rootClusters}) would take all ${clusters} clusters of the volume, and at least one must be left ` +
+            `free; use fewer inodes or a smaller cluster size.`);
+    }
+
     return {
         blocks,
         clusterLog2,
@@ -178,8 +186,8 @@ export function layoutNewMnfsVolume(blocks: number, clusterLog2: number, inodeTa
         dataStart,
         clusters,
         intentLsn: 1 + 2*bitmapPairs,
-        tableClusters: Math.ceil(2*inodeTablePairs/clusterBlocks),
-        rootClusters: Math.ceil(2/clusterBlocks),
+        tableClusters,
+        rootClusters,
     };
 }
 
@@ -302,7 +310,7 @@ export function makeMnfsVolume(volume: WritableDiskVolume, options: MnfsVolumeOp
 
     const blocks = new MnfsBlocks(volume);
     const blockCount = blocks.blockCount;
-    const defaultPairs = Math.max(4, Math.floor(blockCount/128));
+    const defaultPairs = Math.min(MNFS_MAX_NEW_INODE_TABLE_PAIRS, Math.max(4, Math.floor(blockCount/128)));
     const inodeTablePairs = options.inodeTablePairs ?? defaultPairs;
     if (!Number.isInteger(inodeTablePairs) || inodeTablePairs < 1 || inodeTablePairs > MNFS_MAX_NEW_INODE_TABLE_PAIRS) {
         throw new MnfsCreateError(`The inode table has 1 to ${MNFS_MAX_NEW_INODE_TABLE_PAIRS} pairs of blocks.`);
@@ -318,17 +326,17 @@ export function makeMnfsVolume(volume: WritableDiskVolume, options: MnfsVolumeOp
 
     // The inodes (MNFS_SPEC.md section 12).
     const tableInode: MnfsInode = {
-        type: 1, attributes: 2, generation: 0, size: tableSize, parent: 0, alias: "INODES", lrl: 0,
+        type: INODE_TYPE_FILE, attributes: 2, generation: 0, size: tableSize, parent: 0, alias: "INODES", lrl: 0,
         flags: INODE_FLAG_MIRRORED, modified: time, created: time,
         extents: [{firstCluster: 0, clusterCount: tableClusters}], overflowStart: NO_CLUSTER,
     };
     const rootInode: MnfsInode = {
-        type: 2, attributes: 0, generation: 1, size: rootSize, parent: ROOT_INODE, alias: "", lrl: 0,
+        type: INODE_TYPE_DIRECTORY, attributes: 0, generation: 1, size: rootSize, parent: ROOT_INODE, alias: "", lrl: 0,
         flags: INODE_FLAG_MIRRORED, modified: time, created: time,
         extents: [{firstCluster: tableClusters, clusterCount: rootClusters}], overflowStart: NO_CLUSTER,
     };
     const badClustersInode: MnfsInode = {
-        type: 1, attributes: 6, generation: 1, size: 0, parent: ROOT_INODE, alias: "BADCLUS", lrl: 0,
+        type: INODE_TYPE_FILE, attributes: 6, generation: 1, size: 0, parent: ROOT_INODE, alias: "BADCLUS", lrl: 0,
         flags: 0, modified: time, created: time, extents: [], overflowStart: NO_CLUSTER,
     };
 
@@ -362,7 +370,7 @@ export function makeMnfsVolume(volume: WritableDiskVolume, options: MnfsVolumeOp
     // The inode table: pairs of blocks, all zero except for the slots of inodes 1 and 2, which are in the first pair.
     const firstInodeBlock = new Uint8Array(BLOCK_SIZE);
     encodeInodeSlot(rootInode, firstInodeBlock, ROOT_INODE*INODE_SIZE);
-    encodeInodeSlot(badClustersInode, firstInodeBlock, 2*INODE_SIZE);
+    encodeInodeSlot(badClustersInode, firstInodeBlock, BAD_CLUSTER_INODE*INODE_SIZE);
     const zeroInodeBlock = new Uint8Array(BLOCK_SIZE);
 
     // The root directory: every pair is an empty directory block.
@@ -425,7 +433,7 @@ export function makeMnfsFloppy(options: MnfsFloppyOptions): DmkFloppyDisk {
     const cylinders = options.cylinders ?? 40;
     const floppy = makeBlankFloppy(MNFS_TRACK_LAYOUT, cylinders, options.sides);
     if (floppy === undefined) {
-        throw new Error("Can't make a blank disk of " + cylinders + " cylinders and " + options.sides + " sides.");
+        throw new MnfsCreateError("Can't make a blank disk of " + cylinders + " cylinders and " + options.sides + " sides.");
     }
     makeMnfsVolume(floppy, options);
     return floppy;

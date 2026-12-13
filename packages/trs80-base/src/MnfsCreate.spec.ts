@@ -251,6 +251,21 @@ describe("MNFS creation: refusals", () => {
         expect(() => layoutNewMnfsVolume(70000, 0, 4)).toThrow(/most that MNFS allows/);
     });
 
+    it("refuses an inode table that leaves no cluster free, before writing anything", () => {
+        const disk = makeBlankFloppy(MNFS_TRACK_LAYOUT, 40, 1)!;
+        const error = createErrorOf(() => makeMnfsVolume(disk, {volumeId: VOLUME_ID, time: TIME, inodeTablePairs: 400}));
+        expect(error.message).to.match(/at least one must be left free/);
+        expect(decodeMnfs(disk)).to.eql(undefined);
+        expect(identifyMnfs(disk).kind).to.eql(MnfsIdentifyKind.NONE);
+        createErrorOf(() => makeFloppy({sides: 1, inodeTablePairs: 400}));
+        expect(() => layoutNewMnfsVolume(720, 0, 1)).not.toThrow();
+        expect(() => layoutNewMnfsVolume(720, 0, 1023)).toThrow(MnfsCreateError);
+    });
+
+    it("says MnfsCreateError when a blank disk can't be made", () => {
+        createErrorOf(() => makeFloppy({sides: 1, cylinders: 1000 as unknown as 40}));
+    });
+
     it("refuses a bad volume ID or inode table size", () => {
         const disk = makeBlankFloppy(MNFS_TRACK_LAYOUT, 40, 1)!;
         createErrorOf(() => makeMnfsVolume(disk, {volumeId: new Uint8Array(7), time: TIME}));

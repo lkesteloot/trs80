@@ -6,6 +6,7 @@ import {
 import {describeSystemDiskTemplate, SYSTEM_DISK_TEMPLATES} from "trs80-disk";
 import {BUILD_GIT_HASH} from "./build.js";
 import {DiskOptionValues} from "./disk/DiskCommandParser.js";
+import {CPM_DOS_NAME, MNFS_DOS_NAME} from "./disk/DiskHelp.js";
 import {makeDiskCommand, makeDiskOptionParser} from "./disk/DiskCommander.js";
 import {DISK_COMMANDS, DISK_GLOBAL_OPTIONS} from "./disk/DiskCommands.js";
 import {FLOPPY_FORMATS} from "./json.js";
@@ -163,7 +164,10 @@ export interface HelpJson {
     disk?: DiskHelpJson;
     /** The DOSes whose rules "disk" can write by, by the names that its "--dos" takes. */
     writableDoses: HelpDosJson[];
-    /** The DOSes that "disk create" and "disk format" can format a disk for, by the names they take. */
+    /**
+     * The DOSes and file systems that "disk create" and "disk format" can format a disk for, by the names they take:
+     * the TRSDOS family's, then "cpm" and "mnfs".
+     */
     formatDoses: HelpDosJson[];
     /** The system disks that "disk create --system" can make. */
     systemDisks: HelpSystemDiskJson[];
@@ -233,7 +237,10 @@ export function makeHelpJson(program: Command, commandName: string | undefined):
             name: trsdosFormatDosCliName(dos),
             aliases: [],
             label: trsdosFormatDosToString(dos),
-        })),
+        })).concat([
+            {name: CPM_DOS_NAME, aliases: [], label: "CP/M 2.2"},
+            {name: MNFS_DOS_NAME, aliases: [], label: "MNFS"},
+        ]),
         systemDisks: SYSTEM_DISK_TEMPLATES.map(template => ({
             name: template.name,
             dos: trsdosFormatDosCliName(template.dos),

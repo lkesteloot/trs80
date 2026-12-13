@@ -123,7 +123,7 @@ export interface DiskCommandResultsJson {
     unkill: UnkillResultJson;
     rename: RenameResultJson | MoveResultJson;
     attrib: AttribChangeResultJson | AttribShowResultJson;
-    label: LabelResultJson;
+    label: LabelResultJson | MnfsLabelResultJson;
     protect: ProtectResultJson;
     info: InfoResultJson;
     partition: PartitionListResultJson | PartitionSelectResultJson | PartitionAddResultJson |
@@ -430,6 +430,14 @@ export interface AttribShowResultJson {
 }
 
 /**
+ * The result of "label" on an MNFS disk, which has only a label, and which "label" shows but can't change.
+ */
+export interface MnfsLabelResultJson {
+    /** The volume's label, up to 16 characters. */
+    label: string;
+}
+
+/**
  * The result of "label", which is the disk's name, date, master password and AUTO command, as shown (with
  * no options) or as they are after the change.
  */
@@ -468,10 +476,10 @@ export interface ProtectResultJson {
 }
 
 /**
- * The free space on a disk: counted in granules on a TRSDOS-family disk and in blocks on a CP/M one. The "unit"
+ * The free space on a disk: counted in granules on a TRSDOS-family disk, in blocks on a CP/M one, and in clusters on an MNFS one. The "unit"
  * field says which.
  */
-export type FreeResultJson = GranuleFreeResultJson | BlockFreeResultJson;
+export type FreeResultJson = GranuleFreeResultJson | BlockFreeResultJson | ClusterFreeResultJson;
 
 /**
  * The free space on a TRSDOS-family disk.
@@ -515,6 +523,20 @@ export interface BlockFreeResultJson {
      * CRC error, which new files skip.
      */
     missingBlocks: number;
+}
+
+/**
+ * The free space on an MNFS disk, which the volume's bitmap gives in clusters.
+ */
+export interface ClusterFreeResultJson {
+    /** What the space is counted in: "cluster". */
+    unit: "cluster";
+    /** The number of clusters that the bitmap calls free. */
+    freeClusters: number;
+    /** The number of bytes in a cluster. */
+    clusterBytes: number;
+    /** The number of bytes in the free clusters. */
+    freeBytes: number;
 }
 
 /**
@@ -1356,6 +1378,14 @@ export function freeSpaceToJson(freeSpace: FreeSpace): FreeResultJson {
                 blockBytes: freeSpace.blockBytes,
                 freeBytes: freeSpace.freeBytes,
                 missingBlocks: freeSpace.missingBlocks,
+            };
+
+        case AllocationUnit.CLUSTER:
+            return {
+                unit: allocationUnitToString(freeSpace.unit) as "cluster",
+                freeClusters: freeSpace.freeClusters,
+                clusterBytes: freeSpace.clusterBytes,
+                freeBytes: freeSpace.freeBytes,
             };
 
         default:

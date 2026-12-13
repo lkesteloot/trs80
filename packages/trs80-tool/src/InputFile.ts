@@ -12,7 +12,7 @@ import {
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
     TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
-import {decodeWithCpmFormat, fileNameMatchesPattern, parseDeletedFileSpec} from "trs80-disk";
+import {decodeWithCpmFormat, fileNameMatchesPattern, mnfsPathMatchesPattern, parseDeletedFileSpec} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {TRS80_FLOPPY_LOGGER} from "z80-logger";
 import {
@@ -386,6 +386,16 @@ export class InputFile {
      */
     public hasDirectories(): boolean {
         return false;
+    }
+
+    /**
+     * Whether the file's name matches a pattern (see fileNameMatchesPattern()). File systems whose names have their
+     * own rules override this.
+     *
+     * @param pattern the pattern to match.
+     */
+    public matchesPattern(pattern: string): boolean {
+        return fileNameMatchesPattern(this.filename, this.hasDirectories(), pattern);
     }
 }
 
@@ -1186,6 +1196,15 @@ export class MnfsInputFile extends InputFile {
     public override hasDirectories(): boolean {
         return true;
     }
+
+    /**
+     * A name without wildcards is that path from the root, or the file's alias in its directory, and a wildcard
+     * pattern matches as it does on other file systems with directories (see mnfsPathMatchesPattern()). So
+     * "LETTER.TXT" doesn't select "DOCS/LETTER.TXT".
+     */
+    public override matchesPattern(pattern: string): boolean {
+        return mnfsPathMatchesPattern(this.filename, this.file.alias, pattern);
+    }
 }
 
 /**
@@ -1340,13 +1359,14 @@ export function mnfsEmptyDirectories(fileSystem: KnownFloppyFileSystem, includeS
 
 /**
  * Whether a pattern names an empty directory, in the same way that it names a file: a name without wildcards
- * names one path, and a wildcard matches (see fileNameMatchesPattern()).
+ * names one path from the root, and a wildcard matches (see mnfsPathMatchesPattern(), which also matches aliases of
+ * files but isn't given one here).
  *
  * @param directory the directory's path, such as "DOCS/OLD".
  * @param pattern the pattern.
  */
 export function patternMatchesDirectory(directory: string, pattern: string): boolean {
-    return fileNameMatchesPattern(directory, true, pattern);
+    return mnfsPathMatchesPattern(directory, undefined, pattern);
 }
 
 /**
@@ -1582,5 +1602,6 @@ export function selectInputFiles(inFiles: InputFile[], patterns: string[], wildc
         name: inFile => inFile.filename,
         hasDirectories: inFile => inFile.hasDirectories(),
         isSystem: inFile => inFile.isSystemFile(),
+        matches: (inFile, pattern) => inFile.matchesPattern(pattern),
     }, wildcardsMatchSystemFiles);
 }

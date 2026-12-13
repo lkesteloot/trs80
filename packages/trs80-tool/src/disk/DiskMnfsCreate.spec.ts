@@ -270,7 +270,7 @@ describe("create mnfs and format mnfs", () => {
         it("counts files and directories on an MNFS disk, and needs --force to erase them", async () => {
             await run("create", "mnfs", ":", "mkdir", "A", ":", "add", makeHostFile("f.dat", 10), "--as", "A/F");
             expect((await runExpectingError("format")).message)
-                .to.equal("format would erase 2 files from the disk; use --force to go ahead");
+                .to.equal("format would erase 1 file and 1 directory from the disk; use --force to go ahead");
             const lines = await run("format", "--force");
             expect(lines.some(line => line.startsWith("Formatted "))).to.equal(true);
             expect(openClean().entries).to.have.length(0);
