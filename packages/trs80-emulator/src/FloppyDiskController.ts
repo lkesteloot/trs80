@@ -1238,7 +1238,9 @@ export class FloppyDiskController {
         TRS80_EMULATOR_LOGGER.trace("FDC: reading track " + drive.physicalTrack +
             ", side " + this.side + ", sector " + this.sector);
 
-        let sectorData = drive.floppyDisk?.readSector(this.getHeadPosition(drive));
+        // Ask for the copy in the density the controller sees, in case the track has a sector of this
+        // number in each (copy protection).
+        let sectorData = drive.floppyDisk?.readSector(this.getHeadPosition(drive), this.selectedDensity());
         if (sectorData === undefined || !this.canSee(sectorData) || !this.idMatches(sectorData)) {
             TRS80_EMULATOR_LOGGER.trace(`FDC: Didn't find sector ${this.sector} with track ${this.track} ` +
                 `on physical track ${drive.physicalTrack}`);
@@ -1432,14 +1434,20 @@ export class FloppyDiskController {
      * accept either.
      */
     private canSee(sectorInfo: SectorInfo): boolean {
+        const selectedDensity = this.selectedDensity();
+        return selectedDensity === undefined || sectorInfo.density === selectedDensity;
+    }
+
+    /**
+     * The only density the controller can see, or undefined if it sees both (see canSee()).
+     */
+    private selectedDensity(): Density | undefined {
         switch (this.chip) {
             case FdcChip.WD1771:
-                return true;
+                return undefined;
 
-            case FdcChip.WD1791: {
-                const selectedDensity = this.doubleDensity ? Density.DOUBLE : Density.SINGLE;
-                return sectorInfo.density === selectedDensity;
-            }
+            case FdcChip.WD1791:
+                return this.doubleDensity ? Density.DOUBLE : Density.SINGLE;
 
             default:
                 assertNever(this.chip);

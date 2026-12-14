@@ -656,16 +656,20 @@ export class DmkFloppyDisk extends FloppyDisk {
 
     /**
      * Read the sector at a physical position, or return undefined if there isn't one or it has
-     * no data field. The returned sector's position is what its ID field says.
+     * no data field. The returned sector's position is what its ID field says. With a density, a track
+     * that has the sector in both densities gives the copy in that one.
      */
-    public readSector(sectorPosition: SectorPosition): SectorData | undefined {
+    public readSector(sectorPosition: SectorPosition, density?: Density): SectorData | undefined {
         TRS80_FLOPPY_LOGGER.trace(`DMK: Reading sector ${sectorPosition.key()}`);
 
         // Note that the sector's side might not match the track side. This happens on
         // MultiDOS floppies when it stores a different file system on each side.
         // The back side will have sectors with Side = 0. This method should treat the
         // "sectorPosition.side" parameter like the physical side, not the side the sector thinks it's on.
-        const sector = this.sectorMap.get(sectorPosition.key());
+        let sector = this.sectorMap.get(sectorPosition.key());
+        if (sector !== undefined && density !== undefined && sector.density !== density) {
+            sector = this.findSectorInDensity(sectorPosition, density) ?? sector;
+        }
         if (sector === undefined) {
             // Don't log this, it's noisy for copy-protected disks, gets displayed before anything else
             // (which is confusing/misleading), and the data is available later anyway.
@@ -681,6 +685,24 @@ export class DmkFloppyDisk extends FloppyDisk {
         }
 
         return sectorData;
+    }
+
+    /**
+     * The best copy of a sector among those in one density on its track, chosen as computeSectorMap()
+     * chooses among all of them, or undefined if the track has none in that density.
+     */
+    private findSectorInDensity(sectorPosition: SectorPosition, density: Density): DmkSector | undefined {
+        const key = sectorPosition.key();
+        let best: DmkSector | undefined = undefined;
+        for (const track of this.tracks) {
+            for (const sector of track.sectors) {
+                const matches = sector.density === density && sector.physicalSectorPosition.key() === key;
+                if (matches && (best === undefined || laterSectorReplaces(best, sector))) {
+                    best = sector;
+                }
+            }
+        }
+        return best;
     }
 
     /**

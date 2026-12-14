@@ -906,9 +906,12 @@ export abstract class FloppyDisk extends AbstractTrs80File implements WritableDi
     /**
      * Read a sector at the specified position.
      *
+     * @param density the density the controller is reading in, when it can see only one (a WD1791). A
+     * track can carry two sectors with the same number, one in each density, and a format that records both
+     * returns the one in this density. Formats that keep one sector per position ignore it.
      * @return the sector, or undefined if an error occurs.
      */
-    public abstract readSector(sectorPosition: SectorPosition): SectorData | undefined;
+    public abstract readSector(sectorPosition: SectorPosition, density?: Density): SectorData | undefined;
 
     /**
      * Whether readSector() would return the sector, without reading it or logging anything,

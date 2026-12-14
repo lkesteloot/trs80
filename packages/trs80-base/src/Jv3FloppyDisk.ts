@@ -262,8 +262,12 @@ export class Jv3FloppyDisk extends FloppyDisk {
     public writeProtected: boolean;
     // Rebuilt when a track is formatted.
     private geometry: FloppyDiskGeometry;
-    // From sector position key string to our sector info.
+    // From sector position key string to our sector info. Where a track has two sectors with the same
+    // number, this holds the first one in the directory.
     private readonly sectorInfoMap: Map<string,Jv3SectorInfo>;
+    // From sector position key string to every used sector with that position, for the positions that
+    // have more than one (copy protection: the same numbers on one track in both densities).
+    private readonly duplicateSectorInfos = new Map<string,Jv3SectorInfo[]>();
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
                 jv3SectorInfos: Jv3SectorInfo[], writeProtected: boolean,
@@ -274,6 +278,32 @@ export class Jv3FloppyDisk extends FloppyDisk {
         this.writeProtected = writeProtected;
         this.geometry = geometry;
         this.sectorInfoMap = sectorInfoMap;
+        this.computeDuplicateSectorInfos();
+    }
+
+    /**
+     * Find the positions that have more than one used sector in the directory, for readSector() with a
+     * density and for sectorWriteProblem().
+     */
+    private computeDuplicateSectorInfos(): void {
+        this.duplicateSectorInfos.clear();
+        const byKey = new Map<string,Jv3SectorInfo[]>();
+        for (const info of this.sectorInfos) {
+            if (!info.isFree()) {
+                const key = info.sectorPosition.key();
+                const list = byKey.get(key);
+                if (list === undefined) {
+                    byKey.set(key, [info]);
+                } else {
+                    list.push(info);
+                }
+            }
+        }
+        for (const [key, list] of byKey) {
+            if (list.length > 1) {
+                this.duplicateSectorInfos.set(key, list);
+            }
+        }
     }
 
     public getDescription(): string {
@@ -296,8 +326,13 @@ export class Jv3FloppyDisk extends FloppyDisk {
     /**
      * Read a sector, or return undefined if the disk doesn't have it or the file is truncated.
      */
-    public readSector(sectorPosition: SectorPosition): SectorData | undefined {
-        const sectorInfo = this.findSectorInfo(sectorPosition);
+    public readSector(sectorPosition: SectorPosition, density?: Density): SectorData | undefined {
+        let sectorInfo = this.findSectorInfo(sectorPosition);
+        if (density !== undefined) {
+            // A controller that sees one density gets the copy recorded in it, if the track has two.
+            const copies = this.duplicateSectorInfos.get(sectorPosition.key());
+            sectorInfo = copies?.find(info => info.getDensity() === density) ?? sectorInfo;
+        }
         if (sectorInfo === undefined) {
             return undefined;
         }
@@ -409,6 +444,34 @@ export class Jv3FloppyDisk extends FloppyDisk {
     }
 
     /**
+     * Why a sector that reads can't be written: the track has two sectors with its number (one in each
+     * density, on copy-protected disks), and writing one would leave the other. Undefined otherwise.
+     */
+    public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
+        if (this.duplicateSectorInfos.has(sectorPosition.key())) {
+            return `the track has more than one sector numbered ${sectorPosition.sectorNumber}, ` +
+                "and writing one would leave the other";
+        }
+        return undefined;
+    }
+
+    /**
+     * Whether the track has two or more sectors with this position whose data differ, so that a reader
+     * can't know which one it gets.
+     */
+    public sectorCopiesDisagree(sectorPosition: SectorPosition): boolean {
+        const copies = this.duplicateSectorInfos.get(sectorPosition.key());
+        if (copies === undefined) {
+            return false;
+        }
+        const datas = copies.map(info => info.offset + info.size <= this.binary.length ?
+            this.binary.subarray(info.offset, info.offset + info.size) : undefined);
+        const first = datas[0];
+        return datas.some(data => data === undefined || first === undefined || data.length !== first.length ||
+            data.some((b, i) => b !== first[i]));
+    }
+
+    /**
      * Find the sector for the specified cylinder and side.
      */
     private findSectorInfo(sectorPosition: SectorPosition): Jv3SectorInfo | undefined {
@@ -440,6 +503,9 @@ export function decodeJv3FloppyDisk(binary: Uint8Array, options: FloppyDecodeOpt
     const annotations: ProgramAnnotation[] = [];
     const sectorInfos: Jv3SectorInfo[] = [];
 
+    // Set when a sector's number is implausible though its cylinder and side aren't (see below).
+    let needsExactLength = false;
+
     // Keep reading blocks of directory/data pairs. In practice there are at most two of these.
     let blockOffset = 0;
     while (blockOffset < binary.length) {
@@ -461,7 +527,13 @@ export function decodeJv3FloppyDisk(binary: Uint8Array, options: FloppyDecodeOpt
 
             // See if we have a plausible disk, instead of a file that just happens to be large enough.
             if (!sectorInfo.isPlausible()) {
-                return undefined;
+                if (!sectorInfo.sectorPosition.trackPosition.isPlausible()) {
+                    return undefined;
+                }
+                // The sector number is 40 or more. Copy-protected tracks have such IDs, any number up to 255,
+                // whether the imager found their CRCs good or bad. Accept the file only if its length is exactly
+                // what the directory says, which a file that isn't a JV3 won't manage.
+                needsExactLength = true;
             }
 
             sectorOffset += sectorInfo.size;
@@ -496,6 +568,14 @@ export function decodeJv3FloppyDisk(binary: Uint8Array, options: FloppyDecodeOpt
         blockOffset = sectorOffset;
     }
 
+    if (needsExactLength) {
+        // The file must end where its last used sector does (trailing free sectors may be left out).
+        const usedEnd = Math.max(0, ...sectorInfos.filter(info => !info.isFree()).map(info => info.offset + info.size));
+        if (usedEnd !== binary.length) {
+            return undefined;
+        }
+    }
+
     // Annotate the sectors themselves.
     for (const sectorInfo of sectorInfos) {
         // File is allowed to be truncated at trailing free sectors.
@@ -523,11 +603,16 @@ export function decodeJv3FloppyDisk(binary: Uint8Array, options: FloppyDecodeOpt
     // Only consider used (non-free) sectors.
     const usedSectors = sectorInfos.filter(info => !info.isFree());
 
-    // Build our map.
-    const sectorInfoMap = new Map(usedSectors.map(info => [info.sectorPosition.key(), info]));
-    if (sectorInfoMap.size !== usedSectors.length) {
-        // Some JV3 sectors had duplicate positions. Might want to be more flexible here, for copy protection tricks.
-        return undefined;
+    // Build our map. A track can have two sectors with the same number: some copy-protected disks have the
+    // same numbers twice on a track, once in each density. The map keeps the first one in the directory, and
+    // the disk keeps all of them for readSector() with a density, and refuses writes to those positions
+    // (sectorWriteProblem()). The DMK reader is just as tolerant.
+    const sectorInfoMap = new Map<string,Jv3SectorInfo>();
+    for (const info of usedSectors) {
+        const key = info.sectorPosition.key();
+        if (!sectorInfoMap.has(key)) {
+            sectorInfoMap.set(key, info);
+        }
     }
 
     return new Jv3FloppyDisk(binary, error, annotations, sectorInfos, writeProtected, geometry, sectorInfoMap);
