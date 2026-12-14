@@ -3911,8 +3911,9 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
   0xCB is 0x80), 0x20 otherwise; 400 of the user files on version 1.0 disks have 0 there, and the rest carry other
   DOSes' dates. A disk that version 1.0 formatted (0xCB = 0x80, or 0x21 with version 1.0's boot sector, from a
   system with DoubleZap 1.10; see "What each FORMAT writes") is written only in the layout Ira's disks show:
-  single density, one side, 10 sectors and two granules to a cylinder, and no PDRIVE table. That refuses the
-  DoubleZap and other double-density version 1.0 disks (third-party patches, and double-sided double density
+  single density, one side, 10 sectors and two granules to a cylinder, and no PDRIVE table, or in Circle J's
+  DoubleZap layout (see "Writing NEWDOS/80 1.0 with DoubleZap"). That refuses the other double-density version
+  1.0 disks (third-party patches, and double-sided double density
   stores its sectors in an order that version 2 can't read, manual PDF page 189), single density on two sides
   (`SPT=20,GPL=4` by the same page; the one candidate, `peter/Super Dos [VDISK OK] [IRA334].dmk`, is really single
   sided double density with a leftover directory on side 1), and the two NEWDOS/86 utility disks named v1.0 (double
@@ -3925,6 +3926,25 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
   Ira's data disks also have side 1 in the ID of every sector on side 0 (see "Sector IDs that name another side").
 - **Not written:** create and format (there's no NEWDOS/80 boot sector to write), version 1.0 disks in any other
   layout, and the other NEWDOSes. Version 3.0 is written; see "Writing NEWDOS/80 3.0".
+
+### Writing NEWDOS/80 1.0 with DoubleZap
+
+Circle J Software Ranch's DoubleZap added double density to NEWDOS/80 1.0. Its double-density disks (FORMAT writes
+0x80 at GAT 0xCB, version 1.0's) are all in one layout, measured on the six in Ira Goldklang's archive (DoubleZap
+1.10, two; 2.00; 2.10, three): cylinder 0 single density with sectors 0-9, every other track double density with 18
+sectors, one side, and lumps of two 5-sector granules counted from cylinder 1, the directory in lump 17. A free
+lump is 0xFC, lumps past the formatted ones 0xFF, and GAT 0xCC and 0xCD hold the lump and cylinder counts (0x3D and
+0x23 for 35 cylinders, 0x46 and 0x28 for 40). No PDRIVE table.
+
+Measured under DoubleZap 2.10 in the emulator (December 2026, booted from `NEWDOS-80 v1.0 with DoubleZap v2.10
+[Set 1]`, the 2.00 disk in drive 1): KILL clears only the in-use bit and the HIT byte; COPY writes version 1.0's
+entries (byte 1 zero, Apparat's blank passwords `96 42`) in the hash's directory sector. Killing a file and adding
+three with our writer gives DoubleZap's directory, GAT and HIT byte for byte, now that the system-file slots are
+those of the disk's version (#204). When the hash's sector is full,
+DoubleZap took the first free entry of the next sector, wrapping from the last to the first (one case, X1/CMD, hash
+0xDF), where we take the lowest free slot. DoubleZap read back the files we added to a disk of each version.
+`isDoubleZapLayout()` lets the write gate accept this layout; the two NEWDOS/86 utility disks that also have 0x80
+(double density from cylinder 0, a PDRIVE table) are still refused.
 
 ### Writing NEWDOS/80 3.0
 

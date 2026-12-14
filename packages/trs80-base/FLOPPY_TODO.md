@@ -250,12 +250,15 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       `SYS0/SYS is damaged`: their system-file table puts SYS0 on the single-density Model I boot track, which the
       double-density reading can't see. That's how the disks are made, not damage; whether to write them is open.
 - [ ] **Writing NEWDOS/80: what's left.** The writer covers version 2 disks, and version 1.0 disks that are single
-      density and single sided (see "Writing NEWDOS/80" in FLOPPY_FORMATS.md). Not written:
-      - Version 1.0 disks in other layouts: double density (DoubleZap and other patches; double-sided double density
-        uses a different sector order), and single density on two sides, which no disk in the collection shows.
+      density and single sided or in DoubleZap's double-density layout (see "Writing NEWDOS/80" in
+      FLOPPY_FORMATS.md). Not written:
+      - Version 1.0 disks in other layouts: double density in any layout but DoubleZap's (other patches;
+        double-sided double density uses a different sector order), and single density on two sides, which no disk
+        in the collection shows.
       - The DOS's directory slot choice when the hash's sector is full. The writer matches its first choice (see
         "Where a new file goes" in FLOPPY_FORMATS.md) and then takes the lowest free slot; the DOS goes one, two or
-        five sectors on, in about equal numbers on our disks. A test disk from Ira would settle it: on a freshly
+        five sectors on, in about equal numbers on our disks. Under DoubleZap 2.10, a file whose hash's sector 7 was full
+        went to the first free entry of the next sector, wrapping to sector 0 (DEC 0xA0), where we chose 0x81 (#209). A test disk from Ira would settle it: on a freshly
         formatted 8-sector data disk, save nine or more small files whose names hash to the same sector (we can
         supply the names), then a few that hash to the sectors after it, imaging after each save, so that where
         each overflowing file lands, and whether it depends on what's free nearby, can be read off. The same for

@@ -182,6 +182,33 @@ export function newdos80IsVersion1(trsdos: Trsdos): boolean {
     return gat?.data[GAT_VERSION_OFFSET] === GAT_VERSION_NEWDOS80_V1;
 }
 
+// Circle J's DoubleZap for NEWDOS/80 1.0: a single-density cylinder 0 of 10 sectors, then 18 double-density sectors
+// to a track, and lumps of two 5-sector granules counted from cylinder 1.
+const DOUBLEZAP_SECTORS_PER_TRACK = 18;
+const DOUBLEZAP_BOOT_TRACK_SECTORS = 10;
+const DOUBLEZAP_SECTORS_PER_GRANULE = 5;
+const DOUBLEZAP_GRANULES_PER_LUMP = 2;
+
+/**
+ * Whether a double-density disk that NEWDOS/80 version 1.0 formatted is in the layout of Circle J's DoubleZap
+ * (versions 1.10, 2.00 and 2.10 alike): cylinder 0 single density with 10 sectors, every other track double
+ * density with 18, one side, and lumps of two 5-sector granules counted from cylinder 1. DoubleZap 2.10 itself
+ * writes them as NEWDOS/80 version 1.0 does (measured in the emulator); see "Writing NEWDOS/80 1.0 with DoubleZap"
+ * in FLOPPY_FORMATS.md.
+ */
+function isDoubleZapLayout(trsdos: Trsdos): boolean {
+    const geometry = trsdos.geometry;
+    const bootTrack = geometry.bootTrack;
+    return geometry.modalDataDensity === Density.DOUBLE &&
+        geometry.modalDataSectorSpan === DOUBLEZAP_SECTORS_PER_TRACK &&
+        geometry.sideCount === 1 && geometry.cylinder0Differs &&
+        bootTrack !== undefined && bootTrack.modalDensity === Density.SINGLE && !bootTrack.mixedDensity &&
+        bootTrack.sectorSpan() === DOUBLEZAP_BOOT_TRACK_SECTORS &&
+        trsdos.allocationSides === 1 && trsdos.firstDataCylinder === 1 &&
+        trsdos.sectorsPerGranule === DOUBLEZAP_SECTORS_PER_GRANULE &&
+        trsdos.granulesPerLump === DOUBLEZAP_GRANULES_PER_LUMP && !trsdos.lumpsAreCylinders;
+}
+
 /**
  * Why a disk that NEWDOS/80 version 1.0 formatted (GAT byte 0xCB = 0x80, or 0x21 with version 1.0's boot sector
  * when DoubleZap 1.10 was installed) isn't in the one version 1.0 layout we write, or undefined if it is. That's
@@ -203,8 +230,13 @@ function version1LayoutProblem(trsdos: Trsdos, markerText: string): string | und
     const prefix = `This disk was formatted by NEWDOS/80 version 1.0 (GAT byte 0xCB is ${markerText})`;
     const singleDensity = trsdos.geometry.modalDataDensity === Density.SINGLE && !trsdos.geometry.cylinder0Differs;
     if (!singleDensity) {
-        return `${prefix}, but it's double density, which version 1.0 only had through patches whose layouts ` +
-            "differ, so writing it isn't supported.";
+        if (isDoubleZapLayout(trsdos)) {
+            return readPdriveTable(trsdos.disk) === undefined ? undefined :
+                `${prefix}, but it has a PDRIVE table, which version 1.0 doesn't write, so it may be another ` +
+                "DOS's disk, and writing it isn't supported.";
+        }
+        return `${prefix}, but it's double density in a layout other than Circle J's DoubleZap's, the one ` +
+            "version 1.0 double-density layout we write, so writing it isn't supported.";
     }
     const isSingleSidedCylinderLayout = trsdos.allocationSides === 1 &&
         trsdos.sectorsPerCylinder === NEWDOS80_V1_SECTORS_PER_CYLINDER &&
