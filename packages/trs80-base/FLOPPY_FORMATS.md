@@ -409,6 +409,14 @@ position rather than by name. The reservations differ:
 | LDOS 5.1 | the same 16, on data disks too (LDOS manual, page 209) |
 | TRSDOS 6, LS-DOS | the same 16 on system disks; only 0x00 and 0x01 on data disks (*Programmer's Guide*, page 53), as GAT byte 0xCD bit 7 says |
 | NEWDOS/80 | only 0x00 and 0x01 are kept free; everything else is used when the system files are absent |
+| DOSPLUS 3 | the same 16 on system disks; only 0x00 and 0x01 on data disks (no SYS files), whose other 14 it gives to user files |
+
+DOSPLUS 3's row is measured, not documented: of 141 DOSPLUS 3 data disks in Ira's collection, 107 have a user
+file in 0x02-0x07 or 0x20-0x27 (0x20 and 0x21 most of all), and Anitek's Le Script masters keep LESCRIPT/CMD
+in 0x20. On 348 of 572 system disks it uses the slots of SYS files that aren't there (SYS6-SYS13 most of all),
+but the writer keeps all 16 on a system disk, since the loader would take a user file in one as the overlay. The
+same is seen on 17 of 72 TRSDOS 6 data disks whose GAT doesn't mark them as data disks and on 36 of 324 LDOS 5
+data disks, against their manuals; neither is changed (see FLOPPY_TODO.md).
 
 In all of them BOOT/SYS is 0x00, DIR/SYS 0x01, SYS0-SYS5 0x02-0x07 and SYS6-SYS13
 0x20-0x27. On a directory longer than eight sectors, entries 0 and 1 of the later

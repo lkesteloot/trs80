@@ -235,6 +235,12 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       FXDE, so we don't know what 2.7 writes in one. The writer refuses a file
       that would need one (more than four extents) and won't rename or repair
       one. A disk made by the DOS with a fragmented big file would settle it.
+- [ ] **System-file slots on LDOS 5 and TRSDOS 6 data disks.** The writer keeps DECs 0x02-0x07 and 0x20-0x27 free
+      of user files on LDOS 5 data disks, as the LDOS manual says (page 209), and on TRSDOS 6 data disks whose GAT
+      doesn't set bit 7 of byte 0xCD. Yet 36 of 324 LDOS 5 data disks and 17 of 72 such TRSDOS 6 disks in Ira's
+      collection have user files there (`Le Script v2.0 [M3][Set 1][Disk 2 of 2]`, LS-DOS 6.3, is one), as
+      DOSPLUS 3's data disks do (#203). Running the DOS's own COPY onto a data disk with those slots free would show
+      whether it uses them.
 - [ ] **Writing NEWDOS/80: what's left.** The writer covers version 2 disks, and version 1.0 disks that are single
       density and single sided (see "Writing NEWDOS/80" in FLOPPY_FORMATS.md). Not written:
       - Version 1.0 disks in other layouts: double density (DoubleZap and other patches; double-sided double density

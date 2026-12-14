@@ -103,8 +103,10 @@ function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
  * The directory slots (DECs) that a rule set keeps for its system files, which a user file must
  * never take. See "System files sit at fixed DECs" in the HIT section of FLOPPY_FORMATS.md.
  *
- * - TRSDOS 2.x, LDOS 5 and DOSPLUS 3: entries 0 and 1 of the first eight directory sectors (16).
+ * - TRSDOS 2.x and LDOS 5: entries 0 and 1 of the first eight directory sectors (16).
  * - DOSPLUS 4.0, under DOSPLUS 3's rules: DOSPLUS IV's slots (see {@link isDosplus4}).
+ * - DOSPLUS 3: those 16 on a system disk, but only DECs 0 and 1 on a data disk (one with no SYS files,
+ *   {@link Trsdos.isSystemDisk}), where DOSPLUS itself puts user files in the others.
  * - TRSDOS 6: those 16 on a system disk, but only DECs 0 and 1 (BOOT/SYS and DIR/SYS) on a data
  *   disk, which the GAT says with bit 7 of byte 0xCD.
  * - NEWDOS/80: DECs 0 and 1 on a data disk, and on a system disk all 32 DECs of entries 0 to 3 of
@@ -123,7 +125,13 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
             return new Set(systemFileDecs(trsdos));
 
         case TrsdosRuleSet.DOSPLUS:
-            return new Set(isDosplus4(trsdos) ? dosplusIvSystemFileDecs(trsdos) : systemFileDecs(trsdos));
+            if (isDosplus4(trsdos)) {
+                return new Set(dosplusIvSystemFileDecs(trsdos));
+            }
+            // DOSPLUS 3 gives a data disk's system file slots to user files. A disk without SYS files can't load
+            // an overlay, so nothing can mistake such a file for one. See "System files sit at fixed DECs" in
+            // FLOPPY_FORMATS.md.
+            return trsdos.isSystemDisk() ? new Set(systemFileDecs(trsdos)) : new Set([0, 1]);
 
         case TrsdosRuleSet.TRSDOS_6: {
             const dataDisk = isTrsdos6DataDisk(trsdos);

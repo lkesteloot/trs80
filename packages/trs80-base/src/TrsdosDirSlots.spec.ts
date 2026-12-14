@@ -17,6 +17,10 @@ const SYSTEM_FILE_DECS = [
     0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
 ];
 
+// A system file in DEC 0x02, which makes the test disk a system disk.
+const SYS0_FILE: TestFile = {name: "SYS0/SYS", extents: [{lump: 2, granuleOffset: 0, granuleCount: 1}], system: true,
+    dec: 0x02};
+
 /**
  * Make a decoded test disk, optionally marked in its GAT as a TRSDOS 6 data disk.
  */
@@ -59,11 +63,23 @@ function sorted(set: Set<number>): number[] {
 }
 
 describe("reservedDecs", () => {
-    it("reserves entries 0 and 1 of eight sectors in TRSDOS 2.x, LDOS 5 and DOSPLUS 3", () => {
+    it("reserves entries 0 and 1 of eight sectors in TRSDOS 2.x and LDOS 5", () => {
         const trsdos = makeTrsdos();
-        for (const ruleSet of [TrsdosRuleSet.TRSDOS_2, TrsdosRuleSet.LDOS_5, TrsdosRuleSet.DOSPLUS]) {
+        for (const ruleSet of [TrsdosRuleSet.TRSDOS_2, TrsdosRuleSet.LDOS_5]) {
             expect(sorted(reservedDecs(trsdos, ruleSet))).to.eql(SYSTEM_FILE_DECS);
         }
+    });
+
+    it("reserves the same 16 on a DOSPLUS 3 system disk", () => {
+        const trsdos = withName(makeTrsdos([SYS0_FILE]), makeDosName(DosFamily.DOSPLUS, "3.5"));
+        expect(trsdos.isSystemDisk()).to.be.true;
+        expect(sorted(reservedDecs(trsdos, TrsdosRuleSet.DOSPLUS))).to.eql(SYSTEM_FILE_DECS);
+    });
+
+    it("reserves only DECs 0 and 1 on a DOSPLUS 3 data disk", () => {
+        const trsdos = withName(makeTrsdos(), makeDosName(DosFamily.DOSPLUS, "3.5"));
+        expect(trsdos.isSystemDisk()).to.be.false;
+        expect(sorted(reservedDecs(trsdos, TrsdosRuleSet.DOSPLUS))).to.eql([0, 1]);
     });
 
     it("reserves the same 16 on a TRSDOS 6 system disk", () => {
@@ -82,7 +98,7 @@ describe("reservedDecs", () => {
         const dosplus4 = withName(makeTrsdos(), makeDosName(DosFamily.DOSPLUS, "4.0"));
         expect(sorted(reservedDecs(dosplus4, TrsdosRuleSet.DOSPLUS)))
             .to.eql(sorted(reservedDecs(dosplus4, TrsdosRuleSet.DOSPLUS_IV)));
-        const dosplus3 = withName(makeTrsdos(), makeDosName(DosFamily.DOSPLUS, "3.3"));
+        const dosplus3 = withName(makeTrsdos([SYS0_FILE]), makeDosName(DosFamily.DOSPLUS, "3.3"));
         expect(sorted(reservedDecs(dosplus3, TrsdosRuleSet.DOSPLUS))).to.eql(SYSTEM_FILE_DECS);
     });
 
