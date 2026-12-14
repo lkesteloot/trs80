@@ -1556,6 +1556,11 @@ export class TrsdosGatInfo {
      * family and NEWDOS/80, clear in TRSDOS 1.3 and 2.7. This pins down the granules per lump, but some
      * formatters leave the bits clear and a damaged GAT fails it, so it's a preference among
      * candidates, not a requirement.
+     *
+     * TRSDOS 1.3 has one exception: a cylinder that the flaw table (GAT offset 0x60) marks 0xFF may
+     * also be 0xFF in the GAT, every bit set. Tandy's FORMAT and BACKUP leave such a cylinder's GAT
+     * byte at 0x00, and the DOS will then allocate on the flawed track; something else set it to 0xFF
+     * on a few published disks, which only keeps the DOS off that track.
      */
     public hasValidHighBits(granulesPerLump: number, lumpCount: number, version: TrsdosVersion): boolean {
         // The mask for the unused bits in the GAT, and the value we expect to see there.
@@ -1581,7 +1586,8 @@ export class TrsdosGatInfo {
             if (g === undefined) {
                 return false;
             }
-            if ((g & mask) !== expectedValue) {
+            const isFlawLockout = version === TrsdosVersion.V1_3 && g === 0xFF && this.lockOut[lump] === 0xFF;
+            if ((g & mask) !== expectedValue && !isFlawLockout) {
                 TRS80_BASE_LOGGER.trace("GAT: high bits are not correct: 0x" + toHexByte(g) +
                     " lump " + lump + " with " + granulesPerLump + " granules per lump");
                 return false;

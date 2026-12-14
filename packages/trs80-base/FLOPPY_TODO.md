@@ -242,10 +242,9 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       DOSPLUS 3's data disks do (#203). Running the DOS's own COPY onto a data disk with those slots free would show
       whether it uses them.
 - [ ] **TRSDOS 1.3 disks whose granules per cylinder are still a guess.** Mixed-density Model I/III disks are read
-      with 1.3's double-density granules now (#207), but 17 disks in Ira's collection still fail the strict GAT
-      check: LOAD-80 82-03 and 82-10 and Trivia Challenge (real 1.3 disks with `FF` on a few empty cylinders, maybe
-      FORMAT locking out flawed tracks, not shown), the Micro Clinic and Floppy Doctor disks (a GAT in 2.3 form for
-      2 granules), RSBasic 2.4 (2.3B, 35 cylinders formatted on 40), Inventory and Sales Analysis (NEWDOS 2.1,
+      with 1.3's double-density granules now (#207), and cylinders locked out with `FF` in both the GAT and the
+      flaw table pass (#210), but 14 disks in Ira's collection still fail the strict GAT check: the Micro Clinic
+      and Floppy Doctor disks (a GAT in 2.3 form for 2 granules), RSBasic 2.4 (2.3B, 35 cylinders formatted on 40), Inventory and Sales Analysis (NEWDOS 2.1,
       damaged), and REMassem (stray bits). Kim Watt's File Transfer System disks also stay refused for
       `SYS0/SYS is damaged`: their system-file table puts SYS0 on the single-density Model I boot track, which the
       double-density reading can't see. That's how the disks are made, not damage; whether to write them is open.

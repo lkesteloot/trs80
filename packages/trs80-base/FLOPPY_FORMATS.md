@@ -1372,7 +1372,8 @@ On a double-sided disk:
   cylinder. But FORMAT doesn't mark missing cylinders: the table is all zero on
   88 of the 97 1.3-layout disks, including the bytes for cylinders 40-95. (The
   rest are dual-boot disks and one other, with 2.3-style values there.) No
-  1.3 disk in the collection has a locked-out cylinder.
+  1.3 disk in the collection has a locked-out cylinder, but 29 in Ira Goldklang's
+  archive do; see "TRSDOS 1.3's flawed cylinders" below.
 - Granule offsets run across the cylinder: offsets 0-2 are side 0 and 3-5 side 1.
   Sector order is side 0, then side 1, then the next cylinder — verified by
   17 files whose extents cross the side boundary and still decode cleanly.
@@ -1447,6 +1448,30 @@ counts only where the GAT marks the granule used and no file holds it, which is 
 one past the disk's end: deleting a file frees its granules, and a granule the GAT calls free can be given out. On
 `Property Management System v3.3` that makes 47 granules free, not TRSDOS 2.2's 37: its GAT calls cylinders 32-39
 free, and TRSDOS 2.2 knows only 35 cylinders.
+
+### TRSDOS 1.3's flawed cylinders
+
+1.3's FORMAT (SYS7, routine FORM at 0x5CBD) tries each track four times and, if it still won't
+verify, puts 0xFF in the flaw table at GAT offset 0x60 plus the cylinder and counts it in
+"nn Flawed Tracks". It leaves the cylinder's allocation byte at 0x00. BACKUP copies the
+destination's flaw table into the new GAT and (by its code at 0x54F0) refuses a source that uses a
+cylinder the destination has flawed, but it leaves the allocation bytes as the source has them.
+Measured in the emulator under TRSDOS 1.3 (Jul 1, 1981) with the flaw forced in memory after FORM: FORMAT and BACKUP
+with RE-FORMAT both wrote 0x00 for the cylinder and 0xFF in the flaw table. FREE shows the cylinder
+as "Flawed", but COPY allocates on it all the same: a 20-granule copy onto a disk with cylinder 3
+flawed took granules 0-2 of cylinder 3.
+
+Ira Goldklang's archive has 1,442 disks whose boot sector starts `FE 11` (1.3's layout); 29 have a
+flawed cylinder. On 26 of them the allocation byte is 0x00, as FORMAT leaves it. On three (LOAD-80 82-03 Disk 2 of 2, LOAD-80
+82-10 [BACKUP] Disk 1 of 2, Trivia Challenge Disk 1 of 2) every flawed cylinder is also 0xFF in
+the allocation bytes, and no other byte is: cylinders 32, 33 and 37-39; 32; and 30, 31 and 33. No
+file is on them. Neither FORMAT nor BACKUP writes that, so something else did, but it does what a
+lockout should: the DOS sees all six granules used and stays off the track. With a copy of LOAD-80
+82-10 in drive 1, TRSDOS 1.3's COPY filled the disk around cylinder 32 and left it 0xFF.
+
+Those two high bits are set, so the strict GAT check used to fail these disks and call the layout a
+guess. It now takes a 0xFF allocation byte on the 1.3 layout as a lockout when the flaw table has
+0xFF for the same cylinder (`TrsdosGatInfo.hasValidHighBits()`). Any other high bit still fails it.
 
 ## GAT bytes 0xCB-0xCD
 
