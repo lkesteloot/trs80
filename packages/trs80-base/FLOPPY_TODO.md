@@ -277,9 +277,8 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
         "NEWDOS/86 and NEWDOS/90 file dates" in FLOPPY_FORMATS.md.)
 - [ ] **Writing NEWDOS 2.1 and 3.0: what's left.** They're written under TRSDOS 2.x's rules (see "Writing NEWDOS
       2.1 and 3.0" in FLOPPY_FORMATS.md). Left out:
-      - KILL. NEWDOS's own leaves the entry for an undelete; TRSDOS 2.x's rules zero it. A `NEWDOS_2` rule set,
-        TRSDOS 2.x's except for that, would keep files we kill undeletable, but NEWDOS's data disks name no DOS
-        and would still get TRSDOS 2.x's rules. **Decided** (December 2026, issue #68): not until someone asks.
+      - KILL on data disks. NEWDOS's own leaves the entry for an undelete, and so does ours on a disk that names
+        NEWDOS (#208), but NEWDOS's data disks name no DOS, so they get TRSDOS 2.x's rules, which zero it.
       - Extended entries, of which the disks have too few; and create and format.
 - [ ] **Writing MultiDOS: what's left.** The writer covers 1.x and 2.00, 2.10, and 4.01 on with Esoteric (see
       "Writing MultiDOS" and "Writing MultiDOS 2.10 and later" in FLOPPY_FORMATS.md; #72). Left:
@@ -307,7 +306,7 @@ linear HIT index, and a GAT sliced to `lumpCount`. What's left:
       - Creating and formatting MultiDOS disks: #28 gives 1.0's FORMAT track layout (FM `0 5 1 6 2 7 3 8 4 9`,
         MFM 3:1 with a 5-sector skew, `MULTIDOS` fill), but we have no MultiDOS boot sector to write.
 - [ ] **Writing the other DOSes.** `ruleSetForVersion()` has no rule set for
-      DOSPLUS II, SuperDOS, or DOS500, and nothing writes CP/M, RS-DOS, Model II
+      DOSPLUS II, SuperDOS 1.2, or DOS500, and nothing writes CP/M, RS-DOS, Model II
       TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal files. **Decided** (December 2026, #30, #58): not until
       someone asks for a particular one. What Ira's notes add, for whoever picks one up (unverified unless the
       DOS's own section of FLOPPY_FORMATS.md says so):

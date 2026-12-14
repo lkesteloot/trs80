@@ -2702,10 +2702,10 @@ then checked writes under the real DOS (issue #68, December 2026):
 - **Placement.** 16% of user files are in their hash's sector, against 12.5% by chance: the lowest free slot, as
   TRSDOS 2.x does.
 - **KILL** leaves the name, passwords and extents of the 537 dead entries in place, with byte 0 = 0 and the HIT
-  byte 0, as NEWDOS/80's does, so `unkill` can restore the files that NEWDOS killed. The TRSDOS 2.x rules zero the
-  entry instead, which NEWDOS's DIRCHECK accepts, so the only cost is that `unkill` can't bring back a file that we
-  killed. A rule set of its own could fix that, but the
-  DOS's data disks, which name no DOS and read as TRSDOS 2.x by their GAT byte, would still get TRSDOS 2.x's.
+  byte 0, as NEWDOS/80's does, so `unkill` can restore the files that NEWDOS killed. On a disk that names NEWDOS
+  (`trsdosKillClearingForDisk()`), our kill does the same. The DOS's data disks name no DOS and read as TRSDOS 2.x
+  by their GAT byte, so there it zeroes the entry as TRSDOS 2.x does, which NEWDOS's DIRCHECK accepts; the only
+  cost is that `unkill` can't bring back a file that we killed.
 - **Extended entries** are the LDOS form (`90`, the primary's DEC, zeros, and the name's hash in the HIT), but only
   two distinct files have them, so they aren't written, as on TRSDOS 2.x.
 - **Under the DOS.** On copies of six disks (NEWDOS 2.1 on 35 and 40 cylinders, NEWDOS+ 2.1, NEWDOS 3.0, the
@@ -3774,6 +3774,26 @@ and rename on the result (December 2026):
   only "RAPIDOS 1.3" could be either machine's, `ruleSetForDosName()` goes by the layout. A blank disk from its
   FORMAT has no files and no Tandy filler, so its boot sector vouches for it (see "Reading a blank RAPIDOS Model
   III disk").
+
+### Writing SuperDOS 1.3
+
+Sandy R. Bair's SuperDOS 1.3 (1979-1982; MichTron sold it too) is Model III TRSDOS 1.3 with its own commands
+added, and its disks are 1.3's: the 1.3 layout, GAT and HIT, 1.3's password hash (blank `EF 5C`, `PASSWORD`
+`D3 8F`), and Tandy's system file table at HIT 0xE0, slot for slot (SYS0 0:0+5 through SYS14 21:3+1), on all
+eleven SuperDOS disks in Ira Goldklang's archive. Measured under SuperDOS in the emulator (December 2026, booted
+from `SuperDOS v1.3 (1979)(Sandy Bair)[M3][Set 3].dmk`, a copy of it in drive 1):
+
+- **COPY** writes 1.3's entries byte for byte: byte 0 `10`, the month and the year in bytes 1 and 2, the EOF byte, LRL 0,
+  both passwords `EF 5C`, the sector count, and 1.3's extents; the HIT byte is 1.3's hash. Files that we add with
+  the same date are the same in every byte but the granules chosen (SuperDOS takes the first free granule, we take
+  a run, as for every DOS). SuperDOS read back, with COPY, both files that we had added.
+- **KILL** frees the granules in the GAT and clears the HIT byte as 1.3 does, but zeroes only byte 0 of the entry,
+  keeping the name, dates, passwords and extents: the well-known zap to 1.3's KILL that lets a file be
+  undeleted. 1.3's own KILL zeroes all 48 bytes (see "Directory entries (TRSDOS 1.3)"). Most killed entries on the
+  SuperDOS disks are in this form.
+
+So SuperDOS 1.3 is written under TRSDOS 1.3's rules, except that a kill zeroes byte 0 only
+(`trsdosKillClearingForDisk()`), which leaves the entry for `unkill` as SuperDOS does.
 
 ### Writing NEWDOS/80
 

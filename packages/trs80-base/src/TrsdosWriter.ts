@@ -33,7 +33,7 @@ import {
     NEWDOS80_MAX_EXTENT_LUMP, newdos80DosLumpCount, newdos80GranuleNeverAllocated, newdos80IsVersion1,
 } from "./TrsdosNewdos80.js";
 import {
-    trsdosExtendedEntriesUnsupported, TrsdosKillClearing, trsdosKillClearing, TrsdosRuleSet, trsdosRuleSetLayout,
+    trsdosExtendedEntriesUnsupported, TrsdosKillClearing, trsdosKillClearingForDisk, TrsdosRuleSet, trsdosRuleSetLayout,
     trsdosRuleSetToString,
 } from "./TrsdosRuleSet.js";
 
@@ -3155,9 +3155,10 @@ export class TrsdosWriter {
     /**
      * Delete one directory entry in memory: clear its in-use bit and its HIT byte, as the DOS's own KILL does. The
      * KILLs of TRSDOS 1.3 (Model III TRSDOS Commented, PDF page 77) and of TRSDOS 2.2 and 2.3 (SYS3/SYS at 5005H)
-     * also zero the rest of the entry, so it does here under their rules, and DOSPLUS IV's zeroes all of byte 0. The
-     * others, TRSDOS 2.7 and 2.8 among them, leave the rest, which their UNKILL needs, as do NEWDOS/80's and
-     * MultiDOS's. See "Deleting a file" and "Writing DOSPLUS IV" in FLOPPY_FORMATS.md.
+     * also zero the rest of the entry, so it does here under their rules, and DOSPLUS IV's, SuperDOS 1.3's and NEWDOS
+     * 2.1's to 3.0's zero all of byte 0 (see trsdosKillClearingForDisk()). The others, TRSDOS 2.7 and 2.8 among them,
+     * leave the rest, which their UNKILL needs, as do NEWDOS/80's and MultiDOS's. See "Deleting a file", "Writing
+     * DOSPLUS IV", "Writing SuperDOS 1.3" and "Writing NEWDOS 2.1 and 3.0" in FLOPPY_FORMATS.md.
      */
     private clearDirEntry(slot: TrsdosDirSlot): void {
         const {sectorPosition, offset} = this.trsdos.getDirEntryLocation(slot.hitIndex);
@@ -3166,7 +3167,7 @@ export class TrsdosWriter {
         // How many bytes of the entry to clear, and which bits of them to keep.
         let length: number;
         let keptBits: number;
-        const clearing = trsdosKillClearing(this.ruleSet);
+        const clearing = trsdosKillClearingForDisk(this.ruleSet, this.trsdos.dosName);
         switch (clearing) {
             case TrsdosKillClearing.WHOLE_ENTRY:
                 length = this.trsdos.dirEntryLength;

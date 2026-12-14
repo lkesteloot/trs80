@@ -6,6 +6,9 @@ import {
     ruleSetForDisk,
     ruleSetForDosName,
     TRSDOS_RULE_SETS,
+    TrsdosKillClearing,
+    trsdosKillClearingForDisk,
+    trsdosKillZeroesEntry,
     TrsdosRuleSet,
     trsdosRuleSetCliName,
     trsdosRuleSetLayout,
@@ -154,7 +157,8 @@ const LAYOUT_1_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.TRSDOS, "1.4"), TrsdosRuleSet.TRSDOS_1_3],
     [makeDosName(DosFamily.TRSDOS, "1.5"), TrsdosRuleSet.TRSDOS_1_3],
     [makeDosName(DosFamily.TRSDOS, "1.x"), TrsdosRuleSet.TRSDOS_1_3],
-    [makeDosName(DosFamily.SUPERDOS, "1.3"), undefined],
+    [makeDosName(DosFamily.SUPERDOS, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
+    [makeDosName(DosFamily.SUPERDOS, "1.2"), undefined],
     [makeDosName(DosFamily.DOS500, "1.3"), undefined],
     [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
     // Only the Model 4 had 1.5.
@@ -237,6 +241,26 @@ describe("ruleSetForDosName", () => {
         // As the decoder names these: the same rules (MultiDOS 4.01 and later's).
         const multiDosOrEsoteric = {...makeDosName(DosFamily.MULTIDOS, "5.11"), or: makeDosName(DosFamily.ESOTERIC, "2.12")};
         expect(ruleSetForDosName(multiDosOrEsoteric, TrsdosVersion.V2_3)).to.equal(TrsdosRuleSet.MULTIDOS_4);
+    });
+});
+
+describe("trsdosKillClearingForDisk", () => {
+    it("clears only byte 0 on SuperDOS 1.3, whose KILL keeps the entry", () => {
+        expect(trsdosKillClearingForDisk(TrsdosRuleSet.TRSDOS_1_3, makeDosName(DosFamily.SUPERDOS, "1.3")))
+            .to.equal(TrsdosKillClearing.BYTE_0);
+        expect(trsdosKillZeroesEntry(TrsdosRuleSet.TRSDOS_1_3, makeDosName(DosFamily.SUPERDOS, "1.3"))).to.equal(false);
+    });
+    it("clears only byte 0 on NEWDOS 2.1, whose KILL keeps the entry", () => {
+        expect(trsdosKillClearingForDisk(TrsdosRuleSet.TRSDOS_2, makeDosName(DosFamily.NEWDOS, "2.1")))
+            .to.equal(TrsdosKillClearing.BYTE_0);
+        expect(trsdosKillClearingForDisk(TrsdosRuleSet.TRSDOS_2, makeDosName(DosFamily.TRSDOS, "2.3")))
+            .to.equal(TrsdosKillClearing.WHOLE_ENTRY);
+    });
+    it("keeps the rule set's clearing for TRSDOS 1.3 itself", () => {
+        expect(trsdosKillClearingForDisk(TrsdosRuleSet.TRSDOS_1_3, makeDosName(DosFamily.TRSDOS, "1.3")))
+            .to.equal(TrsdosKillClearing.WHOLE_ENTRY);
+        expect(trsdosKillClearingForDisk(TrsdosRuleSet.TRSDOS_1_3, undefined)).to.equal(TrsdosKillClearing.WHOLE_ENTRY);
+        expect(trsdosKillZeroesEntry(TrsdosRuleSet.TRSDOS_1_3)).to.equal(true);
     });
 });
 

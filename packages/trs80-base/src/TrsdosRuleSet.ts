@@ -2,7 +2,7 @@ import {assertNever} from "z80-base";
 import {BasicDialect} from "./BasicDialect.js";
 import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {BootLoader, type BootLoaderName} from "./BootLoader.js";
-import {DosFamily, type DosName, type DosVersion, isUnknownDosName} from "./DosName.js";
+import {DosFamily, type DosName, type DosVersion, isNewdosBeforeNewdos80, isUnknownDosName} from "./DosName.js";
 
 /**
  * The rules of the DOS that a disk is written under. The TRSDOS 2.3 family's DOSes share a layout
@@ -136,10 +136,39 @@ export function trsdosKillClearing(ruleSet: TrsdosRuleSet): TrsdosKillClearing {
 }
 
 /**
- * Whether the DOS's KILL zeroes the whole directory entry, leaving nothing for an undelete to find.
+ * How much of a killed file's directory entry the KILL of the disk's own DOS clears. This is the rule set's
+ * ({@link trsdosKillClearing}) except where a DOS written under another's rules has its own KILL, which zeroes only
+ * byte 0 and keeps the name and extents for an undelete: SuperDOS 1.3, written under TRSDOS 1.3's rules (the zap to
+ * 1.3's KILL; measured under SuperDOS, see "Writing SuperDOS 1.3" in FLOPPY_FORMATS.md), and NEWDOS 2.1 through 3.0,
+ * written under TRSDOS 2.x's (see "Writing NEWDOS 2.1 and 3.0" in FLOPPY_FORMATS.md). Their data disks name no DOS,
+ * so they get the rule set's.
+ *
+ * @param ruleSet the rules the disk is written under.
+ * @param dosName the DOS the disk names, if known.
  */
-export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet): boolean {
-    const clearing = trsdosKillClearing(ruleSet);
+export function trsdosKillClearingForDisk(ruleSet: TrsdosRuleSet, dosName: DosName | undefined): TrsdosKillClearing {
+    const superdos = ruleSet === TrsdosRuleSet.TRSDOS_1_3 && dosName !== undefined && isSuperdos13(dosName);
+    const newdos = ruleSet === TrsdosRuleSet.TRSDOS_2 && dosName !== undefined && isNewdosBeforeNewdos80(dosName);
+    return superdos || newdos ? TrsdosKillClearing.BYTE_0 : trsdosKillClearing(ruleSet);
+}
+
+/**
+ * Whether a name is SuperDOS 1.3, alone or as every candidate.
+ */
+function isSuperdos13(name: DosName): boolean {
+    const here = name.family === DosFamily.SUPERDOS && name.versions.length > 0 &&
+        name.versions.every(version => version.is("1.3"));
+    return here && (name.or === undefined || isSuperdos13(name.or));
+}
+
+/**
+ * Whether the DOS's KILL zeroes the whole directory entry, leaving nothing for an undelete to find.
+ *
+ * @param ruleSet the rules the disk is written under.
+ * @param dosName the DOS the disk names, if known, whose own KILL may differ from the rule set's.
+ */
+export function trsdosKillZeroesEntry(ruleSet: TrsdosRuleSet, dosName?: DosName): boolean {
+    const clearing = trsdosKillClearingForDisk(ruleSet, dosName);
     switch (clearing) {
         case TrsdosKillClearing.WHOLE_ENTRY:
             return true;
@@ -502,6 +531,13 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             return version.major() === 3 ? TrsdosRuleSet.TRSDOS_2 :
                 version.major() === 4 ? TrsdosRuleSet.LDOS_5 : undefined;
 
+        case DosFamily.SUPERDOS:
+            // Sandy Bair's SuperDOS 1.3 is Model III TRSDOS 1.3 with its system files in Tandy's slots (the HIT's table
+            // at 0xE0 is Tandy's), and its COPY writes 1.3's directory entries byte for byte. Its KILL carries the
+            // well-known zap that leaves the entry for an undelete; see trsdosKillClearingForDisk() and "Writing
+            // SuperDOS 1.3" in FLOPPY_FORMATS.md.
+            return version.is("1.3") ? TrsdosRuleSet.TRSDOS_1_3 : undefined;
+
         case DosFamily.UNKNOWN:
         case DosFamily.DOSPLUS_II:
         case DosFamily.NEWDOS_86:
@@ -509,10 +545,9 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.G_DOS:
         case DosFamily.H_DOS:
         case DosFamily.MULTIDOS_II:
-        case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
-            // DOSPLUS II is another machine's; SuperDOS and DOS500, on the TRSDOS 1.3 layout, have
+            // DOSPLUS II is another machine's; DOS500, on the TRSDOS 1.3 layout, has
             // rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
             // a MultiDOS release; the rest we haven't written rules for.
             return undefined;
