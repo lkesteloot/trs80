@@ -2090,8 +2090,8 @@ export class TrsdosWriter {
      * {@link flush}. If this throws, the writer is as it was before the call.
      *
      * The 2.3 family's layouts, TRSDOS 1.3's and TRSDOS 2.7's are supported. BOOT/SYS and DIR/SYS can't be renamed.
-     * Renaming a file to its own name changes nothing. A file with extended entries can't be renamed under TRSDOS 2.x
-     * rules, whose extended entries' HIT bytes aren't settled yet (see FLOPPY_TODO.md), or under TRSDOS 2.7's.
+     * Renaming a file to its own name changes nothing. A file with extended entries can't be renamed under rules whose
+     * extended entries we don't write (see {@link trsdosExtendedEntriesUnsupported}): TRSDOS 2.7's and MultiDOS's.
      *
      * @param dirEntry the file's primary entry, from {@link findFile} or the writer's directory.
      * @param newFilename the new name, which must not belong to another file (case doesn't matter).

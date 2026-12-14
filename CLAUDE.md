@@ -157,8 +157,8 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
 - **Verify structural changes by content, not only by snapshot diffs.** Every
   disk has a snapshot, but most (all of `disks/peter/`) only record what the
   decoder produced when they were taken, not what's right, and that's where the
-  exceptions turned up. Judge changes by internal consistency, as described at
-  the end of `FLOPPY_TODO.md`.
+  exceptions turned up. Judge changes by internal consistency, as described in
+  "Verifying structural changes" in `FLOPPY_TODO.md`.
 - **Hard disks** are `HardDisk`s (`HdvHardDisk` reads the HDV format), not
   `FloppyDisk`s. Each LDOS, LS-DOS, DOSPLUS 3 or NEWDOS/80 partition is a
   `HardDiskPartition`, a `DiskVolume` that `Trsdos` reads like a floppy;
