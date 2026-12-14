@@ -1014,6 +1014,22 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-14">December 14, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.11.0:
+                    <ul>
+                        <li><a href="disk.html"><code>disk</code></a> has a new
+                            <a href="disk.html#place"><code>place</code></a> command, which writes a file to raw
+                            sectors, such as a boot loader on cylinder 0.</li>
+                        <li>Writes SuperDOS 1.3 disks, and NEWDOS/80 1.0 disks in DoubleZap’s double-density
+                            layout.</li>
+                        <li>Opens copy-protected JV3 images.</li>
+                        <li>Deleting files frees more space on DOSPLUS 3, NEWDOS/80, and TRSDOS 2.x disks.</li>
+                        <li>More robust reading of TRSDOS 1.3 and 2.3 disks.</li>
+                    </ul>
+                </li>
+            </ul>
+
             <h3 id="2026-12-13">December 13, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.10.0:

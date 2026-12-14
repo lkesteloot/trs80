@@ -411,25 +411,25 @@
             </table>
 
             <h3 id="place"><code>place</code></h3>
+
             <div><pre><code>place &lt;HOSTFILE&gt; --at POSITION</code></pre>
             </div>
+
             <p>Write a host file’s bytes to raw sectors, starting at <code>--at</code>, without touching the GAT or the
             directory. It’s for something that has to be at a fixed place, such as a boot loader on cylinder 0,
             sector 0, which is the sector the ROM loads at boot. The position is
             <code>CYLINDER/SECTOR</code> on side 0 or <code>CYLINDER/SIDE/SECTOR</code>, in decimal, using the
             sector numbers that <code>sectors</code> shows (0-based on a Model I disk, 1-based on a Model III disk).
             The bytes fill one sector after another in the order the DOS uses (up the track, then side 1 of the same
-            cylinder, then the next cylinder), and the last sector is padded with zeros. A <code>.cmd</code> or
-            <code>.3bn</code> file is laid out as it would be in memory, from the lowest address it loads to the
+            cylinder, then the next cylinder), and the last sector is padded with zeros. A <code>.cmd</code>
+            file is laid out as it would be in memory, from the lowest address it loads to the
             highest, with zeros in the gaps; any other file is written as it is.</p>
+
             <p>On a TRSDOS-family disk it only writes over the boot granule (or BOOT/SYS’s) and space the DOS
-            reserved, and refuses sectors that are free, belong to a file, or are the directory, naming what’s in the
-            way; the global <code>--force</code> writes anyway, with a warning for each. It also warns if the new boot
-            sector no longer points to the directory, or if the disk’s layout reads differently afterward. A disk with
-            a CP/M, MNFS, or other file system we recognize is refused without <code>--force</code>; one with none
-            takes the bytes anywhere.</p>
-            <div><pre><code>trs80-tool disk game.dmk place loader.cmd --at 0/0</code></pre>
-            </div>
+            reserved, and refuses sectors that are free, belong to a file, or are the directory; you can override
+            this with the global <code>--force</code> flag.</p>
+
+            <div><pre><code>trs80-tool disk game.dmk place loader.cmd --at 0/0</code></pre></div>
 
             <h3 id="kill"><code>kill</code></h3>
             <div><pre><code>kill NAME...</code></pre>
