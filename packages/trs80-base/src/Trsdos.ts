@@ -2873,6 +2873,20 @@ export function encodeTrsdos13DirEntry(fields: Trsdos13DirEntryFields): Uint8Arr
 }
 
 /**
+ * The directory's lump as a boot sector gives it, or undefined if the sector isn't a 2.3-family one (byte 1
+ * is not 0xFE). Byte 2, masked with 0x7F, is how the DOS finds its directory: the cylinder, or NEWDOS/80's
+ * starting lump. See "Evidence that turned out to be reliable" in FLOPPY_FORMATS.md.
+ *
+ * @param data the bytes of the boot sector (cylinder 0, side 0, the first sector).
+ */
+export function bootSectorDirLump(data: Uint8Array): number | undefined {
+    if (data.length < 3 || data[1] !== 0xFE) {
+        return undefined;
+    }
+    return data[2] & 0x7F;
+}
+
+/**
  * A TRSDOS diskette.
  *
  * We access physical disks with (cylinder,side,sector number) tuples. This would work for TRSDOS too,
@@ -5032,10 +5046,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             return undefined;
         }
         const bootSector = this.disk.readSector(bootTrack.firstSectorPosition());
-        if (bootSector === undefined || bootSector.data[1] !== 0xFE) {
-            return undefined;
-        }
-        return bootSector.data[2] & 0x7F;
+        return bootSector === undefined ? undefined : bootSectorDirLump(bootSector.data);
     }
 
     /**

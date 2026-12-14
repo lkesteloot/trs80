@@ -135,6 +135,7 @@ export interface DiskCommandResultsJson {
     create: CreateResultJson;
     format: CreateResultJson;
     trim: TrimResultJson;
+    place: PlaceResultJson;
     undo: UndoResultJson;
     redo: UndoResultJson;
     revert: RevertResultJson;
@@ -1065,6 +1066,24 @@ export interface TrimDoneResultJson {
  * The result of "trim".
  */
 export type TrimResultJson = TrimNothingResultJson | TrimDoneResultJson;
+
+/**
+ * The result of "place".
+ */
+export interface PlaceResultJson {
+    /** The host file whose bytes were placed, as it was given. */
+    host: string;
+    /** The number of bytes placed, not counting the zeros that pad the last sector. */
+    bytes: number;
+    /** The sectors that were written, in the order they were filled. */
+    sectors: SectorPositionJson[];
+    /** The lowest address that the program loads at. Only for a CMD or 3BN file. */
+    startAddress?: number;
+    /** The highest address that the program loads at. Only for a CMD or 3BN file. */
+    endAddress?: number;
+    /** What the user should know: sectors the file system uses that were written anyway, and so on. */
+    warnings: string[];
+}
 
 /**
  * The result of "undo" and "redo".

@@ -13,6 +13,7 @@ export * from "./DiskImport.js";
 export * from "./DiskMap.js";
 export * from "./DiskMapText.js";
 export * from "./DiskPartition.js";
+export * from "./DiskPlace.js";
 export * from "./DiskSession.js";
 export * from "./DiskTemplates.js";
 export * from "./DiskTrim.js";

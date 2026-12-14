@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {
-    decodeDirEntry, decodeTrsdos, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
+    bootSectorDirLump, decodeDirEntry, decodeTrsdos, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
     hashTrsdosPassword, parseTrsdosProtectionLevel, TRSDOS_13_BLANK_PASSWORD_HASH, TRSDOS_BLANK_PASSWORD_HASH, TRSDOS_DEFAULT_PASSWORD_HASH, TrsdosDirEntry,
     Trsdos, TrsdosDateForm, TrsdosProtectionLevel, TrsdosProtectionNames, trsdosProtectionLevels, trsdosProtectionLevelToString,
     trsdosProtectionNamesFor, TrsdosVersion, type Trsdos13DirEntryFields, type Trsdos23DirEntryFields,
@@ -1195,5 +1195,17 @@ describe("Trsdos VTOS 3.0's missing sector", () => {
         const trsdos = decodeOf(TRSDOS_2_BOOT, 0x21, true);
         expect(trsdos.nameAndVersion).not.to.contain("VTOS");
         expect(bootSysDamage(trsdos)).to.equal("1 missing sector");
+    });
+});
+
+describe("bootSectorDirLump", () => {
+    it("reads the directory's lump from byte 2 when byte 1 is 0xFE, masking its top bit", () => {
+        expect(bootSectorDirLump(new Uint8Array([0x00, 0xFE, 0x11, 0xF3]))).to.equal(17);
+        expect(bootSectorDirLump(new Uint8Array([0x00, 0xFE, 0x91, 0xF3]))).to.equal(17);
+    });
+
+    it("gives nothing for another boot sector or too short a one", () => {
+        expect(bootSectorDirLump(new Uint8Array([0x00, 0x00, 0x11]))).to.equal(undefined);
+        expect(bootSectorDirLump(new Uint8Array([0x00, 0xFE]))).to.equal(undefined);
     });
 });

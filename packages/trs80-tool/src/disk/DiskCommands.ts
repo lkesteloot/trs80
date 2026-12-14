@@ -33,6 +33,7 @@ import {LIST_COMMAND} from "./DiskList.js";
 import {MAP_COMMAND} from "./DiskMap.js";
 import {parseBasicName, printDiskHelp} from "./DiskHelp.js";
 import {PARTITION_COMMAND} from "./DiskPartition.js";
+import {PLACE_COMMAND} from "./DiskPlace.js";
 import {PROTECT_COMMAND} from "./DiskProtect.js";
 import {saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 import {
@@ -1289,6 +1290,7 @@ export const DISK_COMMANDS: DiskCommand[] = [
     LIST_COMMAND,
     ADD_COMMAND,
     IMPORT_COMMAND,
+    PLACE_COMMAND,
     KILL_COMMAND,
     UNKILL_COMMAND,
     RENAME_COMMAND,

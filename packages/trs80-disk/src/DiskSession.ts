@@ -2186,6 +2186,66 @@ export class DiskSession {
     }
 
     /**
+     * Write raw sectors of the floppy, for a command that places bytes where no file system looks, such as "place".
+     * The writes go through a {@link SectorOverlay}, so they are all or nothing, and only when the change has
+     * finished are they written to the in-memory floppy, which counts as a change to be saved and undone. If
+     * anything was written, the file system is decoded again, so {@link fileSystem} and the caches reflect the new
+     * disk. Nothing here checks what the sectors hold; that's up to the caller.
+     *
+     * A write-protected image is refused unless the user said to write anyway (--force), as for writes to files.
+     *
+     * @param change writes sectors to the overlay. It can throw a DiskError. If it writes none then nothing
+     * changes. A sector that can't be written (it isn't on the image, or has no data field) makes the overlay
+     * throw, which is turned into a DiskError.
+     * @throws DiskError if the session has no disk, the disk is a hard disk, the image is write-protected (or
+     * its format can't be written), or the change fails, in which case the disk is unchanged.
+     */
+    public changeSectors(change: (overlay: SectorOverlay) => void): void {
+        const floppy = this.floppy;
+        const protectionMessage = writeProtectionMessage(floppy);
+        if (protectionMessage !== undefined) {
+            if (!this.force) {
+                throw new DiskError("Can't write to this disk: " + protectionMessage + " Use --force to write anyway.",
+                    DiskErrorKind.WRITE_PROTECTED);
+            }
+            if (!this.forceWarningShown) {
+                this.warn("Writing anyway (--force): " + protectionMessage);
+                this.forceWarningShown = true;
+            }
+            this.clearWriteProtection();
+            if (floppy.isWriteProtected()) {
+                // The format can't be written at all, so --force doesn't help.
+                throw new DiskError("Can't write to this disk: " + protectionMessage, DiskErrorKind.READ_ONLY);
+            }
+        }
+
+        // The commit writes many sectors; announce them once, with the new file system in place.
+        this.holdNotifications();
+        try {
+            const overlay = new SectorOverlay(floppy);
+            let wrote = false;
+            try {
+                change(overlay);
+                if (overlay.hasChanges()) {
+                    overlay.commit();
+                    wrote = true;
+                }
+            } catch (e) {
+                overlay.discard();
+                if (e instanceof DiskError) {
+                    throw e;
+                }
+                throw new DiskError(e instanceof Error ? e.message : String(e));
+            }
+            if (wrote) {
+                this.refreshFileSystem();
+            }
+        } finally {
+            this.releaseNotifications();
+        }
+    }
+
+    /**
      * Change the disk's CP/M file system. The change is made through a {@link CpmWriter} on a
      * {@link SectorOverlay}, so it is all or nothing: the writer verifies the result, and only then are the
      * changed sectors written to the in-memory floppy, which counts as a change to be saved. Afterwards the
