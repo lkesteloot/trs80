@@ -585,6 +585,20 @@ slots) as 1.5, but two 1983 Graphics-90 disks of ours have them with 1.3's
 passwords on non-system BOOT/SYS and DIR/SYS entries, so we don't: a BOOT/SYS
 entry without GRL's passwords leaves the disk "TRSDOS 1.x".
 
+### Mixed-density disks on the TRSDOS 1.3 layout
+
+Model I/III disks that carry a Model I part in single density and a Model III part on TRSDOS 1.3's layout keep
+the Model III's directory and files on double-density cylinders, eighteen sectors, among more single-density
+ones: Big Five's games (Defense Command, Stellar Escort, Weerd), Kim Watt's File Transfer System disks,
+Orchestra-90 and a SuperScripsit set (40 double-density cylinders and 50 single-density ones). Most tracks being
+single density, the layout was read with 2-sector granules, 5 to a cylinder, and every such disk failed the strict
+GAT check (1.3's full double-density cylinder, 0x3F, has a sixth bit) and showed damage that isn't there: files
+whose sector counts need 3 sectors per granule (Kim Watt's MCOPY/CMD, 22 sectors in 8 granules; SCRIPSIT/CMD,
+45 in 15), and granules shared or claimed but free. `generateTrsdos13Candidates()` also tries TRSDOS 1.3's own
+double-density track (6 granules of 3 sectors) on a mostly single-density disk, and the strict GAT check and the
+directory choose; on these disks that reading passes, SCRIPSIT/CMD reads as a CMD program, and the false damage
+goes. TRSDOS 1.3 (booted from SuperDOS 1.3 in the emulator) read back a file we added to the SuperScripsit set.
+
 ### Reading a blank RAPIDOS Model III disk
 
 The Model III RAPIDOS's FORMAT (1.3, December 2026, run in the emulator from `RapidDOS v1.3

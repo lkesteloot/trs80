@@ -5410,6 +5410,27 @@ function generateTrsdos23CandidatesWithGranules(disk: DiskVolume, granulesPerTra
     return candidates;
 }
 
+// The Model III's double-density track, which is all that TRSDOS 1.3 formats: six granules of three sectors.
+const TRSDOS_1_3_SECTORS_PER_TRACK = 18;
+
+/**
+ * A mostly single-density disk's geometry as the TRSDOS 1.3 layout sees it when its directory and files are on
+ * the disk's double-density cylinders: 18 double-density sectors to a track.
+ */
+function trsdos13DoubleDensityGeometry(geometry: VolumeGeometry): VolumeGeometry {
+    return {...geometry, modalDataDensity: Density.DOUBLE, modalDataSectorSpan: TRSDOS_1_3_SECTORS_PER_TRACK};
+}
+
+/**
+ * The geometry that a layout was decoded with: the disk's own, except for the double-density reading of a
+ * mostly single-density disk on the 1.3 layout (see generateTrsdos13Candidates()).
+ */
+function layoutGeometry(disk: DiskVolume, like: Trsdos): VolumeGeometry {
+    const geometry = disk.getGeometry();
+    return like.version === TrsdosVersion.V1_3 && geometry.modalDataDensity === Density.SINGLE &&
+        like.geometry.modalDataDensity === Density.DOUBLE ? trsdos13DoubleDensityGeometry(geometry) : geometry;
+}
+
 function generateTrsdos13Candidates(disk: DiskVolume): Trsdos[] {
     const candidates: Trsdos[] = [];
 
@@ -5417,12 +5438,24 @@ function generateTrsdos13Candidates(disk: DiskVolume): Trsdos[] {
     const geometry = disk.getGeometry();
     const allocationSides = 1; // TRSDOS 1.3 only supported single-sided disks, so ignore geometry here.
     const density = geometry.modalDataDensity;
-    const sectorsPerGranule = density === Density.SINGLE ? 2 : 3;
-    const granulesPerLump = Math.floor(geometry.modalDataSectorSpan / sectorsPerGranule) * allocationSides;
 
-    for (let dirLumpNumber = 0; dirLumpNumber < geometry.cylinderCount; dirLumpNumber++) {
-        candidates.push(new Trsdos(disk, geometry, version, allocationSides, granulesPerLump, sectorsPerGranule,
-            dirLumpNumber, granulesPerLump, 0));
+    // The granules as the most common track has them, and, when most tracks are single density, also as
+    // TRSDOS 1.3's double-density track has them: some Model I/III disks keep the Model III's directory and
+    // files on double-density cylinders among more single-density ones, so the most common track doesn't say
+    // how the directory's granules are laid out. The strict GAT check and the directory tell them apart. See
+    // "Mixed-density disks on the TRSDOS 1.3 layout" in FLOPPY_FORMATS.md.
+    const geometries = [geometry];
+    if (density === Density.SINGLE) {
+        geometries.push(trsdos13DoubleDensityGeometry(geometry));
+    }
+
+    for (const candidateGeometry of geometries) {
+        const sectorsPerGranule = candidateGeometry.modalDataDensity === Density.SINGLE ? 2 : 3;
+        const granulesPerLump = Math.floor(candidateGeometry.modalDataSectorSpan / sectorsPerGranule) * allocationSides;
+        for (let dirLumpNumber = 0; dirLumpNumber < geometry.cylinderCount; dirLumpNumber++) {
+            candidates.push(new Trsdos(disk, candidateGeometry, version, allocationSides, granulesPerLump,
+                sectorsPerGranule, dirLumpNumber, granulesPerLump, 0));
+        }
     }
 
     return candidates;
@@ -5630,7 +5663,7 @@ export function explainTrsdosWithLayoutFailure(disk: DiskVolume, like: Trsdos): 
  * @param like the earlier decoding, whose layout is used.
  */
 function makeCandidateWithLayout(disk: DiskVolume, like: Trsdos): Trsdos {
-    return new Trsdos(disk, disk.getGeometry(), like.version, like.allocationSides,
+    return new Trsdos(disk, layoutGeometry(disk, like), like.version, like.allocationSides,
         like.granulesPerLump, like.sectorsPerGranule, like.dirLumpNumber, like.granulesPerDir,
         like.firstDataCylinder, like.hitIgnored, like.newdos80Partition, like.multidosPartition);
 }
