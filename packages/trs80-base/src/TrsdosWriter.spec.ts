@@ -301,10 +301,27 @@ describe("TrsdosWriter", () => {
         expect(readBytes(overlay, trsdos.getGatPosition())).to.eql(readBytes(emptyDisk, emptyTrsdos.getGatPosition()));
     });
 
-    it("leaves locked-out granules alone", () => {
+    it("frees a file's locked-out granules under TRSDOS 2.x's rules, as its KILL does", () => {
         const {overlay, trsdos, writer} = makeFixture([
             {name: "A/DAT", extents: [{lump: 3, granuleOffset: 0, granuleCount: 2}, {lump: 20, granuleOffset: 0, granuleCount: 1}]},
         ], {lockedOut: [20]});
+        writer.deleteFile(writerFile(writer, "A/DAT"));
+        const newTrsdos = writer.flush();
+
+        const gat = readBytes(overlay, trsdos.getGatPosition());
+        expect(gat[3]).to.eql(0xFC);
+        expect(gat[20] & 0x01).to.eql(0);
+        // The lockout table itself is left as it was.
+        expect(gat[0x60 + 20]).to.eql(0xFF);
+        // And the granule can be given to a new file.
+        const map = TrsdosGranuleMap.make(newTrsdos);
+        expect(typeof map !== "string" && map.get(20, 0)?.isFree()).to.eql(true);
+    });
+
+    it("leaves locked-out granules alone under LDOS's rules", () => {
+        const {overlay, trsdos, writer} = makeFixture([
+            {name: "A/DAT", extents: [{lump: 3, granuleOffset: 0, granuleCount: 2}, {lump: 20, granuleOffset: 0, granuleCount: 1}]},
+        ], {lockedOut: [20], dosVersion: 0x51}, TrsdosRuleSet.LDOS_5);
         const oldGat = readBytes(overlay, trsdos.getGatPosition()).slice();
 
         writer.deleteFile(writerFile(writer, "A/DAT"));

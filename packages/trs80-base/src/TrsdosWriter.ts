@@ -1043,7 +1043,7 @@ export class TrsdosWriter {
             this.slotsByEntry.set(slot.dirEntry, slot);
         }
 
-        const granuleMap = TrsdosGranuleMap.make(trsdos, this.directory.files);
+        const granuleMap = TrsdosGranuleMap.make(trsdos, this.directory.files, this.ruleSet);
         if (typeof granuleMap === "string") {
             throw new TrsdosWriteError(granuleMap);
         }

@@ -1418,6 +1418,22 @@ where an FFORMAT disk's two disagree, something rewrote one later, and nothing
 says which. Such a disk is named for both, as `High Resolution Picture Collection
 92` (0x61 in the GAT, 0x63 in the system sector) is "TRSDOS 6.1 or LS-DOS 6.3".
 
+### TRSDOS 2.x and the lockout table
+
+TRSDOS 2.x's KILL frees a file's granules in the GAT and its allocator takes any granule whose GAT bit is clear,
+whatever the lockout table at 0x60 says. Tested in the emulator on `SoftSide Magazine Vol 3 No 03 Issue 12
+[Original]`, a TRSDOS 2.2 system disk whose lockout table is 0xFC for cylinder 0 and 0xFF for the rest (Super Utility
+had copied it; " SUPER  UTILITY " is in the GAT at 0xF0), so the table marks every cylinder that holds a file locked
+out: `FREE` said 0 granules, `KILL KIDNAP` made it 11, and `COPY COVER TO X1` put X1 on cylinders 8 and 9, which the
+table locks out. TRSDOS 2.3 (`TRSDOS v2.3 (1979)(Tandy)[RS26-0310][M1][40T][Set 2]` in drive 0, the SoftSide disk in
+drive 1, December 2026) did the same: 0 granules, 11 after `KILL KIDNAP:1`, and `COPY COVER:1 TO X1:1` put X1 on
+cylinders 8 and 9. With that disk in drive 0, TRSDOS 2.2 put a copy on cylinder 2 of `Property Management System v3.3`
+in drive 1 (lockout table all 0xFF) and counted 37 granules free there. So under TRSDOS 2.x's rules a lockout bit
+counts only where the GAT marks the granule used and no file holds it, which is how FORMAT leaves a flawed cylinder or
+one past the disk's end: deleting a file frees its granules, and a granule the GAT calls free can be given out. On
+`Property Management System v3.3` that makes 47 granules free, not TRSDOS 2.2's 37: its GAT calls cylinders 32-39
+free, and TRSDOS 2.2 knows only 35 cylinders.
+
 ## GAT bytes 0xCB-0xCD
 
 LDOS added three bytes to the end of the 2.3 GAT, and TRSDOS 6 and LS-DOS 6

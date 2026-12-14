@@ -327,7 +327,8 @@ describe("findTrsdosDeletedFiles", () => {
     });
 
     it("counts a locked-out granule as overwritten, with no file to blame", () => {
-        const {overlay, trsdos} = makeFixture([HELLO, WORLD]);
+        // An LDOS disk: under TRSDOS 2.x's rules a lockout bit on a granule the GAT calls free doesn't count.
+        const {overlay, trsdos} = makeFixture([HELLO, WORLD], {dosVersion: 0x51});
         const killed = deleteFiles(trsdos, TrsdosRuleSet.LDOS_5, ["WORLD/TXT"]);
         // The lockout table has a byte for each cylinder: FFh locks it out, FCh doesn't. WORLD has a granule
         // in each of lumps 12 and 14.

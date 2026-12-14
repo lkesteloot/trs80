@@ -324,7 +324,8 @@ describe("TrsdosWriter.restoreFile", () => {
         });
 
         it("refuses a file with a locked-out granule", () => {
-            const {overlay, trsdos} = makeFixture([HELLO, WORLD]);
+            // An LDOS disk: under TRSDOS 2.x's rules a lockout bit on a granule the GAT calls free doesn't count.
+            const {overlay, trsdos} = makeFixture([HELLO, WORLD], {dosVersion: 0x51});
             const killed = kill(trsdos, ["WORLD/TXT"]);
             patchSector(overlay, killed.getGatPosition(), bytes => {
                 bytes[0x60 + 12] = 0xFF;

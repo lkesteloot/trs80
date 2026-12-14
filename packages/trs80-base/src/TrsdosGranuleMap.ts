@@ -1,6 +1,7 @@
 import {FloppyDisk} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {DIR_SYS_RAW_FILENAME, Trsdos, TrsdosVersion, type TrsdosDirEntry, type TrsdosExtent} from "./Trsdos.js";
+import {ruleSetForDisk, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
 /**
  * The most lumps a 2.3-family GAT can hold before it runs over the lockout table at 0x60. See
@@ -30,10 +31,16 @@ export class TrsdosGranule {
     public readonly gatUsed: boolean;
 
     /**
-     * Whether the lockout table marks this granule as unusable. Always false where the disk has no
-     * lockout table we can trust; see {@link TrsdosGranuleMap.make}.
+     * Whether the lockout table has this granule's bit set. Always false where the disk has no lockout
+     * table we can trust; see {@link TrsdosGranuleMap.make}.
      */
-    public readonly lockedOut: boolean;
+    private readonly lockoutBit: boolean;
+
+    /**
+     * Whether the lockout bit counts only on a granule that the GAT marks used and no file holds, as
+     * under TRSDOS 2.x's rules; see {@link TrsdosGranuleMap.make}.
+     */
+    private readonly lockoutOnlyWhenUnclaimed: boolean;
 
     /**
      * Whether the granule is in the directory's range.
@@ -52,15 +59,25 @@ export class TrsdosGranule {
      */
     public readonly owners: TrsdosDirEntry[] = [];
 
-    constructor(lump: number, granule: number, gatUsed: boolean, lockedOut: boolean, inDirectory: boolean,
-                pastEnd = false) {
+    constructor(lump: number, granule: number, gatUsed: boolean, lockoutBit: boolean,
+                lockoutOnlyWhenUnclaimed: boolean, inDirectory: boolean, pastEnd = false) {
 
         this.lump = lump;
         this.granule = granule;
         this.gatUsed = gatUsed;
-        this.lockedOut = lockedOut;
+        this.lockoutBit = lockoutBit;
+        this.lockoutOnlyWhenUnclaimed = lockoutOnlyWhenUnclaimed;
         this.inDirectory = inDirectory;
         this.pastEnd = pastEnd;
+    }
+
+    /**
+     * Whether the lockout table marks this granule as unusable. Under TRSDOS 2.x's rules, not where the GAT
+     * calls it free or a file holds it.
+     */
+    public get lockedOut(): boolean {
+        return this.lockoutBit &&
+            (!this.lockoutOnlyWhenUnclaimed || (this.gatUsed && this.owners.length === 0));
     }
 
     /**
@@ -126,9 +143,13 @@ export class TrsdosGranuleMap {
      * @param files the primary entries to analyze, system files included, or undefined to read them
      * from the directory. Pass them when the caller has its own copy of the directory, so that the
      * entries in the map are the caller's objects.
+     * @param ruleSet the rules the disk is read or written under, which decide what a lockout bit means.
+     * Defaults to the disk's own ({@link ruleSetForDisk}).
      * @return the map, or a string saying why we can't make one (for example, the GAT can't be read).
      */
-    public static make(trsdos: Trsdos, files?: TrsdosDirEntry[]): TrsdosGranuleMap | string {
+    public static make(trsdos: Trsdos, files?: TrsdosDirEntry[],
+                       ruleSet = ruleSetForDisk(trsdos.dosName, trsdos.bootLoader, trsdos.version)):
+        TrsdosGranuleMap | string {
         const gatInfo = trsdos.getGatInfo();
         if (typeof gatInfo === "string") {
             return gatInfo;
@@ -156,6 +177,13 @@ export class TrsdosGranuleMap {
             (trsdos.disk instanceof FloppyDisk ||
                 (trsdos.disk instanceof SectorOverlay && trsdos.disk.base instanceof FloppyDisk));
 
+        // TRSDOS 2.x reads the lockout table only in BACKUP and FORMAT: its KILL frees a file's granules and its
+        // allocator takes any granule whose GAT bit is clear, whatever the table says. So under its rules a lockout
+        // bit counts only where the GAT marks the granule used and no file holds it, which is how FORMAT leaves a
+        // flawed cylinder or one past the disk's end. Some copiers left the table marking cylinders that hold
+        // files. See "TRSDOS 2.x and the lockout table" in FLOPPY_FORMATS.md.
+        const lockoutOnlyWhenUnclaimed = ruleSet === TrsdosRuleSet.TRSDOS_2;
+
         // The directory's range, as in Trsdos.getHitSystemFiles().
         const dirStart = trsdos.dirLumpNumber*granulesPerLump;
         const dirEnd = dirStart + trsdos.granulesPerDir;
@@ -170,7 +198,8 @@ export class TrsdosGranuleMap {
                 const lockedOut = (lockOutByte & (1 << granule)) !== 0;
                 const index = lump*granulesPerLump + granule;
                 const inDirectory = index >= dirStart && index < dirEnd;
-                granules.push(new TrsdosGranule(lump, granule, gatUsed, lockedOut, inDirectory, index >= granuleCount));
+                granules.push(new TrsdosGranule(lump, granule, gatUsed, lockedOut, lockoutOnlyWhenUnclaimed, inDirectory,
+                    index >= granuleCount));
             }
         }
 
