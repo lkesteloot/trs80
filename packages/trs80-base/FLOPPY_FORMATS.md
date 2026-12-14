@@ -3816,8 +3816,15 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
 - **System-file slots.** The DOS finds BOOT/SYS at DEC 0x00, DIR/SYS at 0x01, SYS0-SYS5 at 0x02-0x07, SYS6-SYS13 at
   0x20-0x27, SYS14-SYS21 at 0x40-0x47 and SYS22-SYS29 at 0x60-0x67. A data disk keeps only 0x00 and 0x01 free of user
   files, as NEWDOS/80 does (62 free entries on a two-granule directory). On a system disk (some SYS0-SYS29 entry is
-  in its slot) the writer keeps all 32 DECs, even where a SYS file is absent, since the loader would take a user file in
-  a system slot as the module.
+  in its slot) the writer keeps the slots of the system files that the disk's version has, even where a SYS file is
+  absent, since the loader would take a user file in a system slot as the module: 0x00-0x07 and 0x20-0x27 always,
+  0x40-0x47 unless the disk is version 1's or holds any of SYS14-SYS29, and 0x60-0x67 when it holds any of
+  SYS22-SYS29 (a SYS file counts by its name, wherever it is). Version 1 has no SYS14-SYS21 and version 2 no
+  SYS22-SYS29, and NEWDOS/80 puts user files in those slots: of 328 NEWDOS/80 system disks in Ira's collection, 275
+  have a user file in 0x60-0x67 and 301 have no SYS22-SYS29; 34 of the 43 version 1 system disks have one in
+  0x40-0x47. Under NEWDOS/80 in the emulator, a COPY onto the v2.0 master (whose row 3 is empty) put files in 0x63
+  and 0x67, and onto the v1.0 master in 0x43 and 0x47 (#204). The 27 that hold a SYS22-SYS29 are NEWDOS/86,
+  NEWDOS/90 and modified 2.0s (the German 2.052 keeps SYS29 in 0x60, the LG 2.0G SYS23 and SYS24 in 0x65 and 0x61).
 - **DIR/SYS's hash.** Old Model I disks have 0x2C in HIT byte 1 instead of the hash 0xC4; the writer leaves it alone.
 - **The GAT's information.** The AUTO field after its 0x0D is 0xFF, as TRSDOS 2.x leaves it. The PDRIVE table is in
   cylinder 0, sector 2, which `label` never touches, and the boot sector holds no disk name.

@@ -22,7 +22,7 @@ import {
     newdos80IsSystemDisk,
     newdos80LayoutProblem,
 } from "./TrsdosNewdos80.js";
-import {chooseDirSlots} from "./TrsdosDirSlots.js";
+import {chooseDirSlots, reservedDecs} from "./TrsdosDirSlots.js";
 import {identifyTrsdosRuleSet, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {makeTrsdos23TestDisk, type TestFile} from "./TrsdosTestDisk.js";
 import {evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind} from "./TrsdosWriteGate.js";
@@ -576,28 +576,72 @@ for (const [label, make] of FIXTURES) {
 }
 
 describe("NEWDOS/80 directory slots", () => {
-    it("never puts a file in a system file's slot on a system disk", () => {
-        const system = makeTrsdos23TestDisk([
-            {name: "SYS0/SYS", extents: [{lump: 2, granuleOffset: 0, granuleCount: 1}], system: true, invisible: true, dec: 2},
-            {name: "SYS6/SYS", extents: [{lump: 3, granuleOffset: 0, granuleCount: 1}], system: true, invisible: true, dec: 0x20},
-        ], {dosVersion: 0x82});
-        const trsdos = decodeTrsdos(new SectorOverlay(system))!;
+    /**
+     * A NEWDOS/80 system disk with SYS0 and SYS6 and the given other system files, each in its own slot, formatted
+     * by version 2 unless given version 1's GAT byte 0xCB (0x80).
+     */
+    function systemDisk(others: {name: string, dec: number}[], dosVersion = 0x82) {
+        const files = [
+            {name: "SYS0/SYS", dec: 2},
+            {name: "SYS6/SYS", dec: 0x20},
+            ...others,
+        ].map((file, i) => ({...file, extents: [{lump: 2 + i, granuleOffset: 0, granuleCount: 1}],
+            system: true, invisible: true}));
+        const trsdos = decodeTrsdos(new SectorOverlay(makeTrsdos23TestDisk(files, {dosVersion})))!;
         expect(newdos80IsSystemDisk(trsdos)).to.be.true;
         expect(evaluateTrsdosWriteGate(trsdos).ruleSet).to.equal(TrsdosRuleSet.NEWDOS_80);
+        return trsdos;
+    }
 
-        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80);
-        writer.addFile(name("USER/DAT"), makeContents(100));
-        const newTrsdos = writer.flush();
-        const reserved = new Set<number>();
-        for (const row of [0, 0x20, 0x40, 0x60]) {
+    /**
+     * The DECs of entries 0 to lastRow of the first eight directory sectors.
+     */
+    function rows(lastRow: number): Set<number> {
+        const decs = new Set<number>();
+        for (let row = 0; row <= lastRow; row++) {
             for (let column = 0; column < 8; column++) {
-                reserved.add(row + column);
+                decs.add(row*0x20 + column);
             }
         }
-        const dec = entryOf(newTrsdos, "USER/DAT").dec;
-        expect(reserved.has(dec)).to.be.false;
-        // Entry 4 of its hash's sector is the first slot there past the four reserved rows.
-        expect(dec).to.equal(0x80 | hashSector("USER    DAT"));
+        return decs;
+    }
+
+    it("never puts a file in a system file's slot on a version 2 system disk", () => {
+        const trsdos = systemDisk([]);
+        expect(reservedDecs(trsdos, TrsdosRuleSet.NEWDOS_80)).to.eql(rows(2));
+        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80);
+        writer.addFile(name("USER/DAT"), makeContents(100));
+        const dec = entryOf(writer.flush(), "USER/DAT").dec;
+        expect(rows(2).has(dec)).to.be.false;
+        // Entry 3 of its hash's sector is the first slot there past BOOT/SYS, DIR/SYS and SYS0-SYS21.
+        expect(dec).to.equal(0x60 | hashSector("USER    DAT"));
+    });
+
+    it("gives SYS14-SYS21's slots to user files on a version 1 system disk", () => {
+        const trsdos = systemDisk([], 0x80);
+        expect(reservedDecs(trsdos, TrsdosRuleSet.NEWDOS_80)).to.eql(rows(1));
+        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80);
+        writer.addFile(name("USER/DAT"), makeContents(100));
+        // Entry 2 of its hash's sector is the first slot there past BOOT/SYS, DIR/SYS and SYS0-SYS13.
+        expect(entryOf(writer.flush(), "USER/DAT").dec).to.equal(0x40 | hashSector("USER    DAT"));
+    });
+
+    it("keeps SYS14-SYS21's slots on a version 1 system disk that has one of them", () => {
+        const trsdos = systemDisk([{name: "SYS14/SYS", dec: 0x40}], 0x80);
+        expect(reservedDecs(trsdos, TrsdosRuleSet.NEWDOS_80)).to.eql(rows(2));
+    });
+
+    it("keeps all four rows on a system disk with any of SYS22-SYS29, wherever it is", () => {
+        // NEWDOS/90 keeps SYS22 in 0x60; the German 2.052 keeps SYS29 in 0x60 too, and the LG 2.0G SYS24 in 0x61.
+        for (const others of [[{name: "SYS22/SYS", dec: 0x60}], [{name: "SYS29/SYS", dec: 0x60}],
+                              [{name: "SYS24/SYS", dec: 0x61}]]) {
+            const trsdos = systemDisk(others);
+            expect(reservedDecs(trsdos, TrsdosRuleSet.NEWDOS_80)).to.eql(rows(3));
+            const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80);
+            writer.addFile(name("USER/DAT"), makeContents(100));
+            // Entry 4 of its hash's sector is the first slot there past the four reserved rows.
+            expect(entryOf(writer.flush(), "USER/DAT").dec).to.equal(0x80 | hashSector("USER    DAT"));
+        }
     });
 
     it("puts a new file in the lowest free slot of the sector its hash picks", () => {

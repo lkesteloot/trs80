@@ -2,7 +2,7 @@ import {assertNever} from "z80-base";
 import {DosFamily} from "./DosName.js";
 import type {Trsdos} from "./Trsdos.js";
 import {multidos4ReservedDecs, multidosReservedDecs} from "./TrsdosMultidos.js";
-import {newdos80IsSystemDisk} from "./TrsdosNewdos80.js";
+import {newdos80IsSystemDisk, newdos80IsVersion1} from "./TrsdosNewdos80.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
 /**
@@ -14,11 +14,6 @@ const SYSTEM_FILE_SECTOR_COUNT = 8;
  * The number of entries at the start of each of those sectors that the system files use.
  */
 const SYSTEM_FILE_ENTRIES_PER_SECTOR = 2;
-
-/**
- * The entries at the start of each of those sectors that NEWDOS/80's system files can use.
- */
-const NEWDOS80_SYSTEM_FILE_ENTRIES_PER_SECTOR = 4;
 
 /**
  * The number of directory sectors whose entry 0 holds a DOSPLUS IV system file (BOOT/SYS, DIR/SYS, and
@@ -86,12 +81,43 @@ function isDosplus4(trsdos: Trsdos): boolean {
 }
 
 /**
- * The DECs of entries 0 to 3 of the first eight directory sectors: the 32 slots that NEWDOS/80's
- * system files (BOOT/SYS, DIR/SYS and SYS0-SYS29) can occupy.
+ * The number of a system file SYSn's row in NEWDOS/80's system slots: the entry index its DEC has in the first eight
+ * directory sectors (SYS0-SYS5 row 0 after BOOT/SYS and DIR/SYS, SYS6-SYS13 row 1, SYS14-SYS21 row 2, SYS22-SYS29
+ * row 3), or undefined if the raw name isn't SYS0/SYS to SYS29/SYS.
+ */
+function newdos80SystemFileRow(rawFilename: string): number | undefined {
+    const match = /^SYS(\d{1,2}) *SYS$/.exec(rawFilename);
+    if (match === null) {
+        return undefined;
+    }
+    const n = parseInt(match[1], 10);
+    return n <= 29 ? Math.floor((n + 2) / SYSTEM_FILE_SECTOR_COUNT) : undefined;
+}
+
+/**
+ * The DECs that the system files of a NEWDOS/80 system disk occupy, or might: entries 0 and 1 of the first eight
+ * directory sectors (BOOT/SYS, DIR/SYS and SYS0-SYS13, which every version has), entry 2 (SYS14-SYS21) unless the
+ * disk is version 1's, and entries 2 and 3 as far as the disk holds a system file of that row or a later one.
+ * Version 1 has no SYS14-SYS21 and version 2 no SYS22-SYS29 (only NEWDOS/86, NEWDOS/90 and a few modified 2.0s have
+ * those), and NEWDOS/80 puts user files in those slots like any other. A version 2 disk keeps entry 2 even without
+ * SYS14-SYS21, since its loader would take a user file there as the overlay. A SYS file is counted by its name
+ * wherever it is, since some modified 2.0s keep SYS22-SYS29 in other slots of row 3. See "System-file slots" in
+ * "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  */
 function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
+    // The last row of version 1's system files (SYS13) or version 2's (SYS21).
+    let lastRow = newdos80IsVersion1(trsdos) ? 1 : 2;
+    for (const slot of trsdos.getDirectory().slots) {
+        if (slot.dirEntry.isExtendedEntry()) {
+            continue;
+        }
+        const row = newdos80SystemFileRow(slot.dirEntry.rawFilename);
+        if (row !== undefined && row > lastRow) {
+            lastRow = row;
+        }
+    }
     const decs: number[] = [];
-    for (let entryIndex = 0; entryIndex < NEWDOS80_SYSTEM_FILE_ENTRIES_PER_SECTOR; entryIndex++) {
+    for (let entryIndex = 0; entryIndex <= lastRow; entryIndex++) {
         for (let sectorIndex = 0; sectorIndex < SYSTEM_FILE_SECTOR_COUNT; sectorIndex++) {
             decs.push(trsdos.dirEntryToHitNumber(sectorIndex, entryIndex));
         }
@@ -109,8 +135,10 @@ function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
  *   {@link Trsdos.isSystemDisk}), where DOSPLUS itself puts user files in the others.
  * - TRSDOS 6: those 16 on a system disk, but only DECs 0 and 1 (BOOT/SYS and DIR/SYS) on a data
  *   disk, which the GAT says with bit 7 of byte 0xCD.
- * - NEWDOS/80: DECs 0 and 1 on a data disk, and on a system disk all 32 DECs of entries 0 to 3 of
- *   the first eight directory sectors (the slots of BOOT/SYS, DIR/SYS and SYS0-SYS29).
+ * - NEWDOS/80: DECs 0 and 1 on a data disk, and on a system disk the slots of the system files of the disk's
+ *   version: entries 0 and 1 of the first eight directory sectors (BOOT/SYS, DIR/SYS and SYS0-SYS13), entry 2
+ *   (SYS14-SYS21) unless it's version 1's, and entry 3 (SYS22-SYS29) only when the disk holds one of those
+ *   (see {@link newdos80SystemFileDecs}).
  * - MultiDOS 1.x and 2.00: entries 0 and 1 of the first 16 directory sectors, and entries 6 and 7 of the
  *   last, on every disk (see {@link multidosReservedDecs}).
  * - TRSDOS 1.3: none, since its system files aren't in the directory (see "TRSDOS 1.3 system files").
@@ -140,8 +168,9 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
 
         case TrsdosRuleSet.NEWDOS_80:
             // NEWDOS/80 itself keeps only DECs 0 and 1 free of user files on a data disk. On a system disk
-            // all the system file slots stay reserved even when a SYS file is absent, since the DOS's loader
-            // would take a user file in one of them as the module.
+            // the slots of the system files that its version has stay reserved even when a SYS file is absent,
+            // since the DOS's loader would take a user file in one of them as the module; the slots of system
+            // files that its version doesn't have are ordinary slots, as NEWDOS/80 itself uses them.
             return newdos80IsSystemDisk(trsdos) ? new Set(newdos80SystemFileDecs(trsdos)) : new Set([0, 1]);
 
         case TrsdosRuleSet.MULTIDOS:
