@@ -10,16 +10,19 @@ import {DosFamily, dosNameToString, isUnknownDosName} from "./DosName.js";
 import {FloppyDisk} from "./FloppyDisk.js";
 import {readPdriveTable} from "./Pdrive.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import type {Trsdos} from "./Trsdos.js";
+import {type Trsdos, TRSDOS_2_CYLINDERS} from "./Trsdos.js";
 import {GAT_MEDIA_BLOCK_OFFSET, gatHasMediaBlock} from "./TrsdosDiskInfo.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {multidosGatSize} from "./TrsdosMultidos.js";
 import {identifyTrsdosRuleSet, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
 /**
- * The cylinders that Model I TRSDOS 2.x's FORMAT writes.
+ * Where TRSDOS 2.3B's FORMAT stopped on this disk, if its GAT shows that (see TrsdosGatInfo.trsdos2FormatEnd()).
  */
-const TRSDOS_2_CYLINDERS = 35;
+function trsdos2FormatEnd(trsdos: Trsdos): number | undefined {
+    const gatInfo = trsdos.getGatInfo();
+    return typeof gatInfo === "string" ? undefined : gatInfo.trsdos2FormatEnd(trsdos.lumpCount);
+}
 
 /**
  * The cylinders that Model III TRSDOS 1.x's FORMAT writes.
@@ -246,7 +249,14 @@ export function findDosDiskSize(trsdos: Trsdos, floppy: FloppyDisk, use: TrsdosC
                 break;
             case TrsdosRuleSet.TRSDOS_2:
             case TrsdosRuleSet.TRSDOS_2_3B:
-                // A disk ZAPped to more cylinders shows them in its GAT.
+                // TRSDOS 2.3B's FORMAT leaves the cylinders past its 35 zero in the GAT, so free space
+                // there means nothing, as on the 1.3 layout. Otherwise a disk ZAPped to more cylinders
+                // shows them in its GAT.
+                if (trsdos2FormatEnd(trsdos) !== undefined) {
+                    gatEnd = claimedEnd;
+                    size = {cylinderCount: TRSDOS_2_CYLINDERS, source: "TRSDOS 2.x's fixed size"};
+                    break;
+                }
                 size = usedOrFreeEnd > TRSDOS_2_CYLINDERS ?
                     {cylinderCount: usedOrFreeEnd, source: "the GAT"} :
                     {cylinderCount: TRSDOS_2_CYLINDERS, source: "TRSDOS 2.x's fixed size"};

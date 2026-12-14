@@ -1209,6 +1209,28 @@ same disk after 2.3B copied files to it and killed one (Ira, #58):
   same file on the RS 26-0310 system disk has the same count and EOF. So sizes
   on a 2.3B disk use `Trsdos.lastSectorIsCounted`.
 
+### TRSDOS 2.3B on a 40-cylinder disk
+
+2.3B's FORMAT writes 35 cylinders whatever the drive has. Measured in the emulator: TRSDOS v2.3b
+(RS26-0310) in drive 0 on a Model I, a 40-cylinder single-density blank in drive 1, `FORMAT :1`
+("VERIFYING TRACK 34, SECTOR 09"). Cylinders 35-39 kept the format they had before, and FORMAT left
+both their GAT bytes and their lockout table bytes at 0x00, where every one of its own cylinders has
+the high bits set (0xFC, the directory's 0xFF). So on a 40-cylinder image of such a disk, the bytes
+past cylinder 34 aren't free space and aren't a different granule count: they're past the format.
+
+Three disks in Ira Goldklang's archive are like that: `RSBasic Compiler v2.4 (1981)(Ryan McFarland
+Corp)` [M1][Disk 1][Program], [M1][Disk 2][Runtime] and [M3][Set 1][Original]. On the first two
+cylinders 35-39 are single-density tracks of `E5`; on the third they're 18-sector double-density
+tracks from an earlier format, which still hold data. The other four RSBasic 2.4 sets, imaged at 35
+cylinders, have the same GAT up to cylinder 34.
+
+`TrsdosGatInfo.trsdos2FormatEnd()` finds that shape: more than 35 lumps, and every lump from 35 on
+0x00 in both tables. The strict GAT check then stops at cylinder 35, and under TRSDOS 2.x's rules
+`findDosDiskSize()` gives 35 cylinders and doesn't count the free granules past them, as for the 1.3
+layout, so the writer never allocates there. With the disk in drive 1, 2.3B's DIR counts the same free
+granules as `free` does, and none past cylinder 34. A disk ZAPped to more cylinders has the high bits
+set on them and is sized by its GAT as before.
+
 ### Writing TRSDOS 2.3B
 
 The write rule set is `TrsdosRuleSet.TRSDOS_2_3B` (CLI name `trsdos-2.3b`), on the

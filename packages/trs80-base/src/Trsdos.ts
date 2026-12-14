@@ -1507,6 +1507,11 @@ function decodeExtents(binary: Uint8Array, begin: number, end: number,
 }
 
 /**
+ * The cylinders that Model I TRSDOS 2.x's FORMAT writes, whatever the drive has.
+ */
+export const TRSDOS_2_CYLINDERS = 35;
+
+/**
  * The Granule Allocation Table sector info.
  */
 export class TrsdosGatInfo {
@@ -1563,6 +1568,9 @@ export class TrsdosGatInfo {
      * on a few published disks, which only keeps the DOS off that track.
      */
     public hasValidHighBits(granulesPerLump: number, lumpCount: number, version: TrsdosVersion): boolean {
+        // Past where TRSDOS 2.3B's FORMAT stopped there's nothing of the DOS's to check.
+        const checkedLumps = version === TrsdosVersion.V2_3 ? this.trsdos2FormatEnd(lumpCount) ?? lumpCount : lumpCount;
+
         // The mask for the unused bits in the GAT, and the value we expect to see there.
         const mask = (0xFF << granulesPerLump) & 0xFF;
         let expectedValue: number;
@@ -1580,7 +1588,7 @@ export class TrsdosGatInfo {
                 assertNever(version);
         }
 
-        for (let lump = 0; lump < lumpCount; lump++) {
+        for (let lump = 0; lump < checkedLumps; lump++) {
             // The GAT holds at most a sector's worth of lumps, so a candidate with more is wrong.
             const g = this.gat[lump];
             if (g === undefined) {
@@ -1595,6 +1603,27 @@ export class TrsdosGatInfo {
         }
 
         return true;
+    }
+
+    /**
+     * Where TRSDOS 2.3B's FORMAT stopped, on an image with more cylinders than it formats. FORMAT writes 35
+     * cylinders whatever the drive has, and leaves both the GAT byte and the lockout table byte of every
+     * cylinder past them 0x00 (a disk ZAPped to more cylinders has the high bits set there). Measured under
+     * 2.3B on a 40-cylinder blank; see "TRSDOS 2.3B on a 40-cylinder disk" in FLOPPY_FORMATS.md.
+     *
+     * @param lumpCount the lumps of the layout being tried, which on these disks are cylinders.
+     * @return 35 when every lump from 35 on is 0x00 in both tables, otherwise undefined.
+     */
+    public trsdos2FormatEnd(lumpCount: number): number | undefined {
+        if (lumpCount <= TRSDOS_2_CYLINDERS) {
+            return undefined;
+        }
+        for (let lump = TRSDOS_2_CYLINDERS; lump < lumpCount; lump++) {
+            if (this.gat[lump] !== 0x00 || this.lockOut[lump] !== 0x00) {
+                return undefined;
+            }
+        }
+        return TRSDOS_2_CYLINDERS;
     }
 }
 
