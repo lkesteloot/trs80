@@ -3935,11 +3935,17 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
 - **Directory size.** HIT byte 0x1F is the number of entry sectors beyond 8 (0, 5, 10, 15 or 20), so the directory
   is `GAT + HIT + 8 + that` sectors, in granules of 5. The writer insists on the match, and then treats the size as
   proven even without DIR/SYS's extents.
-- **PDRIVE agrees.** When the disk has a PDRIVE table (system disks), its GPL, SPT, DDSL, DDGA and K flag must equal
-  the layout we decoded, the I and J flags must be clear, and its lump count must be on the same side of 96 as the
-  disk's. TC and the lump count may differ otherwise: the table describes the drive, which differs from the image on 21
-  of about 150 disks. Where the table's SPT equals the layout's sectors per cylinder it also settles the number of
-  sides.
+- **PDRIVE agrees.** When a system disk has a PDRIVE table, its GPL, SPT, DDSL, K flag, and (in a version 3 table)
+  SPG must equal the layout we decoded, the I and J flags must be clear, and its lump count must be on the same side
+  of 96 as the disk's. TC and the lump count may differ otherwise: the table describes the drive, which differs from
+  the image on 21 of about 150 disks. Where the table's SPT equals the layout's sectors per cylinder it also settles
+  the number of sides. DDGA (or a version 3 table's DDSA) isn't checked: FORMAT uses it to make a new
+  directory, and the HIT, checked above, says how big this one is. A data disk's sector 2 isn't checked at all: it
+  holds whatever the disk it was formatted or copied from left there. On Ira's archive (December 2026) that opens
+  the four Typitall v2.43 data disks (a table saying SPT=18 on single-density disks laid out with 10) and three
+  system disks whose table says DDGA 3, 4, or 6 over a 2-granule directory that the HIT records (Newclock-80, Post
+  Man v2.28E, and Bible Research Systems Word Processor Text 13); every file kills, and a kill plus two new files
+  reads back byte for byte.
 - **More than 96 lumps with no table.** Only system disks carry a PDRIVE table, so a big data disk (Ira's 190-lump
   `ira/large_dmk` working disk) has nothing but its GAT to say that bytes 0x60 and up are allocation and not an
   existence table, and the image could be a smaller disk imaged with extra cylinders. It's written only when the GAT

@@ -121,25 +121,27 @@ export function newdos80DirectorySizeRecorded(trsdos: Trsdos): boolean {
 }
 
 /**
- * Check a decoded disk's PDRIVE table against the layout we decoded.
+ * Check a decoded disk's PDRIVE table against the layout we decoded. Only a system disk's table is checked: on a
+ * data disk, sector 2 of cylinder 0 is whatever the disk it was copied or formatted from left there, not a
+ * description of this disk. The directory's size (DDGA, or DDSA in a version 3 table) isn't checked: FORMAT uses it
+ * to make a new directory, and the HIT, which {@link newdos80LayoutProblem} checks first
+ * ({@link newdos80DirectorySizeRecorded}), says how big this one is. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  *
  * @return a message naming the first disagreement, or undefined if the table agrees or there is none.
  */
 function pdriveProblem(trsdos: Trsdos): string | undefined {
+    if (!trsdos.isSystemDisk()) {
+        return undefined;
+    }
     const table = readPdriveTable(trsdos.disk);
     if (table === undefined) {
         return undefined;
     }
 
     const kFlag = trsdos.firstDataCylinder === 1;
-    // A version 3 table gives the granule size and the directory's size in sectors rather than granules.
-    const sizeChecks: [string, number | boolean, number | boolean][] =
-        table.sectorsPerGranule !== undefined && table.dirSectors !== undefined ? [
-            ["SPG", table.sectorsPerGranule, trsdos.sectorsPerGranule],
-            ["DDSA", table.dirSectors, trsdos.granulesPerDir*trsdos.sectorsPerGranule],
-        ] : [
-            ["DDGA", table.dirGranules, trsdos.granulesPerDir],
-        ];
+    // A version 3 table gives the granule size.
+    const sizeChecks: [string, number | boolean, number | boolean][] = table.sectorsPerGranule !== undefined ?
+        [["SPG", table.sectorsPerGranule, trsdos.sectorsPerGranule]] : [];
     const checks: [string, number | boolean, number | boolean][] = [
         ["GPL", table.granulesPerLump, trsdos.granulesPerLump],
         ["SPT", table.sectorsPerTrack, trsdos.sectorsPerCylinder],

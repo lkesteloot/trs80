@@ -93,6 +93,8 @@ interface DdOptions {
     cylinders?: number;
     /** The first 16 bytes of the PDRIVE table (sector 2 of cylinder 0), or none. */
     pdrive?: number[];
+    /** Whether to list SYS0/SYS, which makes it a system disk; by default, when there's a PDRIVE table. */
+    systemDisk?: boolean;
     /** The GAT's byte 0xCB, default 0x82. */
     gatVersion?: number;
     /** Lumps to mark entirely used in the GAT. */
@@ -153,7 +155,12 @@ function makeDdFixture(options: DdOptions = {}) {
     const markUsed = (lump: number, granule: number) => {
         gat[lump] |= 1 << granule;
     };
-    for (const file of DD_FILES) {
+    // Only a system disk's table is checked, so a disk with one lists a system file in BOOT/SYS's granule-mate.
+    const sys0: DdFile = {rawName: "SYS0    SYS", dec: 2, flags: 0x58, lump: 0, granule: 1, granuleCount: 1, size: 0,
+        fill: undefined};
+    const systemDisk = options.systemDisk ?? options.pdrive !== undefined;
+    const files = systemDisk ? [...DD_FILES, sys0] : DD_FILES;
+    for (const file of files) {
         entries.set(file.dec, makeEntry(file));
         hit[file.dec] = hashForFilename(file.rawName);
         for (let i = 0; i < file.granuleCount; i++) {
@@ -919,10 +926,15 @@ describe("NEWDOS/80 PDRIVE table disagreements", () => {
         expect(messages[0]).to.contain("DDSL=18");
     });
 
-    it("refuses a different DDGA", () => {
-        const messages = refusal([[9, 3]]);
-        expect(messages.length).to.equal(1);
-        expect(messages[0]).to.contain("DDGA=3");
+    it("goes by the HIT, not DDGA, for the directory's size", () => {
+        // FORMAT uses DDGA to make a directory; the HIT's byte 0x1F says how big this one is, and it agrees.
+        expect(refusal([[9, 3]])).to.eql([]);
+    });
+
+    it("doesn't check a data disk's table, which describes the disk it came from", () => {
+        const table = PDRIVE_40.slice();
+        table[5] = 4;
+        expect(layoutBlockers(makeDdFixture({pdrive: table, systemDisk: false}).trsdos)).to.eql([]);
     });
 
     it("writes a disk whose version 3 table gives the same directory as DDSA and SPG", () => {
@@ -930,11 +942,8 @@ describe("NEWDOS/80 PDRIVE table disagreements", () => {
         expect(refusal([[9, 10], [10, 5]])).to.eql([]);
     });
 
-    it("refuses a version 3 table whose DDSA differs from the directory", () => {
-        const messages = refusal([[9, 15], [10, 5]]);
-        expect(messages.length).to.equal(1);
-        expect(messages[0]).to.contain("DDSA=15");
-        expect(messages[0]).to.contain("DDSA=10");
+    it("goes by the HIT, not a version 3 table's DDSA, for the directory's size", () => {
+        expect(refusal([[9, 15], [10, 5]])).to.eql([]);
     });
 
     it("refuses a version 3 table whose granules aren't 5 sectors", () => {
