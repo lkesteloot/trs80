@@ -454,19 +454,35 @@ export function isWindowsDeviceName(name: string): boolean {
     return /^(AUX|CON|NUL|PRN|COM[1-9]|LPT[1-9])$/i.test(stem);
 }
 
+// The characters other than path separators and the colon that Windows doesn't allow in a file name: the
+// printable < > " | ? *, and the control characters. A TRS-80 directory entry can hold any of them.
+const WINDOWS_FORBIDDEN_CHARACTERS = /[<>"|?*\x01-\x1F]/g;
+
+/**
+ * Whether a name holds a character that Windows doesn't allow in a file name, other than the path separators
+ * and the colon, which are replaced everywhere (see {@link safeOutputName}).
+ */
+export function hasWindowsForbiddenCharacter(name: string): boolean {
+    return name.search(WINDOWS_FORBIDDEN_CHARACTERS) !== -1;
+}
+
 /**
  * Return a file or directory name that's safe to create in its directory. Names can come
  * from a disk image, which can hold anything, so replace the characters that would let a
  * name leave its directory (path separators, and the colon, which starts a drive on
- * Windows) and don't allow a name that's empty or only dots, such as "..". On Windows, a
+ * Windows) and don't allow a name that's empty or only dots, such as "..". On Windows, the
+ * other characters Windows doesn't allow in a name become "_" too, as in "LM_APP.CMD", and a
  * name that Windows keeps for a device gets {@link RENAMED_SUFFIX} before its extension, as
  * in "AUX [RENAMED].DOC". Normal TRS-80 names, like "FOO.CMD", are unchanged.
  *
  * @param name the name from the disk image.
- * @param windows whether to rename the names that Windows keeps for devices.
+ * @param windows whether to rename the names that Windows doesn't allow or keeps for devices.
  */
 function safeOutputName(name: string, windows: boolean): string {
-    const safe = name.replace(/[\/\\:\0]/g, "_").replace(/^\.*$/, "_");
+    let safe = name.replace(/[\/\\:\0]/g, "_").replace(/^\.*$/, "_");
+    if (windows) {
+        safe = safe.replace(WINDOWS_FORBIDDEN_CHARACTERS, "_");
+    }
     const renamed = windows && isWindowsDeviceName(safe);
     if (!renamed) {
         return safe;
@@ -505,6 +521,18 @@ export function safeOutputPath(filename: string, hasDirectories: boolean, window
  */
 export function renamedDeviceNames(filename: string, hasDirectories: boolean, windows = ON_WINDOWS): string[] {
     return windows ? safeOutputPath(filename, hasDirectories, false).filter(isWindowsDeviceName) : [];
+}
+
+/**
+ * The parts of a file's output path in which safeOutputPath() replaces characters that Windows doesn't allow,
+ * as they were before, or none if it replaces nothing (as everywhere but on Windows).
+ *
+ * @param filename the name of the file as decoded.
+ * @param hasDirectories whether a "/" in the name separates directories.
+ * @param windows whether those characters are replaced (default: whether we're on Windows).
+ */
+export function renamedForbiddenNames(filename: string, hasDirectories: boolean, windows = ON_WINDOWS): string[] {
+    return windows ? safeOutputPath(filename, hasDirectories, false).filter(hasWindowsForbiddenCharacter) : [];
 }
 
 /**

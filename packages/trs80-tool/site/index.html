@@ -513,7 +513,9 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             <code>NUL</code>, <code>PRN</code>, <code>COM1</code> to <code>COM9</code>, or <code>LPT1</code> to
             <code>LPT9</code>, with any extension) gets “ [RENAMED]” before its extension, as in
             <code>AUX [RENAMED].DOC</code>, since Windows’ own commands would open the device instead of the
-            file. The line that reports the file says so.</p>
+            file. A character that Windows doesn’t allow in a name (<code>&lt;</code>, <code>&gt;</code>,
+            <code>"</code>, <code>|</code>, <code>?</code>, <code>*</code>, or a control character) becomes
+            <code>_</code>, as in <code>LM_APP.CMD</code>. The line that reports the file says so.</p>
             <p>To extract only some of the files, name them after the input file. Each name is matched
             against the names of the files on the disk (as <a href="#dir"><code>dir</code></a>
             shows them), not against files on your computer, and may have wildcards:</p>

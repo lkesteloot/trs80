@@ -9,7 +9,7 @@ import {
 import {hostLineEnding, type LineEnding, lineEndingToString, textForHost, textHint} from "./hostText.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
 import {
-    DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, renamedDeviceNames, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
+    DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, renamedDeviceNames, renamedForbiddenNames, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
     writeOutputFile,
 } from "./utils.js";
 
@@ -109,16 +109,19 @@ function damageNotes(infile: InputFile): string {
  * (see safeOutputPath()), or an empty string if none were. The result goes inside the parentheses.
  *
  * @param deviceNames the parts of the path that Windows keeps for devices, as they were before.
+ * @param forbiddenNames the parts of the path that hold characters Windows doesn't allow, as they were before.
  */
-function renameNote(deviceNames: string[]): string {
-    switch (deviceNames.length) {
-        case 0:
-            return "";
-        case 1:
-            return ", renamed because " + deviceNames[0] + " is a Windows device name";
-        default:
-            return ", renamed because " + deviceNames.join(" and ") + " are Windows device names";
+function renameNote(deviceNames: string[], forbiddenNames: string[]): string {
+    const reasons: string[] = [];
+    if (deviceNames.length > 0) {
+        reasons.push(deviceNames.join(" and ") +
+            (deviceNames.length === 1 ? " is a Windows device name" : " are Windows device names"));
     }
+    if (forbiddenNames.length > 0) {
+        reasons.push(forbiddenNames.join(" and ") +
+            (forbiddenNames.length === 1 ? " has a character" : " have characters") + " Windows doesn't allow");
+    }
+    return reasons.length === 0 ? "" : ", renamed because " + reasons.join(" and ");
 }
 
 /**
@@ -454,7 +457,8 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
         }
         line("Wrote " + outpath + " (" +
             pluralizeWithCount(binary.length, "byte") + textNote(textConverted, textLineEnding) +
-            damageNotes(infile) + renameNote(renamedDeviceNames(filename, infile.hasDirectories())) + ")");
+            damageNotes(infile) + renameNote(renamedDeviceNames(filename, infile.hasDirectories()),
+                renamedForbiddenNames(filename, infile.hasDirectories())) + ")");
         if (extent !== undefined) {
             line("  Only part " + extent.number + " of " + extent.count + " of a " +
                 extent.fileSize.toLocaleString() + "-byte file. Extract the disks with the other parts " +

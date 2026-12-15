@@ -4,7 +4,7 @@ import * as path from "path";
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from "vitest";
 import {
     combineExitCodes, expandInputPattern, expandInputPatterns, expandHostPattern, fileNameMatchesPattern, hostFileError,
-    isWindowsDeviceName, renamedDeviceNames, safeOutputPath, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode, wordsAfterSubcommand, wrapMessage, wrapText, writeFileAtomically,
+    isWindowsDeviceName, renamedDeviceNames, renamedForbiddenNames, safeOutputPath, ToolError, ToolErrorKind, toolErrorExitCode, ToolExitCode, wordsAfterSubcommand, wrapMessage, wrapText, writeFileAtomically,
 } from "./utils.js";
 
 describe("fileNameMatchesPattern", () => {
@@ -289,6 +289,17 @@ describe("safeOutputPath", () => {
         expect(safeOutputPath("com1.bas", false, true)).to.eql(["com1 [RENAMED].bas"]);
         expect(safeOutputPath("usr/con/notes", true, true)).to.eql(["usr", "con [RENAMED]", "notes"]);
         expect(renamedDeviceNames("usr/con/AUX.DOC", true, true)).to.eql(["con", "AUX.DOC"]);
+    });
+
+    it("replaces the characters Windows doesn't allow, on Windows", () => {
+        expect(safeOutputPath("LM>APP.CMD", false, true)).to.eql(["LM_APP.CMD"]);
+        expect(safeOutputPath("A<B|C?D*E\"F.TXT", false, true)).to.eql(["A_B_C_D_E_F.TXT"]);
+        expect(safeOutputPath("BELL\x07.BAS", false, true)).to.eql(["BELL_.BAS"]);
+        expect(safeOutputPath("usr/a>b/c", true, true)).to.eql(["usr", "a_b", "c"]);
+        expect(safeOutputPath("@G 0.CMD", false, true)).to.eql(["@G 0.CMD"]);
+        expect(renamedForbiddenNames("usr/a>b/c?", true, true)).to.eql(["a>b", "c?"]);
+        expect(safeOutputPath("LM>APP.CMD", false, false)).to.eql(["LM>APP.CMD"]);
+        expect(renamedForbiddenNames("LM>APP.CMD", false, false)).to.eql([]);
     });
 
     it("keeps device names elsewhere, and other names everywhere", () => {
