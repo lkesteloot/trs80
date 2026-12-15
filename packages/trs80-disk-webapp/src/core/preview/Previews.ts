@@ -1,6 +1,6 @@
 import {
     BasicDialect, BasicProgram, BootSector, CmdProgram, EdtasmFile, HiResScreen, Level1Program, SystemProgram,
-    Trs80File, decodeTrs80File,
+    Trs80File, ZeusFile, decodeTrs80File,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {renderBasicPreview} from "./BasicPreview.js";
@@ -103,6 +103,7 @@ function isTokenizedBasic(bytes: Uint8Array): boolean {
  *   decoder tokenized, shows as text first, then the listing, then hex.
  * - A CMD, system, Level 1 or boot program: the disassembly, then hex.
  * - An EDTASM source file: the EDTASM listing, then hex.
+ * - A Zeus source file: its text, keywords spelled out, then hex.
  * - A hi-res screen: the picture, then hex.
  * - Text (see looksLikeText()): text, then hex.
  * - Anything else: hex.
@@ -131,6 +132,8 @@ export function availablePreviews(trs80File: Trs80File, bytes: Uint8Array): Prev
         kinds.push(PreviewKind.DISASSEMBLY);
     } else if (trs80File instanceof EdtasmFile) {
         kinds.push(PreviewKind.EDTASM);
+    } else if (trs80File instanceof ZeusFile) {
+        kinds.push(PreviewKind.TEXT);
     } else if (trs80File instanceof HiResScreen) {
         kinds.push(PreviewKind.PICTURE);
     } else if (looksLikeText(bytes)) {
@@ -180,6 +183,9 @@ export function renderPreview(kind: PreviewKind, file: PreviewFile, options: Pre
         }
 
         case PreviewKind.TEXT:
+            if (trs80File instanceof ZeusFile) {
+                return renderTextPreview(new TextEncoder().encode(trs80File.asAscii()));
+            }
             return renderTextPreview(file.hostText ?? file.binary);
 
         case PreviewKind.DISASSEMBLY:

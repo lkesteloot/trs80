@@ -61,7 +61,7 @@ way, EDTASM reads `2+3*4` as 20, and this assembler as 14.
 
 `trs80-tool asm --edtasm` reads the source as EDTASM read it, and as its
 relatives EDAS and MRAS, Misosys's assemblers for the TRS-80, did. It's
-on without the option for a file that EDTASM saved. Several of its rules give different bytes from
+on without the option for a file that EDTASM or Zeus saved. Several of its rules give different bytes from
 the same text without it:
 
 * Expressions are evaluated strictly left to right, so `2+3*4` is 20. The

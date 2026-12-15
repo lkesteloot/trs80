@@ -124,6 +124,8 @@ export type ContentType =
     "level1Program" |
     /** An EDTASM source file. */
     "edtasm" |
+    /** Assembly source saved by Zeus, with its keywords as one-byte codes. */
+    "zeus" |
     /** The first sector of a floppy, as a file. */
     "bootSector" |
     /** The directory of a TRSDOS-family disk, as its own file (DIR/SYS). */
@@ -149,6 +151,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "SystemProgram": return "systemProgram";
         case "Level1Program": return "level1Program";
         case "EdtasmFile": return "edtasm";
+        case "ZeusFile": return "zeus";
         case "BootSector": return "bootSector";
         case "TrsdosDirectoryFile": return "directory";
         case "HiResScreen": return "hiResScreen";

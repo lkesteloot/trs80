@@ -4561,7 +4561,11 @@ The <code>--edtasm</code> flag assembles in <a href="#edtasm-mode">EDTASM mode</
 <p>The source file can be text, with any computer&#39;s line endings, including the
 TRS-80&#39;s carriage return, or a file that EDTASM saved, with a line number at
 the start of each line. The tool skips the line numbers, and assembles such a
-file in EDTASM mode automatically. A text file saved on a TRS-80 ends at
+file in EDTASM mode automatically. So is a file saved by Zeus, whose lines hold
+their mnemonics and registers as one-byte codes: the tool reads it as the text
+those codes stand for. Zeus evaluates expressions left to right as EDTASM does,
+but its <code>IF</code> ... <code>ENIF</code>, <code>GET</code>, and <code>#</code> (exclusive or) aren&#39;t supported. A text
+file saved on a TRS-80 ends at
 its first <code>1Ah</code> byte, so the tool stops there and ignores the bytes after it,
 which are left over from an older version of the file. If the file isn&#39;t valid
 UTF-8, as when a string holds the TRS-80&#39;s graphics characters (<code>80h</code> to <code>FFh</code>),
@@ -4794,7 +4798,7 @@ way, EDTASM reads <code>2+3*4</code> as 20, and this assembler as 14.</p>
 <h4 id="edtasm-mode">EDTASM mode</h4>
 <p><code>trs80-tool asm --edtasm</code> reads the source as EDTASM read it, and as its
 relatives EDAS and MRAS, Misosys&#39;s assemblers for the TRS-80, did. It&#39;s
-on without the option for a file that EDTASM saved. Several of its rules give different bytes from
+on without the option for a file that EDTASM or Zeus saved. Several of its rules give different bytes from
 the same text without it:</p>
 <ul>
 <li>Expressions are evaluated strictly left to right, so <code>2+3*4</code> is 20. The

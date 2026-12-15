@@ -342,7 +342,7 @@ async function main(): Promise<void> {
         .option("--baud <baud>", "baud rate for CAS and WAV files (250, 500, or 1500), defaults to 500")
         .option("--listing <filename>", "generate listing file")
         .option("--model <model>", "which model (1, 3, or 4), defaults to 3")
-        .option("--edtasm", "read the source as EDTASM's (the default for a file saved by EDTASM; see EDTASM mode below)")
+        .option("--edtasm", "read the source as EDTASM's (the default for a file saved by EDTASM or Zeus; see EDTASM mode below)")
         .addHelpText("after", "\nAssembler manual: https://lkesteloot.github.io/trs80/assembler/\n" +
             "EDTASM mode:      https://lkesteloot.github.io/trs80/assembler/#edtasm-mode")
         .action((infile, outfile, options) => {

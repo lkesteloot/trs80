@@ -322,6 +322,18 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                         throw new ToolError("Can't convert an ASM program to " + outExt.toUpperCase());
                 }
                 break;
+
+            case "ZeusFile":
+                switch (outExt) {
+                    case ".asc":
+                        outBinary = Buffer.from(infile.trs80File.asAscii(), "latin1");
+                        description = "Zeus source (plain text)";
+                        break;
+
+                    default:
+                        throw new ToolError("Can't convert Zeus source to " + outExt.toUpperCase());
+                }
+                break;
         }
 
         writeOutputFile(outFilename, outBinary);
@@ -360,6 +372,9 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "BootSector":
                     case "TrsdosDirectoryFile":
                         // Shouldn't happen, we split up archives.
+                        throw new ToolError(`Can't put ${inFile.trs80File.getDescription()} into a ${outExt.toUpperCase()} file`);
+                    case "ZeusFile":
+                        // Zeus saved only to disk, so no cassette program could read it.
                         throw new ToolError(`Can't put ${inFile.trs80File.getDescription()} into a ${outExt.toUpperCase()} file`);
                     case "CmdProgram": {
                         // Convert to system program first.

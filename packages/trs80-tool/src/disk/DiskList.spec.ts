@@ -44,6 +44,36 @@ describe("looksLikeText", () => {
     });
 });
 
+/**
+ * A record of source saved by Zeus: the length, the header (its low three bits the number of object bytes),
+ * the object bytes, the text with one-byte keywords, and 0Dh.
+ */
+function zeusRecord(header: number, object: number[], text: (number | string)[]): number[] {
+    const body = [header, ...object, ...text.flatMap(t => typeof t === "string" ? [...bytesOf(t)] : [t]), 0x0D];
+    return [body.length + 1, ...body];
+}
+
+// The first two lines of Z80E/ASM on the Zeus disk: "Z80E NOP" (a record of 0Ah bytes, right after nothing)
+// and "LD BC,WORD" (whose 0Fh length follows the first line's 0Dh).
+const ZEUS_SOURCE = Uint8Array.from([
+    ...zeusRecord(0x01, [0x00], ["Z80E\t", 0x80]),
+    ...zeusRecord(0x33, [0x01, 0x00, 0x00], ["\t", 0xC0, "\t", 0x88, ",WORD"]),
+    // A line whose length is 0Ah, after a 0Dh: CR LF to a text converter. ("INC HL", 23h.)
+    ...zeusRecord(0x01, [0x23], ["\t", 0xB6, "\t", 0x8A]),
+]);
+
+describe("looksLikeText and Zeus source", () => {
+    it("doesn't take Zeus source for text, even with no NUL and few odd bytes", () => {
+        const comment = "\t;" + "x".repeat(70);
+        const source = Uint8Array.from([
+            ...zeusRecord(0x40, [], ["LONGLABEL\t", 0xC7, "\t1" + comment]),
+            ...zeusRecord(0x40, [], ["OTHERLABEL\t", 0xC7, "\t2" + comment]),
+        ]);
+        expect(looksLikeText(source)).to.be.false;
+        expect(source.includes(0)).to.be.false;
+    });
+});
+
 describe("textLines", () => {
     it("splits on CR, CRLF, and LF, dropping the padding and the empty line after the last terminator", () => {
         expect(textLines(bytesOf("A\rB\r\nC\nD\r\x1A\x1A"))).to.eql(["A", "B", "C", "D"]);
@@ -134,6 +164,15 @@ describe("disk list", () => {
     it("lists a text file as lines", async () => {
         await makeMixedImage();
         expect(await runDisk("list", "NOTES/TXT")).to.eql(["First line", "Second line"]);
+    });
+
+    it("lists Zeus source as text, after adding it as it is", async () => {
+        makeImage([DATA, SYSTEM]);
+        const zeus = makeHostFile("zeus.asm", ZEUS_SOURCE);
+        const added = await runDisk("add", zeus);
+        expect(added.some(line => line.includes("Converted"))).to.be.false;
+        expect(await runDisk("list", "ZEUS/ASM")).to.eql(["Z80E\tNOP", "\tLD\tBC,WORD", "\tINC\tHL"]);
+        expect([...(await runDiskFull("list", "--raw", "ZEUS/ASM")).written]).to.eql([...ZEUS_SOURCE]);
     });
 
     it("dumps a binary file in hex", async () => {

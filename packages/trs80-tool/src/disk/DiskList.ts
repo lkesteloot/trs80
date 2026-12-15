@@ -1,5 +1,5 @@
 import {program} from "commander";
-import {BasicDialect, BasicProgram, decodeTrs80File} from "trs80-base";
+import {BasicDialect, BasicProgram, decodeTrs80File, ZeusFile} from "trs80-base";
 import {assertNever} from "z80-base";
 import {colors} from "../colors.js";
 import {hexdumpLines} from "../hexdump.js";
@@ -84,6 +84,12 @@ function chooseListKind(inFile: InputFile, forceHex: boolean): { kind: ListKind,
     const isTokenized = firstByte === BASIC_DISK_HEADER_BYTE || firstByte === BASIC_TAPE_HEADER_BYTE;
     if (inFile.trs80File instanceof BasicProgram && isTokenized) {
         return { kind: ListKind.BASIC, textBytes: inFile.binary };
+    }
+
+    // Zeus saves source with its keywords as one-byte codes, so show the text it stands for.
+    if (inFile.trs80File instanceof ZeusFile) {
+        const text = inFile.trs80File.asAscii();
+        return { kind: ListKind.TEXT, textBytes: Uint8Array.from(text, c => c.charCodeAt(0)) };
     }
 
     // A text file of Basic source has been tokenized for us by the decoder, but it's more faithful to show the

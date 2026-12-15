@@ -12,6 +12,7 @@ import {decodeHfeFloppyDisk, HfeFloppyDisk} from "./HfeFloppyDisk.js";
 import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
+import {decodeZeusFile, ZeusFile} from "./ZeusFile.js";
 import {decodeBootSector, BootSector} from "./BootSector.js";
 import {decodeTrsdosDirectoryFile, TrsdosDirectoryFile} from "./TrsdosDirectoryFile.js";
 import {type FloppyDecodeOptions} from "./FloppyDisk.js";
@@ -46,6 +47,7 @@ export type Trs80File = BasicProgram |
     RawBinaryFile |
     Level1Program |
     EdtasmFile |
+    ZeusFile |
     BootSector |
     TrsdosDirectoryFile |
     HiResScreen;
@@ -65,6 +67,7 @@ const CLASS_NAME_TO_EXTENSION = {
     SystemProgram: ".3BN",
     Level1Program: ".L1",
     EdtasmFile: ".ASM",
+    ZeusFile: ".ASM",
     BootSector: ".SYS",
     TrsdosDirectoryFile: ".SYS",
     HiResScreen: ".HR",
@@ -320,6 +323,12 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
     // EDTASM before Level 1, whose test (the addresses in the first four bytes against the file's length) a
     // file with no EDTASM header can pass: line number 00100's digits make a 256-byte program.
     trs80File = decodeEdtasmFile(binary);
+    if (trs80File !== undefined) {
+        return trs80File;
+    }
+
+    // Zeus's records also come before Level 1. They're checked end to end, so other files don't pass.
+    trs80File = decodeZeusFile(binary);
     if (trs80File !== undefined) {
         return trs80File;
     }

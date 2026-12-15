@@ -7,7 +7,7 @@ import { asmToCmdBinary, asmToIntelHex, asmToRawBinary, asmToSystemBinary } from
 import {Asm, FileSystem} from "z80-asm";
 import {DEFAULT_SAMPLE_RATE, binaryAsCasFile, casAsAudio, writeWavFile } from "trs80-cassette";
 import {CassetteSpeed, TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS, TRS80_MODEL_III_KNOWN_LABELS, decodeEdtasmFile,
-    withoutGzipSuffix } from "trs80-base";
+    decodeZeusFile, isZeusSource, withoutGzipSuffix } from "trs80-base";
 import {ModelType, modelTypeAsmConstants} from "trs80-emulator";
 import {assertNever} from "z80-base";
 
@@ -35,7 +35,7 @@ class FileSystemImpl implements FileSystem {
 
     /**
      * Read a source file as lines. Besides plain text, this reads what a TRS-80 saves: text whose lines end
-     * in a bare CR, and EDTASM's format, with its line numbers removed.
+     * in a bare CR, EDTASM's format, with its line numbers removed, and Zeus's, with its keywords spelled out.
      */
     readTextFile(pathname: string): string[] | undefined {
         let binary: Uint8Array;
@@ -54,7 +54,8 @@ class FileSystemImpl implements FileSystem {
 }
 
 /**
- * The lines of a source file: an EDTASM file's lines without their line numbers, or else the file as UTF-8
+ * The lines of a source file: an EDTASM file's lines without their line numbers, a Zeus file's lines with
+ * their keywords spelled out (Zeus saves them as one-byte codes), or else the file as UTF-8
  * text, whose lines may end in LF, CRLF, or the TRS-80's bare CR. A text file saved on a TRS-80 ends at its
  * first 1Ah byte (anything after that is left over from an older version of the file), so reading stops
  * there. The bytes are decoded as UTF-8, or if they aren't valid UTF-8 (the TRS-80 has graphics characters
@@ -65,6 +66,10 @@ export function sourceLines(binary: Uint8Array): { lines: string[], error: strin
     const edtasmFile = decodeEdtasmFile(binary);
     if (edtasmFile !== undefined) {
         return { lines: edtasmFile.asSourceLines(), error: edtasmFile.error };
+    }
+    const zeusFile = decodeZeusFile(binary);
+    if (zeusFile !== undefined) {
+        return { lines: zeusFile.asSourceLines(), error: undefined };
     }
     const endIndex = binary.indexOf(0x1A);
     const text = endIndex === -1 ? binary : binary.subarray(0, endIndex);
@@ -79,17 +84,18 @@ export function sourceLines(binary: Uint8Array): { lines: string[], error: strin
 }
 
 /**
- * Whether the file was saved by EDTASM, with its numbered lines, so that it should be assembled in
- * EDTASM mode. False if it can't be read.
+ * Whether the file was saved by EDTASM, with its numbered lines, or by Zeus, which evaluates expressions
+ * as EDTASM does (strictly left to right, with "<" shifting and "!" an or), so that it should be assembled
+ * in EDTASM mode. False if it can't be read.
  */
-function isEdtasmFile(pathname: string): boolean {
+export function isEdtasmFile(pathname: string): boolean {
     let binary: Uint8Array;
     try {
         binary = fs.readFileSync(pathname);
     } catch (e) {
         return false;
     }
-    return decodeEdtasmFile(binary) !== undefined;
+    return decodeEdtasmFile(binary) !== undefined || isZeusSource(binary);
 }
 
 /**
@@ -125,7 +131,7 @@ function createAsm(modelType: ModelType, edtasm: boolean): Asm {
  * Handle the "asm" command.
  *
  * @param edtasm whether to read the source as EDTASM's. It's also read that way if the file was saved by
- * EDTASM.
+ * EDTASM or by Zeus.
  */
 export function asm(srcPathname: string, outPathname: string, speed: CassetteSpeed, lstPathname: string | undefined,
                     modelType: ModelType, edtasm: boolean): void {

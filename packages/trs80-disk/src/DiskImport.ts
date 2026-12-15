@@ -1,6 +1,6 @@
 import {
     BASIC_HEADER_BYTE, BASIC_TAPE_HEADER_BYTE, BasicDialect, basicDialectToString, BasicProgram, decodeBasicProgram,
-    decodeTrs80File, guessBasicDialect, parseBasicText, type Trs80File,
+    decodeTrs80File, guessBasicDialect, isZeusSource, parseBasicText, type Trs80File,
 } from "trs80-base";
 import {concatByteArrays} from "teamten-ts-utils";
 import {assertNever} from "z80-base";
@@ -11,7 +11,8 @@ import {pluralizeWithCount} from "./Plural.js";
  * Host file extensions (lower case, with the period) whose files are text, so that the "disk add"
  * command converts their line endings (LF or CRLF on the host) to the CR that TRS-80 text files use.
  * Any other extension (other than .bas, .cas, and .3bn, which have their own conversions) is copied
- * as it is.
+ * as it is. So is source saved by Zeus, whatever its extension, since its records hold bytes such as 0Ah
+ * that aren't line endings.
  */
 export const TEXT_FILE_EXTENSIONS: readonly string[] =
     [".txt", ".asm", ".jcl", ".doc", ".hlp", ".lst", ".fix", ".src"];
@@ -147,7 +148,7 @@ export function importHostFile(hostName: string, bytes: Uint8Array, options: Imp
         return importCassetteFile(hostName, bytes, options.ascii, options.basic);
     } else if (hostExtension === ".3bn") {
         return importSystemProgramFile(hostName, bytes);
-    } else if (TEXT_FILE_EXTENSIONS.includes(hostExtension)) {
+    } else if (TEXT_FILE_EXTENSIONS.includes(hostExtension) && !isZeusSource(bytes)) {
         return importTextFile(hostName, bytes);
     } else {
         return makeImportResult(bytes, undefined, []);
@@ -186,7 +187,7 @@ export function importCpmHostFile(hostName: string, bytes: Uint8Array, options: 
             // Tokenized MBASIC starts with 0xFF.
             isText = bytes.length === 0 || bytes[0] !== BASIC_HEADER_BYTE;
         } else {
-            isText = TEXT_FILE_EXTENSIONS.includes(hostExtension);
+            isText = TEXT_FILE_EXTENSIONS.includes(hostExtension) && !isZeusSource(bytes);
         }
     }
     // A file of no bytes stays one: a lone Ctrl-Z would make it a record.
@@ -560,6 +561,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "CmdProgram":
         case "Level1Program":
         case "EdtasmFile":
+        case "ZeusFile":
         case "RawBinaryFile":
         case "Cassette":
         case "BootSector":

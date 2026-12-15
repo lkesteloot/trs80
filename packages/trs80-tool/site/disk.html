@@ -206,7 +206,8 @@
             <p>Show a file’s contents: a BASIC program as a listing, a text file as text (with
             your computer’s line endings), and anything else, such as a program, as an annotated hex
             dump. A file counts as text if it has no NUL bytes and nearly all of its bytes are printable
-            characters or line endings; trailing Ctrl-Z and NUL padding is ignored.
+            characters or line endings; trailing Ctrl-Z and NUL padding is ignored. Source saved by
+            Zeus, whose lines hold their keywords as one-byte codes, is shown as the text it stands for.
             If the name has wildcards and matches several files, each is shown under a
             <code>==&gt; NAME &lt;==</code> line. A wildcard never matches a system file, but its name does.
             Output goes through the pager when it’s a terminal (see <code>--no-pager</code>).
@@ -249,7 +250,8 @@
             (use <code>extract</code> on it first). The LF and CRLF line endings of
             <code>.txt</code>, <code>.asm</code>, <code>.jcl</code>, <code>.doc</code>, <code>.hlp</code>,
             <code>.lst</code>, <code>.fix</code>, and <code>.src</code> files become CR
-            (<code class="wrap">Converted line endings of notes.txt.</code>). Every other file is copied byte for
+            (<code class="wrap">Converted line endings of notes.txt.</code>), except source saved by Zeus,
+            whose records hold bytes that only look like line endings. Every other file is copied byte for
             byte. The host names may have <a href="index.html#wildcards">wildcards</a>; the disk image itself is
             never added, even when a wildcard such as <code>*.*</code> matches it. Each file’s TRSDOS name is made
             from its host name, upper-cased, with other characters dropped and the name cut to

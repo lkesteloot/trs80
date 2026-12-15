@@ -140,6 +140,7 @@ function getFilenameSgr(filename: string, trs80File: Trs80File): string | undefi
         case "BasicProgram":
         case "Level1Program":
         case "EdtasmFile":
+        case "ZeusFile":
             return dirColors.source ?? dirColors.keys.get("fi");
 
         default:
