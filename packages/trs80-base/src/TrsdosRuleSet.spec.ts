@@ -159,7 +159,8 @@ const LAYOUT_1_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.TRSDOS, "1.x"), TrsdosRuleSet.TRSDOS_1_3],
     [makeDosName(DosFamily.SUPERDOS, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
     [makeDosName(DosFamily.SUPERDOS, "1.2"), undefined],
-    [makeDosName(DosFamily.DOS500, "1.3"), undefined],
+    [makeDosName(DosFamily.DOS500, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
+    [makeDosName(DosFamily.DOS500, "1.2"), undefined],
     [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
     // Only the Model 4 had 1.5.
     [makeDosName(DosFamily.RAPIDOS, "1.5"), undefined],

@@ -3908,6 +3908,27 @@ from `SuperDOS v1.3 (1979)(Sandy Bair)[M3][Set 3].dmk`, a copy of it in drive 1)
 So SuperDOS 1.3 is written under TRSDOS 1.3's rules, except that a kill zeroes byte 0 only
 (`trsdosKillClearingForDisk()`), which leaves the entry for `unkill` as SuperDOS does.
 
+### Writing DOS500 1.3
+
+Prologica's DOS500 1.3 Rev. 2-D (1982-1983) for the Brazilian CP-500 is Model III TRSDOS 1.3 translated into
+Portuguese ("DOS500 Ativo", "Tarefa Abandonada"). Compared with Tandy's 1.3 (`TRSDOS v1.3 (1980)(Tandy)[M3][RS26-0312]
+[1981-07-01][Set 1][Original][Best Image]`), file by file, on `CP-500 DOS500 v1.3 Rev 2-D (19xx)(Prologica)[M3]
+[Brazil][Disk 1 of 2]` (December 2026):
+
+- **SYS2** (open and create, which builds a new entry) differs only in the copyright in the unused bytes at the end
+  of its sectors (`PROLOGICA 1982` for `(c) 1980 Tandy`) and one byte at offset 0x169, the cylinder limit: `06 50`
+  (80) where 1.3 has `06 28` (40). SYS14 has the same change at 0xBC. DOS500 drives 80-track disks too.
+- **SYS3** (close, and KILL, which zeroes the entry; see Thomas Quindry's patch at 4FAEH above) is byte for byte
+  Tandy's in its 768 bytes; DOS500's file is a granule longer.
+- **SYS10, SYS12 and SYS13** differ only in the copyright bytes. SYS1, SYS4-SYS9 and SYS11 carry the translated
+  messages and commands.
+- **Entries** are 1.3's (byte 0 `10`, the month and year in bytes 1 and 2, blank passwords `EF 5C`), and the system
+  files are in Tandy's slots (with SYS4 at 3:5, as noted under the system file table).
+
+So DOS500 1.3 is written under TRSDOS 1.3's rules, KILL included. Not checked under DOS500 in the emulator. Of the
+two DOS500 disks in Ira's archive, the second (`Disk 2 of 2`, a Zeus disk) stays refused: its GAT marks only the boot
+granule and the directory used, though 23 files hold granules all over the disk.
+
 ### Writing NEWDOS/80
 
 What the writer (`TrsdosRuleSet.NEWDOS_80`, `--dos newdos-80`) does, and the rules behind it. It covers

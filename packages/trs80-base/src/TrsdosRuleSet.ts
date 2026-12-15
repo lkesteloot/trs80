@@ -538,6 +538,14 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
             // SuperDOS 1.3" in FLOPPY_FORMATS.md.
             return version.is("1.3") ? TrsdosRuleSet.TRSDOS_1_3 : undefined;
 
+        case DosFamily.DOS500:
+            // Prologica's DOS500 1.3 for the Brazilian CP-500 is Model III TRSDOS 1.3 translated: its SYS2 (open and
+            // create, which builds new entries) and SYS3 (close and KILL) are Tandy's byte for byte but for the
+            // copyright in the sectors' unused bytes and SYS2's cylinder limit (80, where 1.3 has 40), its entries
+            // are 1.3's (blank passwords EF 5C), and its system files are in Tandy's slots. See "Writing DOS500 1.3"
+            // in FLOPPY_FORMATS.md.
+            return version.is("1.3") ? TrsdosRuleSet.TRSDOS_1_3 : undefined;
+
         case DosFamily.UNKNOWN:
         case DosFamily.DOSPLUS_II:
         case DosFamily.NEWDOS_86:
@@ -545,10 +553,8 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.G_DOS:
         case DosFamily.H_DOS:
         case DosFamily.MULTIDOS_II:
-        case DosFamily.DOS500:
         case DosFamily.SUPER_UTILITY_PLUS:
-            // DOSPLUS II is another machine's; DOS500, on the TRSDOS 1.3 layout, has
-            // rules that haven't been checked; MultiDOS II is Cosmopolitan's other DOS, not
+            // DOSPLUS II is another machine's; MultiDOS II is Cosmopolitan's other DOS, not
             // a MultiDOS release; the rest we haven't written rules for.
             return undefined;
 
