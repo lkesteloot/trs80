@@ -251,8 +251,11 @@ export class Config {
 
         // Configs saved before a model's RAM sizes were restricted (such as a Model 4 with 48 KB)
         // would be invalid, and callers throw away invalid configs, losing the display settings
-        // with them. We apply the RAM size after the model type, so fix it up at the end.
+        // with them. We apply the RAM size after the model type, so fix it up at the end. The same
+        // goes for configs saved with the Model I's original character generator on a later model,
+        // which switching models used to leave in place.
         builder.withValidRamSize();
+        builder.withValidCGChip();
 
         return builder.build();
     }
@@ -407,12 +410,25 @@ export class ConfigBuilder {
      * Set the model type and its stock ROM. Also moves the RAM size to the model's default if the
      * current one isn't valid for the new model (see {@link withValidRamSize}), so that callers
      * that switch models don't end up with, say, a 48 KB Model 4. A size that both models share
-     * (such as 32 KB going from Model III to Model I) is kept.
+     * (such as 32 KB going from Model III to Model I) is kept. Likewise switches to the lower case
+     * character generator if the new model only had that one (see {@link withValidCGChip}).
      */
     public withModelType(modelType: ModelType): this {
         this.modelType = modelType;
         this.rom = getStockRom(this.modelType, this.basicLevel);
         this.withValidRamSize();
+        this.withValidCGChip();
+        return this;
+    }
+
+    /**
+     * If the current model didn't have the original character generator (only the Model I did),
+     * switch to the lower case one. Otherwise leave it alone.
+     */
+    public withValidCGChip(): this {
+        if (this.modelType !== ModelType.MODEL1 && this.cgChip === CGChip.ORIGINAL) {
+            this.cgChip = CGChip.LOWER_CASE;
+        }
         return this;
     }
 

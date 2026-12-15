@@ -660,16 +660,9 @@ const MACHINE_OPTION_BLOCKS: OptionBlock<any>[] = [
         title: "Model",
         style: RowStyle.SEGMENTED,
         isChecked: (modelType: ModelType, config: Config) => modelType === config.modelType,
-        updateConfig: (modelType: ModelType, config: Config) => {
-            const builder = config.edit().withModelType(modelType);
-            if (modelType !== ModelType.MODEL1) {
-                // The Model III and 4 only had the lower case character generator. Set it so that
-                // these models are always selectable, whatever the Model I was set to.
-                // (withModelType() likewise moves the RAM to a size the new model had.)
-                builder.withCGChip(CGChip.LOWER_CASE);
-            }
-            return builder.build();
-        },
+        // withModelType() moves the RAM and the character generator to ones the new model had, so
+        // every model is always selectable, whatever the Model I was set to.
+        updateConfig: (modelType: ModelType, config: Config) => config.edit().withModelType(modelType).build(),
         options: [
             {
                 label: "Model I",

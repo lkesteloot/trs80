@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {BasicLevel, Config, DisplayType, getRamSizes, ModelType, RamSize} from "./Config.js";
+import {BasicLevel, CGChip, Config, DisplayType, getRamSizes, ModelType, RamSize} from "./Config.js";
 
 /**
  * Make a config with the given model, RAM, and Basic level, applying the RAM last so that
@@ -61,6 +61,16 @@ describe("ConfigBuilder.withModelType", () => {
         const sameModel = makeConfig(ModelType.MODEL4, RamSize.RAM_128_KB).edit().withModelType(ModelType.MODEL4).build();
         expect(sameModel.ramSize).to.equal(RamSize.RAM_128_KB);
     });
+
+    it("moves to the lower case character generator for a model that only had that one", () => {
+        const model1 = makeConfig(ModelType.MODEL1, RamSize.RAM_48_KB).edit().withCGChip(CGChip.ORIGINAL).build();
+        for (const modelType of [ModelType.MODEL3, ModelType.MODEL4]) {
+            const switched = model1.edit().withModelType(modelType).build();
+            expect(switched.cgChip).to.equal(CGChip.LOWER_CASE);
+            expect(switched.isValid()).to.equal(true);
+        }
+        expect(model1.edit().withModelType(ModelType.MODEL1).build().cgChip).to.equal(CGChip.ORIGINAL);
+    });
 });
 
 describe("Config.deserialize", () => {
@@ -75,6 +85,14 @@ describe("Config.deserialize", () => {
         const loaded = Config.deserialize(saved.serialize());
         expect(loaded.ramSize).to.equal(RamSize.RAM_64_KB);
         expect(loaded.displayType).to.equal(DisplayType.AUTHENTIC);
+        expect(loaded.isValid()).to.equal(true);
+    });
+
+    it("fixes the character generator of a saved later model with the original one, keeping the rest", () => {
+        const saved = JSON.stringify({modelType: ModelType.MODEL4, cgChip: CGChip.ORIGINAL, bezel: false});
+        const loaded = Config.deserialize(saved);
+        expect(loaded.cgChip).to.equal(CGChip.LOWER_CASE);
+        expect(loaded.bezel).to.equal(false);
         expect(loaded.isValid()).to.equal(true);
     });
 });
