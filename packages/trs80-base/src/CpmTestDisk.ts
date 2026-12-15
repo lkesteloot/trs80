@@ -165,6 +165,15 @@ export interface CpmTestDiskOptions {
     noBootSector?: boolean | undefined;
 
     /**
+     * A byte to fill the data blocks and the unused directory slots with before the files are written, as on a disk
+     * that was used before, where the records past a file's end aren't FORMAT's 0xE5. Every 32 bytes still start
+     * with 0xE5, as an erased slot does (ERA leaves the rest of the entry), so that a reading that takes a data sector
+     * for a directory sector sees unused slots, as it does on a fresh disk. No record is then all 0xE5. By default
+     * they're 0xE5.
+     */
+    dataFill?: number | undefined;
+
+    /**
      * Raw directory slots to write after the files, by slot number, each 32 bytes: for making bad
      * entries, or CP/M 3 ones.
      */
@@ -377,8 +386,26 @@ export function makeCpmTestDisk(layout: CpmVerifiedLayout, files: CpmTestFile[],
         }
     };
 
+    if (options.dataFill !== undefined) {
+        const recordsPerBlock = blockSize/RECORD_SIZE;
+        const fill = new Uint8Array(RECORD_SIZE).fill(options.dataFill);
+        for (let offset = 0; offset < RECORD_SIZE; offset += DIR_ENTRY_SIZE) {
+            fill[offset] = UNUSED_USER;
+        }
+        for (let record = dirBlockCount*recordsPerBlock;
+             record < cpmTestBlockCount(layout, cylinderCount)*recordsPerBlock; record++) {
+
+            writeRecords(record, fill);
+        }
+    }
+
     // Allocate and write the files.
     const dir = new Uint8Array(dirEntryCount*DIR_ENTRY_SIZE).fill(UNUSED_USER);
+    if (options.dataFill !== undefined) {
+        for (let offset = 0; offset < dir.length; offset += DIR_ENTRY_SIZE) {
+            dir.fill(options.dataFill, offset + 1, offset + DIR_ENTRY_SIZE);
+        }
+    }
     let nextBlock = firstDataBlock;
     let nextSlot = 0;
     for (const file of files) {

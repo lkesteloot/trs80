@@ -456,6 +456,10 @@ function bannerRulesOutSkew4(cpm: Cpm): boolean {
  *   image can't be a two-sided disk's. (The mirror of the rule above.)
  * - A skew-4 Montezuma candidate, when the disk's banner names a Montezuma BIOS version other than
  *   1.26 and 1.30, the only ones with skew 4.
+ * - A candidate with the same reserved tracks, when they carry the layout's disk parameter block and not the
+ *   candidate's. Montezuma's BIOS keeps each drive's configuration there, so a system disk names its own layout.
+ * - A candidate that puts more never-written records (all 0xE5, FORMAT's fill) inside the files. Read with the
+ *   wrong skew, files take in sectors that were never written; the right reading seldom has any.
  *
  * See "Montezuma Micro CP/M 2.2" in FLOPPY_FORMATS.md.
  *
@@ -465,6 +469,9 @@ function bannerRulesOutSkew4(cpm: Cpm): boolean {
 export function findCpmLayoutDoubts(cpm: Cpm, ranked: Cpm[]): Cpm[] {
     let side1Proven: boolean | undefined;
     let side1Empty: boolean | undefined;
+    let reservedTracks: Uint8Array | undefined;
+    let carriesOwnDpb: boolean | undefined;
+    let unwrittenRecordCount: number | undefined;
     const bannerExcludesSkew4 = bannerRulesOutSkew4(cpm);
 
     return ranked.filter(other => {
@@ -496,8 +503,37 @@ export function findCpmLayoutDoubts(cpm: Cpm, ranked: Cpm[]): Cpm[] {
             }
         }
 
+        if (cpm.reservedTrackCount > 0 && other.reservedTrackCount === cpm.reservedTrackCount) {
+            reservedTracks ??= cpm.readReservedTracks();
+            carriesOwnDpb ??= containsBytes(reservedTracks, cpm.getDpbBytes());
+            if (carriesOwnDpb && !containsBytes(reservedTracks, other.getDpbBytes())) {
+                return false;
+            }
+        }
+
+        unwrittenRecordCount ??= cpm.countUnwrittenFileRecords();
+        const otherTakesInMoreFill = other.countUnwrittenFileRecords() > unwrittenRecordCount;
+        if (otherTakesInMoreFill) {
+            return false;
+        }
+
         return true;
     });
+}
+
+/**
+ * Whether the bytes hold the pattern anywhere.
+ */
+function containsBytes(bytes: Uint8Array, pattern: Uint8Array): boolean {
+    outer: for (let i = 0; i + pattern.length <= bytes.length; i++) {
+        for (let j = 0; j < pattern.length; j++) {
+            if (bytes[i + j] !== pattern[j]) {
+                continue outer;
+            }
+        }
+        return true;
+    }
+    return false;
 }
 
 /**

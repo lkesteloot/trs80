@@ -891,21 +891,7 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
      * gives, or undefined if there isn't one.
      */
     private findBanner(): string | undefined {
-        const reservedCylinderCount = Math.ceil(this.reservedTrackCount/this.allocationSides);
-        const reservedSectors = this.geometry.sectorInfos
-            .map(sectorInfo => sectorInfo.sectorPosition)
-            .filter(position => position.trackPosition.cylinderNumber < reservedCylinderCount)
-            .sort((a, b) => a.trackPosition.cylinderNumber - b.trackPosition.cylinderNumber ||
-                a.trackPosition.side - b.trackPosition.side || a.sectorNumber - b.sectorNumber);
-        let text = "";
-        for (const position of reservedSectors) {
-            const data = this.disk.readSector(position)?.data;
-            if (data !== undefined) {
-                text += bytesToText(data);
-            }
-        }
-
-        return findDosBanner(CPM_BANNERS, [text]);
+        return findDosBanner(CPM_BANNERS, [bytesToText(this.readReservedTracks())]);
     }
 
     /**
@@ -919,6 +905,72 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
             reservedTrackCount: this.reservedTrackCount,
             cylinderCount: this.cylinderCount,
         };
+    }
+
+    /**
+     * The bytes of the reserved tracks' cylinders, on every side of the image, in cylinder, side, and sector order.
+     * Missing sectors are skipped.
+     */
+    public readReservedTracks(): Uint8Array {
+        const reservedCylinderCount = Math.ceil(this.reservedTrackCount/this.allocationSides);
+        const positions = this.geometry.sectorInfos
+            .map(sectorInfo => sectorInfo.sectorPosition)
+            .filter(position => position.trackPosition.cylinderNumber < reservedCylinderCount)
+            .sort((a, b) => a.trackPosition.cylinderNumber - b.trackPosition.cylinderNumber ||
+                a.trackPosition.side - b.trackPosition.side || a.sectorNumber - b.sectorNumber);
+        const parts: Uint8Array[] = [];
+        for (const position of positions) {
+            const data = this.disk.readSector(position)?.data;
+            if (data !== undefined) {
+                parts.push(data);
+            }
+        }
+        const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+        let offset = 0;
+        for (const part of parts) {
+            result.set(part, offset);
+            offset += part.length;
+        }
+        return result;
+    }
+
+    /**
+     * The 15-byte disk parameter block (SPT, BSH, BLM, EXM, DSM, DRM, AL0, AL1, CKS, OFF) that a BIOS would
+     * carry for this layout, with the checksum vector of a removable disk.
+     */
+    public getDpbBytes(): Uint8Array {
+        const allocation = (0xFFFF << (16 - this.firstDataBlock)) & 0xFFFF;
+        const dsm = this.blockCount - 1;
+        const drm = this.dirEntryCount - 1;
+        const cks = this.dirEntryCount/4;
+        return new Uint8Array([
+            this.recordsPerTrack & 0xFF, this.recordsPerTrack >> 8,
+            Math.log2(this.recordsPerBlock), this.recordsPerBlock - 1, this.extentMask,
+            dsm & 0xFF, dsm >> 8,
+            drm & 0xFF, drm >> 8,
+            allocation >> 8, allocation & 0xFF,
+            cks & 0xFF, cks >> 8,
+            this.reservedTrackCount & 0xFF, this.reservedTrackCount >> 8,
+        ]);
+    }
+
+    /**
+     * The number of 128-byte records inside files (up to each file's record count) that are all 0xE5, the fill
+     * that FORMAT leaves in a sector that was never written. Read with the wrong skew, a file takes in sectors
+     * that it never wrote, so this is high for a wrong reading and usually 0 for the right one. Records on
+     * missing sectors don't count.
+     */
+    public countUnwrittenFileRecords(): number {
+        let count = 0;
+        for (const file of this.files) {
+            const data = this.readRecords(this.fileRecords(file.getBlocks(), file.getRecordSize()), undefined);
+            for (let offset = 0; offset < data.length; offset += RECORD_SIZE) {
+                if (data.subarray(offset, offset + RECORD_SIZE).every(byte => byte === 0xE5)) {
+                    count += 1;
+                }
+            }
+        }
+        return count;
     }
 
     /**

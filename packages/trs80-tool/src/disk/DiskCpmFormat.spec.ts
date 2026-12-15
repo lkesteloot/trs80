@@ -50,7 +50,8 @@ function standardFiles(): CpmTestFile[] {
 }
 
 /**
- * Files in which skew 2 and skew 4 read equally well, so that the layout is in doubt without a banner.
+ * Files in which skew 2 and skew 4 read equally well, so that the layout is in doubt without a banner, when the disk
+ * has no 0xE5 fill for a wrong skew to take into the files (the dataFill option).
  */
 function doubtfulFiles(): CpmTestFile[] {
     return [
@@ -193,7 +194,7 @@ describe("--cpm-format", () => {
 
     describe("writing", () => {
         it("refuses a layout in doubt without the flag, and writes with it and no --force", async () => {
-            makeImage(preset("mm-system"), doubtfulFiles(), {banner: ""});
+            makeImage(preset("mm-system"), doubtfulFiles(), {banner: "", dataFill: 0});
             await expect(runDisk("kill", "A.TXT")).rejects.toThrow(/equally well/);
             expect(fileNames()).to.eql(["A.TXT", "B.BIN"]);
 
@@ -203,7 +204,7 @@ describe("--cpm-format", () => {
         });
 
         it("names the presets in the refusal, and says --cpm-format settles it", async () => {
-            makeImage(preset("mm-system"), doubtfulFiles(), {banner: ""});
+            makeImage(preset("mm-system"), doubtfulFiles(), {banner: "", dataFill: 0});
             await expect(runDisk("kill", "A.TXT")).rejects.toThrow(/mm-1\.26-system.*mm-system; --cpm-format settles it/);
         });
 
@@ -349,7 +350,7 @@ describe("--cpm-format", () => {
             const diskResult = await call("disk", {image: imagePathname, cpmFormat: "mm-system", words: ["dir"]});
             expect(diskResult.isError).to.equal(false);
 
-            makeImage(preset("mm-system"), doubtfulFiles(), {banner: ""});
+            makeImage(preset("mm-system"), doubtfulFiles(), {banner: "", dataFill: 0});
             const refused = await call("disk_write", {image: imagePathname, words: ["kill", "A.TXT"]});
             expect(refused.isError).to.equal(true);
             const written = await call("disk_write", {image: imagePathname, cpmFormat: "mm-system", words: ["kill", "A.TXT"]});

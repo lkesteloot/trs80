@@ -180,7 +180,7 @@ describe("evaluateCpmWriteGate", () => {
 
     it("doubts the skew when nothing says which BIOS wrote the disk", () => {
         const layout = layoutNamed("Standard system");
-        const gate = gateOf(makeCpmTestDisk(layout, makeFiles(true)));
+        const gate = gateOf(makeCpmTestDisk(layout, makeFiles(true), {dataFill: 0}));
         expect(kindsOf(gate)).to.eql([CpmWriteBlockerKind.LAYOUT_DOUBT]);
         expect(gate.blockers[0].forceable).to.equal(true);
         expect(gate.blockers[0].message).to.contain("skew 4");
@@ -197,8 +197,43 @@ describe("evaluateCpmWriteGate", () => {
     it("still doubts the skew when the banner is for a version that used skew 4", () => {
         const layout = layoutNamed("Standard system");
         const banner = "Model 4 64K System CP/M 2.2 v1.30";
-        const gate = gateOf(makeCpmTestDisk(layout, makeFiles(true), {banner}));
+        const gate = gateOf(makeCpmTestDisk(layout, makeFiles(true), {banner, dataFill: 0}));
         expect(kindsOf(gate)).to.eql([CpmWriteBlockerKind.LAYOUT_DOUBT]);
+    });
+
+    it("settles the skew by the records that the files never wrote", () => {
+        // FORMAT fills every sector with 0xE5. Read with skew 4, the files take in sectors that were never
+        // written, and read with skew 2 they don't.
+        const layout = layoutNamed("Standard system");
+        const cpm = decodeCpm(makeCpmTestDisk(layout, makeFiles(true)), true)!;
+        const ranked = rankCpmCandidates(cpm.disk, cpm.geometry, true);
+        const skew4 = ranked.find(other => other.format.skew === 4 && other.allocationSides === 1 &&
+            other.reservedTrackCount === 2 && other.cylinderCount === 40)!;
+        expect(skew4.evaluation.score).to.equal(cpm.evaluation.score);
+        expect(cpm.countUnwrittenFileRecords()).to.equal(0);
+        expect(skew4.countUnwrittenFileRecords()).to.be.greaterThan(0);
+        expect(findCpmLayoutDoubts(cpm, ranked)).to.eql([]);
+        expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
+    });
+
+    it("settles the cylinder count by the disk parameter block on the reserved tracks", () => {
+        // One small file reads the same at 40 and 80 cylinders, though the two put 8-bit and 16-bit block
+        // numbers in the directory.
+        const layout = layoutNamed("Standard DS system");
+        const files = [{name: "READ.ME", contents: new TextEncoder().encode("Read me.\r\n")}];
+        const undecided = gateOf(makeCpmTestDisk(layout, files));
+        expect(kindsOf(undecided)).to.eql([CpmWriteBlockerKind.LAYOUT_DOUBT]);
+        expect(undecided.blockers[0].message).to.contain("80 cylinders");
+        expect(undecided.blockers[0].message).not.to.contain("skew");
+
+        // Montezuma's BIOS 2.32 keeps the drive's DPB on the system tracks: SPT 36, BSH 4, BLM 15, EXM 1, DSM 174,
+        // DRM 127, AL0 C0, AL1 0, CKS 32, OFF 2.
+        const dpb = [0x24, 0x00, 0x04, 0x0F, 0x01, 0xAE, 0x00, 0x7F, 0x00, 0xC0, 0x00, 0x20, 0x00, 0x02, 0x00];
+        const banner = String.fromCharCode(...dpb);
+        const disk = makeCpmTestDisk(layout, files, {banner, noBootSector: true});
+        const cpm = decodeCpm(disk, true)!;
+        expect(Array.from(cpm.getDpbBytes())).to.eql(dpb);
+        expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
     });
 
     it("reads a double-sided image with all of side 1 as two sides, with no doubt", () => {
@@ -218,7 +253,7 @@ describe("evaluateCpmWriteGate", () => {
 
     it("doubts the sides when a sector of side 1 is missing", () => {
         const layout = layoutNamed("Standard DS data");
-        let disk = makeCpmTestDisk(layout, makeFiles());
+        let disk = makeCpmTestDisk(layout, makeFiles(), {dataFill: 0});
         // A sector that no file uses, at the end of the last cylinder's side 1.
         disk = removeDmkId(disk, SectorPosition.make(39, 1, 10));
         const gate = gateOf(disk);
@@ -243,7 +278,7 @@ describe("evaluateCpmWriteGate", () => {
 
     it("skips the layout doubt when the caller says the layout is settled", () => {
         const layout = layoutNamed("Standard system");
-        const disk = makeCpmTestDisk(layout, makeFiles(true));
+        const disk = makeCpmTestDisk(layout, makeFiles(true), {dataFill: 0});
         const cpm = decodeCpm(disk, true)!;
         expect(evaluateCpmWriteGate(cpm).blockers.map(blocker => blocker.kind)).to.eql([CpmWriteBlockerKind.LAYOUT_DOUBT]);
         expect(evaluateCpmWriteGate(cpm, {layoutSettled: true}).blockers).to.eql([]);

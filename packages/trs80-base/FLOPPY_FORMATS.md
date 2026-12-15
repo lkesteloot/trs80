@@ -4359,6 +4359,21 @@ there's no CP/M on the disk, so nothing on them names the version.
   for 1.42 or 1.44 rules out the standard two-sided system format.
   The collection's one-sided 1.42 and 1.44 disks read as the standard system
   format, so the banner doesn't rule that out for one side.
+- **Two more tie-breakers for a disk with files** (`findCpmLayoutDoubts()`). FORMAT fills every sector with
+  0xE5, so a record that a file never wrote is all 0xE5. Read with the wrong skew (or the wrong sides), a file
+  takes in sectors it never wrote: on Monte's Toolkit (five images, 7 files each, no banner because the system
+  tracks are FORMAT's) skew 2 finds no such record inside the files and skew 4 finds 12 to 25, and on Condor's
+  Data Base Management System (two sides, 50 files) 0 against 142. The two skew-4 disks in the collection (BIOS
+  1.30, and BD C Compiler with a 1.56 banner) go the other way: 0 with skew 4, 6 and 37 with skew 2. So a reading
+  that finds more never-written records inside the files than the one in use isn't a doubt. A disk whose files
+  really hold 0xE5 records can only lose that tie-breaker, never win it wrongly, since the reading in use is kept.
+  The second: the system tracks hold the drive configuration (below), and with it each drive's DPB. A BIOS 2.32
+  system disk configured for 40 two-sided cylinders carries SPT 36, BSH 4, EXM 1, DSM 174, DRM 127, AL0 C0,
+  CKS 32, OFF 2 and no DSM 354 DPB; an 80-cylinder one carries DSM 354 (EXM 0). So a reading with the same
+  reserved tracks whose DPB isn't on them, when the one in use's DPB is, isn't a doubt either. Janus-ADA v1.5.0
+  Disk 1 (one 156-byte file, which reads the same at 40 and 80 cylinders) is settled that way. A data format
+  has no system tracks, so a data disk whose files all fit in their first block (DBTools Disk 2 of 6: two
+  files of 1,920 and 54 bytes) still ties 40 and 80 cylinders.
 - The numbering from 1 doesn't tell Montezuma's disks from TRSDOS's: Model III
   TRSDOS also numbers from 1, and a blank one has a blank directory under a
   Montezuma system layout too. What separates them is the boot sector, so a system

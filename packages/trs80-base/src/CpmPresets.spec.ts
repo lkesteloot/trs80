@@ -220,12 +220,13 @@ describe("CP/M presets", () => {
 
         it("names the preset of each reading in a doubt, and the one in use", () => {
             const layout = findCpmVerifiedLayoutById("mm-system")!;
-            // No banner and a short first file, so skew 2 and skew 4 read equally well.
+            // No banner, a short first file, and no 0xE5 fill for the files to take in, so skew 2 and skew 4 read
+            // equally well.
             const files: CpmTestFile[] = [
                 {name: "HELLO.TXT", contents: new TextEncoder().encode("Hello, world.\r\n")},
                 {name: "DATA.BIN", contents: Uint8Array.from({length: 5000}, (_, i) => (i*7) & 0xFF)},
             ];
-            const cpm = decodeCpm(makeCpmTestDisk(layout, files), true)!;
+            const cpm = decodeCpm(makeCpmTestDisk(layout, files, {dataFill: 0}), true)!;
             const gate = evaluateCpmWriteGate(cpm);
             const blocker = gate.blockers.find(b => b.kind === CpmWriteBlockerKind.LAYOUT_DOUBT)!;
             expect(blocker.message).to.contain("skew 4 (mm-1.26-system)");

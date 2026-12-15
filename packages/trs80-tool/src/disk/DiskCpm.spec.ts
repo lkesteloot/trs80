@@ -475,17 +475,21 @@ describe("disk commands on a CP/M disk", () => {
             // layout isn't in doubt until that file is gone.
             const text = ENCODER.encode("Hello, world.\r\n".repeat(70));
             makeImage([{name: "L.TXT", contents: text}, {name: "B.BIN", contents: pattern(3000, 2)},
-                {name: "D.DAT", contents: pattern(5000, 3)}], STANDARD, {banner: ""});
+                {name: "D.DAT", contents: pattern(5000, 3)}], STANDARD, {banner: "", dataFill: 0});
             const session = openDiskSession(imagePathname);
             expect(session.getReadOnlyReason()).to.equal(undefined);
 
             session.changeCpm(0, writer => writer.replaceFile(writer.getFiles()[0], pattern(100, 7)));
             // Clear what's left of the old text in its block, which the wrong skew read as bad entries. This is a
-            // stand-in for a disk that never had such text there.
+            // stand-in for a disk that never had such text there. Each 32 bytes read as an unused slot, as with
+            // dataFill, and no record is all 0xE5, which would tell the skews apart.
             for (let record = 2*16; record < 3*16; record++) {
                 const {position, offset} = cpmTestRecordLocation(STANDARD, record);
                 const sector = session.floppy.readSector(position)!;
-                sector.data.fill(0xE5, offset, offset + 128);
+                sector.data.fill(0, offset, offset + 128);
+                for (let slot = offset; slot < offset + 128; slot += 32) {
+                    sector.data[slot] = 0xE5;
+                }
                 session.floppy.writeSector(position, sector);
             }
             expect(session.getSaveBlocker()).to.equal(undefined);
