@@ -1094,6 +1094,22 @@ describe("MNFS writer: a random sequence of operations", () => {
 });
 
 describe("MNFS writer: what it writes", () => {
+    it("records the operation time in the intent block, and the record length in the inode", () => {
+        const {overlay, mnfs, writer: _unused} = open("populated/tree-720");
+        const writer = new MnfsWriter(overlay, mnfs, new Date("2026-12-12T10:30:00Z"));
+        // A file's own date has nothing to do with the intent block's time.
+        writer.writeFile("/Short.txt", new Uint8Array(10).fill(65), {time: new Date("1983-05-01T00:00:00Z"), recordLength: 80});
+        writer.writeFile("/Full.txt", new Uint8Array(10).fill(65), {recordLength: 256});
+        expect(errorOf(() => writer.writeFile("/Bad.txt", new Uint8Array(1), {recordLength: 257})).message)
+            .toContain("record length");
+        const after = writer.flush();
+        expectClean(after);
+        expect(parseIntentBlock(intentOf(after)).time.value).to.eql("2026-12-12T10:30:00Z");
+        expect(after.entries.find(e => e.path === "/Short.txt")!.getLogicalRecordLength()).to.eql(80);
+        expect(after.entries.find(e => e.path === "/Full.txt")!.lrl).to.eql(0);
+        expect(after.entries.find(e => e.path === "/Full.txt")!.getLogicalRecordLength()).to.eql(256);
+    });
+
     it("writes only the blocks that it must, and chains the intent block", () => {
         const disk = loadImage("populated/tree-720");
         const overlay = new SectorOverlay(disk);
@@ -1108,8 +1124,8 @@ describe("MNFS writer: what it writes", () => {
         const hintBefore = [superblock.freeClustersHint, superblock.inodesHint];
 
         const oldIntent = parseIntentBlock(intentOf(mnfs));
-        const writer = new MnfsWriter(overlay, mnfs);
-        writer.writeFile("/Extra file.txt", new Uint8Array(700).fill(9), {time: new Date("2026-12-12T10:30:00Z")});
+        const writer = new MnfsWriter(overlay, mnfs, new Date("2026-12-12T10:30:00Z"));
+        writer.writeFile("/Extra file.txt", new Uint8Array(700).fill(9), {time: new Date("2001-02-03T04:05:06Z")});
         mnfs = writer.flush();
         expectClean(mnfs);
 

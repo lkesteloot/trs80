@@ -110,7 +110,7 @@ export function sessionInputFiles(session: DiskSession, includeSystemFiles: bool
     session.requireDisk();
     const fileSystem = session.fileSystem;
     if (fileSystem === undefined) {
-        throw new ToolError("Can't find a DOS directory on \"" + session.name + "\"");
+        throw new ToolError(session.noFileSystemMessage());
     }
 
     const basicChoice = {dialect: basic ?? session.getBasicDialect(), forced: basic !== undefined};

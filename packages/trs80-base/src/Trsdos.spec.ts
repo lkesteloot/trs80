@@ -10,6 +10,7 @@ import {Density, SectorData, SectorPosition} from "./FloppyDisk.js";
 import type {DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {makeTrsdos23TestDisk, type TestFile, TRSDOS_23B_BOOT_CODE} from "./TrsdosTestDisk.js";
 import {BootLoader} from "./BootLoader.js";
+import {DatePrecision} from "./DatePrecision.js";
 import {DosFamily, isUnknownDosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 
 /**
@@ -21,6 +22,15 @@ function makeDirEntry(day: number, month: number, year: number | undefined,
     return new TrsdosDirEntry(TrsdosVersion.V2_3, 0, day, month, year, hour, minute,
         0, 0, "FILE    BAS", undefined, undefined, 0, undefined, undefined, []);
 }
+
+describe("TrsdosDirEntry.getDatePrecision", () => {
+    it("is the month without a day, the minute with a time, and otherwise the day", () => {
+        expect(makeDirEntry(0, 11, 1980).getDatePrecision()).to.equal(DatePrecision.MONTH);
+        expect(makeDirEntry(15, 6, 1983, 13, 45).getDatePrecision()).to.equal(DatePrecision.MINUTE);
+        expect(makeDirEntry(15, 6, 1983).getDatePrecision()).to.equal(DatePrecision.DAY);
+        expect(makeDirEntry(15, 6, 1983, 0, 0).getDatePrecision()).to.equal(DatePrecision.DAY);
+    });
+});
 
 describe("TrsdosDirEntry.getDate", () => {
     it("returns a full date", () => {

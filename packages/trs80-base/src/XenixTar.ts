@@ -14,6 +14,7 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText} from "./DiskUtils.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Bytes in each sector, and in each tar block.
 const SECTOR_SIZE = 512;
@@ -278,6 +279,13 @@ export class XenixTarFile implements FloppyDirEntry {
      */
     public getDate(): Date | undefined {
         return new Date(this.mtime*1000);
+    }
+
+    /**
+     * The modification time is a Unix time, an exact instant.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.MOMENT;
     }
 
     /**

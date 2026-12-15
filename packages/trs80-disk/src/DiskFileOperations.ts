@@ -1,5 +1,5 @@
 import {
-    type BasicDialect, Cpm, foldMnfsName, Mnfs, MnfsAttribute, MnfsEntry, MnfsEntryType, mnfsNameProblem,
+    type BasicDialect, Cpm, DatePrecision, foldMnfsName, Mnfs, MnfsAttribute, type MnfsTime, mnfsTimeFromDate, MnfsEntry, MnfsEntryType, mnfsNameProblem,
     type MnfsWriter, type MnfsWriterEntry, findTrsdosDeletedFiles, type TrsdosDeletedFile, type CpmAddResult, CpmFile, type CpmFilename, cpmFilenameFromHost, cpmFilenameToString,
     knownTrsdosPassword, parseCpmFilename, parseTrsdosFilename, parseTrsdosProtectionLevel, readTrsdosDiskInfo,
     Trsdos, trsdosBlankPasswordHash, type TrsdosVersion, type TrsdosAttributeChanges, type TrsdosDirEntry, type TrsdosDiskInfo,
@@ -1003,9 +1003,20 @@ export interface AddFileSource {
     /**
      * The file's own date, recorded when options.date is undefined, and only if the DOS can store it as it is
      * (otherwise the file gets none, without a warning, since the user didn't ask for a date). On CP/M, only a CP/M 3
-     * disk that keeps date stamps records it. An MNFS disk always records it, in UTC, as the file's modified time.
+     * disk that keeps date stamps records it. An MNFS disk always records it as the file's modified time, at the precision
+     * below.
      */
     date?: Date | undefined;
+    /**
+     * How much of date is meaningful, as the source recorded it. Defaults to MOMENT (an exact instant, as a host file's
+     * time is). An MNFS disk keeps it, so that a date-only value stays a date; other disks ignore it.
+     */
+    datePrecision?: DatePrecision | undefined;
+    /**
+     * The logical record length that the source DOS recorded, 1 to 256, or undefined if it has none (a host file). An
+     * MNFS disk records it in the file's inode; other disks ignore it.
+     */
+    recordLength?: number | undefined;
     /** Whether the file is a system file, in addition to the options' system. On CP/M this means SYS. */
     system?: boolean | undefined;
     /** Whether the file is hidden from directory listings, in addition to the options' invisible. On CP/M this means SYS. */
@@ -1049,8 +1060,8 @@ export interface AddOptions {
     overwrite: boolean;
     /**
      * The date to record on the files (--date). CP/M 2.2 records none, so it's refused there, and so is it on a CP/M 3
-     * disk without date stamp entries or a label that turns stamps on. On an MNFS disk it's the calendar day, taken as
-     * UTC, and overrides the source's own date.
+     * disk without date stamp entries or a label that turns stamps on. On an MNFS disk it's recorded as a date only
+     * (no time), and overrides the source's own date.
      */
     date?: Date | undefined;
 }
@@ -1563,9 +1574,32 @@ function addCpmFiles(session: DiskSession, plan: AddPlanItem[], options: AddOpti
 }
 
 /**
+ * The time to record on an MNFS file: the calendar day of options.date (a date only), or else the source's own date at
+ * its own precision, or else undefined (unknown).
+ *
+ * @throws DiskError if the date is outside what MNFS can store.
+ */
+function mnfsAddTime(options: AddOptions, source: AddFileSource): MnfsTime | undefined {
+    try {
+        if (options.date !== undefined) {
+            return mnfsTimeFromDate(options.date, DatePrecision.DAY);
+        }
+        if (source.date !== undefined) {
+            return mnfsTimeFromDate(source.date, source.datePrecision ?? DatePrecision.MOMENT);
+        }
+    } catch (e) {
+        if (e instanceof RangeError) {
+            throw new DiskError(e.message);
+        }
+        throw e;
+    }
+    return undefined;
+}
+
+/**
  * The MNFS half of addFiles(): each file goes where its name (a path) says, into a directory that exists, with the
  * archive attribute and, with --system or --invisible, the system or hidden attribute. Its time is the calendar day
- * of options.date, or else the source's own date, in UTC, or else unknown. Replacing a file keeps its attributes
+ * of options.date (a date only), or else the source's own date at its own precision, or else unknown. Replacing a file keeps its attributes
  * except for the ones that --system and --invisible add, and a read-only or system file is replaced only if the
  * session has --force.
  */
@@ -1581,23 +1615,22 @@ function addMnfsFiles(session: DiskSession, plan: AddPlanItem[], options: AddOpt
 
             const system = options.system || item.source.system === true;
             const hidden = options.invisible || item.source.invisible === true;
-            // --date is a calendar day, which is taken as that day in UTC; a file's own date is an instant.
-            const time = options.date !== undefined ?
-                new Date(Date.UTC(options.date.getFullYear(), options.date.getMonth(), options.date.getDate())) :
-                item.source.date;
+            // --date is a calendar day, and a file's own date has the precision that its source recorded.
+            const time = mnfsAddTime(options, item.source);
+            const recordLength = item.source.recordLength;
 
             const existing = writer.find(path);
             const replaced = existing !== undefined;
             if (existing === undefined) {
                 const attributes = MnfsAttribute.ARCHIVE | (system ? MnfsAttribute.SYSTEM : 0) |
                     (hidden ? MnfsAttribute.HIDDEN : 0);
-                writer.writeFile(path, contents, {time, attributes});
+                writer.writeFile(path, contents, {time, attributes, recordLength});
             } else {
                 if (!options.overwrite) {
                     throw new DiskError(existing.path.substring(1) +
                         " is already on the disk (use --overwrite to replace it)");
                 }
-                writer.writeFile(path, contents, {replace: true, time, force: session.forced});
+                writer.writeFile(path, contents, {replace: true, time, recordLength, force: session.forced});
                 if (system || hidden) {
                     writer.setAttributes(path, {system: system ? true : undefined, hidden: hidden ? true : undefined});
                 }
@@ -1679,7 +1712,7 @@ export function removeDirectories(session: DiskSession, paths: string[]): string
 function requireDirectories(session: DiskSession, need?: string): void {
     const fileSystem = session.fileSystem;
     if (fileSystem === undefined) {
-        throw new DiskError("Can't find a DOS directory on \"" + session.name + "\"");
+        throw new DiskError(session.noFileSystemMessage());
     }
     if (!(fileSystem instanceof Mnfs)) {
         throw new DiskError(need === undefined ? fileSystem.nameAndVersion + " has no directories." :

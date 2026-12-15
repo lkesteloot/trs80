@@ -14,6 +14,7 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, isPrintable} from "./DiskUtils.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Bytes in a granule, which is half of a sector.
 const GRANULE_SIZE = 256;
@@ -495,6 +496,13 @@ export class TrsdosIIFile implements FloppyDirEntry {
      */
     public getDate(): Date | undefined {
         return this.modified;
+    }
+
+    /**
+     * The entry records minutes since the start of the year, local with no zone.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.MINUTE;
     }
 
     /**

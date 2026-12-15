@@ -461,7 +461,7 @@ export function makeDiskMapModel(granuleMap: TrsdosGranuleMap, files: TrsdosDirE
 export function buildDiskMap(session: DiskSession, patterns: string[]): DiskMapModel {
     const fileSystem = session.fileSystem;
     if (fileSystem === undefined) {
-        throw new DiskError("Can't find a DOS directory on \"" + session.name + "\"");
+        throw new DiskError(session.noFileSystemMessage());
     }
     if (!(fileSystem instanceof Trsdos)) {
         throw new DiskError("map works on TRSDOS-family disks, not " + fileSystem.nameAndVersion + " disks");

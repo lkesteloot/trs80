@@ -133,12 +133,12 @@ describe("writing MNFS disks", () => {
             expect(entry!.attributes).to.equal(MnfsAttribute.ARCHIVE);
         });
 
-        it("takes --date as a day in UTC and --system and --invisible as attributes", () => {
+        it("takes --date as a date only and --system and --invisible as attributes", () => {
             const session = openFixture("empty/empty-720");
             add(session, "a.bin", "x", {system: true, invisible: true, date: new Date(1983, 4, 1)});
             const entry = (reopen(session).fileSystem as Mnfs).entries[0];
             expect(entry.attributes).to.equal(MnfsAttribute.ARCHIVE | MnfsAttribute.SYSTEM | MnfsAttribute.HIDDEN);
-            expect(entry.modified.value).to.equal("1983-05-01T00:00:00Z");
+            expect(entry.modified.value).to.equal("1983-05-01");
         });
 
         it("converts line endings only with --text", () => {

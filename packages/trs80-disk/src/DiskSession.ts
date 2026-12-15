@@ -2,7 +2,7 @@ import {
     BasicDialect, bootLoaderNameToString, checkMnfs, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
     CpmWriter, decodeCpmWithLayout, decodeFloppyFileSystem, decodeTrs80File, decodeTrsdosHardDiskPartition,
     decodeTrsdosWithLayout, describeCpmWithPreset, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
-    evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
+    describeMnfsSizeMismatch, evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
     compressForName, isFloppy, isHardDisk,
     type KnownFloppyFileSystem, type DecodedPartition, Mnfs, MnfsSuperblockUsed, MnfsVerdict, MnfsWriteError,
     MnfsWriteErrorKind, MnfsWriter, mnfsVerdictToString, SectorOverlay, Trsdos, trsdosBasicDialect, TrsdosGranuleMap,
@@ -533,6 +533,11 @@ export interface DiskSessionOptions {
      * {@link DiskSession.templates}). Without it those operations fail.
      */
     templates?: DiskTemplateSource | undefined;
+    /**
+     * The time of the operations, which an MNFS change records in its intent block, or undefined to ask the clock at
+     * each change. This is only for tests that need a disk to repeat.
+     */
+    now?: Date | undefined;
 }
 
 /**
@@ -758,6 +763,9 @@ export class DiskSession {
      */
     public shellTerminal: DiskShellTerminal | undefined = undefined;
 
+    // The fixed time of operations from the options, or undefined to ask the clock.
+    private readonly nowOption: Date | undefined;
+
     /**
      * Use DiskSession.fromBinary() instead.
      */
@@ -773,10 +781,21 @@ export class DiskSession {
         this.ruleSet = options.ruleSet;
         this.force = options.force ?? false;
         this.templateSource = options.templates;
+        this.nowOption = options.now;
         if (image !== undefined) {
             this.watchImage(image);
         }
         this.savedState = this.captureState();
+    }
+
+    /**
+     * The message for a disk that has no file system we recognize: "Can't find a DOS directory on "NAME"", with the
+     * reason in parentheses if the disk holds an MNFS volume that doesn't fit its image.
+     */
+    public noFileSystemMessage(): string {
+        const image = this.currentImage;
+        const mismatch = image instanceof FloppyDisk ? describeMnfsSizeMismatch(image) : undefined;
+        return "Can't find a DOS directory on \"" + this.name + "\"" + (mismatch === undefined ? "" : " (" + mismatch + ")");
     }
 
     /**
@@ -2081,7 +2100,7 @@ export class DiskSession {
     public requireWritable(purpose: DiskWritePurpose): void {
         this.requireDisk();
         if (this.fileSystem === undefined) {
-            throw new DiskError("Can't find a DOS directory on \"" + this.name + "\"");
+            throw new DiskError(this.noFileSystemMessage());
         }
 
         if (this.fileSystem instanceof Cpm && purpose === DiskWritePurpose.REPAIR) {
@@ -2353,7 +2372,7 @@ export class DiskSession {
         const overlay = new SectorOverlay(floppy);
         let flushed = false;
         try {
-            const writer = MnfsWriter.open(overlay);
+            const writer = MnfsWriter.open(overlay, this.nowOption ?? new Date());
             change(writer);
             if (writer.hasChanges()) {
                 writer.flush();
@@ -2468,7 +2487,7 @@ export class DiskSession {
     public getFreeSpace(): FreeSpace {
         const fileSystem = this.fileSystem;
         if (fileSystem === undefined) {
-            throw new DiskError("Can't find a DOS directory on \"" + this.name + "\"");
+            throw new DiskError(this.noFileSystemMessage());
         }
         if (fileSystem instanceof Cpm) {
             return computeCpmFreeSpace(fileSystem);

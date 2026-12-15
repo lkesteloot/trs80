@@ -112,7 +112,7 @@ describe("create mnfs and format mnfs", () => {
             expect(mnfs.superblock.blocks).to.equal(1440);
             expect(mnfs.superblock.clusterLog2).to.equal(3);
             expect(mnfs.superblock.label).to.equal("My Disk");
-            expect(mnfs.superblock.created.value).to.equal("1984-07-04T00:00:00Z");
+            expect(mnfs.superblock.created.value).to.equal("1984-07-04");
         });
 
         it("makes a different volume ID each time", async () => {

@@ -1,12 +1,13 @@
 import {describe, expect, it} from "vitest";
 import {loadImage} from "./MnfsTestFixtures.js";
 import {SectorPosition} from "./FloppyDisk.js";
+import {DatePrecision} from "./DatePrecision.js";
 import {
     aliasTextToBytes, BLOCK_SIZE, directoryRecordSize, DIRECTORY_RECORDS_CAPACITY, encodeBitmapBlock,
     encodeDirectoryBlock, encodeFreedInodeSlot, encodeInodeSlot, encodeIntentBlock, encodeOverflowBlock,
     encodeSuperblock, InodeSlotStatus, isBitmapBlockValid, isDirectoryBlockValid, isIntentBlockValid,
     isOverflowBlockValid, isSealed, makeMnfsAlias, mnfsCrc16, mnfsNameProblem,
-    MnfsTime, mnfsTimeFromDate, NO_CLUSTER, parseDirectoryRecords, parseInodeSlot, parseIntentBlock,
+    MnfsTime, MnfsTimeKind, mnfsTimeFromDate, NO_CLUSTER, parseDirectoryRecords, parseInodeSlot, parseIntentBlock,
     parseSuperblock, readU16, sealBlock, SuperblockStatus, type MnfsInode, type MnfsExtent,
 } from "./MnfsFormat.js";
 
@@ -169,6 +170,40 @@ describe("MNFS encoders", () => {
         expect(() => mnfsTimeFromDate(new Date("1969-12-31T23:59:59Z"))).toThrow();
         expect(() => mnfsTimeFromDate(new Date("2150-01-01T00:00:00Z"))).toThrow();
         expect(() => mnfsTimeFromDate(new Date(NaN))).toThrow();
+    });
+
+    it("makes times from Dates at each precision", () => {
+        // Built from local fields, so these hold in any time zone, including Berlin where local midnight is the
+        // evening before in UTC.
+        const day = new Date(1983, 4, 1);
+        expect(mnfsTimeFromDate(day, DatePrecision.DAY).value).to.eql("1983-05-01");
+        expect(mnfsTimeFromDate(day, DatePrecision.DAY).kind).to.eql(MnfsTimeKind.DATE);
+        expect(mnfsTimeFromDate(new Date(1983, 4, 17), DatePrecision.MONTH).value).to.eql("1983-05");
+        expect(mnfsTimeFromDate(new Date(1983, 4, 17), DatePrecision.MONTH).kind).to.eql(MnfsTimeKind.MONTH);
+        expect(mnfsTimeFromDate(new Date(1983, 4, 17), DatePrecision.YEAR).value).to.eql("1983");
+        expect(mnfsTimeFromDate(new Date(1983, 4, 17), DatePrecision.YEAR).kind).to.eql(MnfsTimeKind.YEAR);
+        expect(mnfsTimeFromDate(new Date(1984, 6, 4, 13, 45, 30), DatePrecision.MINUTE).value)
+            .to.eql("1984-07-04T13:45");
+        expect(mnfsTimeFromDate(new Date(1984, 6, 4, 23, 59), DatePrecision.MINUTE).kind)
+            .to.eql(MnfsTimeKind.LOCAL);
+        // MOMENT is the default.
+        const moment = new Date("2026-12-12T10:30:00Z");
+        expect(mnfsTimeFromDate(moment, DatePrecision.MOMENT).raw).to.eql(mnfsTimeFromDate(moment).raw);
+        // Round trips through toDate(), which gives local fields back.
+        for (const precision of [DatePrecision.MINUTE, DatePrecision.DAY]) {
+            const date = new Date(1999, 11, 31, 23, 58);
+            const back = mnfsTimeFromDate(date, precision).toDate()!;
+            expect([back.getFullYear(), back.getMonth(), back.getDate()]).to.eql([1999, 11, 31]);
+            expect(back.getHours()).to.eql(precision === DatePrecision.MINUTE ? 23 : 0);
+        }
+        const monthBack = mnfsTimeFromDate(new Date(1999, 11, 31), DatePrecision.MONTH).toDate()!;
+        expect([monthBack.getFullYear(), monthBack.getMonth(), monthBack.getDate()]).to.eql([1999, 11, 1]);
+        const yearBack = mnfsTimeFromDate(new Date(1999, 11, 31), DatePrecision.YEAR).toDate()!;
+        expect([yearBack.getFullYear(), yearBack.getMonth(), yearBack.getDate()]).to.eql([1999, 0, 1]);
+        // Range errors.
+        expect(() => mnfsTimeFromDate(new Date(1969, 11, 31), DatePrecision.DAY)).toThrow();
+        expect(() => mnfsTimeFromDate(new Date(2150, 0, 1), DatePrecision.YEAR)).toThrow();
+        expect(() => mnfsTimeFromDate(new Date(NaN), DatePrecision.DAY)).toThrow();
     });
 
     it("turns alias text into bytes and back", () => {

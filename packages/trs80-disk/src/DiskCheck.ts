@@ -188,7 +188,7 @@ export function checkDisk(session: DiskSession): CheckResult {
     const gate = session.getWriteGate();
     if (gate === undefined) {
         if (session.fileSystem === undefined) {
-            throw new DiskError("Can't find a DOS directory on \"" + session.name + "\"");
+            throw new DiskError(session.noFileSystemMessage());
         }
         throw new DiskError("Checking " + session.fileSystem.nameAndVersion + " disks isn't supported yet");
     }

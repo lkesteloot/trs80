@@ -14,6 +14,7 @@ import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {BASIC_HEADER_BYTE} from "./Basic.js";
 import {bytesToText, type DosBanner, findDosBanner, isPrintable} from "./DiskUtils.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Sectors on each track, numbered from 0.
 const SECTORS_PER_TRACK = 10;
@@ -174,6 +175,13 @@ export class MicroDosFile implements FloppyDirEntry {
      */
     public getDate(): Date | undefined {
         return undefined;
+    }
+
+    /**
+     * There's no date, so this is arbitrary.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.DAY;
     }
 
     /**

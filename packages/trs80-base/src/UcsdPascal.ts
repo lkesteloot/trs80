@@ -17,6 +17,7 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, isPrintable, makeSkewTable} from "./DiskUtils.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Bytes in a block, the p-System's unit of allocation.
 const BLOCK_SIZE = 512;
@@ -238,6 +239,13 @@ export class UcsdPascalFile implements FloppyDirEntry {
      */
     public getDate(): Date | undefined {
         return this.date;
+    }
+
+    /**
+     * The p-System records a year, month, and day, with no time.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.DAY;
     }
 
     /**

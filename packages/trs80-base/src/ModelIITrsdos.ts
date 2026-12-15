@@ -18,6 +18,7 @@ import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {hashForFilename} from "./Trsdos.js";
 import {bytesToText, isPrintable} from "./DiskUtils.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Bytes in each data sector (cylinder 1 and up).
 const SECTOR_SIZE = 256;
@@ -297,6 +298,13 @@ export class ModelIITrsdosDirEntry implements FloppyDirEntry {
      */
     public getDate(): Date | undefined {
         return this.updatedDate;
+    }
+
+    /**
+     * The entry records a year, month, and day, with no time.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.DAY;
     }
 
     /**

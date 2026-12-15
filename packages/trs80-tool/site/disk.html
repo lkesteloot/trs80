@@ -340,8 +340,10 @@
                         old copy’s space, and the command warns when that happens. As with every change, nothing
                         is saved unless every file can be added or replaced (or <code>--keep-going</code> skips
                         it). On an <a href="#mnfs">MNFS disk</a> the replacement keeps the old file’s attributes
-                        but gets the host file’s modified time, or the day <code>--date</code> gives, and replacing
-                        a read-only or system file needs <code>--force</code>.</td>
+                        but gets the host file’s modified time, or the day <code>--date</code> gives (a date only), and replacing
+                        a read-only or system file needs <code>--force</code>. A file copied by <code>import</code> keeps
+                        its date at the precision its disk recorded (a day, a month, or a minute with no time zone) and its
+                        record length.</td>
                 </tr>
                 <tr>
                     <td><code>--keep-going</code></td>
@@ -880,7 +882,7 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
                 <tr>
                     <td><code>--date YYYY-MM-DD</code></td>
                     <td>The disk’s date. The default is today, as <code>FORMAT</code> does. With <code>--system</code>, it changes the
-                        copy’s date. For <code>mnfs</code> it is that day in UTC, as <code>add</code> takes it on an MNFS
+                        copy’s date. For <code>mnfs</code> it is a date with no time, as <code>add</code> records it on an MNFS
                         disk, and the default is the current time in UTC.</td>
                 </tr>
                 <tr>
@@ -974,7 +976,7 @@ create [DOS] [--heads N] [--cylinders N] [--partitions N]     (a hard disk, for 
             <code>--sides 2</code> (1,440 blocks): the only sizes that MyDOS/80 mounts. It is a data disk, with no boot
             area, since MyDOS/80’s system disk isn’t something this tool can make; make a data disk, or use MyDOS/80’s
             own. <code>--name</code> is the volume’s label
-            and <code>--date</code> the day it was made, in UTC (the default is the current time), and
+            and <code>--date</code> the day it was made, as a date only (the default is the current time in UTC), and
             <code>--cluster-size</code> picks the cluster size (a volume needs at least 8 clusters, so the largest sizes
             don’t fit a floppy). <code>--cylinders</code> and <code>--density</code> may only be 40 and double.
             The disk can be written by later commands in the same run:</p>

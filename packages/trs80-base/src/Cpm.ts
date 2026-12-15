@@ -12,6 +12,7 @@ import type {DiskVolume} from "./DiskVolume.js";
 import {type FloppyDisk, FloppyDiskGeometry, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, type DosBanner, findDosBanner, isTextByte, makeSkewTable} from "./DiskUtils.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Size of a directory entry.
 const DIR_ENTRY_SIZE = 32;
@@ -664,6 +665,13 @@ export class CpmFile implements FloppyDirEntry {
             return undefined;
         }
         return stamps.update ?? (stamps.isAccess ? undefined : stamps.createOrAccess);
+    }
+
+    /**
+     * CP/M 3's date stamps are local wall-clock times to the minute.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.MINUTE;
     }
 
     /**

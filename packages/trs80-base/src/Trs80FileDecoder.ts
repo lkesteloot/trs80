@@ -221,6 +221,12 @@ export function decodeTrs80File(binary: Uint8Array, options?: DecodeTrs80FileOpt
 function decodeUncompressedFile(binary: Uint8Array, filename: string, disassemble: boolean,
                                 basicDialect: BasicDialect): Trs80File {
 
+    // A file with no bytes is no program of any kind (the empty text would otherwise decode as a BASIC program with
+    // no lines).
+    if (binary.length === 0) {
+        return new RawBinaryFile(binary);
+    }
+
     let trs80File: Trs80File | undefined;
     const extension = getFilenameExtension(filename);
 

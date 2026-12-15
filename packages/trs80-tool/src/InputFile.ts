@@ -10,7 +10,7 @@ import {
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
-    TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
+    DatePrecision, describeMnfsSizeMismatch, TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
 import {decodeWithCpmFormat, fileNameMatchesPattern, mnfsPathMatchesPattern, parseDeletedFileSpec} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -331,6 +331,22 @@ export class InputFile {
     }
 
     /**
+     * How much of getDate() is meaningful. Only meaningful when getDate() is defined. A subclass overrides this
+     * to say what its container records; the base is an exact instant, as a host file's time is.
+     */
+    public getDatePrecision(): DatePrecision {
+        return DatePrecision.MOMENT;
+    }
+
+    /**
+     * The logical record length that the container records for the file, 1 to 256, or undefined if it records none.
+     * A subclass overrides this.
+     */
+    public getRecordLength(): number | undefined {
+        return undefined;
+    }
+
+    /**
      * The date for JSON output (see jsonDate()), or undefined if the file has none. A subclass
      * overrides this to format its date the way getDirExtras() does.
      */
@@ -611,6 +627,20 @@ export class TrsdosInputFile extends InputFile {
     }
 
     /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.dirEntry.getDatePrecision();
+    }
+
+    /**
+     * The file's logical record length, from its directory entry.
+     */
+    public override getRecordLength(): number | undefined {
+        return this.dirEntry.lrl;
+    }
+
+    /**
      * The date, with the time only if the entry has one (only some disks have time stamps), and without
      * the day where the DOS records none. See trsdosDirEntryJsonDate().
      */
@@ -725,6 +755,13 @@ export class CpmInputFile extends InputFile {
      */
     public override getDate(): Date | undefined {
         return this.cpmFile.getDate();
+    }
+
+    /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.cpmFile.getDatePrecision();
     }
 
     /**
@@ -851,6 +888,13 @@ export class UcsdPascalInputFile extends InputFile {
     }
 
     /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.file.getDatePrecision();
+    }
+
+    /**
      * The date, without a time.
      */
     public override getJsonDate(): string | undefined {
@@ -922,6 +966,13 @@ export class ModelIITrsdosInputFile extends InputFile {
     }
 
     /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.dirEntry.getDatePrecision();
+    }
+
+    /**
      * The date, without a time.
      */
     public override getJsonDate(): string | undefined {
@@ -988,6 +1039,13 @@ export class TrsdosIIInputFile extends InputFile {
 
     public override getDate(): Date | undefined {
         return this.file.getDate();
+    }
+
+    /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.file.getDatePrecision();
     }
 
     /**
@@ -1080,6 +1138,13 @@ export class XenixTarInputFile extends InputFile {
     }
 
     /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.file.getDatePrecision();
+    }
+
+    /**
      * The date with the time, in UTC.
      */
     public override getJsonDate(): string | undefined {
@@ -1161,6 +1226,20 @@ export class MnfsInputFile extends InputFile {
      */
     public override getDate(): Date | undefined {
         return this.file.modified.toDate();
+    }
+
+    /**
+     * The precision that the container recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.file.getDatePrecision();
+    }
+
+    /**
+     * The file's logical record length, with 0 meaning 256.
+     */
+    public override getRecordLength(): number | undefined {
+        return this.file.getLogicalRecordLength();
     }
 
     /**
@@ -1472,7 +1551,9 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             const fileSystem = cpmFormat === undefined ? decodeFloppyFileSystem(trs80File, cpmWholeRecords) :
                 decodeNamedCpmFormat(trs80File, cpmFormat, cpmWholeRecords);
             if (fileSystem === undefined) {
-                throw new ToolError("Can't find a DOS directory on \"" + inFilename + "\"");
+                const mismatch = describeMnfsSizeMismatch(trs80File);
+                throw new ToolError("Can't find a DOS directory on \"" + inFilename + "\"" +
+                    (mismatch === undefined ? "" : " (" + mismatch + ")"));
             }
 
             os = fileSystem.nameAndVersion;

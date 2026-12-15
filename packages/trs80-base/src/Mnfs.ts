@@ -16,14 +16,15 @@ import {SectorPosition} from "./FloppyDisk.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {
-    MnfsTime, MnfsAttribute, mnfsAttributesToStrings,
+    MnfsTime, MnfsTimeKind, MnfsAttribute, mnfsAttributesToStrings,
     type MnfsExtent, type MnfsInode, type MnfsSuperblock, mnfsNameHash, BLOCK_SIZE,
     SUPERBLOCK_MAGIC, MKFS_MAGIC, CLUSTERS_PER_BITMAP_PAIR, NO_CLUSTER, INODE_SIZE, INODES_PER_BLOCK, MAX_INODES,
-    MAX_OVERFLOW_BLOCKS, readU16, hasMagic, parseInodeSlot, isInodeBlockValid,
+    MAX_OVERFLOW_BLOCKS, readU16, readU32, hasMagic, parseInodeSlot, isInodeBlockValid,
     SuperblockStatus, parseSuperblock, isMkfsMarker, MnfsBlockStatus, MnfsBlocks, type DirectoryRecord,
     parseDirectoryRecords, isDirectoryBlockValid, isBitmapBlockValid, isOverflowBlockValid, isIntentBlockValid,
     type MnfsIntent, parseIntentBlock, INODE_TYPE_FREE, INODE_TYPE_FILE, INODE_TYPE_DIRECTORY,
 } from "./MnfsFormat.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // The parts of the format that are public API. The rest of MnfsFormat.ts is internal to trs80-base.
 export {
@@ -305,6 +306,33 @@ export class MnfsEntry implements FloppyDirEntry {
      */
     public getDate(): Date | undefined {
         return this.modified.toDate();
+    }
+
+    /**
+     * The precision that the volume recorded the modified time with, from its {@link MnfsTime} kind. When the
+     * time has no usable value this is arbitrary.
+     */
+    public getDatePrecision(): DatePrecision {
+        const kind = this.modified.kind;
+        switch (kind) {
+            case MnfsTimeKind.UTC:
+                return DatePrecision.MOMENT;
+            case MnfsTimeKind.LOCAL:
+                return DatePrecision.MINUTE;
+            case MnfsTimeKind.DATE:
+                return DatePrecision.DAY;
+            case MnfsTimeKind.MONTH:
+                return DatePrecision.MONTH;
+            case MnfsTimeKind.YEAR:
+                return DatePrecision.YEAR;
+            case MnfsTimeKind.UNKNOWN:
+            case MnfsTimeKind.RESERVED:
+            case MnfsTimeKind.INVALID_MONTH:
+            case MnfsTimeKind.INVALID_YEAR:
+                return DatePrecision.MOMENT;
+            default:
+                assertNever(kind);
+        }
     }
 
     /**
@@ -818,6 +846,32 @@ export class Mnfs implements FloppyFileSystem<MnfsEntry> {
         }
         return records;
     }
+}
+
+/**
+ * Say so if the disk holds a recognizable MNFS volume whose block count doesn't match the image, such as when the image
+ * has extra or blank cylinders, or a blank second side. Such a volume isn't opened (decodeMnfs() finds none), and
+ * this explains why.
+ *
+ * @param disk the floppy.
+ * @returns a phrase such as "an MNFS volume of 720 blocks in an image of 756", or undefined if block 0 isn't a
+ * superblock that is valid except for its block count.
+ */
+export function describeMnfsSizeMismatch(disk: DiskVolume): string | undefined {
+    const blocks = new MnfsBlocks(disk);
+    const firstData = blocks.readGood(0);
+    if (firstData === undefined) {
+        return undefined;
+    }
+    const claimed = readU32(firstData, 8);
+    if (claimed === blocks.blockCount) {
+        return undefined;
+    }
+    const parse = parseSuperblock(firstData, claimed);
+    if (parse.status !== SuperblockStatus.VALID) {
+        return undefined;
+    }
+    return `an MNFS volume of ${claimed} blocks in an image of ${blocks.blockCount}`;
 }
 
 /**

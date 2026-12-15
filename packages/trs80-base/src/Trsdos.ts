@@ -25,6 +25,7 @@ import {
 } from "./BootLoader.js";
 import type {AllocatedExtent} from "./TrsdosAllocator.js";
 import {type PdriveHardDiskSlot, type PdriveSettings, PdriveSource, readPdriveTable} from "./Pdrive.js";
+import {DatePrecision} from "./DatePrecision.js";
 
 // Copyright in the last 16 bytes of each directory sector, for Model III TRSDOS.
 const EXPECTED_TANDY = "(c) 1980 Tandy";
@@ -2213,6 +2214,22 @@ export class TrsdosDirEntry implements FloppyDirEntry {
         }
         const day = this.day === 0 ? 1 : this.day;
         return new Date(this.year, this.month - 1, day, this.hour ?? 0, this.minute ?? 0);
+    }
+
+    /**
+     * The precision of {@link getDate}: the month if the DOS records no day (TRSDOS 1.3, LDOS 5.1), the minute if
+     * the entry has a time stamp (LDOS 5.3, LS-DOS 6.3, MultiDOS), and otherwise the day. A stamp of exactly 00:00 is
+     * taken as no time (the DOS stamps a date given without a time that way, and a real midnight is rare), so it's the
+     * day.
+     */
+    public getDatePrecision(): DatePrecision {
+        if (this.day === 0) {
+            return DatePrecision.MONTH;
+        }
+        if (this.hour !== undefined && this.minute !== undefined && (this.hour !== 0 || this.minute !== 0)) {
+            return DatePrecision.MINUTE;
+        }
+        return DatePrecision.DAY;
     }
 }
 

@@ -103,10 +103,17 @@ export interface MnfsWriteFileOptions {
     replace?: boolean | undefined;
 
     /**
-     * The file's modified time, which is also its created time when the file is new. A Date is taken as UTC. The
+     * The file's modified time, which is also its created time when the file is new. A Date is an exact
+     * instant, stored in UTC; to keep less precision (a date only, say), pass an MnfsTime from mnfsTimeFromDate(). The
      * default is unknown (all zeros), so that the caller decides what the time is.
      */
     time?: MnfsTime | Date | undefined;
+
+    /**
+     * The logical record length that traditional programs see, 1 to 256 (stored as 0 for 256), for a new file, or
+     * for a replaced one if given. The default is 0 (256) for a new file, and the file's own for a replaced one.
+     */
+    recordLength?: number | undefined;
 
     /** The attribute bits of a new file (see MnfsAttribute). The default is the archive bit only. */
     attributes?: number | undefined;
@@ -329,8 +336,6 @@ class WriterState {
     public dirtySlots = new Set<number>();
     // One byte per cluster: 1 if allocated.
     public allocated: Uint8Array;
-    // The latest time given in this session, or undefined.
-    public latestTime: MnfsTime | undefined;
     // How many operations have changed something.
     public changeCount = 0;
     // Whether the inode table grew, so that the superblocks must be written.
@@ -358,7 +363,6 @@ class WriterState {
         copy.slotGenerations = new Map(this.slotGenerations);
         copy.freedSlots = new Set(this.freedSlots);
         copy.dirtySlots = new Set(this.dirtySlots);
-        copy.latestTime = this.latestTime;
         copy.changeCount = this.changeCount;
         copy.tableGrown = this.tableGrown;
         return copy;
@@ -421,7 +425,7 @@ interface Run {
  *   cluster (two when clusters are single blocks).
  * - The superblocks are written only when the inode table grows, and then with both hints right.
  * - Every flush that changed anything writes one new intent block: operation 0, the next sequence number, the
- *   chained state tag, and the latest modified time that the caller gave, or zero.
+ *   chained state tag, and the operation time that the creator gave the writer, or zero.
  * - A file's times are what the caller gives, and unknown (zero) when it gives none.
  */
 export class MnfsWriter {
@@ -442,6 +446,8 @@ export class MnfsWriter {
     private readonly clusterBytes: number;
     // The old entry of each inode that had one, for reading the old contents of files.
     private readonly oldEntries = new Map<number, MnfsEntry>();
+    // The time of the operation for the intent block, or undefined for zero.
+    private readonly operationTime: Date | undefined;
     // The bitmap blocks as they were, by pair, so that unchanged pairs aren't written.
     private readonly originalBitmap: Uint8Array[] = [];
     // The blocks of the inode table as they were when the writer was made.
@@ -461,14 +467,17 @@ export class MnfsWriter {
     /**
      * @param overlay the overlay over the disk to change.
      * @param mnfs the volume decoded on that overlay, as decodeMnfs() makes it.
+     * @param operationTime the time of the operation, which goes in the intent block as an exact UTC moment, or
+     * undefined for zero (as the spec allows). The creator supplies it so that the writer has no clock.
      * @throws MnfsWriteError if the volume isn't one to write to.
      */
-    constructor(overlay: SectorOverlay, mnfs: Mnfs) {
+    constructor(overlay: SectorOverlay, mnfs: Mnfs, operationTime?: Date | undefined) {
         if (mnfs.disk !== overlay) {
             throw new Error("The volume must be decoded on the writer's overlay");
         }
         this.overlay = overlay;
         this.mnfs = mnfs;
+        this.operationTime = operationTime;
         const superblock = mnfs.superblock;
 
         if (mnfs.superblockUsed === MnfsSuperblockUsed.BACKUP || mnfs.staleBackup) {
@@ -515,14 +524,16 @@ export class MnfsWriter {
     /**
      * Make a writer for the volume on the overlay.
      *
+     * @param overlay the overlay over the disk to change.
+     * @param operationTime the time of the operation for the intent block, or undefined for zero.
      * @throws MnfsWriteError if there's no volume that can be written to.
      */
-    public static open(overlay: SectorOverlay): MnfsWriter {
+    public static open(overlay: SectorOverlay, operationTime?: Date | undefined): MnfsWriter {
         const mnfs = decodeMnfs(overlay);
         if (mnfs === undefined) {
             throw new MnfsWriteError("There is no MNFS volume on this disk.", MnfsWriteErrorKind.NOT_MNFS);
         }
-        return new MnfsWriter(overlay, mnfs);
+        return new MnfsWriter(overlay, mnfs, operationTime);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1082,7 +1093,7 @@ export class MnfsWriter {
     }
 
     /**
-     * Take a time given by the caller as a MnfsTime, and note it as the latest one if it is.
+     * Take a time given by the caller as a MnfsTime. A Date is an exact instant, stored as UTC.
      */
     private takeTime(time: MnfsTime | Date | undefined): MnfsTime {
         if (time === undefined) {
@@ -1097,12 +1108,6 @@ export class MnfsWriter {
             }
         } else {
             result = time;
-        }
-        const latest = this.state.latestTime;
-        if (result.raw !== 0 && (latest === undefined || result.raw >>> 16 > latest.raw >>> 16 ||
-            (result.raw >>> 16 === latest.raw >>> 16 && (result.raw & 0xFFFF) > (latest.raw & 0xFFFF)))) {
-
-            this.state.latestTime = result;
         }
         return result;
     }
@@ -1362,6 +1367,14 @@ export class MnfsWriter {
             }
             const existing = this.findRecord(directory, name);
             const time = this.takeTime(options.time);
+            let recordLength: number | undefined = undefined;
+            if (options.recordLength !== undefined) {
+                if (!Number.isInteger(options.recordLength) || options.recordLength < 1 || options.recordLength > 256) {
+                    throw new MnfsWriteError(`The record length ${options.recordLength} isn't from 1 to 256.`);
+                }
+                // The inode stores 256 as 0.
+                recordLength = options.recordLength & 0xFF;
+            }
             const data = new Uint8Array(contents);
             const clusterCount = Math.ceil(data.length/this.clusterBytes);
 
@@ -1382,6 +1395,9 @@ export class MnfsWriter {
                 node.size = data.length;
                 node.attributes |= MnfsAttribute.ARCHIVE;
                 node.modified = time;
+                if (recordLength !== undefined) {
+                    node.lrl = recordLength;
+                }
                 this.markDirty(node);
                 return true;
             }
@@ -1392,7 +1408,7 @@ export class MnfsWriter {
             const node = new WriterNode({
                 inode, type: INODE_TYPE_FILE, attributes: (options.attributes ?? MnfsAttribute.ARCHIVE) & ALL_ATTRIBUTES,
                 generation: ((this.state.slotGenerations.get(inode) ?? 0) + 1) & 0xFFFF, size: data.length,
-                parent: directory.inode, alias, lrl: 0, flags: 0, modified: time, created: time, extents: [],
+                parent: directory.inode, alias, lrl: recordLength ?? 0, flags: 0, modified: time, created: time, extents: [],
                 overflowClusters: [], raw: new Uint8Array(INODE_SIZE),
             });
             this.installStorage(node, storage.extents, storage.chain);
@@ -1763,8 +1779,9 @@ export class MnfsWriter {
     }
 
     /**
-     * Make the new intent block: operation 0, the next sequence number, the volume's ID, the latest time given,
-     * and the state tag chained from the old one (MNFS_SPEC.md section 7).
+     * Make the new intent block: operation 0, the next sequence number, the volume's ID, the operation time (zero if
+     * the creator gave none, or it can't be stored), and the state tag chained from the old one (MNFS_SPEC.md
+     * section 7).
      */
     private makeIntentBlock(): Uint8Array {
         const old = this.mnfs.intent;
@@ -1777,8 +1794,25 @@ export class MnfsWriter {
             name: "",
             volumeId: this.mnfs.superblock.volumeId,
             tag: 0,
-            time: this.state.latestTime ?? new MnfsTime(0),
+            time: this.operationMnfsTime(),
         }, old?.tag ?? 0);
+    }
+
+    /**
+     * The operation time as an MNFS time, an exact UTC moment, or zero if there's none or it's out of range.
+     */
+    private operationMnfsTime(): MnfsTime {
+        if (this.operationTime === undefined) {
+            return new MnfsTime(0);
+        }
+        try {
+            return mnfsTimeFromDate(this.operationTime);
+        } catch (e) {
+            if (e instanceof RangeError) {
+                return new MnfsTime(0);
+            }
+            throw e;
+        }
     }
 
     /**

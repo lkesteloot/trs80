@@ -8,6 +8,7 @@
  */
 
 import {assertNever} from "z80-base";
+import {DatePrecision} from "./DatePrecision.js";
 import {Density, SectorPosition} from "./FloppyDisk.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import {CRC_16_CCITT} from "./Crc16.js";
@@ -947,20 +948,64 @@ export function sealBlock(block: Uint8Array): Uint8Array {
 }
 
 /**
- * A time for a Date, which is taken as UTC: the second of the day divided by 2 and the day since 1970-01-01
- * (MNFS_SPEC.md section 9). The odd second is dropped. The one moment that can't be stored, 1970-01-01 00:00:00 or
- * :01 UTC, comes out as unknown (all zeros).
+ * A time for a Date, at the given precision (MNFS_SPEC.md section 9). A writer must not invent precision, so the
+ * caller says how much of the Date is meaningful.
+ *
+ * MOMENT (the default) takes the Date as an exact instant and stores it in UTC: the second of the day divided by 2
+ * and the day since 1970-01-01. The odd second is dropped. The one moment that can't be stored, 1970-01-01 00:00:00
+ * or :01 UTC, comes out as unknown (all zeros). The other precisions use the Date's local fields: MINUTE is a local
+ * time with no zone, DAY a date only, MONTH the first of the local month with the month-only code, and YEAR the first
+ * of January with the year-only code.
  *
  * @throws RangeError if the Date is invalid, or before 1970 or after 2149-06-06.
  */
-export function mnfsTimeFromDate(date: Date): MnfsTime {
+export function mnfsTimeFromDate(date: Date, precision: DatePrecision = DatePrecision.MOMENT): MnfsTime {
     const milliseconds = date.getTime();
-    const day = Math.floor(milliseconds/MILLISECONDS_PER_DAY);
-    if (Number.isNaN(milliseconds) || day < 0 || day > 0xFFFF) {
+    if (Number.isNaN(milliseconds)) {
         throw new RangeError("The date can't be stored as an MNFS time, which covers 1970 to 2149.");
     }
-    const secondOfDay = Math.floor((milliseconds - day*MILLISECONDS_PER_DAY)/1000);
-    return new MnfsTime(day*0x10000 + (secondOfDay >> 1));
+
+    let day: number;
+    let code: number;
+    switch (precision) {
+        case DatePrecision.MOMENT: {
+            day = Math.floor(milliseconds/MILLISECONDS_PER_DAY);
+            const secondOfDay = Math.floor((milliseconds - day*MILLISECONDS_PER_DAY)/1000);
+            code = secondOfDay >> 1;
+            break;
+        }
+        case DatePrecision.MINUTE:
+            day = localDayNumber(date.getFullYear(), date.getMonth(), date.getDate());
+            code = TIME_LOCAL_FIRST_CODE + date.getHours()*60 + date.getMinutes();
+            break;
+        case DatePrecision.DAY:
+            day = localDayNumber(date.getFullYear(), date.getMonth(), date.getDate());
+            code = TIME_DATE_CODE;
+            break;
+        case DatePrecision.MONTH:
+            day = localDayNumber(date.getFullYear(), date.getMonth(), 1);
+            code = TIME_MONTH_CODE;
+            break;
+        case DatePrecision.YEAR:
+            day = localDayNumber(date.getFullYear(), 0, 1);
+            code = TIME_YEAR_CODE;
+            break;
+        default:
+            assertNever(precision);
+    }
+    if (day < 0 || day > 0xFFFF) {
+        throw new RangeError("The date can't be stored as an MNFS time, which covers 1970 to 2149.");
+    }
+    return new MnfsTime(day*0x10000 + code);
+}
+
+/**
+ * The day count since 1970-01-01 of a calendar date, in the proleptic Gregorian calendar.
+ */
+function localDayNumber(year: number, month: number, dayOfMonth: number): number {
+    const date = new Date(0);
+    date.setUTCFullYear(year, month, dayOfMonth);
+    return Math.floor(date.getTime()/MILLISECONDS_PER_DAY);
 }
 
 /**

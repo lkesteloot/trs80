@@ -1,4 +1,5 @@
 import {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
+import type {DatePrecision} from "./DatePrecision.js";
 import type {BootLoaderName} from "./BootLoader.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyFileContents} from "./FileDamage.js";
@@ -34,6 +35,11 @@ export interface FloppyDirEntry {
      * The file's date, or undefined if the operating system doesn't record one.
      */
     getDate(): Date | undefined;
+
+    /**
+     * How much of getDate() the operating system recorded. Only meaningful when getDate() is defined.
+     */
+    getDatePrecision(): DatePrecision;
 
     /**
      * Whether this is part of the operating system rather than a user file.

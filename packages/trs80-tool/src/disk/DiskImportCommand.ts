@@ -62,7 +62,9 @@ function makeSource(inFile: InputFile, session: DiskSession, binary: boolean, da
     };
     if (date === undefined) {
         source.date = inFile.getDate();
+        source.datePrecision = inFile.getDatePrecision();
     }
+    source.recordLength = inFile.getRecordLength();
 
     // A file from a cassette or a WAV file is converted as its name says, as it would be if it were on the host.
     // A file from a disk is copied as it is, except that BASIC is converted between the BASICs.

@@ -60,6 +60,7 @@ export * from "./MnfsCheck.js";
 export * from "./MnfsCreate.js";
 export * from "./MnfsWriter.js";
 export * from "./FileDamage.js";
+export * from "./DatePrecision.js";
 export * from "./FloppyFileSystem.js";
 export * from "./FloppyDetails.js";
 export * from "./Constants.js";

@@ -1,6 +1,6 @@
 import {
     Density, type DmkFloppyDisk, makeMnfsFloppy, Mnfs, MNFS_DEFAULT_LABEL, MnfsCreateError, mnfsLabelProblem,
-    mnfsTimeFromDate, newMnfsVolumeId,
+    mnfsTimeFromDate, newMnfsVolumeId, DatePrecision,
 } from "trs80-base";
 import {countFilesToErase, describeFilesToErase, requireDmkPathname} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
@@ -35,7 +35,7 @@ export interface MnfsDiskRequest {
     /** The volume's label (--name): up to 16 characters of printable ASCII, lower case and spaces included. */
     label: string | undefined;
     /**
-     * The date of the volume (--date), a calendar day that's taken as that day in UTC (as "add" takes it on an MNFS
+     * The date of the volume (--date), a calendar day that's recorded as a date only (as "add" records it on an MNFS
      * disk), or undefined for the current time in UTC.
      */
     date: Date | undefined;
@@ -136,15 +136,15 @@ function checkChoices(request: MnfsDiskRequest, defaultSides: number, defaultLab
  * @throws DiskError if the volume can't be made, such as a bad label or too large a cluster size for the disk.
  */
 function makeMnfsDisk(request: MnfsDiskRequest, choices: {sides: 1 | 2, label: string, clusterLog2: number}): DmkFloppyDisk {
-    const date = request.date === undefined ? (request.now ?? new Date()) :
-        new Date(Date.UTC(request.date.getFullYear(), request.date.getMonth(), request.date.getDate()));
     try {
+        const time = request.date === undefined ? mnfsTimeFromDate(request.now ?? new Date()) :
+            mnfsTimeFromDate(request.date, DatePrecision.DAY);
         return makeMnfsFloppy({
             sides: choices.sides,
             clusterLog2: choices.clusterLog2,
             label: choices.label,
             volumeId: request.volumeId ?? newMnfsVolumeId(),
-            time: mnfsTimeFromDate(date),
+            time,
         });
     } catch (e) {
         if (e instanceof MnfsCreateError) {

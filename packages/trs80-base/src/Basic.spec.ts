@@ -308,6 +308,11 @@ describe("Model 4 Basic", () => {
         expect(program.error).to.not.equal(undefined);
     });
 
+    it("isn't what an empty file decodes as", () => {
+        expect(decodeTrs80File(new Uint8Array(0), {filename: "EMPTY/TXT"}).className).to.equal("RawBinaryFile");
+        expect(decodeTrs80File(new Uint8Array(0), {filename: "EMPTY.BAS"}).className).to.equal("RawBinaryFile");
+    });
+
     it("is chosen by decodeTrs80File's option", () => {
         const model4 = decodeTrs80File(MODEL_4_HELLO_BYTES, {filename: "HELLO", basicDialect: BasicDialect.MODEL_4});
         expect(model4.className).to.equal("BasicProgram");

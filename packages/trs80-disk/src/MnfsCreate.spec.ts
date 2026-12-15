@@ -52,10 +52,10 @@ describe("createMnfsFloppy", () => {
         expect(sessionDiskIsMnfs(session)).to.equal(true);
     });
 
-    it("takes --date as that day in UTC", () => {
+    it("takes --date as a date only", () => {
         const session = emptySession();
         createMnfsFloppy(session, request({date: new Date(1984, 6, 4)}));
-        expect(mnfsOf(session).superblock.created.value).to.equal("1984-07-04T00:00:00Z");
+        expect(mnfsOf(session).superblock.created.value).to.equal("1984-07-04");
     });
 
     it("makes two sides and bigger clusters", () => {
