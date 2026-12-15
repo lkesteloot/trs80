@@ -859,6 +859,8 @@ export type FindingKindJson =
     "bootSysOverlap" |
     /** A program whose directory size ends before its transfer record. */
     "programPastEof" |
+    /** A file whose every sector lies on the boot track past its last sector: a placeholder, not damage. */
+    "bootTrackPlaceholder" |
     /** A HIT byte that isn't the hash of the name, on a file whose lower-case name no command can type. */
     "hitMismatchUntypeable" |
     /**
@@ -1158,6 +1160,8 @@ export function findingKindToJson(kind: TrsdosFindingKind): FindingKindJson {
             return "bootSysOverlap";
         case TrsdosFindingKind.PROGRAM_PAST_EOF:
             return "programPastEof";
+        case TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER:
+            return "bootTrackPlaceholder";
         case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
             return "hitMismatchUntypeable";
         default:

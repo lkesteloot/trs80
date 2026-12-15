@@ -1,6 +1,6 @@
 import {assertNever, toHexByte} from "z80-base";
 import {CMD_TRANSFER_ADDRESS, CmdLoadBlockChunk, decodeCmdProgram} from "./CmdProgram.js";
-import type {FloppyFileContents} from "./FileDamage.js";
+import type {FileDamage, FloppyFileContents} from "./FileDamage.js";
 import {
     hashForFilename,
     isOldDirSysHashInAnySlot,
@@ -104,6 +104,13 @@ export enum TrsdosFindingKind {
      */
     PROGRAM_PAST_EOF,
     /**
+     * A file whose every sector is missing because it lies on the boot track past the track's last sector. Some
+     * dual-boot disks format a short boot track and give the rest of its granule to a
+     * placeholder file, so that the DOS never puts anything in sectors that don't exist. The file has no data to
+     * lose, so it's a note, not damage. See "A placeholder file on a short boot track" in FLOPPY_FORMATS.md.
+     */
+    BOOT_TRACK_PLACEHOLDER,
+    /**
      * A file's HIT byte isn't the hash of its name, but the name has a lower-case letter, so no DOS command
      * can name the file and the hash is never looked up. Publishers used such entries as labels that DIR
      * shows. See "A name with a lower-case letter" under "The HIT" in
@@ -145,6 +152,8 @@ export function trsdosFindingKindToString(kind: TrsdosFindingKind): string {
             return "dir-sys-extent-overrun";
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
             return "boot-sys-overlap";
+        case TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER:
+            return "boot-track-placeholder";
         case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
             return "hit-mismatch-untypeable";
         default:
@@ -173,11 +182,32 @@ export function trsdosFindingKindSeverity(kind: TrsdosFindingKind): TrsdosFindin
         case TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN:
         case TrsdosFindingKind.BOOT_SYS_OVERLAP:
         case TrsdosFindingKind.PROGRAM_PAST_EOF:
+        case TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER:
         case TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE:
             return TrsdosFindingSeverity.NOTE;
         default:
             assertNever(kind);
     }
+}
+
+/**
+ * Whether a file's only damage is that every one of its sectors is missing, and all of them lie on the boot
+ * track at sector numbers past the boot track's last one. The file then reserves sectors the format never made
+ * (see {@link TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER}). A file with any sector that reads, or any missing
+ * sector elsewhere, is still damaged.
+ */
+function isBootTrackPlaceholder(trsdos: Trsdos, file: TrsdosDirEntry, damage: FileDamage): boolean {
+    const bootTrack = trsdos.geometry.bootTrack;
+    if (bootTrack === undefined || damage.missingSectors.length === 0 || damage.crcErrorSectors.length > 0 ||
+        damage.directoryErrors.length > 0 || damage.overwrittenSectors.length > 0) {
+
+        return false;
+    }
+    const sectorsInFile = Math.ceil(file.getSize() / SECTOR_SIZE);
+    return damage.missingSectors.length === sectorsInFile &&
+        damage.missingSectors.every(position =>
+            position.trackPosition.key() === bootTrack.trackPosition.key() &&
+            position.sectorNumber > bootTrack.lastSectorNumber);
 }
 
 /**
@@ -441,7 +471,18 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
     for (const file of files) {
         const contents = trsdos.readFileWithDamage(file);
         const damage = contents.damage;
-        if (damage.isDamaged()) {
+        if (isBootTrackPlaceholder(trsdos, file, damage)) {
+            const count = damage.missingSectors.length;
+            programNotes.push({
+                kind: TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER,
+                message: `${nameOf(file)} holds ${count} ${plural(count, "sector")} past the end of the boot track, ` +
+                    `which has only sectors ${trsdos.geometry.bootTrack?.firstSectorNumber} to ` +
+                    `${trsdos.geometry.bootTrack?.lastSectorNumber}. It's a placeholder that keeps the DOS out of ` +
+                    `sectors that don't exist, not damage.`,
+                dirEntries: [file],
+                granules: [],
+            });
+        } else if (damage.isDamaged()) {
             damageFindings.push({
                 kind: TrsdosFindingKind.DAMAGED_FILE,
                 message: `${nameOf(file)} is damaged: ${damage.toString()}.`,

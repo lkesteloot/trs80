@@ -2737,6 +2737,7 @@ export class TrsdosWriter {
             case TrsdosFindingKind.DAMAGED_FILE:
                 return "A damaged file can't be repaired automatically: extract what can be read.";
             case TrsdosFindingKind.PROGRAM_PAST_EOF:
+            case TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER:
                 return null;
             case TrsdosFindingKind.GAT_UNREADABLE:
             case TrsdosFindingKind.GAT_NOT_STRICT:

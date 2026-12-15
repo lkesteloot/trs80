@@ -289,6 +289,7 @@ describe("TrsdosFindingKind", () => {
             [TrsdosFindingKind.DAMAGED_FILE, TrsdosFindingSeverity.DAMAGE],
             [TrsdosFindingKind.PROGRAM_PAST_EOF, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.HIT_MISMATCH_UNTYPEABLE, TrsdosFindingSeverity.NOTE],
+            [TrsdosFindingKind.BOOT_TRACK_PLACEHOLDER, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.USED_BUT_UNCLAIMED, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.FREE_BUT_MISSING, TrsdosFindingSeverity.NOTE],
             [TrsdosFindingKind.DIR_SYS_EXTENT_OVERRUN, TrsdosFindingSeverity.NOTE],

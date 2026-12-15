@@ -3396,6 +3396,19 @@ emulator, it runs. Where its short EOF byte came from is unknown. The bytes
 after the transfer record are stale, and hold an older copy of the relocator
 record's first 18 bytes at offset 0xEE.
 
+**A placeholder file on a short boot track.** SofTrends' dual-boot disks (AIDS-III,
+AIDS Plus, AIDSPLUS-II and its add-ons, LabelAid, Calcs-III, 1982-1986; 25 images in
+Ira's archive) are NEWDOS/80 disks whose boot track has sectors 0 to 4 only. The
+second granule of cylinder 0, sectors 5 to 9, doesn't exist, and a file called FILLER
+(768 bytes) or JUNK (512 or 768 bytes) owns it, so that the DOS never allocates it:
+`map` shows `0  BOOT/SYS -|FILLER -|`. Every sector of that file is missing, and
+`check` used to call it a damaged file, which made the disk read-only. A file whose
+only damage is that all its sectors are missing, and all of them lie on the boot track
+past the track's last sector, is the note `BOOT_TRACK_PLACEHOLDER`, not damage: it has
+no data to lose. A file with any sector that reads, or a missing sector anywhere else,
+is still damaged. Killing the placeholder frees a granule that `FREE_BUT_MISSING`
+then keeps new files out of.
+
 ## NEWDOS/80 lumps
 
 - A lump is 2-8 granules (the PDRIVE `GPL` parameter); a granule is 5 sectors by
