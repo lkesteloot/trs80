@@ -678,6 +678,8 @@ const BOOT_SECTOR_PREFIX_SOURCES: readonly {dos: BootSectorDos, prefix: string}[
     {dos: BootSectorDos.DOSPLUS_3, prefix: "F3 FE xx 31 FC 41 CD C9 01 3A 02 42 57"},
     // 3.4.
     {dos: BootSectorDos.DOSPLUS_3, prefix: "00 FE xx 06 0C 21 13 43 7E 23 CD 33 00"},
+    // 3.3's Model I data disks: the same "NO SYSTEM!" stub, at 4200h.
+    {dos: BootSectorDos.DOSPLUS_3, prefix: "F3 FE xx 06 0D 21 13 42 7E 23 CD 33 00"},
     {dos: BootSectorDos.DOSPLUS_IV, prefix: "00 FE xx 3E 86 D3 84 21 00 F8"},
     // 1.0.
     {dos: BootSectorDos.NEWDOS_80, prefix: "00 FE xx 21 11 42 7E 23 CD 33 00"},
@@ -4787,7 +4789,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * undefined if they aren't DOSPLUS's. For disks whose GAT byte 0xCB names no DOS. See "Boot
      * sector code by DOS" in FLOPPY_FORMATS.md. The name is marked
      * {@link DosName.fromPasswordsOnly}, which gets it no rule set in `ruleSetForDisk()`, since
-     * something other than DOSPLUS wrote the GAT.
+     * something other than DOSPLUS may have written the GAT, unless the boot sector is DOSPLUS's
+     * too: then two things that only DOSPLUS's FORMAT writes agree, and the disk is DOSPLUS's.
      *
      * @param bootSys BOOT/SYS's directory entry, if the disk has one.
      */
@@ -4800,7 +4803,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         } else {
             return undefined;
         }
-        return {...makeDosName(DosFamily.DOSPLUS, ...versions), fromPasswordsOnly: true};
+        const name = makeDosName(DosFamily.DOSPLUS, ...versions);
+        return this.getBootSectorDos() === BootSectorDos.DOSPLUS_3 ? name : {...name, fromPasswordsOnly: true};
     }
 
     /**

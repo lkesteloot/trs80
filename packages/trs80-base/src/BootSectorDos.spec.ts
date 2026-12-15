@@ -23,3 +23,12 @@ describe("matchBootSectorDos for RAPIDOS", () => {
             .to.equal(BootSectorDos.RAPIDOS_4_STUB);
     });
 });
+
+describe("matchBootSectorDos for DOSPLUS's data disk stub", () => {
+    it("finds both the Model III form (at 4300h) and the Model I form (at 4200h)", () => {
+        expect(matchBootSectorDos(makeSector("00 FE xx 06 0C 21 13 43 7E 23 CD 33 00 10 F9 CD 49 00 76")))
+            .to.equal(BootSectorDos.DOSPLUS_3);
+        expect(matchBootSectorDos(makeSector("F3 FE xx 06 0D 21 13 42 7E 23 CD 33 00 10 F9 CD 49 00 76")))
+            .to.equal(BootSectorDos.DOSPLUS_3);
+    });
+});
