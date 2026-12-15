@@ -3018,6 +3018,12 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     public readonly dirSysConfirmsSize: boolean;
     /**
+     * Whether the boot sector is Kim Watt's and names this candidate's directory lump in its byte 2,
+     * for a candidate that isn't disqualified and whose directory lists no DIR/SYS. See
+     * {@link kimWattBootSectorNamesDir}.
+     */
+    public readonly kimWattBootSectorConfirmsDir: boolean;
+    /**
      * Whether the GAT says this is an LDOS 5.3 or LS-DOS 6.3 disk, whose directory entries
      * can hold a time stamp in place of the access password. Disks that carry NEWDOS 3.0 sometimes
      * have the same GAT byte, but their entries hold an access password, so they don't count.
@@ -3113,6 +3119,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.dateForm = dateFormFor(undefined, gatSaysTimeStamps, false, false);
         this.evaluation = this.evaluate(gatInfo);
         this.dirSysConfirmsSize = this.evaluation.score >= 0 && this.dirSysCoversDirectory();
+        // Only where the directory lists no DIR/SYS, as his transfer disks don't: a DOS disk that boots
+        // through his loader has DIR/SYS to say where its directory is, and it may not be the lump the
+        // boot sector names.
+        this.kimWattBootSectorConfirmsDir = this.evaluation.score >= 0 && this.kimWattBootSectorNamesDir() &&
+            !this.getDirEntries(true).some(dirEntry => dirEntry.rawFilename === DIR_SYS_RAW_FILENAME);
         // Before the DOS name, which the loader doesn't affect but the rules do.
         this.bootLoader = this.evaluation.score >= 0 ? this.decodeBootLoader() : undefined;
         const decodedDosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
@@ -3160,6 +3171,16 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         // directory, not the allocation). Passing sorts first.
         if (this.gatPassesStrictCheck !== other.gatPassesStrictCheck) {
             return this.gatPassesStrictCheck ? -1 : 1;
+        }
+
+        // Kim Watt's boot sector names the directory the File Transfer Utility reads (its byte 2), and
+        // his disks list only the programs they carry, so the hash hits there drop as files are killed.
+        // His dual-boot disks also keep a Model III directory (TRSDOS 1.3 layout, on cylinder 6) with
+        // its own copies of the programs, which a kill on the Model I side doesn't touch. Without this,
+        // killing one program leaves that directory with more hits, and the disk reads as the other one.
+        // The directory the boot sector names sorts first.
+        if (this.kimWattBootSectorConfirmsDir !== other.kimWattBootSectorConfirmsDir) {
+            return this.kimWattBootSectorConfirmsDir ? -1 : 1;
         }
 
         // Hash hits minus misses and impossible extents. Higher sorts first.

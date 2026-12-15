@@ -2296,6 +2296,16 @@ Model III ROM boots), and doesn't depend on what the GAT says.
   Cribbage 2.5, TASMON 2.12 or Trakcess 1.4 was refused after the change. One hit is enough when Kim Watt's boot
   sector names the directory's lump in its byte 2, as DIR/SYS naming it is.
 
+  That keeps the Model I directory in the running, but on the dual-boot editions it still lost to cylinder 6
+  whenever a kill left it with fewer hits than the Model III directory has: the kill takes entries out of the
+  Model I directory only, so the scores stopped tying, the disk read as TRSDOS 1.3 after the change, and the
+  save was refused ("the disk's version reads as 1 instead of 0"). This hit 12 disks in the archive, every
+  kill of any file on them (Cribbage 2.5, Modem-80 3.0 Sets 1-3, Pandemonium, Piano-85, four PowerDRAW 1.0
+  images, TASMON 2.12, and Variable Finder when four of its five files go). So among candidates that aren't
+  disqualified, one whose lump the boot sector names, and whose directory lists no DIR/SYS, sorts before the
+  hash score. A DOS disk booted through his loader keeps its DIR/SYS and isn't affected: Tic-Toc-80's
+  Utilities Disk, whose boot sector names cylinder 9 while DIR/SYS names 17, still reads through 17.
+
 - **ZIPCOPY** is David Goben's 1991 disk copier, in ZIPCOPY/SYS. Its sign-on is `ZIPCOPY 3.0 - ... Disk File
   Transfer Utility` (the version is the first number, and the loader shows as "ZIPCOPY 3.0"), and its note
   says that any DOS "such as MULTIDOS, DOSPLUS, LDOS, and LS-DOS 6" that reads double-density LDOS-type disks
