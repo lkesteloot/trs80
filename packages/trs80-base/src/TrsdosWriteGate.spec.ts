@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {Density, FloppyDisk, type FloppyDiskGeometry, SectorData, SectorPosition} from "./FloppyDisk.js";
 import {type Jv1FloppyDisk} from "./Jv1FloppyDisk.js";
-import {decodeTrsdos, Trsdos, TrsdosVersion} from "./Trsdos.js";
+import {decodeTrsdos, isDataDiskMessageStub, Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {TrsdosFindingKind} from "./TrsdosCheck.js";
 import {formatTrsdosDataDisk, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
@@ -407,6 +407,42 @@ describe("the gate's DOS rules", () => {
         // A boot loader that refuses writes still decides.
         const bfloader = evaluateDosRules(suPlus, makeBootLoaderName(BootLoader.BFLOADER), TrsdosVersion.V2_3, undefined);
         expect(bfloader.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
+    });
+});
+
+describe("message-only data disk boot sectors", () => {
+    it("writes a data disk by TRSDOS 2.x's rules when its boot sector only prints a message", () => {
+        const verdict = evaluateDosRules(UNKNOWN_DOS_NAME, undefined, TrsdosVersion.V2_3, undefined, true);
+        expect(verdict.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_2);
+        expect(verdict.blockers).to.eql([]);
+
+        // Without the stub, or on another layout, or as one of several candidates, it's still unknown.
+        const noStub = evaluateDosRules(UNKNOWN_DOS_NAME, undefined, TrsdosVersion.V2_3, undefined, false);
+        expect(noStub.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const otherLayout = evaluateDosRules(UNKNOWN_DOS_NAME, undefined, TrsdosVersion.V1_3, undefined, true);
+        expect(otherLayout.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const candidate = evaluateDosRules({...UNKNOWN_DOS_NAME, or: makeDosName(DosFamily.LDOS, "5.1")}, undefined,
+            TrsdosVersion.V2_3, undefined, true);
+        expect(candidate.ruleSet).to.be.undefined;
+
+        // A boot loader that refuses writes still decides.
+        const bfloader = evaluateDosRules(UNKNOWN_DOS_NAME, makeBootLoaderName(BootLoader.BFLOADER), TrsdosVersion.V2_3,
+            undefined, true);
+        expect(bfloader.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
+    });
+
+    it("recognizes the three stubs, whatever the directory cylinder", () => {
+        const sector = (hex: string) => {
+            const data = new Uint8Array(256);
+            hex.split(" ").forEach((b, i) => data[i] = parseInt(b, 16));
+            return data;
+        };
+        expect(isDataDiskMessageStub(sector(
+            "00 FE 01 F3 21 1F 42 7E 23 FE 03 CA 14 42 CD 33 00 C3 07 42 21 40 38 CB 46 CA 14 42 C3 00 00"))).to.be.true;
+        expect(isDataDiskMessageStub(sector("00 FE 11 21 14 42 7E 23 B7 28 05 CD 33 00 18 F6 CD 40 00 76"))).to.be.true;
+        expect(isDataDiskMessageStub(sector("00 FE 14 21 14 42 7E 23 CD 33 00 B7 20 F8 CD 49 00 C3 00 00"))).to.be.true;
+        // TRSDOS 2.3's system boot sector isn't one.
+        expect(isDataDiskMessageStub(sector("00 FE 11 F3 31 FC 41 21 E2 42 CD 9A 42 3E 01 32 E1 37"))).to.be.false;
     });
 });
 

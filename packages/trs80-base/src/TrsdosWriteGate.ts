@@ -627,9 +627,12 @@ export interface TrsdosDosRulesVerdict {
  * when it refuses writes, or when the DOS is unknown and it has rules (see loaderThatDecidesRules()).
  * @param layout the layout the disk was decoded with.
  * @param givenRuleSet the user's choice, if any.
+ * @param messageStubDataDisk whether the disk is a data disk whose boot sector only prints a message
+ * ({@link Trsdos.hasDataDiskMessageStub}).
  */
 export function evaluateDosRules(dosName: DosName, bootLoader: BootLoaderName | undefined, layout: TrsdosVersion,
-                                 givenRuleSet: TrsdosRuleSet | undefined): TrsdosDosRulesVerdict {
+                                 givenRuleSet: TrsdosRuleSet | undefined,
+                                 messageStubDataDisk = false): TrsdosDosRulesVerdict {
 
     const identifiedRuleSet = ruleSetForDisk(dosName, bootLoader, layout);
     const decidingLoader = loaderThatDecidesRules(dosName, bootLoader);
@@ -672,6 +675,13 @@ export function evaluateDosRules(dosName: DosName, bootLoader: BootLoaderName | 
     const isSuperUtilityDataDisk = dosName.family === DosFamily.SUPER_UTILITY_PLUS && dosName.or === undefined &&
         layout === TrsdosVersion.V2_3 && decidingLoader === undefined;
     if (isSuperUtilityDataDisk) {
+        return {ruleSet: TrsdosRuleSet.TRSDOS_2, blockers: []};
+    }
+    // The same goes for a data disk that names no DOS at all, when its boot sector only prints a message and
+    // nothing else on cylinder 0 boots. See "Data disks with a message-only boot sector" in FLOPPY_FORMATS.md.
+    const isMessageStubDataDisk = messageStubDataDisk && dosName.family === DosFamily.UNKNOWN &&
+        dosName.or === undefined && layout === TrsdosVersion.V2_3 && decidingLoader === undefined;
+    if (isMessageStubDataDisk) {
         return {ruleSet: TrsdosRuleSet.TRSDOS_2, blockers: []};
     }
     if (!recognized) {
@@ -747,7 +757,8 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
 
     // The rules are for a layout we can write, as with the sides and the directory size below.
     if (unsupported === undefined) {
-        const verdict = evaluateDosRules(trsdos.dosName, trsdos.bootLoader, trsdos.version, givenRuleSet);
+        const verdict = evaluateDosRules(trsdos.dosName, trsdos.bootLoader, trsdos.version, givenRuleSet,
+            trsdos.hasDataDiskMessageStub());
         blockers.push(...verdict.blockers);
         ruleSet = verdict.ruleSet;
     }

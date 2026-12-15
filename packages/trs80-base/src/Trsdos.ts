@@ -737,6 +737,34 @@ export function matchBootSectorDos(sector: Uint8Array): BootSectorDos | undefine
 }
 
 /**
+ * Boot sectors that only print a message and wait for a key or reboot, as space-separated hex bytes with "xx" for
+ * the directory cylinder, from FORMAT programs that no DOS here is named after. None reads the disk, so they say
+ * nothing about which DOS wrote it, only that it isn't a system disk. See "Data disks with a message-only boot
+ * sector" in FLOPPY_FORMATS.md.
+ */
+const DATA_DISK_MESSAGE_STUB_SOURCES: readonly string[] = [
+    // Post Man's: prints the text at 421Fh up to its 03h, waits for ENTER at 3840h, then jumps to 0000h.
+    "00 FE xx F3 21 1F 42 7E 23 FE 03 CA 14 42 CD 33 00 C3 07 42 21 40 38 CB 46 CA 14 42 C3 00 00",
+    // Kim Watt's: prints "NOT A SYSTEM DISK." at 4214h up to its 00h, then waits in 0040h and halts.
+    "00 FE xx 21 14 42 7E 23 B7 28 05 CD 33 00 18 F6 CD 40 00 76",
+    // Micro Adventure Language's: prints "Non-system disk. Press any key to reboot." at 4214h, waits in 0049h, then
+    // jumps to 0000h.
+    "00 FE xx 21 14 42 7E 23 CD 33 00 B7 20 F8 CD 49 00 C3 00 00",
+];
+
+/**
+ * The message-only boot sectors parsed, with undefined for each byte to ignore.
+ */
+const DATA_DISK_MESSAGE_STUBS: readonly HexPattern[] = DATA_DISK_MESSAGE_STUB_SOURCES.map(parseHexPattern);
+
+/**
+ * Whether a boot sector is one of {@link DATA_DISK_MESSAGE_STUB_SOURCES}. (Exported for tests.)
+ */
+export function isDataDiskMessageStub(sector: Uint8Array): boolean {
+    return DATA_DISK_MESSAGE_STUBS.some(pattern => matchesHexPattern(sector, pattern));
+}
+
+/**
  * Whether the boot sector is one of the LDOS line's (LDOS 5, TRSDOS 6 and LS-DOS 6.3), whose
  * system sector holds the release. Undefined (no boot sector we recognize) isn't.
  */
@@ -4975,6 +5003,33 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             const name = entry.getFilename("/").toUpperCase();
             return name.endsWith("/SYS") && name !== "BOOT/SYS" && name !== "DIR/SYS";
         });
+    }
+
+    /**
+     * Whether this is a data disk whose boot sector only prints a message ({@link isDataDiskMessageStub}), with
+     * nothing else a ROM could boot: the Model I ROM boots the boot track's first sector, and the Model III and 4
+     * ROMs boot cylinder 0 sector 1 in double density only, so that sector has to be missing, single density, or
+     * one byte over and over, since copy and game disks may keep such a stub in sector 0 and their own loader in
+     * sector 1. See "Data disks with a message-only boot sector" in FLOPPY_FORMATS.md.
+     */
+    public hasDataDiskMessageStub(): boolean {
+        const bootTrack = this.geometry.bootTrack;
+        if (bootTrack === undefined || this.isSystemDisk()) {
+            return false;
+        }
+
+        const firstSector = this.disk.readSector(bootTrack.firstSectorPosition());
+        if (firstSector === undefined || !isDataDiskMessageStub(firstSector.data)) {
+            return false;
+        }
+
+        const sectorOne = SectorPosition.make(0, bootTrack.trackPosition.side, 1);
+        if (!this.disk.hasSectorData(sectorOne)) {
+            return true;
+        }
+        const sectorOneData = this.disk.readSector(sectorOne);
+        return sectorOneData !== undefined && (sectorOneData.density === Density.SINGLE ||
+            sectorOneData.data.every(b => b === sectorOneData.data[0]));
     }
 
     /**

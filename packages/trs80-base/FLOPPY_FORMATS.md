@@ -1892,6 +1892,25 @@ and reports the free space we count; TRSDOS 6's and LDOS's COPY write the new en
 (`10 00 00 43 00`). A BASIC program goes in with the Model III's tokens unless `--basic 4` says otherwise, which is
 what a Model 4 disk wants.
 
+#### Data disks with a message-only boot sector
+
+Some FORMAT programs that no DOS here is named after leave a boot sector that only prints a message and stops,
+reading nothing from the disk (`DATA_DISK_MESSAGE_STUB_SOURCES` in `Trsdos.ts`): Post Man's ("YOUR SYSTEM HAS JUST
+RE-BOOTED WITH A POST MAN DATA DISK IN DRIVE ZERO", then waits for ENTER and jumps to 0000h), Kim Watt's ("NOT A
+SYSTEM DISK.", then 0040h and HALT), and the Micro Adventure Language disks' ("Non-system disk. Press any key to
+reboot."). Such a disk names no DOS, so it's written under TRSDOS 2.x's rules, as a Super Utility+ data disk is
+(above), when it's on the 2.3 layout, isn't a system disk, no boot loader decides, and nothing else on cylinder 0 can
+boot: cylinder 0 sector 1, which the Model III and 4 ROMs boot in double density only, has to be missing, single
+density, or one byte over and over. That last test matters: Power-Copy III, Multi-Disk Copy III, Make-80 v1.2
+(Model III), and Super Utility+ v2.2zIII Set 4 carry Kim Watt's stub in sector 0 and their own loader in sector 1,
+and stay unwritable, as do Caterpillar, Galactic Patrol, Space Castle, and other games.
+
+Measured on Ira's archive (December 2026): 15 disks qualify (Post Man v1.10 Data Disks 1-7 and v2.28 Data Disks 1,
+3, and 5, Kim Watt Source Code Disk 7, Family Day Care Council of Michigan Set 1 Disk 3 and Set 2 Disk 2, and Micro
+Adventure Language Runtime System and Sample Adventures), all single density, with undated entries and blank
+passwords (9642h), as TRSDOS 2.x writes them. Every file kills singly, and a kill plus two new files reads back byte
+for byte on each. Not checked under a DOS in the emulator.
+
 ### Boot sector code by DOS
 
 Ira's page (see "Sources") lists, for each DOS's FORMAT, the opening bytes of the boot
