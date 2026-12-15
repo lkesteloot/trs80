@@ -1,7 +1,9 @@
 import {assertNever} from "z80-base";
 import {Density, type FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import {DosFamily, type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
-import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
+import {
+    BOOT_SYS_RAW_FILENAME, DIR_SYS_RAW_FILENAME, isActiveEntryNamed, type Trsdos, TrsdosVersion,
+} from "./Trsdos.js";
 import {ruleSetForDisk, trsdosRuleSetCliName, trsdosRuleSetToString, TrsdosRuleSet} from "./TrsdosRuleSet.js";
 
 /**
@@ -286,14 +288,38 @@ function secondSideSaysSideZero(floppy: FloppyDisk): boolean {
 }
 
 /**
+ * Whether any sector on the floppy's second side holds a directory entry in use for BOOT/SYS or DIR/SYS, at the
+ * start of a 32-byte slot. A volume on the second side would have its own directory, and DIR/SYS can't be killed.
+ */
+function secondSideHasDirectory(floppy: FloppyDisk): boolean {
+    for (const info of floppy.getGeometry().sectorInfos) {
+        if (info.sectorPosition.trackPosition.side !== 1) {
+            continue;
+        }
+        const data = floppy.readSector(info.sectorPosition)?.data;
+        if (data === undefined) {
+            continue;
+        }
+        for (let offset = 0; offset < data.length; offset += 32) {
+            const systemEntry = isActiveEntryNamed(data, offset, BOOT_SYS_RAW_FILENAME) ||
+                isActiveEntryNamed(data, offset, DIR_SYS_RAW_FILENAME);
+            if (systemEntry) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
  * Why we won't write a disk under MultiDOS's rules, or undefined if we will. None of these can be forced.
  * The checks are in order and the first failure is reported. See "Writing MultiDOS" in FLOPPY_FORMATS.md.
  *
  * - The disk must name a MultiDOS release that follows the rule set given (1.x and 2.00, 2.10, or 4.01 and later
  *   with Esoteric), not MultiDOS II or a MultiDOS with no version (unless it's "MultiDOS or Esoteric").
- * - A two-sided image must allocate both sides as one volume, and the second side's IDs must say side 1.
- *   MultiDOS also makes disks with a volume on each side, which we'd write as one-sided, and those can't be
- *   told from one-volume disks whose second side we didn't see used.
+ * - A two-sided image must allocate both sides as one volume, or else have no directory on the second side, and
+ *   the second side's IDs must say side 1. MultiDOS also makes disks with a volume on each side, which we'd write
+ *   as one-sided; such a disk has a directory on each side.
  * - The layout must be one that MultiDOS makes: whole cylinders of 5- or 6-sector granules, or "P" density.
  * - GAT bytes 0xCC and 0xCD must agree with the layout (see {@link multidosGatSize}), on the image's
  *   cylinders or fewer, or else on a 1.x or 2.00 disk the lockout table must give a size. When fewer than the
@@ -321,7 +347,7 @@ export function multidosLayoutProblem(trsdos: Trsdos, floppy: FloppyDisk,
     }
 
     if (floppy.getGeometry().sideCount > 1) {
-        if (trsdos.allocationSides === 1) {
+        if (trsdos.allocationSides === 1 && secondSideHasDirectory(floppy)) {
             return "The image has two sides but the disk allocates only the first, and MultiDOS also makes " +
                 "disks with a directory on each side, so writing it isn't supported.";
         }

@@ -9,12 +9,12 @@ import {ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {Jv1FloppyDisk, JV1_DIRECTORY_CYLINDER} from "./Jv1FloppyDisk.js";
 import {Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import {type Trsdos, TrsdosVersion} from "./Trsdos.js";
+import {BOOT_SYS_RAW_FILENAME, isActiveEntryNamed, type Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {newdos80DirectorySizeRecorded, newdos80LayoutProblem} from "./TrsdosNewdos80.js";
-import {isMultidosRuleSet, multidosLayoutProblem, namesMultidos} from "./TrsdosMultidos.js";
+import {isMultidosRuleSet, multidosGatSize, multidosLayoutProblem, namesMultidos} from "./TrsdosMultidos.js";
 import {findProtectionSigns} from "./CopyProtection.js";
 import {
-    analyzeFloppyTail, describeTailKeepReason, TailKeepReason,
+    analyzeFloppyTail, describeTailKeepReason, isFillerSector, TailKeepReason,
 } from "./FloppyTail.js";
 import {readPdriveTable} from "./Pdrive.js";
 import {type BootLoaderName, bootLoaderNameToString} from "./BootLoader.js";
@@ -265,11 +265,31 @@ export function trsdosWriteAccessForBlockerKinds(kinds: TrsdosWriteBlockerKind[]
 }
 
 /**
+ * Whether every sector of a cylinder, on every side, reads without a CRC error and is filler (see
+ * isFillerSector()), and there's at least one.
+ */
+function cylinderHoldsOnlyFiller(floppy: FloppyDisk, cylinder: number): boolean {
+    let count = 0;
+    for (const info of floppy.getGeometry().sectorInfos) {
+        if (info.sectorPosition.trackPosition.cylinderNumber !== cylinder) {
+            continue;
+        }
+        const sector = floppy.readSector(info.sectorPosition);
+        if (sector === undefined || sector.crcError || !isFillerSector(sector.data)) {
+            return false;
+        }
+        count += 1;
+    }
+    return count > 0;
+}
+
+/**
  * Why an image's cylinders past the disk's end keep us from writing it, or undefined if they don't. The
  * DOS's records must prove the disk's size ({@link analyzeFloppyTail}), and no cylinder past it may hold
  * anything the DOS or a protection scheme uses: no file or directory, no free space in the GAT, no boot
- * pointer, no sign of copy protection, no IDs naming another cylinder, no other format, and not a tail
- * too long to call leftovers ({@link TailKeepReason}). A cylinder formatted like the disk may hold data that an
+ * pointer, no sign of copy protection, no IDs naming another cylinder or other format unless the cylinder holds
+ * nothing but filler (an 80-track drive's overrun, or an earlier format's empty tracks), and not a tail too long
+ * to call leftovers ({@link TailKeepReason}). A cylinder formatted like the disk may hold data that an
  * earlier format left (see "Writing MultiDOS" in FLOPPY_FORMATS.md): the DOS can't see it, and since a proven
  * size means the GAT has no free space past the end, nothing is ever allocated there, so a write leaves it as
  * it is. Only MultiDOS's gate uses this, since it's the only one that compares the GAT's size with the image's,
@@ -300,9 +320,11 @@ function tailProblem(trsdos: Trsdos, floppy: FloppyDisk): string | undefined {
             case TailKeepReason.BOOT_POINTER:
             case TailKeepReason.FREE_SPACE:
             case TailKeepReason.PROTECTION_SIGN:
+                return true;
             case TailKeepReason.FOREIGN_IDS:
             case TailKeepReason.OTHER_FORMAT:
-                return true;
+                // A cylinder that holds nothing but FORMAT's filler holds no data, whatever its IDs or format.
+                return !cylinderHoldsOnlyFiller(floppy, tailCylinder.cylinder);
             default:
                 assertNever(reason);
         }
@@ -527,12 +549,17 @@ export function gatProvesSides(trsdos: Trsdos): boolean {
             return table !== undefined && table.sectorsPerTrack === trsdos.sectorsPerCylinder;
         }
         case TrsdosRuleSet.MULTIDOS:
-        case TrsdosRuleSet.MULTIDOS_2_10:
-        case TrsdosRuleSet.MULTIDOS_4:
-            // MultiDOS 1.x's GAT doesn't record the sides, and multidosLayoutProblem() refuses a two-sided
-            // image that allocates one side, which is the only case this is asked about.
+            // MultiDOS 1.x's GAT doesn't record the sides.
             gatIsReliable = false;
             break;
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4: {
+            // 2.10 and later write GAT bytes 0xCC and 0xCD in LDOS's form, two-sided bit and all (0x65 on every
+            // two-sided disk of theirs checked, 0xC2 on a one-sided 2.10 one), and that form is read only when its
+            // sides agree with the allocation sides.
+            const gat = trsdos.disk.readSector(trsdos.getGatPosition());
+            return gat !== undefined && multidosGatSize(trsdos, gat.data)?.form === "ldos";
+        }
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
@@ -597,7 +624,9 @@ export function secondSideShowsOneSidedUse(trsdos: Trsdos): boolean {
     if (side0Position.side === 0) {
         const side1Sector = trsdos.disk.readSector(
             SectorPosition.make(side0Position.cylinderNumber, 1, side0Position.sectorNumber));
-        if (side1Sector !== undefined && isActiveBootSysEntry(side1Sector.data, bootLocation.offset)) {
+        const ownBootSys = side1Sector !== undefined &&
+            isActiveEntryNamed(side1Sector.data, bootLocation.offset, BOOT_SYS_RAW_FILENAME);
+        if (ownBootSys) {
             return true;
         }
     }
@@ -625,7 +654,7 @@ export function secondSideShowsOneSidedUse(trsdos: Trsdos): boolean {
         }
         for (const sectorNumber of track.sectorNumbers) {
             const sector = trsdos.disk.readSector(SectorPosition.make(cylinder, 1, sectorNumber));
-            if (sector === undefined || !isFillPattern(sector.data)) {
+            if (sector === undefined || !isFillerSector(sector.data)) {
                 return false;
             }
             if (fill === undefined) {
@@ -636,37 +665,6 @@ export function secondSideShowsOneSidedUse(trsdos: Trsdos): boolean {
         }
     }
     return fill !== undefined;
-}
-
-/**
- * Whether the directory entry at this offset is an active BOOT/SYS.
- */
-function isActiveBootSysEntry(data: Uint8Array, offset: number): boolean {
-    const name = "BOOT    SYS";
-    if (offset + 5 + name.length > data.length || (data[offset] & 0x10) === 0) {
-        return false;
-    }
-    for (let i = 0; i < name.length; i++) {
-        if (data[offset + 5 + i] !== name.charCodeAt(i)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/**
- * Whether the sector repeats one byte or one pair of bytes, as a format fill does (E5h, 6Dh B6h).
- */
-function isFillPattern(data: Uint8Array): boolean {
-    if (data.length < 2) {
-        return false;
-    }
-    for (let i = 2; i < data.length; i++) {
-        if (data[i] !== data[i - 2]) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /**

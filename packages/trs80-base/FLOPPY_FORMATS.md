@@ -2600,10 +2600,16 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
   data (an adventure game's room text in sectors 0-16, the MULTIDOS fill in 17). They were refused until December
   2026, when Ira asked why a cylinder the DOS can't see stopped the write: they're written now, and cylinder 40
   comes through every write byte for byte. (Their SYSRES/SYS used to read as missing 8 sectors, which aren't
-  damage: see "The resident on a Model I double-density disk" below.) Refused by the size checks, one of the 1.x
-  and 2.00 disks: a 1.6 disk (`Boss`) whose `12 12` reads as 18 cylinders on a 40-cylinder image, with nothing in
-  the GAT past cylinder 17, but a tail too long to call empty. (Two 1.5K disks with `DD DD` and the 1.71 disk above
-  are sized by their lockout tables but refused as damaged.)
+  damage: see "The resident on a Model I double-density disk" below.) A tail cylinder with IDs naming another cylinder,
+  or formatted another way, holds no data when every sector on it is one byte or two alternating (FORMAT's filler), so
+  it doesn't keep the disk from being written either: `Esoteric DOS v2.11 Disk 2` (cylinders 40-42 of `6D B6`, 41's
+  IDs saying 43 and 42's saying 40, an 80-track drive's overrun), `Super Directory v2.4` (40 and 41 of `6C 6C`, 41's
+  IDs saying 69) and the `Color Computer Disk Transfer Utility v1.2` (a 35-cylinder single-density disk whose
+  cylinders 35-39 are an earlier double-density format's 18 sectors of `6D B6`). Refused by the size checks, one of
+  the 1.x and 2.00 disks: a 1.6 disk (`Boss`) whose `12 12` reads as 18 cylinders on a 40-cylinder image, with nothing
+  in the GAT past cylinder 17, but a tail too long to call empty: cylinders 18-35 carry IDs for 0-17 and a second copy
+  of the disk's data, and 36-39 are unformatted, which a person should look at before anything writes it. (Two 1.5K
+  disks with `DD DD` and the 1.71 disk above are sized by their lockout tables but refused as damaged.)
 - **The resident on a Model I double-density disk.** The boot track is single density, 10 sectors, but the resident
   file (SYSRES/SYS, or RESIDENT/SYS on some 1.7 disks) claims all three 6-sector granules of cylinder 0 and two of
   cylinder 1 (26 sectors on 2.10 and 5.x, 30 on 1.7D and 2.00), as if cylinder 0 had 18 sectors. Sectors 10-17 of
@@ -2613,10 +2619,18 @@ measured on the 162 disks of the collection that are named MultiDOS (November 20
 - **Lockout table.** 0x60-0xBF is LDOS's lockout table, by granule (FORMAT locks out flawed granules), except on
   "P" density disks and hard disks, which have none (FORMAT leaves 0xFF). The granule map already ignores it where
   lumps aren't cylinders, which covers "P" density.
-- **Two sides.** MultiDOS makes disks with a volume on each side (`SI=2`) as well as one volume over both. None is
-  in the collection: on all 12 two-sided MultiDOS images every sector of side 1 says side 1, and all but one
-  allocate both sides. The writer refuses a two-sided image that allocates one side (`MultiDOS 1.5K`'s
-  `Teasers by Tobbs`), and one whose side-1 IDs say side 0, as a disk formatted as two single-sided volumes would.
+- **Two sides.** MultiDOS makes disks with a volume on each side (`SI=2`) as well as one volume over both. None is in
+  the collection: on all 19 two-sided MultiDOS images every sector of side 1 says side 1, and all but three allocate
+  both sides. A volume on side 1 would have its own directory, and DIR/SYS can't be killed, so the writer refuses a
+  two-sided image that allocates one side only when some sector of side 1 holds an entry in use for BOOT/SYS or
+  DIR/SYS at the start of a slot (`MultiDOS 1.5K`'s `Teasers by Tobbs` has one on cylinder 19), and one whose side-1
+  IDs say side 0, as a disk formatted as two single-sided volumes would. With no directory there, the sides check of
+  the write gate decides. 2.10 and later write GAT bytes 0xCC and 0xCD in LDOS's form with the two-sided bit (0x65 on
+  all 15 of their two-sided disks, 0xC2 on Lazy Writer 3.5's one-sided MultiDOS 2.10 disk, whose side 1 holds an
+  LS-DOS disk's leftovers and no directory), so that form proves the sides. 1.x's counts form doesn't, so a one-sided
+  1.x disk in a two-sided image is writable only when its second side shows that the DOS doesn't use it (see
+  "Allocation sides are not media sides"). `Super Directory v2.5`, whose side 1 and cylinders 35-39 hold an earlier
+  double-density format's data, stays refused, by its tail.
 - **Repair** frees no unclaimed granule, since the single-density editions (1.4S, 1.5S, 1.5SK) keep their resident
   on the cylinder below the directory and the "P" editions on the boot track, outside any file.
 - **The GAT's information.** Names are mixed case (`Multidos`), so `label` keeps the case. The AUTO field holds

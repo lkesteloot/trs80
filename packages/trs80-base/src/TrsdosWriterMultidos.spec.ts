@@ -226,7 +226,7 @@ interface DdOptions {
 /**
  * What the extra cylinder of a test disk with a tail holds (see {@link DdOptions.tail}).
  */
-type TailKind = "blank" | "data" | "unformatted" | "reRead";
+type TailKind = "blank" | "data" | "unformatted" | "reRead" | "foreignBlank" | "foreignData";
 
 /**
  * The bytes that the "data" tail's first sector holds.
@@ -269,6 +269,11 @@ function makeDdTracks(layout: DdLayout, cylinders: number, options: DdOptions): 
             case "reRead":
                 // A drive that couldn't step past cylinder 39 read it again.
                 addTrack(cylinders, side, cylinders - 1);
+                break;
+            case "foreignBlank":
+            case "foreignData":
+                // IDs that name a cylinder the image doesn't have, as an 80-track drive's overrun leaves.
+                addTrack(cylinders, side, cylinders + 3);
                 break;
         }
     }
@@ -381,6 +386,10 @@ function makeDdFixture(layout: DdLayout, options: DdOptions = {}) {
         setup.writeSector(position, bytes);
     }
     if (options.tail === "data") {
+        setup.writeSector(SectorPosition.make(cylinders, 0, 0), TAIL_DATA);
+    }
+    if (options.tail === "foreignData") {
+        // Found by the physical track, whose IDs say cylinder 43.
         setup.writeSector(SectorPosition.make(cylinders, 0, 0), TAIL_DATA);
     }
     setup.commit();
@@ -738,12 +747,58 @@ describe("The write gate on MultiDOS disks", () => {
         expect(multidosLayoutProblem(good.trsdos, good.disk, TrsdosRuleSet.MULTIDOS)).to.be.undefined;
     });
 
-    it("refuses a two-sided image that allocates one side, since the second could be its own volume", () => {
-        // The P layout's directory and files on a two-sided disk whose second side is blank.
-        const {trsdos} = makeDdFixture(ONE_SIDE_OF_TWO_LAYOUT);
+    it("refuses a two-sided image that allocates one side when the second has a directory of its own", () => {
+        // A directory entry for DIR/SYS in use on side 1, as a volume of its own there would have.
+        const {disk} = makeDdFixture(ONE_SIDE_OF_TWO_LAYOUT);
+        const position = SectorPosition.make(20, 1, 2);
+        const sector = disk.readSector(position)!;
+        sector.data.set([0x5D, 0, 0, 0, 0, ...Array.from("DIR     SYS", ch => ch.charCodeAt(0))], 0);
+        disk.writeSector(position, sector);
+        const trsdos = decodeTrsdos(new SectorOverlay(disk))!;
         expect(trsdos.allocationSides).to.equal(1);
         expect(layoutBlockers(trsdos)).to.eql(["The image has two sides but the disk allocates only the first, and " +
             "MultiDOS also makes disks with a directory on each side, so writing it isn't supported."]);
+    });
+
+    it("writes a two-sided 1.x image that allocates one side when the second side is blank", () => {
+        // 1.x's GAT doesn't record the sides, but the second side holds only FORMAT's fill although a two-sided
+        // reading of the GAT would have all its granules in use, so the DOS doesn't use it.
+        const {trsdos} = makeDdFixture(ONE_SIDE_OF_TWO_LAYOUT);
+        expect(trsdos.allocationSides).to.equal(1);
+        expect(layoutBlockers(trsdos)).to.eql([]);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
+    it("leaves a two-sided 1.x image that allocates one side, with data but no directory on the second, to the " +
+        "sides check", () => {
+
+        // 1.x's GAT doesn't record the sides, and nothing on the second side shows whether the DOS uses it.
+        const {disk, overlay} = makeDdFixture(ONE_SIDE_OF_TWO_LAYOUT);
+        for (const info of disk.getGeometry().sectorInfos) {
+            const position = info.sectorPosition;
+            if (position.trackPosition.side === 1) {
+                overlay.writeSector(position, Uint8Array.from({length: 256},
+                    (_, i) => (i*7 + position.cylinderNumber*13) & 0xFF));
+            }
+        }
+        const trsdos = decodeTrsdos(overlay)!;
+        expect(trsdos.allocationSides).to.equal(1);
+        expect(layoutBlockers(trsdos)).to.eql([]);
+        const gate = evaluateTrsdosWriteGate(trsdos);
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        expect(gate.blockers.map(blocker => blocker.message).join(" ")).to.contain("nothing on the disk shows whether");
+    });
+
+    it("writes a two-sided 2.10 image that allocates one side when the GAT's LDOS form says one side", () => {
+        // MultiDOS 2.10's 0xCB, and 0xCC and 0xCD in the LDOS form: 40 cylinders, double density, one side, three
+        // granules a track (0x05 0xC2, as on Lazy Writer 3.5's MultiDOS edition).
+        const {trsdos} = makeDdFixture(ONE_SIDE_OF_TWO_LAYOUT, {patch: gat => gat.set([0xFF, 0x05, 0xC2], 0xCB)});
+        expect(trsdos.nameAndVersion).to.equal("MultiDOS 2.10");
+        expect(trsdos.allocationSides).to.equal(1);
+        expect(multidosGatSize(trsdos, readBytes(trsdos.disk, trsdos.getGatPosition()))?.form).to.equal("ldos");
+        const gate = evaluateTrsdosWriteGate(trsdos);
+        expect(gate.blockers).to.eql([]);
+        expect(gate.access).to.equal(TrsdosWriteAccess.WRITABLE);
     });
 
     it("refuses a disk whose second side's IDs say side 0", () => {
@@ -1062,6 +1117,19 @@ describe("MultiDOS disks with a cylinder past the GAT's end", () => {
             expect(newTrsdos.readFile(getFile(newTrsdos, "PROBE/TXT"))).to.eql(contents);
             expect(cylinderBytes(overlay, 40)).to.eql(before);
             expect(problems(newTrsdos)).to.eql([]);
+        });
+
+        it(`writes a ${label} disk whose 41st cylinder has IDs for another cylinder but holds only filler`, () => {
+            const {trsdos} = makeDdFixture(layout, {tail: "foreignBlank"});
+            expect(trsdos.geometry.cylinderCount).to.equal(41);
+            expect(layoutBlockers(trsdos)).to.eql([]);
+            expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+        });
+
+        it(`refuses a ${label} disk whose 41st cylinder has IDs for another cylinder and holds data`, () => {
+            const {trsdos} = makeDdFixture(layout, {tail: "foreignData"});
+            expect(layoutBlockers(trsdos)).to.have.length(1);
+            expect(layoutBlockers(trsdos)[0]).to.contain("cylinder 40 might not be empty");
         });
 
         it(`refuses a ${label} disk whose GAT has free space past the end it gives`, () => {

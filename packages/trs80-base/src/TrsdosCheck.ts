@@ -2,6 +2,7 @@ import {assertNever, toHexByte} from "z80-base";
 import {CMD_TRANSFER_ADDRESS, CmdLoadBlockChunk, decodeCmdProgram} from "./CmdProgram.js";
 import type {FileDamage, FloppyFileContents} from "./FileDamage.js";
 import {
+    BOOT_SYS_RAW_FILENAME,
     hashForFilename,
     isOldDirSysHashInAnySlot,
     type Trsdos,
@@ -251,9 +252,6 @@ export interface TrsdosCheckResult {
 
 // The size of a sector, in bytes, in the TRSDOS family.
 const SECTOR_SIZE = 256;
-
-// The raw name of the boot file, as the directory stores it (8 + 3 characters).
-const BOOT_SYS_RAW_FILENAME = "BOOT    SYS";
 
 // The most ranges of granules to spell out in a message before saying "and N more".
 const MAX_RANGES_IN_MESSAGE = 8;

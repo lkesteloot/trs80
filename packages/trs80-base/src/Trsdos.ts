@@ -350,6 +350,24 @@ export function hashTrsdosPassword(password: string): number {
 
 // The raw name of the directory's own file, as the directory stores it (8 + 3 characters).
 export const DIR_SYS_RAW_FILENAME = "DIR     SYS";
+// The raw name of the boot sector's file, as the directory stores it.
+export const BOOT_SYS_RAW_FILENAME = "BOOT    SYS";
+
+/**
+ * Whether the directory entry at this offset of a sector is in use (bit 4 of byte 0) and has this raw name (bytes
+ * 5-15, as {@link DIR_SYS_RAW_FILENAME}), for looking at sectors outside the decoded directory.
+ */
+export function isActiveEntryNamed(data: Uint8Array, offset: number, rawFilename: string): boolean {
+    if (offset + 5 + rawFilename.length > data.length || (data[offset] & 0x10) === 0) {
+        return false;
+    }
+    for (let i = 0; i < rawFilename.length; i++) {
+        if (data[offset + 5 + i] !== rawFilename.charCodeAt(i)) {
+            return false;
+        }
+    }
+    return true;
+}
 // DEC of DIR/SYS's fixed directory slot in the 2.3 family.
 const DIR_SYS_HIT_INDEX = 0x01;
 // DEC of DIR/SYS's slot under Percom DoubleDOS, which lists no BOOT/SYS and puts DIR/SYS first.
