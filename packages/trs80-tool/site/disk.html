@@ -425,15 +425,17 @@
             <code>CYLINDER/SECTOR</code> on side 0 or <code>CYLINDER/SIDE/SECTOR</code>, in decimal, using the
             sector numbers that <code>sectors</code> shows (0-based on a Model I disk, 1-based on a Model III disk).
             The bytes fill one sector after another in the order the DOS uses (up the track, then side 1 of the same
-            cylinder, then the next cylinder), and the last sector is padded with zeros. A <code>.cmd</code>
-            file is laid out as it would be in memory, from the lowest address it loads to the
-            highest, with zeros in the gaps; any other file is written as it is.</p>
+            cylinder, then the next cylinder), and the last sector is padded with zeros. Every file is written as
+            it is, a <code>.cmd</code> file included: its load records go on the disk, which is what a DOS’s loader
+            reads. For code that has to be on the disk as it is in memory, such as a boot sector, assemble a
+            <code>.bin</code> file instead.</p>
 
             <p>On a TRSDOS-family disk it only writes over the boot granule (or BOOT/SYS’s) and space the DOS
             reserved, and refuses sectors that are free, belong to a file, or are the directory; you can override
             this with the global <code>--force</code> flag.</p>
 
-            <div><pre><code>trs80-tool disk game.dmk place loader.cmd --at 0/0</code></pre></div>
+            <div><pre><code>trs80-tool asm loader.asm loader.bin
+trs80-tool disk game.dmk place loader.bin --at 0/0</code></pre></div>
 
             <h3 id="kill"><code>kill</code></h3>
             <div><pre><code>kill NAME...</code></pre>

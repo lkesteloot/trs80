@@ -1,13 +1,13 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {decodeCmdProgram, makeTrsdos23TestDisk, SectorPosition, type TestFile} from "trs80-base";
+import {makeTrsdos23TestDisk, SectorPosition, type TestFile} from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ToolError} from "../utils.js";
 import {disk} from "./disk.js";
 import type {DiskRunJson, PlaceResultJson} from "./DiskJson.js";
 import {openDiskSession} from "./DiskFiles.js";
-import {flattenLoadBlocks, parsePlacePosition} from "./DiskPlace.js";
+import {parsePlacePosition} from "./DiskPlace.js";
 
 /** A file on cylinder 20, which the place command mustn't write over. */
 const GAME: TestFile = {name: "GAME/CMD", extents: [{lump: 20, granuleOffset: 0, granuleCount: 2}], size: 2000};
@@ -85,50 +85,20 @@ describe("disk place", () => {
         return Array.from(data?.data ?? []);
     }
 
-    it("flattens a CMD file's load blocks, filling the gap with zeros", async () => {
-        const cmd = makeHostFile("loader.cmd", makeCmd([
+    it("writes a CMD file as it is, records and all", async () => {
+        const bytes = makeCmd([
             {address: 0x4200, data: [0xAA, 0xBB, 0xCC]},
             {address: 0x4205, data: [0xDD, 0xEE]},
-        ], 0x4200));
+        ], 0x4200);
+        const cmd = makeHostFile("loader.cmd", bytes);
 
-        const lines = await runDisk("place", cmd, "--at", "0/0");
+        const lines = await runDisk("place", cmd, "--at", "0/1");
 
-        expect(lines[0]).to.equal("Placed 7 bytes from " + cmd + " (4200h-4206h) on cylinder 0, sector 0.");
-        expect(readSector(0, 0, 0).slice(0, 9)).to.eql([0xAA, 0xBB, 0xCC, 0, 0, 0xDD, 0xEE, 0, 0]);
+        expect(lines[0]).to.equal("Placed 17 bytes from " + cmd + " on cylinder 0, sector 1.");
+        expect(readSector(0, 0, 1).slice(0, 18)).to.eql([...bytes, 0]);
     });
 
-    it("lets a later overlapping block win", () => {
-        const flat = flattenLoadBlocks([
-            {address: 0x4200, data: new Uint8Array([1, 2, 3, 4])},
-            {address: 0x4202, data: new Uint8Array([9])},
-        ]);
-        expect(flat?.startAddress).to.equal(0x4200);
-        expect(flat?.endAddress).to.equal(0x4203);
-        expect(Array.from(flat?.bytes ?? [])).to.eql([1, 2, 9, 4]);
-        expect(flattenLoadBlocks([{address: 0x4200, data: new Uint8Array(0)}])).to.equal(undefined);
-    });
-
-    it("places a CMD file with no load blocks as an error", async () => {
-        const cmd = makeHostFile("empty.cmd", [0x02, 0x02, 0x00, 0x42]);
-        const error = await runDiskExpectingError("place", cmd, "--at", "0/0");
-        expect(error.message).to.contain("no load blocks");
-    });
-
-    it("refuses a .cmd file that isn't a CMD file", async () => {
-        const cmd = makeHostFile("bad.cmd", [0x77, 0x77, 0x77]);
-        const error = await runDiskExpectingError("place", cmd, "--at", "0/0");
-        expect(error.message).to.contain("CMD");
-    });
-
-    it("flattens a 3BN file", async () => {
-        const cmd = decodeCmdProgram(makeCmd([{address: 0x5000, data: [1, 2, 3]}], 0x5000));
-        const system = makeHostFile("loader.3bn", cmd?.toSystemProgram("LOADER").binary ?? []);
-        const lines = await runDisk("place", system, "--at", "0/0");
-        expect(lines[0]).to.contain("(5000h-5002h)");
-        expect(readSector(0, 0, 0).slice(0, 4)).to.eql([1, 2, 3, 0]);
-    });
-
-    it("writes any other file as it is, across sectors", async () => {
+    it("writes a file across sectors", async () => {
         const bytes = Array.from({length: 600}, (_, i) => (i % 250) + 1);
         const raw = makeHostFile("boot.bin", bytes);
 
@@ -180,18 +150,15 @@ describe("disk place", () => {
         expect(empty.message).to.contain("empty");
     });
 
-    it("gives JSON with the sectors and addresses", async () => {
-        const cmd = makeHostFile("loader.cmd", makeCmd([{address: 0x4200, data: Array.from({length: 130}, () => 1)},
-            {address: 0x4282, data: Array.from({length: 130}, () => 2)}], 0x4200));
-        const lines = await runDisk("--json", "place", cmd, "--at", "0/0");
+    it("gives JSON with the sectors", async () => {
+        const raw = makeHostFile("loader.bin", Array.from({length: 260}, () => 1));
+        const lines = await runDisk("--json", "place", raw, "--at", "0/0");
         const run = JSON.parse(lines.join("\n")) as DiskRunJson;
         expect(run.commands[0].name).to.equal("place");
         expect(run.commands[0].result as PlaceResultJson).to.eql({
-            host: cmd,
+            host: raw,
             bytes: 260,
             sectors: [{cylinder: 0, side: 0, sector: 0}, {cylinder: 0, side: 0, sector: 1}],
-            startAddress: 0x4200,
-            endAddress: 0x4303,
             warnings: [],
         });
     });

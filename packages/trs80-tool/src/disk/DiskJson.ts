@@ -1079,10 +1079,6 @@ export interface PlaceResultJson {
     bytes: number;
     /** The sectors that were written, in the order they were filled. */
     sectors: SectorPositionJson[];
-    /** The lowest address that the program loads at. Only for a CMD or 3BN file. */
-    startAddress?: number;
-    /** The highest address that the program loads at. Only for a CMD or 3BN file. */
-    endAddress?: number;
     /** What the user should know: sectors the file system uses that were written anyway, and so on. */
     warnings: string[];
 }
