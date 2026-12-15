@@ -1020,6 +1020,26 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-15">December 15, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.12.0:
+                    <ul>
+                        <li>Reads assembly source saved by Zeus: <a href="#asm"><code>asm</code></a> assembles it,
+                            <a href="#convert"><code>convert</code></a> turns it into text, and
+                            <a href="disk.html"><code>disk</code></a> shows it as text.</li>
+                        <li><a href="disk.html#place"><code>place</code></a> writes a <code>.cmd</code> file as it
+                            is, load records and all. To place code as it is in memory, assemble a <code>.bin</code>.</li>
+                        <li>Writes DOS500 1.3 disks, and more MultiDOS, DOSPLUS, NEWDOS/80, Lifeboat CP/M, and
+                            TRSDOS 2.x data disks, two-sided images of one-sided disks, and dual-boot disks.</li>
+                        <li>MNFS dates keep the precision they were given, so a date no longer moves a day with
+                            your time zone.</li>
+                        <li>On Windows, <a href="#extract"><code>extract</code></a> replaces characters that Windows
+                            doesn’t allow in a name.</li>
+                        <li>More robust reading of CP/M disks.</li>
+                    </ul>
+                </li>
+            </ul>
+
             <h3 id="2026-12-14">December 14, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.11.0:

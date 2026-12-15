@@ -434,8 +434,9 @@
             reserved, and refuses sectors that are free, belong to a file, or are the directory; you can override
             this with the global <code>--force</code> flag.</p>
 
-            <div><pre><code>trs80-tool asm loader.asm loader.bin
-trs80-tool disk game.dmk place loader.bin --at 0/0</code></pre></div>
+            <div><pre><code>trs80-tool asm boot0.asm boot0.bin
+trs80-tool asm sysmsg.asm sysmsg.cmd
+trs80-tool disk game.dmk place boot0.bin --at 0/0 : place sysmsg.cmd --at 0/1</code></pre></div>
 
             <h3 id="kill"><code>kill</code></h3>
             <div><pre><code>kill NAME...</code></pre>
