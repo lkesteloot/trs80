@@ -1,6 +1,6 @@
 import {assertNever} from "z80-base";
 import {DmkFloppyDisk} from "./DmkFloppyDisk.js";
-import {FloppyDisk} from "./FloppyDisk.js";
+import {FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import {type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
 import {HdvHardDisk} from "./HdvHardDisk.js";
@@ -550,6 +550,126 @@ export function gatProvesSides(trsdos: Trsdos): boolean {
 }
 
 /**
+ * Whether the image's second side shows that the DOS doesn't use it, on a two-sided image of a disk
+ * read with one allocation side. A DOS that allocates both sides formats both sides of each cylinder
+ * alike, keeps one directory, and puts files on side 1. So any one of these settles it (see
+ * "Allocation sides are not media sides" in FLOPPY_FORMATS.md):
+ *
+ * - Side 1 is laid out differently (density, sector range or size) from side 0 on most cylinders.
+ * - Side 1 has a directory of its own: where side 0 has BOOT/SYS's entry, side 1 has another one.
+ *   That's a flippy disk: two one-sided disks, the second written with the disk turned over.
+ * - Side 1 holds only its format fill, although the GAT's bits for the granules that a two-sided
+ *   reading would put there are set (in use) in every lump.
+ *
+ * (Exported for tests.)
+ *
+ * @param trsdos the decoded file system.
+ */
+export function secondSideShowsOneSidedUse(trsdos: Trsdos): boolean {
+    const volume = volumeOf(trsdos);
+    if (!(volume instanceof FloppyDisk) || trsdos.allocationSides !== 1 || trsdos.geometry.sideCount !== 2) {
+        return false;
+    }
+    const geometry = volume.getGeometry();
+    const cylinderCount = trsdos.geometry.cylinderCount;
+
+    // Laid out differently. Cylinder 0 is left out: its boot track can differ on its own.
+    let compared = 0;
+    let differ = 0;
+    for (let cylinder = 1; cylinder < cylinderCount; cylinder++) {
+        const side0 = geometry.getTrack(new TrackPosition(cylinder, 0));
+        const side1 = geometry.getTrack(new TrackPosition(cylinder, 1));
+        if (side0 === undefined || side1 === undefined) {
+            continue;
+        }
+        compared++;
+        if (!side0.hasSameLayoutAs(side1)) {
+            differ++;
+        }
+    }
+    if (compared > 0 && differ*2 > compared) {
+        return true;
+    }
+
+    // A directory of its own: BOOT/SYS's entry is the directory's first.
+    const bootLocation = trsdos.getDirEntryLocation(0);
+    const side0Position = bootLocation.sectorPosition;
+    if (side0Position.side === 0) {
+        const side1Sector = trsdos.disk.readSector(
+            SectorPosition.make(side0Position.cylinderNumber, 1, side0Position.sectorNumber));
+        if (side1Sector !== undefined && isActiveBootSysEntry(side1Sector.data, bootLocation.offset)) {
+            return true;
+        }
+    }
+
+    // Only the format fill on side 1, though a two-sided reading of the GAT has it in use.
+    if (!trsdos.lumpsAreCylinders) {
+        return false;
+    }
+    const granulesPerTrack = trsdos.granulesPerLump;
+    const sideOneMask = ((1 << Math.min(8, 2*granulesPerTrack)) - 1) & ~((1 << granulesPerTrack) - 1);
+    const gatSector = trsdos.disk.readSector(trsdos.getGatPosition());
+    if (sideOneMask === 0 || gatSector === undefined) {
+        return false;
+    }
+    for (let lump = 0; lump < trsdos.lumpCount; lump++) {
+        if ((gatSector.data[lump] & sideOneMask) !== sideOneMask) {
+            return false;
+        }
+    }
+    let fill: Uint8Array | undefined = undefined;
+    for (let cylinder = 0; cylinder < cylinderCount; cylinder++) {
+        const track = geometry.getTrack(new TrackPosition(cylinder, 1));
+        if (track === undefined) {
+            return false;
+        }
+        for (const sectorNumber of track.sectorNumbers) {
+            const sector = trsdos.disk.readSector(SectorPosition.make(cylinder, 1, sectorNumber));
+            if (sector === undefined || !isFillPattern(sector.data)) {
+                return false;
+            }
+            if (fill === undefined) {
+                fill = sector.data;
+            } else if (fill[0] !== sector.data[0] || fill[1] !== sector.data[1]) {
+                return false;
+            }
+        }
+    }
+    return fill !== undefined;
+}
+
+/**
+ * Whether the directory entry at this offset is an active BOOT/SYS.
+ */
+function isActiveBootSysEntry(data: Uint8Array, offset: number): boolean {
+    const name = "BOOT    SYS";
+    if (offset + 5 + name.length > data.length || (data[offset] & 0x10) === 0) {
+        return false;
+    }
+    for (let i = 0; i < name.length; i++) {
+        if (data[offset + 5 + i] !== name.charCodeAt(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Whether the sector repeats one byte or one pair of bytes, as a format fill does (E5h, 6Dh B6h).
+ */
+function isFillPattern(data: Uint8Array): boolean {
+    if (data.length < 2) {
+        return false;
+    }
+    for (let i = 2; i < data.length; i++) {
+        if (data[i] !== data[i - 2]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * The directory sizes, in granules, that the decoder's generators try for a layout, apart from the
  * one a NEWDOS/80 HIT may ask for beyond its lump. If this has more than one entry, the size the
  * decoder chose is a choice among them. (Exported for tests.)
@@ -800,7 +920,7 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
     // in asking about them for a layout that we can't.
     if (unsupported === undefined) {
         if (sidesAreUnproven(trsdos.version, trsdos.allocationSides, trsdos.geometry.sideCount) &&
-            !gatProvesSides(trsdos)) {
+            !gatProvesSides(trsdos) && !secondSideShowsOneSidedUse(trsdos)) {
             blockers.push({
                 kind: TrsdosWriteBlockerKind.SIDES_UNPROVEN,
                 message: "The image has two sides, but nothing on the disk shows whether the DOS uses the second, " +

@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {DmkFloppyDisk} from "./DmkFloppyDisk.js";
+import {decodeDmkFloppyDisk, DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {Density, FloppyDisk, type FloppyDiskGeometry, SectorData, SectorPosition} from "./FloppyDisk.js";
 import {type Jv1FloppyDisk} from "./Jv1FloppyDisk.js";
 import {decodeTrsdos, isDataDiskMessageStub, Trsdos, TrsdosVersion} from "./Trsdos.js";
@@ -15,6 +15,7 @@ import {
     evaluateDosRules,
     evaluateTrsdosWriteGate,
     gatProvesSides,
+    secondSideShowsOneSidedUse,
     sidesAreUnproven,
     TrsdosWriteAccess,
     trsdosWriteAccessForBlockerKinds,
@@ -679,5 +680,97 @@ describe("imageCantHoldDirectoryMessage", () => {
         const trsdos = decode();
         const elsewhere = new Trsdos(trsdos.disk, trsdos.geometry, TrsdosVersion.V2_3, 1, 2, 5, 20, 2, 0);
         expect(imageCantHoldDirectoryMessage(elsewhere)).to.contain("cylinder 20");
+    });
+});
+
+describe("secondSideShowsOneSidedUse", () => {
+    /**
+     * A one-sided TRSDOS 2.3 data disk, as DMK bytes.
+     */
+    function oneSidedBytes(name: string): Uint8Array {
+        const disk = formatTrsdosDataDisk({dos: TrsdosFormatDos.TRSDOS_2_3, cylinders: 35, sides: 1,
+            density: Density.SINGLE, name});
+        if (typeof disk === "string") {
+            throw new Error(disk);
+        }
+        return disk.binary;
+    }
+
+    /**
+     * A two-sided DMK whose side 0 is the first image and side 1 the second, as a flippy disk is
+     * imaged in a two-sided drive.
+     */
+    function twoSided(side0: Uint8Array, side1: Uint8Array): DmkFloppyDisk {
+        const trackCount = side0[1];
+        const trackLength = side0[2] | (side0[3] << 8);
+        const binary = new Uint8Array(16 + trackCount*2*trackLength);
+        binary.set(side0.subarray(0, 16));
+        binary[4] = side0[4] & ~0x10;
+        for (let track = 0; track < trackCount; track++) {
+            const from = 16 + track*trackLength;
+            binary.set(side0.subarray(from, from + trackLength), 16 + (track*2)*trackLength);
+            binary.set(side1.subarray(from, from + trackLength), 16 + (track*2 + 1)*trackLength);
+        }
+        const disk = decodeDmkFloppyDisk(binary, {requireBootTrack: true});
+        if (disk === undefined) {
+            throw new Error("Didn't decode the two-sided DMK");
+        }
+        return disk;
+    }
+
+    /**
+     * Fill every sector on side 1 with the result of the function.
+     */
+    function fillSideOne(disk: DmkFloppyDisk, makeData: (cylinder: number, sector: number) => Uint8Array): void {
+        for (let cylinder = 0; cylinder < 35; cylinder++) {
+            for (let sector = 0; sector < 10; sector++) {
+                const position = SectorPosition.make(cylinder, 1, sector);
+                disk.writeSector(position, new SectorData(makeData(cylinder, sector), position, Density.SINGLE));
+            }
+        }
+    }
+
+    /**
+     * Decode the disk, which must read with one allocation side on a two-sided image.
+     */
+    function decodeOneSided(disk: DmkFloppyDisk): Trsdos {
+        const trsdos = decodeTrsdos(disk);
+        if (trsdos === undefined) {
+            throw new Error("Disk didn't decode as TRSDOS");
+        }
+        expect(trsdos.allocationSides).to.equal(1);
+        expect(trsdos.geometry.sideCount).to.equal(2);
+        return trsdos;
+    }
+
+    /**
+     * Whether the gate refuses the disk because its sides are unproven.
+     */
+    function sidesBlocked(trsdos: Trsdos): boolean {
+        return evaluateTrsdosWriteGate(trsdos).blockers
+            .some(blocker => blocker.kind === TrsdosWriteBlockerKind.SIDES_UNPROVEN);
+    }
+
+    it("is true for a flippy disk, whose side 1 has its own directory", () => {
+        const trsdos = decodeOneSided(twoSided(oneSidedBytes("FRONT"), oneSidedBytes("BACK")));
+        expect(secondSideShowsOneSidedUse(trsdos)).to.equal(true);
+        expect(sidesBlocked(trsdos)).to.equal(false);
+    });
+
+    it("is true when side 1 holds only a fill and the GAT has its granules in use", () => {
+        const disk = twoSided(oneSidedBytes("FRONT"), oneSidedBytes("BACK"));
+        fillSideOne(disk, () => new Uint8Array(256).fill(0xE5));
+        const trsdos = decodeOneSided(disk);
+        expect(secondSideShowsOneSidedUse(trsdos)).to.equal(true);
+        expect(sidesBlocked(trsdos)).to.equal(false);
+    });
+
+    it("is false when side 1 holds data that shows nothing", () => {
+        const disk = twoSided(oneSidedBytes("FRONT"), oneSidedBytes("BACK"));
+        fillSideOne(disk, (cylinder, sector) => Uint8Array.from({length: 256},
+            (_, i) => (i*7 + cylinder*13 + sector*29) & 0xFF));
+        const trsdos = decodeOneSided(disk);
+        expect(secondSideShowsOneSidedUse(trsdos)).to.equal(false);
+        expect(sidesBlocked(trsdos)).to.equal(true);
     });
 });

@@ -1335,6 +1335,22 @@ On a double-sided disk:
   (`gatProvesSides()` in `TrsdosWriteGate.ts`). Other DOSes' bit isn't reliable, so they
   stay unproven.
 
+  For any DOS, the second side itself can settle it (`secondSideShowsOneSidedUse()`).
+  A DOS that allocates both sides formats both sides of a cylinder alike in one pass,
+  keeps one directory, and puts files on side 1, so a one-side reading is taken as
+  proven when side 1 is laid out differently from side 0 on most cylinders (density,
+  sector range or size), when side 1 has its own BOOT/SYS entry where side 0 has the
+  directory's first entry (a flippy disk: two one-sided disks, the back written with
+  the disk turned over, so its IDs carry side byte 0), or when every sector of side 1
+  holds one format fill (one byte or one pair, as `6D B6`) although every lump's GAT
+  byte has the bits set that a two-sided reading would give side 1's granules. In
+  the archive run this settled all nine two-sided images that were refused for it:
+  six flippies (Chextext v1.0 Level 0, four Small C v2.1 disks, VTOS v3.0.1 Set 6;
+  each back side decodes on its own as a clean TRSDOS 2.x or NEWDOS/80 disk), two
+  with single-density side 0 and double-density side 1 (a TRSDOS 2.3 data disk and a
+  NEWDOS/80 1.0 disk), and a full DOSPLUS 3.3 disk whose side 1 is `6D B6` throughout.
+  No other two-sided image of the 574 changes.
+
   Reading one side as NEWDOS/80-style lumps can mimic two: on the TRSDOS 6
   double-sided disks (the TRSLink issues), six 5-sector granules per lump on
   one side reach the same directory sectors as six 6-sector granules on two,
