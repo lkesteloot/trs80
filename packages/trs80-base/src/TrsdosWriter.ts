@@ -3091,16 +3091,18 @@ export class TrsdosWriter {
     }
 
     /**
-     * A sentence to add to an error about the disk's layout when the change leaves the directory
-     * empty. The directory's hashes are the main evidence of the layout, so a disk with none may
-     * not be recognized, unless something else vouches for it (see Trsdos.evaluate()).
+     * A sentence to add to an error about the disk's layout when the change leaves no user files in
+     * the directory. The directory's hashes are the main evidence of the layout, so a disk with none may
+     * not be recognized, unless something else vouches for it (see Trsdos.evaluate()). System files
+     * left behind don't count, since they aren't always enough: where the DIR/SYS entry can't be read,
+     * BOOT/SYS alone is one hash, not the two the 2.3 layout needs.
      *
-     * @return the sentence, starting with a period, or an empty string if the directory has files.
+     * @return the sentence, starting with a period, or an empty string if the directory has user files.
      */
     private emptyDirectoryHint(): string {
-        const directoryEmpty = this.getFiles().length === 0 && this.added.length === 0;
-        return directoryEmpty ?
-            ". With no files in its directory, nothing on the disk shows its layout, so keep at least one file" : "";
+        const noUserFiles = this.getFiles().every(dirEntry => dirEntry.isSystemFile()) && this.added.length === 0;
+        return noUserFiles ?
+            ". With no user files in its directory, nothing on the disk shows its layout, so keep at least one file" : "";
     }
 
     /**
