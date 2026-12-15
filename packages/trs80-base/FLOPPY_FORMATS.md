@@ -4613,7 +4613,18 @@ with the evidence for each:
   layout was measured from the disks (see "Lifeboat CP/M 1.4"), and Omikron's 1980
   BIOS for the same Model I disks carries the same DPB (SPT 18, BSH 3, DSM 71,
   DRM 63, OFF 3). Lifeboat's BIOS uses 35 cylinders even when the image has 40: files
-  on 40-cylinder images stay within blocks 2-71. So the preset has 35 cylinders.
+  on 40-cylinder images stay within blocks 2-71. So the preset has 35 cylinders, and
+  the Lifeboat format has `biosCylinderCount: 35`: an image with more cylinders is
+  also read at 35, and that reading wins when it scores as well (every entry's blocks
+  are below 72), so a 40-track image of a Lifeboat disk gets the preset and is
+  written within the 35 cylinders. A disk with a file past block 71 keeps the image's
+  size and stays read-only, since no DPB with more blocks has been checked. A
+  truncated image (fewer than 35 cylinders) keeps its own size too, since its
+  missing cylinders can't be written. On Ira's
+  archive (December 2026) that opens 8 images: 40- and 43-cylinder Omikron and
+  Lifeboat 1.4/1.41 disks and TPM 2.1, none with data in a file past cylinder 34; 3
+  Omikron disks (NewTerm Set 1, WordStar 3.0 Working Copies 4 and 5) have files past
+  it and stay read-only.
 - `holmes-system` (Holmes Engineering CP/M 2.2): PROBE's DPB (see "Holmes Engineering
   CP/M 2.2"), which a Montezuma 2.32 system also carries (SPT 40, BSH 3, DSM 194,
   DRM 63, AL0 F0, OFF 1). Its AL0 reserves 4 blocks, so blocks 2 and 3 must never be

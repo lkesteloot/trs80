@@ -239,3 +239,29 @@ describe("CP/M presets", () => {
         expect(describeCpmWithPreset(cpm)).to.equal("Montezuma Micro CP/M BIOS 2.32, Standard system (mm-system)");
     });
 });
+
+describe("Lifeboat disks imaged on a 40-track drive", () => {
+    const lb = findCpmVerifiedLayoutById("lb-system")!;
+    const file = (name: string, size: number): CpmTestFile => ({name, contents: new Uint8Array(size).fill(0x41)});
+
+    it("reads them at Lifeboat's 35 cylinders, so lb-system writes them", () => {
+        const disk = makeCpmTestDisk(lb, [file("SMALL.TXT", 3000)], {cylinderCount: 40});
+        const cpm = decodeCpm(disk)!;
+        expect(cpm.cylinderCount).to.equal(35);
+        expect(findCpmVerifiedLayout(cpm)?.id).to.equal("lb-system");
+    });
+
+    it("keeps the image's size when a file is past the 35th cylinder", () => {
+        // 76 blocks after the directory's 2 run past block 71, the last one Lifeboat's BIOS has.
+        const disk = makeCpmTestDisk(lb, [file("BIG.DAT", 76*1024)], {cylinderCount: 40});
+        const cpm = decodeCpm(disk)!;
+        expect(cpm.cylinderCount).to.equal(40);
+        expect(findCpmVerifiedLayout(cpm)).to.be.undefined;
+    });
+
+    it("keeps a truncated image's own size, since its missing cylinders can't be written", () => {
+        const disk = makeCpmTestDisk(lb, [file("SMALL.TXT", 3000)], {cylinderCount: 27});
+        const cpm = decodeCpm(disk)!;
+        expect(cpm.cylinderCount).to.equal(27);
+    });
+});

@@ -126,6 +126,10 @@ export interface CpmFormat {
     // The number of the first sector on side 1, when it isn't firstSectorNumber, as on the Genie III's
     // disks, whose side 1 continues side 0's numbering (sectors 18 to 35 after 0 to 17).
     readonly sideOneFirstSectorNumber?: number;
+    // The cylinders that the BIOS uses whatever the drive has, when it's fixed, as Lifeboat's 35 on the Model I.
+    // An image with more cylinders (imaged on a 40-track drive) is also tried with this many, and when that reads
+    // every entry as well, it wins over the image's own size. Absent means the drive's size.
+    readonly biosCylinderCount?: number;
 }
 
 /**
@@ -185,6 +189,7 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         reservedTrackCounts: [3],
         blockSize: 1024,
         dirEntryCount: 64,
+        biosCylinderCount: 35,
     },
     // Holmes Engineering CP/M 2.2 for the Model I with the VID-80 board, verified against
     // the DPB that PROBE printed. Double density, 10 sectors of 512 bytes numbered from 0,
@@ -947,6 +952,16 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         if (a.missingSectorCount !== b.missingSectorCount) {
             return a.missingSectorCount - b.missingSectorCount;
         }
+        // A BIOS that always uses the same number of cylinders (Lifeboat's 35) wrote a disk of that size, even if it
+        // was imaged on a bigger drive, so when that reading is as good, believe it. A truncated image is left to the
+        // rule below: its missing cylinders can't be written.
+        const aIsBiosSize = this.cylinderCount === this.format.biosCylinderCount &&
+            this.cylinderCount < this.geometry.cylinderCount;
+        const bIsBiosSize = other.cylinderCount === other.format.biosCylinderCount &&
+            other.cylinderCount < other.geometry.cylinderCount;
+        if (this.format === other.format && aIsBiosSize !== bIsBiosSize) {
+            return aIsBiosSize ? -1 : 1;
+        }
         // A truncated image can be read as any bigger drive size, and the readings often
         // agree on every file. Believe the image's own size when they do.
         const aIsImageSize = this.cylinderCount === this.geometry.cylinderCount;
@@ -1364,9 +1379,13 @@ function generateCpmCandidates(disk: DiskVolume, geometry: FloppyDiskGeometry, w
         // both: a double-sided disk may have been imaged single-sided. Read with two
         // sides, its side-1 sectors are reported missing instead of read from the wrong
         // cylinder.
+        // A BIOS with a fixed size may have written a disk that was imaged on a bigger drive.
+        const biosCylinderCount = format.biosCylinderCount;
+        const formatCylinderCounts = biosCylinderCount !== undefined && biosCylinderCount < geometry.cylinderCount ?
+            [...cylinderCounts, biosCylinderCount] : cylinderCounts;
         for (const allocationSides of [1, 2]) {
             for (const reservedTrackCount of format.reservedTrackCounts) {
-                for (const cylinderCount of cylinderCounts) {
+                for (const cylinderCount of formatCylinderCounts) {
                     candidates.push(new Cpm(disk, geometry, format, allocationSides, reservedTrackCount,
                         cylinderCount, wholeRecords));
                 }
