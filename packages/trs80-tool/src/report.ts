@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as crypto from "crypto";
 import {
+    bootPathKindToString,
+    findBootPaths,
     bootLoaderNameToString,
     Cpm,
     CpmFile,
@@ -138,6 +140,16 @@ export interface UcsdPascalReport {
     trackSkew: number;
     // Number of 512-byte blocks in the volume, from the volume header.
     blockCount: number;
+}
+
+/**
+ * What each model's ROM finds on a floppy's cylinder 0: "loader", "message", or "fill". A model is missing
+ * when the disk has no boot sector in that model's density (sector 0 single density for the Model I, sector 1
+ * double density for the Model III).
+ */
+export interface BootPathsReport {
+    modelI?: string;
+    modelIII?: string;
 }
 
 /**
@@ -335,6 +347,8 @@ export interface DiskReport extends FileSystemReport {
     geometry?: GeometryReport;
     // First three bytes of the boot sector, or null if it can't be read.
     bootSectorPrefix?: number[] | null;
+    // For floppies only: what the boot sector that each model's ROM reads holds (see BootPaths.ts).
+    bootPaths?: BootPathsReport;
     // For floppies only, and missing if there are none.
     imagingArtifacts?: ImagingArtifactReport[];
     // For hard disks only. The top-level "os" and "files" are missing for them; each partition has its own.
@@ -661,6 +675,12 @@ function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): v
     report.bootSectorPrefix = bootSector === undefined
         ? null
         : Array.from(bootSector.data.subarray(0, 3));
+
+    const bootPaths = findBootPaths(disk);
+    report.bootPaths = {
+        ...(bootPaths.modelI === undefined ? {} : {modelI: bootPathKindToString(bootPaths.modelI.kind)}),
+        ...(bootPaths.modelIII === undefined ? {} : {modelIII: bootPathKindToString(bootPaths.modelIII.kind)}),
+    };
 
     const artifacts = findImagingArtifacts(disk);
     if (artifacts.length > 0) {
