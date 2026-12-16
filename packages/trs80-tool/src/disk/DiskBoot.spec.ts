@@ -237,12 +237,62 @@ describe("chooseBootModel", () => {
         }
     });
 
-    it("picks the Model III when there is no TRSDOS-family file system", () => {
-        const floppy = { getGeometry: () => ({ modalDataDensity: Density.SINGLE }) } as unknown as FloppyDisk;
+    /**
+     * A fake floppy whose cylinder 0 holds the boot sectors given: a Model I loader in sector 0 in single
+     * density, and a Model III loader or message in sector 1 in double density.
+     */
+    function bootFloppy(modelILoader: boolean, modelIII: "loader" | "message" | "none"): FloppyDisk {
+        const sectors = new Map<number, SectorData>();
+        if (modelILoader) {
+            // LD HL,37ECh: the Model I's controller.
+            const data = new Uint8Array(256);
+            data.set([0x00, 0xFE, 0x11, 0x21, 0xEC, 0x37, 0x36, 0x88]);
+            sectors.set(0, new SectorData(data, SectorPosition.make(0, 0, 0), Density.SINGLE));
+        }
+        if (modelIII !== "none") {
+            const data = new Uint8Array(256);
+            // OUT (F4h),A and IN A,(F0h), or text.
+            data.set(modelIII === "loader" ? [0xF3, 0x3E, 0x81, 0xD3, 0xF4, 0xDB, 0xF0] :
+                Array.from("NOT A SYSTEM DISK", c => c.charCodeAt(0)));
+            sectors.set(1, new SectorData(data, SectorPosition.make(0, 0, 1), Density.DOUBLE));
+        }
+        return {
+            getGeometry: () => ({ modalDataDensity: Density.SINGLE }),
+            readSector: (position: SectorPosition) => position.trackPosition.cylinderNumber === 0 &&
+                position.trackPosition.side === 0 ? sectors.get(position.sectorNumber) : undefined,
+        } as unknown as FloppyDisk;
+    }
+
+    it("picks the Model III when there is no TRSDOS-family file system and no boot sector settles it", () => {
+        const floppy = bootFloppy(false, "none");
         expect(chooseBootModel(undefined, floppy).model).to.equal(3);
         expect(chooseBootModel(undefined, floppy).guessed).to.equal(true);
         const cpm = { nameAndVersion: "Montezuma CP/M" } as unknown as KnownFloppyFileSystem;
         expect(chooseBootModel(cpm, floppy).model).to.equal(3);
+    });
+
+    it("picks the Model I for a disk without a DOS whose only loader is the Model I's", () => {
+        for (const modelIII of ["none", "message"] as const) {
+            const choice = chooseBootModel(undefined, bootFloppy(true, modelIII));
+            expect(choice.model, modelIII).to.equal(1);
+            expect(choice.guessed, modelIII).to.equal(false);
+            expect(choice.reason, modelIII).to.equal(
+                "No DOS was recognized on the disk, and only its Model I boot sector is a loader");
+        }
+        const cpm = { nameAndVersion: "Lifeboat CP/M 1.4" } as unknown as KnownFloppyFileSystem;
+        expect(chooseBootModel(cpm, bootFloppy(true, "none")).model).to.equal(1);
+    });
+
+    it("still guesses the Model III when its boot sector is a loader", () => {
+        // A Model III loader may be a Model 4 program's, and a dual-boot disk may run on only one machine.
+        const onlyModelIII = chooseBootModel(undefined, bootFloppy(false, "loader"));
+        expect(onlyModelIII.model).to.equal(3);
+        expect(onlyModelIII.guessed).to.equal(true);
+        expect(onlyModelIII.reason).to.contain("only its Model III boot sector is a loader");
+        const dualBoot = chooseBootModel(undefined, bootFloppy(true, "loader"));
+        expect(dualBoot.model).to.equal(3);
+        expect(dualBoot.guessed).to.equal(true);
+        expect(dualBoot.reason).to.contain("a loader for each model");
     });
 });
 

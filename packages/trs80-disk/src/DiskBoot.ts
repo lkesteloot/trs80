@@ -1,5 +1,5 @@
 import {
-    BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, Mnfs, Trsdos, TrsdosVersion,
+    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, Mnfs, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -39,6 +39,33 @@ export interface BootModelChoice {
      * DOS (or its boot sector) settles it.
      */
     guessed: boolean;
+}
+
+/**
+ * Choose the model for a disk without a TRSDOS-family DOS, such as a self-booting game, by what each model's ROM
+ * finds on cylinder 0 (see "Boot paths" in FLOPPY_FORMATS.md). Only a disk whose one loader is the Model I's is
+ * settled: a Model III's ROM finds nothing there that it can boot. A loader for the Model III alone may still be
+ * a Model 4 program, and a disk with a loader for each may run on only one of them, so those stay guesses, as does
+ * a disk with neither.
+ *
+ * @param what why the DOS doesn't decide, such as "No DOS was recognized on the disk", for the reason.
+ * @param paths the disk's boot sectors.
+ */
+function chooseModelByBootPaths(what: string, paths: BootPaths): BootModelChoice {
+    const models = bootPathModels(paths);
+    const hasModelI = models.includes(1);
+    const hasModelIII = models.includes(3);
+    if (hasModelI && !hasModelIII) {
+        return { model: 1, reason: what + ", and only its Model I boot sector is a loader", guessed: false };
+    }
+    if (hasModelIII && !hasModelI) {
+        return { model: 3, reason: what + ", and only its Model III boot sector is a loader", guessed: true };
+    }
+    if (hasModelI && hasModelIII) {
+        return { model: 3, reason: what + ", and it has a loader for each model, so the default is a Model III",
+            guessed: true };
+    }
+    return { model: 3, reason: what + ", so the default is a Model III", guessed: true };
 }
 
 /**
@@ -168,10 +195,11 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
  * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and a DOS known only from its boot track
  *   (Percom OS/80 III, or MicroDOS) runs on the model that its kind says.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
- * - A disk with another kind of file system, or none we recognize, gets a Model III, the most common.
+ * - A disk with another kind of file system, or none we recognize, gets a Model I if only its Model I boot sector
+ *   is a loader (a self-booting Model I disk), and otherwise a Model III, the most common.
  *
  * @param fileSystem the disk's file system, or undefined if none was recognized.
- * @param floppy the disk, for its density.
+ * @param floppy the disk, for its density and its boot sectors.
  */
 export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, floppy: FloppyDisk): BootModelChoice {
     if (fileSystem instanceof BootTrackDos) {
@@ -187,7 +215,7 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     if (!(fileSystem instanceof Trsdos)) {
         const what = fileSystem === undefined ? "No DOS was recognized on the disk" :
             fileSystem.nameAndVersion + " isn't a TRSDOS-family disk";
-        return { model: 3, reason: what + ", so the default is a Model III", guessed: true };
+        return chooseModelByBootPaths(what, findBootPaths(floppy));
     }
 
     const name = fileSystem.nameAndVersion;

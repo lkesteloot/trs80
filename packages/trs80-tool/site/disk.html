@@ -1120,7 +1120,9 @@ format mnfs [--cluster-size BYTES]</code></pre>
             <table class="flags">
                 <tr>
                     <td><code>--model 1|3|4</code></td>
-                    <td>Boot on this model, instead of the one the disk’s DOS is for.</td>
+                    <td>Boot on this model, instead of the one the disk’s DOS is for. A disk without a DOS, such as a
+                        self-booting game, boots on a Model I if only its Model I boot sector loads anything, and on a
+                        Model III otherwise.</td>
                 </tr>
                 <tr>
                     <td><code>--write-protected</code></td>
