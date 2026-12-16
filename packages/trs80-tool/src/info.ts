@@ -327,10 +327,12 @@ export interface BootTrackDosInfoJson {
  * Details of a Percom MicroDOS file system, for "info --json --verbose".
  */
 export interface MicroDosInfoJson {
-    /** The absolute number of the directory's first sector. */
+    /** The absolute number of the directory's first sector (on OS/80 III, of the program that lists the files). */
     dirFirstSector: number;
-    /** The absolute number of the directory's last sector. */
+    /** The absolute number of the directory's last sector (on OS/80 III, of the program that lists the files). */
     dirLastSector: number;
+    /** On OS/80 III, the program whose DATA lines list the files. */
+    fileListProgram?: string;
 }
 
 /**
@@ -615,7 +617,14 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
             },
         };
     } else if (fileSystem instanceof MicroDos) {
-        return { microDos: { dirFirstSector: 20, dirLastSector: 29 } };
+        const fileList = fileSystem.fileListProgram;
+        return {
+            microDos: fileList === undefined ? { dirFirstSector: 20, dirLastSector: 29 } : {
+                dirFirstSector: fileList.firstSector,
+                dirLastSector: fileList.lastSector,
+                fileListProgram: fileList.name,
+            },
+        };
     } else if (fileSystem instanceof UcsdPascal) {
         return {
             ucsdPascal: {

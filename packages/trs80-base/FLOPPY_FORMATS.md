@@ -4930,9 +4930,10 @@ OS-80 1.5, and the manual disk. The rest don't have one:
   double density with 18 sectors per track, and their boot sector starts `00
   00 6D B6`. They use the same byte-count sector format, but only sector 1 of
   cylinder 0 is meaningful (the others are `6D B6` filler). Empty sectors have
-  a count of 13 and the text `HELLO SAILOR!`. They have no directory: their
-  BASIC addresses files by absolute sector (`LOAD 10055`, `GET A$,10020`), and
-  their menu program lists the files in DATA lines.
+  a count of 13 and the text `HELLO SAILOR!`. They have no directory sectors:
+  their BASIC addresses files by absolute sector (`LOAD 10055`, `GET A$,10020`),
+  and the file manager keeps the file list in its own DATA lines (see "Percom
+  OS/80 III" below), which is how they're decoded now.
 - **Two versions.** The resident on cylinder 0 (sector 2) names the DOS:
   `PERCOM MICRODOS VERSION 1.12` CR `COPYRIGHT (C) 1979 PERCOM DATA COMPANY`.
   System disks then run a menu, which is what they boot to, and it names the
@@ -4944,8 +4945,8 @@ OS-80 1.5, and the manual disk. The rest don't have one:
   track has no text. It says 2.02 on both "v2.02" disks and 2.10 on the "v1.0" disk
   and on "MicroDOS v2.10"; the boot screens' "SYSTEM DISK VERSION 1.00" is the
   menu's, printed from a BASIC variable. We name the DOS's: "Percom OS/80 III 2.10".
-- **Disks with no readable directory** (the four Model III disks, the four Model I
-  turnkey disks, and the hacked 1.12 disk) are named by `BootTrackDos.ts` from
+- **Disks with no readable directory** (the four Model I turnkey disks, the hacked
+  1.12 disk, and an OS/80 III disk without its file manager) are named by `BootTrackDos.ts` from
   their boot sectors alone, and have no files. MicroDOS's boot sector is cylinder 0
   sector 0 and starts `FE 00 31 FC 41 CD C9 01 01 00 43 11 EC 37` (single density,
   10 sectors); OS-80 III's is cylinder 0 sector **1** and starts `FE 00 3E D0 D3 F0
@@ -4955,6 +4956,69 @@ OS-80 1.5, and the manual disk. The rest don't have one:
   MicroDOS directory still decodes as `MicroDos`, because that decoder runs first.
   MicroDOS is a Model I DOS and OS-80 III a Model III one, which `chooseBootModel()`
   uses.
+
+### Percom OS/80 III
+
+OS/80 III is MicroDOS carried to the Model III: its resident calls itself
+MICRODOS, every sector starts with the same byte count, programs are Level II
+BASIC in memory format, files are contiguous runs of absolute sectors, and the
+system files sit where the Model I system disks put theirs (MENU 30, PATCH 40,
+FILMGR 50, DISKTEST 80, UTILITY 100, NOTEDATA 200, TRANS80 650). Measured on the
+four Model III disks (Ira, December 2026). Two things differ:
+
+- **Cylinder 0 is outside the numbering.** It holds only the boot sector (sector
+  1) and filler, so absolute sector n is cylinder 1 + n div 18, sector n mod 18.
+  Checked against the contents: 22-28 is the system backup program ("PERCOM OS/80
+  III SYSTEM DISK BACKUP UTILITY"), 30-32 the menu (32's count is 0x0F), 80-89 the
+  disk test, 160-187 the TRSDOS III track-limit patch.
+- **The file list is the file manager's DATA lines.** There are no directory
+  sectors. FILMGR (50-70) holds one DATA line per file, from line 30010 by 10, with
+  the same five fields as a Model I directory entry, ended by `DATA *`:
+
+      30010 DATA "OS/80 III",0,21,S,"OS/80 III OPERATING SYSTEM"
+      30020 DATA "MENU",30,32,P,"SYSTEM MENU PROGRAM"
+      30030 DATA "FILMGR",50,70,P,"DISK FILE MANAGER PROGRAM"
+      ...
+      30110 DATA "TRANS80",650,672,P,"40 TRACK DISKETTE BY 80 TRACK DRIVE TRANSLATOR"
+      39999 DATA *
+
+  The type letters are `P`, `D` and, for the DOS itself, `S`. Remarks can be
+  longer than the Model I's 30 characters. `decodeMicroDos()` finds the list by
+  looking, sector by sector, for a DATA line naming a program whose sectors
+  include that sector (the file manager lists itself), then reads that program
+  whole and takes every DATA line of that form. Stale copies of the lines in other
+  sectors (the file manager's leftovers past its last sector, and in NOTEDATA)
+  aren't read, because only the program's own bytes are.
+
+Writing isn't supported: a new file would mean adding a DATA line to a BASIC
+program, so the write gate refuses the layout.
+
+### Writing Percom MicroDOS
+
+The Model I layout is written by `MicroDosWriter.ts`, following MicroDOS's own
+file manager (FILEMGR, whose BASIC source is on every system disk):
+
+- **Adding** puts the entry where the `%%%%%%%%%%` entry was and the end entry in
+  the next slot. FILEMGR sets only the end entry's name, so the rest of that slot
+  keeps what it held; the writer does the same. FILEMGR stops at 49 files and then
+  writes no end entry; the writer stops at 49 too, and always writes the end entry.
+- **Deleting** moves the later entries up, as FILEMGR does, and leaves the sectors
+  alone.
+- **Free space** isn't recorded: FILEMGR asks for the first and last sector. The
+  writer takes the first run of free sectors that holds the file, starting on a
+  track when one does (every file on Percom's disks starts on a track), where free
+  means outside 0-29 (the DOS and the directory, listed or not) and outside every
+  file the directory lists. A disk whose files share sectors isn't written.
+- **Sectors** are a count byte, up to 255 data bytes, and zeros. A program is
+  stored without its 0xFF header; an empty file is one sector with a count of 0.
+- **Names** are up to ten characters, upper case, with no comma or quote and no
+  space at either end, so that FILEMGR's prompts can name them. Remarks are up to
+  30 characters, kept when a file is replaced. There are no dates or attributes.
+
+Measured on Ira's 12 Model I MicroDOS disks with a directory (1.00 to 2.20, and
+the manual disk): with the largest file removed (none on the empty 1.21) and two
+files of 384 and 7,936 bytes added, every other file extracts byte for byte as
+before and the two read back as written.
 
 ## Model II TRSDOS
 

@@ -83,6 +83,7 @@
                 <li><a href="#json">JSON output</a></li>
                 <li><a href="#hard-disks">Hard disks</a></li>
                 <li><a href="#mnfs">MNFS disks</a></li>
+                <li><a href="#microdos">MicroDOS disks</a></li>
                 <li><a href="#cpm">CP/M disks</a>
                     <ul>
                         <li><a href="#cpm-formats">CP/M formats</a></li>
@@ -1381,6 +1382,18 @@ Saved new.hdv.</code></pre>
             <p><a href="#create"><code>create mnfs</code></a> and <a href="#format"><code>format mnfs</code></a> make new,
             empty MNFS disks: 40 cylinders, one or two sides, double density, with a label, a cluster size, and a new
             random volume ID (see <a href="#create-mnfs">MNFS disks</a> under <code>create</code>). Only data disks can be made.</p>
+
+            <h2 id="microdos">MicroDOS disks</h2>
+            <p><a href="#add"><code>add</code></a>, <a href="#import"><code>import</code></a>, <a href="#kill"><code>kill</code></a>,
+            and <a href="#rename"><code>rename</code></a> work on Percom MicroDOS disks for the Model I that have a
+            directory, as MicroDOS’s file manager (FILEMGR) changes them. A name is 1 to 10 characters, kept in upper
+            case, with no comma or quote. MicroDOS keeps no map of free space, so a new file goes in the first run of
+            sectors that no file in the directory uses, starting on a track when one is free. A tokenized BASIC program
+            is stored as a program (type P), and anything else as data (D). The directory holds 49 files, and removing
+            one moves the later entries up, so there’s nothing for <code>unkill</code> to bring back. MicroDOS has no
+            dates, passwords, or attributes, and a disk whose files share sectors isn’t written. OS/80 III, the
+            Model III version, is read but not written: its file list is in the DATA lines of its file manager, a BASIC
+            program.</p>
 
             <h2 id="cpm">CP/M disks</h2>
             <p><a href="#add"><code>add</code></a>, <a href="#import"><code>import</code></a>, <a href="#kill"><code>kill</code></a>,

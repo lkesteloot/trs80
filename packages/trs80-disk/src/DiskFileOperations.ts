@@ -5,7 +5,8 @@ import {
     Trsdos, trsdosBlankPasswordHash, type TrsdosVersion, type TrsdosAttributeChanges, type TrsdosDirEntry, type TrsdosDiskInfo,
     type TrsdosAddResult, type TrsdosDiskInfoChanges, type TrsdosFilename, trsdosFilenameFromHost,
     trsdosFilenameToString, type TrsdosProtectionLevel, trsdosProtectionLevels, trsdosProtectionLevelToString,
-    TrsdosProtectionNames, trsdosCanStoreDate, uncompressFile,
+    TrsdosProtectionNames, trsdosCanStoreDate, uncompressFile, MicroDos, MicroDosFile, type MicroDosWriterEntry, MICRODOS_RESERVED_SECTOR_COUNT,
+    microDosNameFromHost, microDosNameProblem,
 } from "trs80-base";
 import {DiskError, DiskErrorKind} from "./DiskError.js";
 import {
@@ -189,6 +190,37 @@ export function selectDirEntries<T extends TrsdosDirEntry | CpmFile>(allEntries:
 }
 
 /**
+ * The MicroDOS directory entries that the patterns select, as {@link selectDirEntries} does for TRSDOS. The DOS
+ * and the directory count as system files, so a wildcard doesn't select them.
+ *
+ * @throws DiskError if a pattern matches no file.
+ */
+function selectMicroDosEntries(entries: readonly MicroDosWriterEntry[], patterns: string[]): MicroDosWriterEntry[] {
+    const { selected, unmatchedPattern, unmatchedOnlySystem } = selectByPatterns<MicroDosWriterEntry>([...entries],
+        patterns, {
+            name: entry => entry.name,
+            hasDirectories: () => false,
+            isSystem: entry => entry.firstSector < MICRODOS_RESERVED_SECTOR_COUNT,
+        }, false);
+    if (unmatchedPattern !== undefined) {
+        throw new DiskError("No file on the disk matches \"" + unmatchedPattern + "\"" +
+            systemWildcardHint(unmatchedOnlySystem), DiskErrorKind.NOT_FOUND);
+    }
+    return selected;
+}
+
+/**
+ * Refuse an operation that MicroDOS has nothing for.
+ *
+ * @throws DiskError if the session's disk is MicroDOS.
+ */
+function refuseMicroDos(session: DiskSession, what: string): void {
+    if (session.fileSystem instanceof MicroDos) {
+        throw new DiskError("MicroDOS has no " + what + ".");
+    }
+}
+
+/**
  * Remove files from the disk, freeing their space. Every pattern must match a file or nothing is removed,
  * and a file that several patterns match is removed once. All the files are removed in one change.
  *
@@ -210,6 +242,18 @@ export function killFiles(session: DiskSession, patterns: string[]): string[] {
             for (const entry of toRemove) {
                 writer.deleteFile(entry.path, {force: session.forced});
                 removedNames.push(entry.path.substring(1));
+            }
+        });
+        return removedNames;
+    }
+
+    if (session.fileSystem instanceof MicroDos) {
+        session.changeMicroDos(DiskWritePurpose.CHANGE, writer => {
+            // Reset in case the change runs again.
+            removedNames.length = 0;
+            for (const entry of selectMicroDosEntries(writer.getEntries(), patterns)) {
+                writer.kill(entry.name);
+                removedNames.push(entry.name);
             }
         });
         return removedNames;
@@ -278,6 +322,7 @@ export function unkillFiles(session: DiskSession, patterns: string[]): UnkillRes
     if (session.fileSystem instanceof Mnfs) {
         throw new DiskError("MNFS keeps no deleted files to bring back.");
     }
+    refuseMicroDos(session, "deleted files to bring back: deleting moves the entries after it up");
     if (!(session.fileSystem instanceof Trsdos)) {
         throw new DiskError("Restoring deleted files isn't supported for " +
             (session.fileSystem?.nameAndVersion ?? "this kind of") + " disks yet.");
@@ -406,6 +451,9 @@ export function renameFile(session: DiskSession, oldText: string, newText: strin
     if (session.fileSystem instanceof Mnfs) {
         return renameMnfsFile(session, oldText, newText);
     }
+    if (session.fileSystem instanceof MicroDos) {
+        return renameMicroDosFile(session, oldText, newText);
+    }
 
     const oldFilename = parseTrsdosFilename(oldText);
     if (typeof oldFilename === "string") {
@@ -430,6 +478,25 @@ export function renameFile(session: DiskSession, oldText: string, newText: strin
     });
 
     return { oldName: shownOldName, newName };
+}
+
+/**
+ * The MicroDOS half of renameFile(). Names are kept as typed, in upper case, as MicroDOS's file manager keeps them.
+ */
+function renameMicroDosFile(session: DiskSession, oldText: string, newText: string): RenameResult {
+    const oldName = oldText.trim().toUpperCase();
+    const newName = newText.trim().toUpperCase();
+    const problem = microDosNameProblem(newName);
+    if (problem !== undefined) {
+        throw new DiskError(problem);
+    }
+    session.changeMicroDos(DiskWritePurpose.CHANGE, writer => {
+        if (writer.find(oldName) === undefined) {
+            throw new DiskError("No file on the disk is called " + oldName, DiskErrorKind.NOT_FOUND);
+        }
+        writer.rename(oldName, newName);
+    });
+    return { oldName, newName };
 }
 
 /**
@@ -729,6 +796,7 @@ export interface AttributeChangeResult {
 export function changeAttributes(session: DiskSession, patterns: string[],
                                  request: AttributeRequest): AttributeChangeResult {
 
+    refuseMicroDos(session, "attributes (only a type letter and a remark)");
     if (session.fileSystem instanceof Cpm) {
         return changeCpmAttributes(session, patterns, request);
     }
@@ -928,6 +996,7 @@ export function describeAutoCommand(autoCommand: string | undefined): string {
  * @throws DiskError if the disk isn't TRSDOS-family or its information can't be read.
  */
 export function readDiskInfo(session: DiskSession): TrsdosDiskInfo {
+    refuseMicroDos(session, "disk name, date or password");
     const trsdos = session.fileSystem;
     if (trsdos instanceof Cpm) {
         throw new DiskError(CPM_NO_DISK_INFO);
@@ -972,6 +1041,7 @@ export function readMnfsLabel(session: DiskSession): string {
  * @throws DiskError if the disk can't be written or a value isn't accepted.
  */
 export function changeDiskInfo(session: DiskSession, changes: TrsdosDiskInfoChanges): TrsdosDiskInfo {
+    refuseMicroDos(session, "disk name, date or password");
     if (session.fileSystem instanceof Cpm) {
         throw new DiskError(CPM_NO_DISK_INFO);
     }
@@ -1141,6 +1211,9 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
     if (fileSystem instanceof Mnfs) {
         return planMnfsAdd(fileSystem, sources, options);
     }
+    if (fileSystem instanceof MicroDos) {
+        return planMicroDosAdd(fileSystem, sources, options);
+    }
     const isCpm = fileSystem instanceof Cpm;
     if (isCpm) {
         if (options.ascii) {
@@ -1246,6 +1319,109 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
     }
 
     return items;
+}
+
+/**
+ * The MicroDOS half of planAdd(). A file is converted as for TRSDOS (a .bas text file is tokenized, which makes it a
+ * program, "P"; anything else is data, "D"), and named after the host file's name without its extension, in upper
+ * case and cut to ten characters, or as --as says.
+ */
+function planMicroDosAdd(microDos: MicroDos, sources: AddFileSource[], options: AddOptions): AddPlanItem[] {
+    if (options.date !== undefined) {
+        throw new DiskError("--date doesn't apply to MicroDOS disks, which record no dates");
+    }
+    const items: AddPlanItem[] = [];
+    for (const originalSource of sources) {
+        let source = originalSource;
+        const item: AddPlanItem = {
+            source,
+            problem: undefined,
+            filename: undefined,
+            name: "",
+            nameChanged: false,
+            contents: undefined,
+            conversionMessages: [],
+            plannedConversionMessages: [],
+            existingName: undefined,
+        };
+        items.push(item);
+        try {
+            const uncompressed = uncompressFile(originalSource.name, originalSource.bytes);
+            source = {...originalSource, name: uncompressed.name, bytes: uncompressed.bytes};
+            item.source = source;
+        } catch (e: any) {
+            item.problem = "Can't read \"" + originalSource.label + "\": " + (e.message ?? String(e));
+            continue;
+        }
+
+        try {
+            const conversion = source.conversion;
+            const imported = importHostFile(source.name, source.bytes, {
+                ascii: options.ascii,
+                binary: conversion === undefined ? options.binary : conversion.binary,
+                text: options.text,
+                basic: options.basic,
+                sourceBasic: conversion === undefined ? options.sourceBasic : conversion.sourceBasic,
+            });
+            item.contents = imported.contents;
+            item.conversionMessages = imported.messages;
+            item.plannedConversionMessages = imported.plannedMessages;
+        } catch (e) {
+            if (e instanceof DiskError) {
+                item.problem = e.message;
+                continue;
+            }
+            throw e;
+        }
+
+        const name = options.as !== undefined ? options.as.trim().toUpperCase() : microDosNameFromHost(source.name);
+        if (name === undefined) {
+            item.problem = "Can't make a MicroDOS filename from \"" + source.name + "\"; give one with --as";
+            continue;
+        }
+        const nameProblem = microDosNameProblem(name);
+        if (nameProblem !== undefined) {
+            item.problem = nameProblem;
+            continue;
+        }
+        item.name = name;
+        item.nameChanged = options.as === undefined && name !== source.name;
+
+        const duplicate = items.find(other => other !== item && other.name === item.name);
+        if (duplicate !== undefined) {
+            item.problem = "\"" + duplicate.source.label + "\" and \"" + source.label + "\" would both be " +
+                item.name + " on the disk";
+            continue;
+        }
+        const existing = microDos.files.find((file: MicroDosFile) => file.name === name);
+        if (existing !== undefined) {
+            item.existingName = existing.name;
+        }
+    }
+    return items;
+}
+
+/**
+ * The MicroDOS half of addFiles(): each file goes into the first run of free sectors that holds it (see
+ * {@link MicroDosWriter.writeFile}), as a program if it's tokenized BASIC and as data otherwise. Replacing a file
+ * keeps its directory entry's place and remark.
+ */
+function addMicroDosFiles(session: DiskSession, plan: AddPlanItem[], options: AddOptions): AddFilesResult {
+    const files: AddedFile[] = [];
+    session.changeMicroDos(DiskWritePurpose.CHANGE, writer => {
+        // Reset in case the change runs again.
+        files.length = 0;
+        for (const item of plan) {
+            const contents = item.contents!;
+            const replaced = writer.find(item.name) !== undefined;
+            if (replaced && !options.overwrite) {
+                throw new DiskError(item.name + " is already on the disk (use --overwrite to replace it)");
+            }
+            writer.writeFile(item.name, contents, {replace: replaced});
+            files.push({name: item.name, size: contents.length, replaced, conversionMessages: item.conversionMessages});
+        }
+    });
+    return { files, warnings: [] };
 }
 
 /**
@@ -1463,6 +1639,9 @@ export function addFiles(session: DiskSession, plan: AddPlanItem[], options: Add
     }
     if (session.fileSystem instanceof Mnfs) {
         return addMnfsFiles(session, plan, options);
+    }
+    if (session.fileSystem instanceof MicroDos) {
+        return addMicroDosFiles(session, plan, options);
     }
 
     const files: AddedFile[] = [];

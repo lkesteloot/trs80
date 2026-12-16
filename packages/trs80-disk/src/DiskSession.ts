@@ -4,7 +4,8 @@ import {
     decodeTrsdosWithLayout, describeCpmWithPreset, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
     describeMnfsSizeMismatch, evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
     compressForName, isFloppy, isHardDisk,
-    type KnownFloppyFileSystem, type DecodedPartition, Mnfs, MnfsSuperblockUsed, MnfsVerdict, MnfsWriteError,
+    type KnownFloppyFileSystem, type DecodedPartition, findMicroDosOverlap, MicroDos, microDosLayoutWriteProblem,
+    MicroDosWriteError, MicroDosWriteErrorKind, MicroDosWriter, Mnfs, MnfsSuperblockUsed, MnfsVerdict, MnfsWriteError,
     MnfsWriteErrorKind, MnfsWriter, mnfsVerdictToString, SectorOverlay, Trsdos, trsdosBasicDialect, TrsdosGranuleMap,
     type TrsdosRuleSet, TrsdosWriteAccess, type TrsdosWriteBlocker, TrsdosWriteBlockerKind, TrsdosWriteError,
     TrsdosWriteErrorKind, type TrsdosWriteGate, TrsdosWriter, type WritableDiskVolume, writeProtectionMessage,
@@ -483,6 +484,57 @@ export function evaluateMnfsWriteGate(mnfs: Mnfs, image: FloppyDisk): DiskWriteG
             forceable: false,
             errorKind: DiskErrorKind.READ_ONLY,
         });
+    }
+
+    return {
+        access: blockers.length === 0 ? TrsdosWriteAccess.WRITABLE : TrsdosWriteAccess.READ_ONLY,
+        blockers,
+    };
+}
+
+/**
+ * The kind of error for a refusal from {@link MicroDosWriter}.
+ */
+function microDosWriteErrorKindToDiskErrorKind(kind: MicroDosWriteErrorKind): DiskErrorKind {
+    switch (kind) {
+        case MicroDosWriteErrorKind.NOT_FOUND:
+            return DiskErrorKind.NOT_FOUND;
+        case MicroDosWriteErrorKind.FULL:
+            return DiskErrorKind.DISK_FULL;
+        case MicroDosWriteErrorKind.READ_ONLY:
+            return DiskErrorKind.READ_ONLY;
+        case MicroDosWriteErrorKind.BAD_NAME:
+        case MicroDosWriteErrorKind.EXISTS:
+        case MicroDosWriteErrorKind.VERIFY:
+            return DiskErrorKind.GENERAL;
+        default:
+            assertNever(kind);
+    }
+}
+
+/**
+ * Work out whether the session's Percom MicroDOS disk is safe to write, and why not, as the family-independent
+ * gate. Only the Model I layout is written (OS/80 III keeps its file list in a BASIC program), and not when two
+ * files share sectors. Only write protection can be forced. There is no repair, so the access is writable or
+ * read-only.
+ *
+ * @param microDos the file system as the session decoded it.
+ * @param image the floppy it's on.
+ */
+export function evaluateMicroDosWriteGate(microDos: MicroDos, image: FloppyDisk): DiskWriteGate {
+    const blockers: DiskWriteBlocker[] = [];
+
+    const protectionMessage = writeProtectionMessage(image);
+    if (protectionMessage !== undefined) {
+        blockers.push({message: protectionMessage, forceable: true, errorKind: DiskErrorKind.WRITE_PROTECTED});
+    }
+    const layoutProblem = microDosLayoutWriteProblem(microDos);
+    if (layoutProblem !== undefined) {
+        blockers.push({message: layoutProblem, forceable: false, errorKind: DiskErrorKind.READ_ONLY});
+    }
+    const overlap = findMicroDosOverlap(microDos.files);
+    if (overlap !== undefined) {
+        blockers.push({message: overlap, forceable: false, errorKind: DiskErrorKind.DAMAGED});
     }
 
     return {
@@ -2044,8 +2096,21 @@ export class DiskSession {
     }
 
     /**
+     * Whether the Percom MicroDOS file system on the floppy is safe to write, and why not.
+     *
+     * @returns the gate, or undefined if the disk has no file system, or its file system isn't MicroDOS, or the disk
+     * isn't a floppy.
+     */
+    public getMicroDosWriteGate(): DiskWriteGate | undefined {
+        const fileSystem = this.currentFileSystem;
+        const image = this.currentImage;
+        return fileSystem instanceof MicroDos && image instanceof FloppyDisk ?
+            evaluateMicroDosWriteGate(fileSystem, image) : undefined;
+    }
+
+    /**
      * The family-independent write gate of the disk's file system, which the checks before a write use.
-     * TRSDOS-family, CP/M, and MNFS file systems have one.
+     * TRSDOS-family, CP/M, MNFS, and Percom MicroDOS file systems have one.
      *
      * @returns the gate, or undefined if we can't write the disk's file system family.
      */
@@ -2058,7 +2123,7 @@ export class DiskSession {
         if (cpmGate !== undefined) {
             return cpmWriteGateToDiskWriteGate(cpmGate);
         }
-        return this.getMnfsWriteGate();
+        return this.getMnfsWriteGate() ?? this.getMicroDosWriteGate();
     }
 
     /**
@@ -2110,6 +2175,10 @@ export class DiskSession {
 
         if (this.fileSystem instanceof Mnfs && purpose === DiskWritePurpose.REPAIR) {
             throw new DiskError("Repairing MNFS disks isn't supported.", DiskErrorKind.READ_ONLY);
+        }
+
+        if (this.fileSystem instanceof MicroDos && purpose === DiskWritePurpose.REPAIR) {
+            throw new DiskError("Repairing MicroDOS disks isn't supported.", DiskErrorKind.READ_ONLY);
         }
 
         const decision = decideWrite(this.getDiskWriteGate(), this.fileSystem.nameAndVersion, purpose, this.force);
@@ -2403,6 +2472,76 @@ export class DiskSession {
             this.cpmWriteGate = null;
             this.mnfsWriteGate = null;
             if (!(this.currentFileSystem instanceof Mnfs)) {
+                // The writer verified the change, so this shouldn't happen. But the floppy in memory
+                // has already changed, so make sure that nothing saves it.
+                this.abort();
+                throw new DiskError("After the change, the disk's file system isn't recognized, so nothing " +
+                    "will be saved.");
+            }
+        }
+    }
+
+    /**
+     * Change the disk's Percom MicroDOS file system. The change is made through a {@link MicroDosWriter} on a
+     * {@link SectorOverlay}, so it is all or nothing: the writer verifies the result (see {@link MicroDosWriter.flush}),
+     * and only then are the changed sectors written to the in-memory floppy, which counts as a change to be saved.
+     * Afterwards the file system is decoded again, so {@link fileSystem} reflects the new disk.
+     *
+     * @param purpose why the command wants to write, which decides whether the disk's state allows it.
+     * @param change makes the changes with the writer. If it makes none then nothing is written.
+     * @throws DiskError if the disk can't be written, or the writer refuses or can't verify the change, in
+     * which case the disk is unchanged.
+     */
+    public changeMicroDos(purpose: DiskWritePurpose, change: (writer: MicroDosWriter) => void): void {
+        this.holdNotifications();
+        try {
+            this.changeMicroDosHeld(purpose, change);
+        } finally {
+            this.releaseNotifications();
+        }
+    }
+
+    /**
+     * The body of {@link changeMicroDos}, run with notifications held.
+     */
+    private changeMicroDosHeld(purpose: DiskWritePurpose, change: (writer: MicroDosWriter) => void): void {
+        this.requireWritable(purpose);
+        this.clearWriteProtection();
+
+        const sessionMicroDos = this.currentFileSystem;
+        const floppy = this.currentImage;
+        if (!(sessionMicroDos instanceof MicroDos) || !(floppy instanceof FloppyDisk)) {
+            // requireWritable() has already refused anything that isn't a MicroDOS floppy.
+            throw new DiskError("Writing " + (sessionMicroDos?.nameAndVersion ?? "this") + " disks isn't supported.",
+                DiskErrorKind.READ_ONLY);
+        }
+
+        const overlay = new SectorOverlay(floppy);
+        let flushed = false;
+        try {
+            const writer = MicroDosWriter.open(overlay);
+            change(writer);
+            if (writer.hasChanges()) {
+                writer.flush();
+                overlay.commit();
+                flushed = true;
+            }
+        } catch (e) {
+            overlay.discard();
+            if (e instanceof MicroDosWriteError) {
+                throw new DiskError(e.message, microDosWriteErrorKindToDiskErrorKind(e.kind));
+            }
+            throw e;
+        }
+
+        if (flushed) {
+            this.currentFileSystem = decodeFloppyFileSystem(floppy);
+            this.layoutSettled = false;
+            this.granuleMap = null;
+            this.writeGate = null;
+            this.cpmWriteGate = null;
+            this.mnfsWriteGate = null;
+            if (!(this.currentFileSystem instanceof MicroDos)) {
                 // The writer verified the change, so this shouldn't happen. But the floppy in memory
                 // has already changed, so make sure that nothing saves it.
                 this.abort();

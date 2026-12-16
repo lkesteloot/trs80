@@ -16,6 +16,7 @@ function isBasicProgram(file: MicroDosFile): boolean {
         case MicroDosFileType.PROGRAM:
             return true;
         case MicroDosFileType.DATA:
+        case MicroDosFileType.SYSTEM:
             return false;
         default:
             assertNever(file.type);

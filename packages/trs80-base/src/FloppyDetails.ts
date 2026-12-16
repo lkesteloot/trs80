@@ -119,7 +119,9 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
             add("Date stamp entries", cpm.hasDateStamps ? "yes" : "no");
         }
     } else if (fileSystem instanceof MicroDos) {
-        add("Directory", "Sectors 20-29");
+        const fileList = fileSystem.fileListProgram;
+        add("Directory", fileList === undefined ? "Sectors 20-29" :
+            `DATA lines of ${fileList.name} (sectors ${fileList.firstSector}-${fileList.lastSector})`);
     } else if (fileSystem instanceof UcsdPascal) {
         const ucsdPascal = fileSystem;
         add("Volume name", ucsdPascal.volumeName);

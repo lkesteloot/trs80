@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {decodeBasicProgram} from "./Basic.js";
 import {Density, FloppyDisk, FloppyDiskGeometry, SectorData, SectorInfo, SectorPosition} from "./FloppyDisk.js";
 import {decodeFloppyFileSystem} from "./FloppyFileSystem.js";
-import {decodeMicroDos} from "./MicroDos.js";
+import {decodeMicroDos, MicroDosFileType, MicroDosLayout} from "./MicroDos.js";
 
 // Single-sided, single density, 10 sectors of 256 bytes numbered from 0.
 const CYLINDER_COUNT = 40;
@@ -274,5 +274,125 @@ describe("decodeMicroDos", () => {
         disk = makeDisk();
         disk.getAbsoluteSector(20)[1 + 2*DIR_ENTRY_SIZE] = 0x01;
         expect(decodeMicroDos(disk)).to.be.undefined;
+    });
+});
+
+/**
+ * An OS/80 III floppy: double density, 18 sectors of 256 bytes numbered from 0, with OS/80 III's boot sector at
+ * cylinder 0 sector 1. Every sector starts out as 6D B6 filler, as OS/80 III's FORMAT leaves it.
+ */
+class Os80IIIMemoryDisk extends FloppyDisk {
+    public readonly className = "Os80IIIMemoryDisk";
+    private readonly geometry: FloppyDiskGeometry;
+    private readonly sectors = new Map<string, Uint8Array>();
+
+    constructor() {
+        super(new Uint8Array(0), undefined, []);
+
+        const sectorInfos: SectorInfo[] = [];
+        for (let cylinder = 0; cylinder < CYLINDER_COUNT; cylinder++) {
+            for (let sector = 0; sector < 18; sector++) {
+                const position = SectorPosition.make(cylinder, 0, sector);
+                sectorInfos.push(new SectorInfo(position, Density.DOUBLE, SECTOR_SIZE));
+                const data = new Uint8Array(SECTOR_SIZE);
+                for (let i = 0; i < SECTOR_SIZE; i += 2) {
+                    data[i] = 0x6D;
+                    data[i + 1] = 0xB6;
+                }
+                this.sectors.set(position.key(), data);
+            }
+        }
+        this.geometry = FloppyDiskGeometry.make(CYLINDER_COUNT, 1, sectorInfos)!;
+        this.sectors.get(SectorPosition.make(0, 0, 1).key())!.set([0xFE, 0x00, 0x3E, 0xD0, 0xD3, 0xF0, 0x3E, 0xC3]);
+        const banner = "Percom OS/80 III Version 2.10\r";
+        this.sectors.get(SectorPosition.make(1, 0, 0).key())!.set(Array.from(banner, c => c.charCodeAt(0)), 1);
+    }
+
+    public getDescription(): string {
+        return "Test OS/80 III floppy";
+    }
+
+    public getGeometry(): FloppyDiskGeometry {
+        return this.geometry;
+    }
+
+    public readSector(sectorPosition: SectorPosition): SectorData | undefined {
+        const data = this.sectors.get(sectorPosition.key());
+        return data === undefined ? undefined : new SectorData(data, sectorPosition, Density.DOUBLE);
+    }
+
+    /**
+     * Write an absolute sector's count byte and data: absolute sector n is cylinder 1 + n div 18.
+     */
+    public writeAbsolute(sector: number, bytes: Uint8Array): void {
+        const data = this.sectors.get(SectorPosition.make(1 + Math.floor(sector/18), 0, sector % 18).key())!;
+        data[0] = bytes.length;
+        data.set(bytes, 1);
+    }
+}
+
+/**
+ * A BASIC program in memory format whose lines are the DATA statements, each as given, with line numbers from
+ * 30010 by 10, then a last "DATA *" line.
+ */
+function makeDataProgram(lines: string[]): Uint8Array {
+    const bytes: number[] = [];
+    [...lines, " *"].forEach((text, i) => {
+        const lineNumber = 30010 + i*10;
+        bytes.push(0x00, 0x60, lineNumber & 0xFF, lineNumber >> 8, 0x88, ...Array.from(text, c => c.charCodeAt(0)), 0);
+    });
+    bytes.push(0, 0);
+    return new Uint8Array(bytes);
+}
+
+/**
+ * An OS/80 III disk whose file manager (FILMGR, sectors 50-51) lists itself, a program, and a data file.
+ */
+function makeOs80IIIDisk(selfListed = true): Os80IIIMemoryDisk {
+    const disk = new Os80IIIMemoryDisk();
+    const program = makeDataProgram([
+        ` "OS/80 III",0,21,S,"OS/80 III OPERATING SYSTEM"`,
+        ` "MENU",30,30,P,"SYSTEM MENU PROGRAM"`,
+        ...(selfListed ? [` "FILMGR",50,51,P,"DISK FILE MANAGER PROGRAM"`] : []),
+        ` "NOTEDATA",200,201,D,"A REMARK LONGER THAN THE THIRTY CHARACTERS OF THE MODEL I"`,
+    ]);
+    disk.writeAbsolute(50, program.subarray(0, 255));
+    disk.writeAbsolute(51, program.subarray(255));
+    disk.writeAbsolute(30, PROGRAM);
+    disk.writeAbsolute(200, DATA.subarray(0, 255));
+    disk.writeAbsolute(201, DATA.subarray(255));
+    return disk;
+}
+
+describe("decodeMicroDos on OS/80 III", () => {
+    it("reads the file list from the file manager's DATA lines", () => {
+        const microDos = decodeMicroDos(makeOs80IIIDisk())!;
+        expect(microDos).to.not.be.undefined;
+        expect(microDos.layout).to.equal(MicroDosLayout.OS_80_III);
+        expect(microDos.nameAndVersion).to.equal("Percom OS/80 III 2.10");
+        expect(microDos.fileListProgram?.name).to.equal("FILMGR");
+        expect(microDos.getDirEntries(true).map(file => file.name)).to.eql(["OS/80 III", "MENU", "FILMGR", "NOTEDATA"]);
+        expect(microDos.getDirEntries(false).map(file => file.name)).to.eql(["MENU", "FILMGR", "NOTEDATA"]);
+        const notedata = microDos.files[3];
+        expect(notedata.type).to.equal(MicroDosFileType.DATA);
+        expect(notedata.remark).to.equal("A REMARK LONGER THAN THE THIRTY CHARACTERS OF THE MODEL I");
+    });
+
+    it("numbers sectors from cylinder 1", () => {
+        const microDos = decodeMicroDos(makeOs80IIIDisk())!;
+        const notedata = microDos.files[3];
+        expect(microDos.getFileSectorPositions(notedata).map(position => position.key()))
+            .to.eql([SectorPosition.make(12, 0, 2).key(), SectorPosition.make(12, 0, 3).key()]);
+        expect(Array.from(microDos.readFile(notedata))).to.eql(Array.from(DATA));
+        const menu = microDos.files[1];
+        expect(Array.from(microDos.readFile(menu))).to.eql([0xFF, ...Array.from(PROGRAM)]);
+    });
+
+    it("needs a program that lists itself", () => {
+        expect(decodeMicroDos(makeOs80IIIDisk(false))).to.be.undefined;
+    });
+
+    it("is found by decodeFloppyFileSystem()", () => {
+        expect(decodeFloppyFileSystem(makeOs80IIIDisk())?.nameAndVersion).to.equal("Percom OS/80 III 2.10");
     });
 });

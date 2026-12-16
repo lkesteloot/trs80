@@ -4,11 +4,10 @@
  */
 
 import {assertNever} from "z80-base";
-import {bytesToText} from "./DiskUtils.js";
 import type {FloppyFileContents} from "./FileDamage.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
-import {findMicroDosName} from "./MicroDos.js";
+import {findMicroDosName, findOs80IIIName} from "./MicroDos.js";
 
 /**
  * A DOS that we recognize only by its boot track.
@@ -17,7 +16,8 @@ export enum BootTrackDosKind {
     // Percom MicroDOS on a disk with no MicroDOS directory: a turnkey disk (programs at fixed sectors), or one
     // whose directory is in another format.
     PERCOM_MICRODOS,
-    // Percom OS/80 III, whose BASIC loads files by absolute sector.
+    // Percom OS/80 III without a file manager whose DATA lines list the files (an OS/80 III disk that has one is
+    // decoded by decodeMicroDos()). Its BASIC loads files by absolute sector.
     PERCOM_OS_80_III,
 }
 
@@ -71,9 +71,6 @@ const SPECS: readonly BootTrackDosSpec[] = [
         sideCount: 1,
     },
 ];
-
-// The DOS's banner on cylinder 1, side 0, sector 0, which gives the DOS's version, not the system disk menu's.
-const OS_80_III_BANNER = /Percom OS\/80 III Version (\d\.\d+)\r/;
 
 /**
  * A disk whose DOS we know from its boot track alone. The disk has no directory that we can read (OS-80 III's BASIC
@@ -154,12 +151,8 @@ function findName(disk: FloppyDisk, kind: BootTrackDosKind): string {
         case BootTrackDosKind.PERCOM_MICRODOS:
             return findMicroDosName(disk);
 
-        case BootTrackDosKind.PERCOM_OS_80_III: {
-            const name = bootTrackDosKindToString(kind);
-            const sector = disk.readSector(SectorPosition.make(1, 0, 0));
-            const match = sector === undefined ? null : bytesToText(sector.data).match(OS_80_III_BANNER);
-            return match === null ? name : name + " " + match[1];
-        }
+        case BootTrackDosKind.PERCOM_OS_80_III:
+            return findOs80IIIName(disk);
 
         default:
             assertNever(kind);

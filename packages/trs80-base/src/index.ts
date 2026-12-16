@@ -51,6 +51,7 @@ export * from "./CpmWriter.js";
 export * from "./CpmTestDisk.js";
 export * from "./BootTrackDos.js";
 export * from "./MicroDos.js";
+export * from "./MicroDosWriter.js";
 export * from "./ModelIITrsdos.js";
 export * from "./TrsdosII.js";
 export * from "./UcsdPascal.js";

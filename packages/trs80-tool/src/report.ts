@@ -30,6 +30,7 @@ import {
     MicroDos,
     MicroDosFile,
     microDosFileTypeToLetter,
+    microDosSectorsPerTrack,
     ModelIITrsdos,
     ModelIITrsdosDirEntry,
     modelIITrsdosLayoutToString,
@@ -847,7 +848,7 @@ function reportMicroDos(microDos: MicroDos, report: Omit<DiskReport, "warnings">
     report.os = {
         name: microDos.nameAndVersion,
         sideCount: 1,
-        sectorsPerTrack: 10,
+        sectorsPerTrack: microDosSectorsPerTrack(microDos.layout),
     };
 
     report.files = microDos.getDirEntries(true).map(file => reportMicroDosFile(microDos, file));
