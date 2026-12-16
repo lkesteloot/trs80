@@ -250,6 +250,43 @@ The manuals add:
   copies it into its drive table, and re-reads the boot sector when a directory
   read returns an ordinary data mark, which it takes to mean the disk was changed.
 
+## Boot paths
+
+The Model I's ROM boots by reading cylinder 0, sector 0 in single density into
+4200h; the Model III's (and a Model 4's in Model III mode) reads cylinder 0,
+sector 1 in double density into 4300h. A dual-boot disk carries both on one
+mixed-density track, each a loader for its own machine (see "Boot sector
+prefixes" above for how those tracks are laid out). `BootPaths.ts` finds the
+two sectors and says what each holds; `info` shows it as "Boot sectors: Model
+I: loader; Model III: loader", and `info --json` as `bootPaths`, with `models`
+listing the models whose sector is a loader.
+
+- **Each density on its own.** A sector 0 in double density isn't what a Model
+  I's ROM reads, and a sector 1 in single density isn't what a Model III's reads,
+  so `readSector()` is asked for the density and a copy in the other density is
+  ignored.
+- **Loader, message or fill.** A sector of one or two byte values is FORMAT's
+  filler. A loader reads the disk itself, since the ROM loads only the one sector:
+  on the Model I it addresses the memory-mapped controller (37E0h-37EFh, as a
+  little-endian address in the code); on the Model III it uses the controller's
+  ports (F0h-F4h) with OUT (n),A, IN A,(n) or LD C,n. A boot sector that uses a
+  hard disk's ports (C0h-CFh) counts as a loader on either model, for the FreHD
+  boot floppies. Anything else is a message: "NO SYSTEM" stubs, and the
+  wrong-machine messages on the Model I side of Super Utility 4/4P and CopyCat
+  ("This diskette is for the Model 4").
+- **Measured on Ira's archive** (December 2026, 8,259 images of the Model I, III
+  and 4 directories, cylinder 0 of every DMK and JV3): every image Ira names
+  `[Dual Boot]` (562, after boot tests on both machines) has a loader in both
+  sectors. Of the others, 38 have both sectors but a message on the Model I side
+  (Super Utility 4/4P, CopyCat), one has two messages (MultiDOS 1.5SK), and seven
+  have two loaders: HyperZap 3.2e, Calcs-III/Calcs-IV/Merge-III, Scarfman [Make
+  CMD] (two images) and Fortress II, which Ira's boot tests found to fail on one
+  machine (Disk Fault on the Model I for HyperZap 3.2e; no keyboard on the Model I
+  for Fortress II; the Model III path for Calcs-III; Scarfman [Make CMD] boots
+  on the Model I only).
+- **So `models: [1, 3]` says what the bytes show, not that the disk runs on both.**
+  The single `model` field, chosen from the DOS, is unchanged.
+
 ## System disks and data disks
 
 A TRSDOS-family disk is a system disk if its directory, system files included, has a file ending in `/SYS`

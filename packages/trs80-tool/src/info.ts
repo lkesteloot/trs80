@@ -6,7 +6,7 @@ import {pagerYield} from "./pager.js";
 import {decodeNamedCpmFormat} from "./InputFile.js";
 import {AudioFile, Decoder, readWavFile, Tape, WAV_INFO_TAGS} from "trs80-cassette";
 import {
-    bootLoaderNameToString, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
+    bootLoaderNameToString, type BootPath, bootPathKindToString, bootPathModels, type BootPaths, findBootPaths, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
@@ -482,8 +482,61 @@ export interface FloppyInfoJson {
      * DOS or its boot sector settles it.
      */
     model?: {number: BootModel, reason: string, guessed: boolean};
+    /**
+     * The boot sector that each model's ROM finds: the Model I's reads cylinder 0 sector 0 in single density, the
+     * Model III's (and a Model 4's in Model III mode) cylinder 0 sector 1 in double density. A model is left out
+     * when the disk has no such sector. "models" lists the models whose boot sector is a loader: both for a disk
+     * built to boot either machine. That is what the bytes show, not proof that the disk runs on both.
+     */
+    bootPaths: BootPathsInfoJson;
     /** With "--verbose": the layout of the disk. */
     geometry?: GeometryInfoJson;
+}
+
+/**
+ * One model's boot sector, for "info --json".
+ */
+export interface BootPathInfoJson {
+    /** The sector number on cylinder 0, side 0. */
+    sector: number;
+    /** "single" or "double". */
+    density: string;
+    /**
+     * "loader" (code that reads the floppy controller or a hard disk's ports), "message" (anything else, such as
+     * "NO SYSTEM" or a message that the disk is for another model), or "fill" (FORMAT's filler).
+     */
+    kind: string;
+}
+
+/**
+ * The boot sectors of a floppy, for "info --json".
+ */
+export interface BootPathsInfoJson {
+    /** The models whose boot sector is a loader, such as [1, 3]. */
+    models: number[];
+    /** The Model I's boot sector, if the disk has one. */
+    modelI?: BootPathInfoJson;
+    /** The Model III's boot sector, if the disk has one. */
+    modelIII?: BootPathInfoJson;
+}
+
+/**
+ * Convert the boot paths of a floppy to JSON.
+ */
+function bootPathsToJson(paths: BootPaths): BootPathsInfoJson {
+    const json: BootPathsInfoJson = {models: bootPathModels(paths)};
+    const one = (path: BootPath): BootPathInfoJson => ({
+        sector: path.sector,
+        density: densityToString(path.density),
+        kind: bootPathKindToString(path.kind),
+    });
+    if (paths.modelI !== undefined) {
+        json.modelI = one(paths.modelI);
+    }
+    if (paths.modelIII !== undefined) {
+        json.modelIII = one(paths.modelIII);
+    }
+    return json;
 }
 
 /**
@@ -702,6 +755,7 @@ export function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmForma
     const json: FloppyInfoJson = {
         format: floppyFormatOf(floppy),
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
+        bootPaths: bootPathsToJson(findBootPaths(floppy)),
     };
     if (fileSystem instanceof Trsdos || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
         fileSystem instanceof Mnfs) {

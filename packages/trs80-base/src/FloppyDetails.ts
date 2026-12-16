@@ -1,5 +1,6 @@
 import {withCommas} from "teamten-ts-utils";
 import {assertNever} from "z80-base";
+import {describeBootPaths, findBootPaths} from "./BootPaths.js";
 import {densityToString, FloppyDisk, TrackGeometry} from "./FloppyDisk.js";
 import type {FloppyFileSystem} from "./FloppyFileSystem.js";
 import {Trsdos} from "./Trsdos.js";
@@ -70,6 +71,7 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         add("Boot track", trackGeometryToString(bootTrack));
         add("Most other tracks", otherTracksInfo);
     }
+    add("Boot sectors", describeBootPaths(findBootPaths(floppy)) ?? "");
 
     if (fileSystem instanceof Trsdos) {
         const trsdos = fileSystem;

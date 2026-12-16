@@ -14,6 +14,7 @@ export * from "./DiskVolume.js";
 export * from "./HardDisk.js";
 export * from "./HardDiskFormat.js";
 export * from "./BootLoader.js";
+export * from "./BootPaths.js";
 export * from "./DosName.js";
 export * from "./HdvHardDisk.js";
 export * from "./ImageWriteProtect.js";
