@@ -747,10 +747,13 @@ export interface TrsdosDosRulesVerdict {
  * @param givenRuleSet the user's choice, if any.
  * @param messageStubDataDisk whether the disk is a data disk whose boot sector only prints a message
  * ({@link Trsdos.hasDataDiskMessageStub}).
+ * @param trsdos2BootDataDisk whether the disk is a data disk with TRSDOS 2.x's own boot sector
+ * ({@link Trsdos.hasTrsdos2DataDiskBootSector}).
  */
 export function evaluateDosRules(dosName: DosName, bootLoader: BootLoaderName | undefined, layout: TrsdosVersion,
                                  givenRuleSet: TrsdosRuleSet | undefined,
-                                 messageStubDataDisk = false): TrsdosDosRulesVerdict {
+                                 messageStubDataDisk = false,
+                                 trsdos2BootDataDisk = false): TrsdosDosRulesVerdict {
 
     const identifiedRuleSet = ruleSetForDisk(dosName, bootLoader, layout);
     const decidingLoader = loaderThatDecidesRules(dosName, bootLoader);
@@ -800,6 +803,14 @@ export function evaluateDosRules(dosName: DosName, bootLoader: BootLoaderName | 
     const isMessageStubDataDisk = messageStubDataDisk && dosName.family === DosFamily.UNKNOWN &&
         dosName.or === undefined && layout === TrsdosVersion.V2_3 && decidingLoader === undefined;
     if (isMessageStubDataDisk) {
+        return {ruleSet: TrsdosRuleSet.TRSDOS_2, blockers: []};
+    }
+    // And for a data disk that names no DOS but carries TRSDOS 2.x's boot sector, which only the FORMATs of TRSDOS 2.x
+    // and NEWDOS 2.1 and 3.0 write, all of them under TRSDOS 2.x's rules. See "Data disks with TRSDOS 2.x's boot
+    // sector" in FLOPPY_FORMATS.md.
+    const isTrsdos2BootDataDisk = trsdos2BootDataDisk && dosName.family === DosFamily.UNKNOWN &&
+        dosName.or === undefined && layout === TrsdosVersion.V2_3 && decidingLoader === undefined;
+    if (isTrsdos2BootDataDisk) {
         return {ruleSet: TrsdosRuleSet.TRSDOS_2, blockers: []};
     }
     if (!recognized) {
@@ -876,7 +887,7 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
     // The rules are for a layout we can write, as with the sides and the directory size below.
     if (unsupported === undefined) {
         const verdict = evaluateDosRules(trsdos.dosName, trsdos.bootLoader, trsdos.version, givenRuleSet,
-            trsdos.hasDataDiskMessageStub());
+            trsdos.hasDataDiskMessageStub(), trsdos.hasTrsdos2DataDiskBootSector());
         blockers.push(...verdict.blockers);
         ruleSet = verdict.ruleSet;
     }

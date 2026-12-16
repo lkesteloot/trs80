@@ -5055,6 +5055,16 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
+     * Whether this is a data disk (no system files) with TRSDOS 2.x's boot sector, the one that TRSDOS 2.x's and
+     * NEWDOS 2.1's and 3.0's FORMATs write, which says "NO SYSTEM" when there's no SYS0. This doesn't look at the
+     * GAT: the write gate uses it only when the disk names no DOS. See "Data disks with TRSDOS 2.x's boot sector"
+     * in FLOPPY_FORMATS.md.
+     */
+    public hasTrsdos2DataDiskBootSector(): boolean {
+        return !this.isSystemDisk() && this.getBootSectorDos() === BootSectorDos.TRSDOS_2;
+    }
+
+    /**
      * The boot sector's contents and the DOS whose FORMAT wrote it, if we recognize it. This looks
      * at the boot track's first sector, then at cylinder 0 sector 1 on the same side, since the
      * Model III and 4 ROMs boot that one. Undefined if there's no boot track, the sectors can't

@@ -447,6 +447,28 @@ describe("message-only data disk boot sectors", () => {
     });
 });
 
+describe("data disks with TRSDOS 2.x's boot sector", () => {
+    it("writes a data disk by TRSDOS 2.x's rules when it names no DOS but has TRSDOS 2.x's boot sector", () => {
+        const verdict = evaluateDosRules(UNKNOWN_DOS_NAME, undefined, TrsdosVersion.V2_3, undefined, false, true);
+        expect(verdict.ruleSet).to.equal(TrsdosRuleSet.TRSDOS_2);
+        expect(verdict.blockers).to.eql([]);
+
+        // Without that boot sector, or on another layout, or as one of several candidates, it's still unknown.
+        const noBoot = evaluateDosRules(UNKNOWN_DOS_NAME, undefined, TrsdosVersion.V2_3, undefined, false, false);
+        expect(noBoot.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const otherLayout = evaluateDosRules(UNKNOWN_DOS_NAME, undefined, TrsdosVersion.V1_3, undefined, false, true);
+        expect(otherLayout.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNKNOWN_DOS]);
+        const candidate = evaluateDosRules({...UNKNOWN_DOS_NAME, or: makeDosName(DosFamily.LDOS, "5.1")}, undefined,
+            TrsdosVersion.V2_3, undefined, false, true);
+        expect(candidate.ruleSet).to.be.undefined;
+
+        // A boot loader that refuses writes still decides.
+        const bfloader = evaluateDosRules(UNKNOWN_DOS_NAME, makeBootLoaderName(BootLoader.BFLOADER), TrsdosVersion.V2_3,
+            undefined, false, true);
+        expect(bfloader.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.UNSUPPORTED_DOS]);
+    });
+});
+
 describe("unsupportedLayoutMessage", () => {
     it("accepts the 2.3 family", () => {
         expect(unsupportedLayoutMessage(decode(), TrsdosRuleSet.TRSDOS_2)).to.be.undefined;

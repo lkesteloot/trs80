@@ -2177,6 +2177,30 @@ mismatch says nothing. They're used only where the banner and GAT leave a releas
 as above. On LDOS 5.3 and LS-DOS 6.3, bytes 0x12-0x13 can hold a time stamp instead (see
 "Time stamps (LDOS 5.3 and LS-DOS 6.3)"), so only the exact FORMAT values count.
 
+#### Data disks with TRSDOS 2.x's boot sector
+
+TRSDOS 2.x's boot sector (`BootSectorDos.TRSDOS_2`), which on a disk without SYS0 prints NO SYSTEM, is written by
+TRSDOS 2.0-2.3's FORMAT and by NEWDOS 2.1's and 3.0's (only 2.2's and 2.3's have 0xB6 at byte 0x7D, see "Boot sector
+code by DOS"). Some data disks carry it but have a GAT that names no DOS. Ira's archive has five (December 2026): the
+four Business Financial Package v2.2 data disks (Accounts Payable, Accounts Receivable, General Ledger, Payroll; the
+last two 80 cylinders) and Family Day Care Council of Michigan Set 1 Disk 2. What they share:
+
+- **GAT 0xCA-0xCD** is `53 55` ("SU") then the cylinders minus 35 and 01 (`05 01`, `2D 01`), or `00 00` on the
+  Family Day Care disk, where TRSDOS 2.3 has 0xFF at 0xCA and 0x21 at 0xCB. The same `53 55 05 01` is on UltraDOS 4.2's
+  system disk (`ultdos42.dmk`, see "Writing UltraDOS"), whose "U" this 0x55 may be, and the package's program disks are
+  UltraDOS 4.2 disks (#184). But "SU" is also on two Post Man data disks (`Post Man … [Data Disk 1]` and
+  `willus/K0-320.dmk`, cylinder 1, with Post Man's boot sector), and `53 53 05 01` on `lanhawk/Archive2a/ARCH111.DSK`,
+  so some tool we haven't identified writes these four bytes, on disks of several vendors. They aren't LDOS's.
+- **The directory** is from a TRSDOS 2.0 or 2.1 or NEWDOS FORMAT, not 2.3's: boot byte 0x7D is 0xE1, HIT byte 1 is
+  DIR/SYS's correct hash 0xC4 (2.3 writes 0x2C), and BOOT/SYS and DIR/SYS have TRSDOS 2.x's fixed passwords (`60 7F
+  1F B2`, `A7 1D F9 E5`). The other entries are TRSDOS 2.x's (no dates, blank passwords, the system slots free).
+
+Every DOS that could have made or used them (TRSDOS 2.x, NEWDOS 2.1 and 3.0, NEWDOS+, UltraDOS) is written under
+TRSDOS 2.x's rules, so like a Super Utility+ data disk (above) such a disk is too, when it's on the 2.3 layout, isn't a
+system disk, names no DOS, and no boot loader decides (`Trsdos.hasTrsdos2DataDiskBootSector()`). Athletics Tracking
+System Disk 3 has the same boot sector and 0x50 at 0xCB, but a user file named SYS5/SYS makes it a system disk, so it
+stays unwritable.
+
 #### What each FORMAT writes, from Ira's bare disks
 
 Ira formatted 123 disks under the real DOSes in trs80gp, FORMAT only, so these are
