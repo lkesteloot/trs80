@@ -11,6 +11,7 @@ import {UcsdPascal} from "./UcsdPascal.js";
 import {ModelIITrsdos, modelIITrsdosLayoutToString} from "./ModelIITrsdos.js";
 import {TrsdosII} from "./TrsdosII.js";
 import {XenixTar} from "./XenixTar.js";
+import {XenixFs} from "./XenixFs.js";
 import {isMnfsBootable, Mnfs, MnfsEntryType, MnfsSuperblockUsed, mnfsSuperblockUsedToString} from "./Mnfs.js";
 
 /**
@@ -150,6 +151,20 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         const xenixTar = fileSystem;
         add("Files", xenixTar.files.length.toString());
         add("Archive members skipped", xenixTar.skippedMemberCount.toString());
+    } else if (fileSystem instanceof XenixFs) {
+        const xenix = fileSystem;
+        const superblock = xenix.superblock;
+        add("Sides used", xenix.sideCount.toString());
+        add("Blocks", withCommas(superblock.fsize));
+        add("Inodes", withCommas(xenix.getInodeCount()));
+        add("Last written", new Date(superblock.time*1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
+        add("XENIX 3 magic number", superblock.hasMagic ? "Yes" : "No");
+        add("Files", withCommas(xenix.files.length));
+        add("Directories", withCommas(xenix.directoryCount));
+        add("Devices and other entries skipped", withCommas(xenix.skippedCount));
+        if (xenix.problems.length > 0) {
+            add("Problems", xenix.problems.join("; "));
+        }
     } else if (fileSystem instanceof Mnfs) {
         const mnfs = fileSystem;
         const superblock = mnfs.superblock;

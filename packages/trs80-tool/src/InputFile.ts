@@ -6,7 +6,7 @@ import {
     FileDamage,
     Trs80File,
     BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
-    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
+    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, XenixFs, XenixFsFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
@@ -17,10 +17,10 @@ import {assertNever} from "z80-base";
 import {TRS80_FLOPPY_LOGGER} from "z80-logger";
 import {
     hostFileError, ToolError, type PatternSelection, formatDate, jsonDate, modelIITrsdosFlagsString, trsdosIIFlagsString, xenixTarModeString,
-    xenixTarTypeLetter, selectByPatterns, mnfsAttributesString, mnfsTimeToJsonString, mnfsTimeToListingString, pluralizeWithCount,
+    xenixTarTypeLetter, xenixFsModeString, selectByPatterns, mnfsAttributesString, mnfsTimeToJsonString, mnfsTimeToListingString, pluralizeWithCount,
 } from "./utils.js";
 import {colorDate} from "./lscolors.js";
-import type {ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixTarFileJson} from "./json.js";
+import type {ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixFileJson, XenixTarFileJson} from "./json.js";
 
 /**
  * What a deleted file's directory entry says, and whether its data is still there. Not tied to a file system,
@@ -1188,6 +1188,93 @@ export class XenixTarInputFile extends InputFile {
 }
 
 /**
+ * Input file that came from a Xenix floppy with a file system. Its filename is the path from the root, without the
+ * leading "/", and can contain "/".
+ */
+export class XenixFsInputFile extends InputFile {
+    public readonly xenix: XenixFs;
+    public readonly file: XenixFsFile;
+
+    constructor(xenix: XenixFs, file: XenixFsFile) {
+        const filename = file.getFilename(".");
+        const {binary, damage} = xenix.readFileWithDamage(file);
+        const trs80File = decodeTrs80File(binary, { filename });
+        super(filename, binary, trs80File, damage);
+        this.xenix = xenix;
+        this.file = file;
+    }
+
+    /**
+     * Whether the file is a system file, which on Unix it never is.
+     */
+    public override isSystemFile(): boolean {
+        return this.file.isSystemFile();
+    }
+
+    /**
+     * The modification time in UTC, the permission bits in octal, and the owner's user and group IDs.
+     */
+    public override getDirExtras(): string[] {
+        const date = this.getDate();
+        return [
+            colorDate((date === undefined ? "" : formatDate(date, true, true)).padEnd(16, " ")),
+            xenixFsModeString(this.file),
+            this.file.inode.uid + "/" + this.file.inode.gid,
+        ];
+    }
+
+    /**
+     * The modification time.
+     */
+    public override getDate(): Date | undefined {
+        return this.file.getDate();
+    }
+
+    /**
+     * The precision that the file system recorded the date with.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return this.file.getDatePrecision();
+    }
+
+    /**
+     * The date with the time, in UTC.
+     */
+    public override getJsonDate(): string | undefined {
+        const date = this.getDate();
+        return date === undefined ? undefined : jsonDate(date, true, true);
+    }
+
+    /**
+     * The permissions, the owner, the inode, and the name the file was first listed under if this is another.
+     */
+    public override getJsonContainer(): ContainerJson {
+        const inode = this.file.inode;
+        const xenix: XenixFileJson = {
+            osFile: this.file.isSystemFile(),
+            hidden: this.file.isHidden(),
+            mode: xenixFsModeString(this.file),
+            uid: inode.uid,
+            gid: inode.gid,
+            inode: inode.number,
+            linkCount: inode.nlink,
+        };
+        if (this.file.linkName !== "") {
+            xenix.linkName = this.file.linkName;
+        }
+
+        return { xenix };
+    }
+
+    /**
+     * Names are paths, such as "usr/bin/vi".
+     */
+    public override hasDirectories(): boolean {
+        return true;
+    }
+}
+
+/**
  * Input file that came from an MNFS floppy (MyDOS/80's native file system). Its filename is the path
  * within the volume, without the leading "/", and can contain "/".
  */
@@ -1360,6 +1447,11 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
         for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
             inFiles.push(new XenixTarInputFile(fileSystem, file));
         }
+    } else if (fileSystem instanceof XenixFs) {
+        for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
+            inFiles.push(new XenixFsInputFile(fileSystem, file));
+        }
+        // The problems were logged as warnings when the disk was decoded.
     } else if (fileSystem instanceof Mnfs) {
         for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
             inFiles.push(new MnfsInputFile(fileSystem, file));

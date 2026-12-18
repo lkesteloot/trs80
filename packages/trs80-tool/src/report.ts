@@ -19,6 +19,7 @@ import {
     decodeMnfs,
     decodeUcsdPascal,
     decodeXenixTar,
+    decodeXenixFs,
     Density,
     evaluateCpmWriteGate,
     evaluateTrsdosWriteGate,
@@ -58,6 +59,8 @@ import {
     ucsdPascalFileKindToString,
     XenixTar,
     XenixTarFile,
+    XenixFs,
+    XenixFsFile,
     uncompressFile,
 } from "trs80-base";
 import {LogLevel, MAIN_SINK} from "z80-logger";
@@ -66,6 +69,7 @@ import {version} from "./version.js";
 import {BUILD_DATE, BUILD_GIT_HASH} from "./build.js";
 import {
     formatDate, mnfsAttributesString, mnfsTimeToListingString, modelIITrsdosFlagsString, trsdosIIFlagsString, xenixTarModeString, xenixTarTypeLetter,
+    xenixFsModeString, xenixFsTypeLetter,
 } from "./utils.js";
 
 // Bump when the structure of the report changes in a way that consumers must know about.
@@ -221,7 +225,8 @@ export interface OsReport {
     granuleCount?: number;
     // TRSDOS-II only: names of the subdirectories, such as "SYSTEM/DIR".
     subdirectories?: string[];
-    // Xenix tar only: archive members that aren't listed as files (directories, symbolic links, devices).
+    // Xenix tar: archive members that aren't listed as files (directories, symbolic links, devices). Xenix file
+    // system: entries that aren't files or directories (devices, FIFOs).
     skippedMemberCount?: number;
 }
 
@@ -233,18 +238,19 @@ export interface FileReport {
     filename: string;
     size: number;
     // Empty if the operating system doesn't record dates. Model II TRSDOS, TRSDOS-II, UCSD
-    // Pascal, and Xenix tar use "DD/MM/YYYY", like TRSDOS, plus " HH:MM" if the system records
-    // the time (Xenix tar times are UTC).
+    // Pascal, and Xenix use "DD/MM/YYYY", like TRSDOS, plus " HH:MM" if the system records
+    // the time (Xenix times are UTC).
     date: string;
     // Empty on CP/M, which has attributes (in "flags") instead, on MicroDOS, which has the type
     // letter in "flags", and on UCSD Pascal, which has the kind in "flags". Model II TRSDOS has
-    // the level, 0 to 7, as a digit. TRSDOS-II has the ATTRIB name of the level. Xenix tar has the
+    // the level, 0 to 7, as a digit. TRSDOS-II has the ATTRIB name of the level. Xenix has the
     // permission bits in octal, such as "0755".
     protection: string;
     // Model II TRSDOS: "S" (system) and "P" (program), with "-" for the ones not set. TRSDOS-II:
     // "P" or "D" (program or data), "F" or "V" (fixed or variable records), then "S" (system flag)
     // or "-". UCSD Pascal: the kind, such as "Code" or "Text". Xenix tar: the type flag
-    // character of the archive member, "0" for a regular file.
+    // character of the archive member, "0" for a regular file. Xenix file system: "1" for another name of a file
+    // listed earlier (a hard link), otherwise "0".
     flags: string;
     isSystem: boolean;
     isHidden: boolean;
@@ -270,10 +276,10 @@ export interface FileReport {
     subdirectory?: string;
     // TRSDOS-II only: what's wrong with the block tables, if neither could be read.
     blockTableError?: string;
-    // Xenix tar only: the owner's user and group IDs.
+    // Xenix only: the owner's user and group IDs.
     uid?: number;
     gid?: number;
-    // Xenix tar only: the target of a hard link.
+    // Xenix only: the target of a hard link (on a file system, the name the file was listed under first).
     linkName?: string;
     sectorCount?: number;
     missingSectors?: number;
@@ -653,6 +659,36 @@ function reportXenixTarFile(xenixTar: XenixTar, file: XenixTarFile): FileReport 
 }
 
 /**
+ * Report on one file of a Xenix file system floppy.
+ */
+function reportXenixFsFile(xenix: XenixFs, file: XenixFsFile): FileReport {
+    const date = file.getDate();
+    const report: FileReport = {
+        filename: file.getFilename("."),
+        size: file.getSize(),
+        // Unix times are real points in time, so report them in UTC.
+        date: date === undefined ? "" : formatDate(date, true, true),
+        protection: xenixFsModeString(file),
+        flags: xenixFsTypeLetter(file),
+        isSystem: file.isSystemFile(),
+        isHidden: file.isHidden(),
+        uid: file.inode.uid,
+        gid: file.inode.gid,
+    };
+    if (file.linkName !== "") {
+        report.linkName = file.linkName;
+    }
+
+    try {
+        reportFileContents(xenix, file, report);
+    } catch (e) {
+        report.exception = exceptionToString(e);
+    }
+
+    return report;
+}
+
+/**
  * Report on the file system of the floppy.
  */
 function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): void {
@@ -719,6 +755,13 @@ function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): v
     const cpm = decodeCpm(disk);
     if (cpm !== undefined) {
         reportCpm(cpm, report);
+        return;
+    }
+
+    // Before tar, as in decodeFloppyFileSystem(): a file system disk can have a stale tar header.
+    const xenixFs = decodeXenixFs(disk);
+    if (xenixFs !== undefined) {
+        reportXenixFs(xenixFs, report);
         return;
     }
 
@@ -959,6 +1002,20 @@ function reportXenixTar(xenixTar: XenixTar, report: Omit<DiskReport, "warnings">
     };
 
     report.files = xenixTar.getDirEntries(true).map(file => reportXenixTarFile(xenixTar, file));
+}
+
+/**
+ * Report on a Xenix file system.
+ */
+function reportXenixFs(xenix: XenixFs, report: Omit<DiskReport, "warnings">): void {
+    report.os = {
+        name: xenix.nameAndVersion,
+        sideCount: xenix.sideCount,
+        sectorsPerTrack: xenix.disk.getGeometry().modalDataSectorSpan,
+        skippedMemberCount: xenix.skippedCount,
+    };
+
+    report.files = xenix.getDirEntries(true).map(file => reportXenixFsFile(xenix, file));
 }
 
 /**

@@ -5174,9 +5174,10 @@ double-sided), all of which decode, with every file read to exactly its size.
 
 Many of Tandy's Xenix distribution floppies (Model 16 and 6000) hold a plain tar
 archive rather than a file system, decoded by `XenixTar.ts`. Measured on Pete's
-archive: 71 of its 156 Xenix images decode this way, 5,043 members, each matching
-Python's `tarfile` field for field. The rest hold a Xenix file system (a
-superblock in block 1), which we don't read.
+archive (October 2026): 71 of its 156 Xenix images decoded this way, 5,043 members,
+each matching Python's `tarfile` field for field. Four of those turned out to be file
+system disks with a stale header (see "Stale headers" below). Most of the rest hold a
+Xenix file system (see "Xenix file systems").
 
 - **Layout:** cylinder 0 side 0 is FM 26 × 128 filler; the data tracks are MFM 16 ×
   512. The archive starts at linear track 1 (cylinder × sides + side), so at
@@ -5225,10 +5226,55 @@ superblock in block 1), which we don't read.
   only looks for an archive at the start of the data tracks.
 - **Stale headers:** eight Xenix file system disks have a valid tar header at
   cylinder 1 sector 1 followed by file system data. One header followed by junk
-  isn't an archive, so they're rejected.
+  isn't an archive, so they're rejected. Four more (`X1DEVD1` in both 1.2.0
+  folders, `XUG310`, and `XNX312UG`) have a stale header whose data ends just
+  before a zero block, which the tar decoder took for a one-member archive (#230).
+  So `decodeFloppyFileSystem()` tries the file system first.
 - **Names** are Unix paths, so a file's name contains "/", which the `FloppyDirEntry`
   interface takes to separate directories. `extract` and the web app's ZIP export
   recreate them.
+
+## Xenix file systems
+
+The other Model 16 and 6000 Xenix floppies hold a Xenix file system, decoded by `XenixFs.ts`
+(#230): TRS-XENIX 1.x and XENIX 3.x boot, file system, and update disks, and most of Tandy's
+Xenix applications. Measured on Pete's archive: 88 images hold one, with 1,965 regular files, none
+damaged. It's the Seventh Edition (V7) Unix file system, big-endian (68000), in the same block
+stream as the tar disks.
+
+- **Blocks:** block 0 is the boot block (which can hold a stale tar header), block 1 the
+  superblock, then the inode list up to `s_isize`, then data. Blocks are 512 bytes.
+- **Superblock:** `s_isize` (u16) at 0, `s_fsize` (u32) at 2, and `s_time` (u32, when the
+  superblock was last written) at 414, which gives plausible dates on every disk: 1983 to 1990 on
+  most, and up to 2020 on a few that were evidently mounted read-write when they were imaged.
+  Disks made by XENIX 3.1 and later have XENIX 3's magic number `0x2B5544` (u32) at 0x1F0 and the
+  block size code 1 (512 bytes) at 0x1F4; those made by TRS-XENIX 1.x and XENIX 3.0 (`XNX300D1`)
+  have zeros there. (#230 says no disk has the magic; 37 of the 88 do, big-endian at 0x1F0.)
+- **`s_fsize` can exceed the disk:** 1,224 on one-sided 77-cylinder disks, whose stream holds
+  1,216 blocks. The extra blocks are never used.
+- **Inodes** are 64 bytes from block 2, inode 1 first: mode, nlink, uid, and gid (u16), size
+  (u32) at 8, 13 three-byte block addresses at 12 (10 direct, then single, double, and triple
+  indirect), and the access, modification, and change times (u32) at 52, 56, and 60. Indirect
+  blocks hold 128 u32 addresses. Address 0 is a hole, which reads as zeros.
+- **Directories** are 16-byte entries: the inode (u16) and a 14-byte name padded with NULs. The
+  root is inode 2, and its first two entries are `.` and `..`, both inode 2. With no magic number
+  on the older disks, that's what tells a file system from other data, along with a superblock
+  whose inode list ends before `s_fsize`.
+- **Sides:** `XDEV321`, `XDEV322`, and `XNX320FM` are two-sided file systems. The `AlternateSet`
+  folder's `XNX320D1` and `XNX320UP` were imaged two-sided, but their file systems are one-sided
+  and side 1 is blank formatting (15 sectors a track), so read two-sided their block 1 is filler.
+  The decoder tries the image's sides, then one.
+- **What's listed:** regular files, by path. A second name for a file (a hard link, such as
+  `bin/l` for `bin/ls` on the 1.x boot disks) has the first as its link target. Devices, FIFOs,
+  and the like (the boot disks' `/dev`) are counted but not listed.
+- **How it was verified:** every text file over 5 KB, which needs the single indirect block (up to
+  56 KB), is plain ASCII throughout. Files over 70,656 bytes need the double indirect block, and 37
+  of them are tar archives (such as `soft.tar` on `XDEV321`, 934,400 bytes, and the Unify 3.2
+  upgrade's `release` files), which Python's `tarfile` reads to the end, members and all, as it
+  does the three smaller ones. Every file count matches the one in #230, from an independent
+  parser.
+- **Contents:** the accounting disks' `.cob` files are RM/COBOL object programs, not sources.
+  Programs are x.out executables (magic `0206`).
 
 ## MNFS
 

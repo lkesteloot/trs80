@@ -1,108 +1,9 @@
 import {describe, expect, it} from "vitest";
-import {Density, FloppyDisk, FloppyDiskGeometry, SectorData, SectorInfo, SectorPosition} from "./FloppyDisk.js";
+import {Density, FloppyDiskGeometry, SectorInfo, SectorPosition} from "./FloppyDisk.js";
 import {decodeXenixTar, XenixTarType, xenixTarTypeToString} from "./XenixTar.js";
+import {XenixTestFloppyDisk} from "./XenixTestDisk.js";
 
 const SECTOR_SIZE = 512;
-const SECTORS_PER_TRACK = 16;
-const FILL_BYTE = 0xE5;
-
-/**
- * A floppy in the Xenix layout: an unused FM boot track on cylinder 0 side 0, and MFM tracks of
- * sixteen 512-byte sectors numbered from 1 everywhere else. The sectors are kept in a map.
- */
-class MemoryFloppyDisk extends FloppyDisk {
-    public readonly className = "MemoryFloppyDisk";
-    private readonly geometry: FloppyDiskGeometry;
-    private readonly sectors = new Map<string, Uint8Array>();
-    private readonly crcErrorKeys = new Set<string>();
-
-    /**
-     * @param cylinderCount the number of cylinders.
-     * @param sideCount the number of sides.
-     */
-    constructor(cylinderCount: number, sideCount: number) {
-        super(new Uint8Array(0), undefined, []);
-
-        const sectorInfos: SectorInfo[] = [];
-        for (let cylinder = 0; cylinder < cylinderCount; cylinder++) {
-            for (let side = 0; side < sideCount; side++) {
-                if (cylinder === 0 && side === 0) {
-                    // The boot track, FM with 26 sectors of 128 bytes.
-                    for (let sector = 1; sector <= 26; sector++) {
-                        const position = SectorPosition.make(0, 0, sector);
-                        sectorInfos.push(new SectorInfo(position, Density.SINGLE, 128));
-                        this.sectors.set(position.key(), new Uint8Array(128).fill(FILL_BYTE));
-                    }
-                } else {
-                    for (let sector = 1; sector <= SECTORS_PER_TRACK; sector++) {
-                        const position = SectorPosition.make(cylinder, side, sector);
-                        sectorInfos.push(new SectorInfo(position, Density.DOUBLE, SECTOR_SIZE));
-                        this.sectors.set(position.key(), new Uint8Array(SECTOR_SIZE).fill(FILL_BYTE));
-                    }
-                }
-            }
-        }
-        this.geometry = FloppyDiskGeometry.make(cylinderCount, sideCount, sectorInfos)!;
-    }
-
-    /**
-     * Describes the test disk.
-     */
-    public getDescription(): string {
-        return "Test floppy";
-    }
-
-    public getGeometry(): FloppyDiskGeometry {
-        return this.geometry;
-    }
-
-    /**
-     * Read a sector from the map.
-     */
-    public readSector(sectorPosition: SectorPosition): SectorData | undefined {
-        const data = this.sectors.get(sectorPosition.key());
-        if (data === undefined) {
-            return undefined;
-        }
-        const sectorData = new SectorData(data, sectorPosition, Density.DOUBLE);
-        sectorData.crcError = this.crcErrorKeys.has(sectorPosition.key());
-        return sectorData;
-    }
-
-    /**
-     * Make a sector read with a CRC error.
-     */
-    public setSectorCrcError(position: SectorPosition): void {
-        this.crcErrorKeys.add(position.key());
-    }
-
-    /**
-     * Remove a sector so that it can't be read.
-     */
-    public removeSector(position: SectorPosition): void {
-        this.sectors.delete(position.key());
-    }
-
-    /**
-     * Write the bytes of an archive to the data tracks, in order, starting at linear track 1,
-     * where track = cylinder*sides + side. A short last sector is left padded with the fill byte.
-     */
-    public writeArchive(archive: Uint8Array): void {
-        const sideCount = this.geometry.sideCount;
-        const sectorCount = Math.ceil(archive.length/SECTOR_SIZE);
-        for (let i = 0; i < sectorCount; i++) {
-            const track = 1 + Math.floor(i/SECTORS_PER_TRACK);
-            const position = SectorPosition.make(Math.floor(track/sideCount), track % sideCount,
-                1 + i % SECTORS_PER_TRACK);
-            const data = this.sectors.get(position.key());
-            if (data === undefined) {
-                // Off the end of the disk, which is how a multi-volume member gets cut off.
-                break;
-            }
-            data.set(archive.subarray(i*SECTOR_SIZE, (i + 1)*SECTOR_SIZE));
-        }
-    }
-}
 
 /**
  * Write an ASCII string into a header field.
@@ -232,8 +133,8 @@ function keys(positions: SectorPosition[]): string[] {
 
 describe("decodeXenixTar", () => {
     it("decodes a single-sided disk", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(makeArchive());
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(makeArchive());
         const tar = decodeXenixTar(disk)!;
         expect(tar).to.not.be.undefined;
         expect(tar.nameAndVersion).to.equal("Xenix tar");
@@ -255,8 +156,8 @@ describe("decodeXenixTar", () => {
     });
 
     it("lists the data sector positions across a track boundary", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(makeArchive());
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(makeArchive());
         const tar = decodeXenixTar(disk)!;
         const big = tar.getDirEntries(false)[2];
         // The header is at stream sector 1 + 1 + 3 = 5 (from 0), so the data starts at sector 6 + 1.
@@ -269,8 +170,8 @@ describe("decodeXenixTar", () => {
     });
 
     it("reads a double-sided disk starting at cylinder 0 side 1", () => {
-        const disk = new MemoryFloppyDisk(77, 2);
-        disk.writeArchive(makeArchive());
+        const disk = new XenixTestFloppyDisk(77, 2);
+        disk.writeStream(makeArchive());
         // The boot track's side has nothing, and the header is on side 1 of cylinder 0.
         const tar = decodeXenixTar(disk)!;
         expect(tar).to.not.be.undefined;
@@ -285,8 +186,8 @@ describe("decodeXenixTar", () => {
     });
 
     it("reports a good file as undamaged", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(makeArchive());
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(makeArchive());
         const tar = decodeXenixTar(disk)!;
         for (const file of tar.getDirEntries(true)) {
             const {damage, binary} = tar.readFileWithDamage(file);
@@ -296,8 +197,8 @@ describe("decodeXenixTar", () => {
     });
 
     it("reports a missing sector and a CRC error", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(makeArchive());
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(makeArchive());
         // The medium member's header is at sector 3, and its data is in sectors 4 to 6.
         disk.removeSector(SectorPosition.make(1, 0, 4));
         disk.setSectorCrcError(SectorPosition.make(1, 0, 5));
@@ -312,25 +213,25 @@ describe("decodeXenixTar", () => {
     });
 
     it("stops at the end-of-archive zero block", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
+        const disk = new XenixTestFloppyDisk(77, 1);
         // A member placed after the zero blocks isn't part of the archive.
-        disk.writeArchive(concat(makeMember("one", SMALL), END_BLOCKS, makeMember("hidden", SMALL)));
+        disk.writeStream(concat(makeMember("one", SMALL), END_BLOCKS, makeMember("hidden", SMALL)));
         const tar = decodeXenixTar(disk)!;
         expect(tar.getDirEntries(true).map(file => file.name)).to.eql(["one"]);
     });
 
     it("stops at unwritten filler after the last member", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(makeMember("one", SMALL), makeMember("two", SMALL)));
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(makeMember("one", SMALL), makeMember("two", SMALL)));
         const tar = decodeXenixTar(disk)!;
         expect(tar.getDirEntries(true).map(file => file.name)).to.eql(["one", "two"]);
     });
 
     it("reads an archive that fills the disk exactly", () => {
         // Two data tracks, no room for a terminator.
-        const disk = new MemoryFloppyDisk(3, 1);
+        const disk = new XenixTestFloppyDisk(3, 1);
         const data = makeData(31*SECTOR_SIZE, 9);
-        disk.writeArchive(makeMember("full", data));
+        disk.writeStream(makeMember("full", data));
         const tar = decodeXenixTar(disk)!;
         const full = tar.getDirEntries(true)[0];
         expect(tar.readFileWithDamage(full).damage.isDamaged()).to.be.false;
@@ -339,9 +240,9 @@ describe("decodeXenixTar", () => {
 
     it("lists a member that's cut off by the end of the disk, with damage", () => {
         // Two data tracks (32 sectors). The second member wants 1 + 40 sectors, starting at sector 11.
-        const disk = new MemoryFloppyDisk(3, 1);
+        const disk = new XenixTestFloppyDisk(3, 1);
         const data = makeData(40*SECTOR_SIZE - 10, 5);
-        disk.writeArchive(concat(makeMember("first", makeData(9*SECTOR_SIZE, 4)), makeMember("cut", data)));
+        disk.writeStream(concat(makeMember("first", makeData(9*SECTOR_SIZE, 4)), makeMember("cut", data)));
         const tar = decodeXenixTar(disk)!;
         const files = tar.getDirEntries(true);
         expect(files.map(file => file.name)).to.eql(["first", "cut"]);
@@ -358,38 +259,38 @@ describe("decodeXenixTar", () => {
     });
 
     it("rejects a disk that starts in the middle of a member", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(pad(makeData(20*SECTOR_SIZE, 8)));
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(pad(makeData(20*SECTOR_SIZE, 8)));
         expect(decodeXenixTar(disk)).to.be.undefined;
     });
 
     it("rejects blank and zeroed disks", () => {
-        expect(decodeXenixTar(new MemoryFloppyDisk(77, 1))).to.be.undefined;
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(new Uint8Array(10*SECTOR_SIZE));
+        expect(decodeXenixTar(new XenixTestFloppyDisk(77, 1))).to.be.undefined;
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(new Uint8Array(10*SECTOR_SIZE));
         expect(decodeXenixTar(disk)).to.be.undefined;
     });
 
     it("rejects a header with a bad checksum", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
+        const disk = new XenixTestFloppyDisk(77, 1);
         const archive = makeArchive();
         archive[0] ^= 0x20;
-        disk.writeArchive(archive);
+        disk.writeStream(archive);
         expect(decodeXenixTar(disk)).to.be.undefined;
     });
 
     it("rejects a stale header followed by something else", () => {
         // This is what a boot block with a leftover tar header looks like to us.
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(makeHeader("stale", 0), makeData(30*SECTOR_SIZE, 11)));
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(makeHeader("stale", 0), makeData(30*SECTOR_SIZE, 11)));
         expect(decodeXenixTar(disk)).to.be.undefined;
     });
 
     it("keeps the members before a damaged header", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
+        const disk = new XenixTestFloppyDisk(77, 1);
         const damagedHeader = makeHeader("bad", 10);
         damagedHeader[130] ^= 1;
-        disk.writeArchive(concat(makeMember("one", SMALL), makeMember("two", SMALL), damagedHeader,
+        disk.writeStream(concat(makeMember("one", SMALL), makeMember("two", SMALL), damagedHeader,
             makeMember("three", SMALL)));
         const tar = decodeXenixTar(disk)!;
         expect(tar.getDirEntries(true).map(file => file.name)).to.eql(["one", "two"]);
@@ -404,34 +305,34 @@ describe("decodeXenixTar", () => {
             }
         }
         const geometry = FloppyDiskGeometry.make(40, 1, sectorInfos)!;
-        class OtherDisk extends MemoryFloppyDisk {
+        class OtherDisk extends XenixTestFloppyDisk {
             public getGeometry(): FloppyDiskGeometry {
                 return geometry;
             }
         }
         const disk = new OtherDisk(40, 1);
-        disk.writeArchive(makeArchive());
+        disk.writeStream(makeArchive());
         expect(decodeXenixTar(disk)).to.be.undefined;
     });
 
     it("accepts a size field with stale digits after the terminator", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
+        const disk = new XenixTestFloppyDisk(77, 1);
         const options = {rawSize: "   1750\0" + "1654 "};
-        disk.writeArchive(concat(makeMember("old", makeData(0o1750, 6), options), END_BLOCKS));
+        disk.writeStream(concat(makeMember("old", makeData(0o1750, 6), options), END_BLOCKS));
         const tar = decodeXenixTar(disk)!;
         expect(tar.getDirEntries(true)[0].getSize()).to.equal(0o1750);
     });
 
     it("uses the ustar prefix, where there is one", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(makeMember("file.c", SMALL, {prefix: "src/deep"}), END_BLOCKS));
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(makeMember("file.c", SMALL, {prefix: "src/deep"}), END_BLOCKS));
         const tar = decodeXenixTar(disk)!;
         expect(tar.getDirEntries(true)[0].getFilename(".")).to.equal("src/deep/file.c");
     });
 
     it("skips directories and special members, and lists regular files by type", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(
             makeMember("dir/", new Uint8Array(0), {typeFlag: "5"}),
             makeMember("dir/a", SMALL, {typeFlag: "0"}),
             makeMember("dir/sym", new Uint8Array(0), {typeFlag: "2", linkName: "a"}),
@@ -447,8 +348,8 @@ describe("decodeXenixTar", () => {
     });
 
     it("lists a hard link with its target's contents", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(
             makeMember("bin/target", MEDIUM),
             // A hard link with a size of zero, as written by tar, and one whose target is elsewhere.
             makeMember("bin/link", new Uint8Array(0), {typeFlag: "1", linkName: "bin/target"}),
@@ -466,8 +367,8 @@ describe("decodeXenixTar", () => {
     });
 
     it("strips leading slashes from filenames", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(makeMember("/etc/termcap", SMALL), makeMember("./etc/passwd", SMALL), END_BLOCKS));
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(makeMember("/etc/termcap", SMALL), makeMember("./etc/passwd", SMALL), END_BLOCKS));
         const tar = decodeXenixTar(disk)!;
         expect(tar.getDirEntries(true).map(file => file.getFilename("."))).to.eql(["etc/termcap", "etc/passwd"]);
     });
@@ -477,8 +378,8 @@ describe("decodeXenixTar", () => {
  * Decode an archive holding one member with the given options, and return that member.
  */
 function decodeSingleMember(name: string, data: Uint8Array, options: HeaderOptions) {
-    const disk = new MemoryFloppyDisk(77, 1);
-    disk.writeArchive(concat(makeMember(name, data, options), END_BLOCKS));
+    const disk = new XenixTestFloppyDisk(77, 1);
+    disk.writeStream(concat(makeMember(name, data, options), END_BLOCKS));
     const tar = decodeXenixTar(disk)!;
     return tar.getDirEntries(true)[0];
 }
@@ -518,8 +419,8 @@ describe("XenixTar extents", () => {
     });
 
     it("gives a hard link no extent", () => {
-        const disk = new MemoryFloppyDisk(77, 1);
-        disk.writeArchive(concat(
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(concat(
             makeMember("bin/target", MEDIUM),
             makeMember("bin/link", new Uint8Array(0), {
                 typeFlag: "1", linkName: "bin/target",

@@ -12,6 +12,7 @@ import {decodeModelIITrsdos, ModelIITrsdos} from "./ModelIITrsdos.js";
 import {decodeTrsdosII, TrsdosII} from "./TrsdosII.js";
 import {decodeUcsdPascal, UcsdPascal} from "./UcsdPascal.js";
 import {decodeXenixTar, XenixTar} from "./XenixTar.js";
+import {decodeXenixFs, XenixFs} from "./XenixFs.js";
 import {decodeMnfs, Mnfs} from "./Mnfs.js";
 
 /**
@@ -21,7 +22,7 @@ export interface FloppyDirEntry {
     /**
      * The filename, with the given separator between the name and the extension
      * ("." for the host, "/" for TRSDOS). There's no separator if there's no extension.
-     * On file systems with directories (Xenix tar), the name is a path whose directories
+     * On file systems with directories (Xenix tar and file system, MNFS), the name is a path whose directories
      * are separated by "/", as in "usr/bin/vi", whatever the extension separator.
      */
     getFilename(extensionSeparator: string): string;
@@ -98,7 +99,7 @@ export interface FloppyFileSystem<T extends FloppyDirEntry = FloppyDirEntry> {
  * One of the floppy file systems that decodeFloppyFileSystem() recognizes.
  */
 export type KnownFloppyFileSystem = Trsdos | Cpm | MicroDos | ModelIITrsdos | TrsdosII | UcsdPascal | XenixTar |
-    Mnfs | BootTrackDos;
+    XenixFs | Mnfs | BootTrackDos;
 
 /**
  * What a caller of decodeFloppyFileSystem() can tell it about the disk.
@@ -137,8 +138,11 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
     // decoders are strict, while the TRSDOS decoder searches the whole disk and can find a
     // directory-like sector on their disks. Then TRSDOS, because CP/M disks don't fool its
     // decoder, but its disks could conceivably have something that looks like a CP/M directory.
-    // Xenix tar, MicroDOS, and UCSD Pascal next: their data is at a fixed place, so we rely on
-    // their decoders being strict. Then the stale MNFS backup. Then a disk that we know only from its boot
+    // The Xenix file system, Xenix tar, MicroDOS, and UCSD Pascal next: their data is at a fixed place, so we
+    // rely on their decoders being strict. The Xenix file system before tar, because a file system disk can have a
+    // stale tar header in its boot block, which the tar decoder takes for a one-member archive when a zero block
+    // follows its data. A tar disk doesn't pass for a file system, whose root directory must start with "." and
+    // "..", both inode 2. Then the stale MNFS backup. Then a disk that we know only from its boot
     // track, which has no files. A CP/M
     // disk with a blank directory goes after all of them. Its only evidence
     // is that nothing else fits (a blank directory is just 0xE5, which every operating system's formatted
@@ -148,6 +152,7 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
         decodeModelIITrsdos(disk) ??
         decodeTrsdos(disk) ??
         decodeCpm(disk, cpmWholeRecords) ??
+        decodeXenixFs(disk) ??
         decodeXenixTar(disk) ??
         decodeMicroDos(disk) ??
         decodeUcsdPascal(disk) ??

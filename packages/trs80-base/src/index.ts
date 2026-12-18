@@ -57,6 +57,8 @@ export * from "./ModelIITrsdos.js";
 export * from "./TrsdosII.js";
 export * from "./UcsdPascal.js";
 export * from "./XenixTar.js";
+export * from "./XenixFs.js";
+export * from "./XenixDisk.js";
 export * from "./Mnfs.js";
 export * from "./MnfsCheck.js";
 export * from "./MnfsCreate.js";

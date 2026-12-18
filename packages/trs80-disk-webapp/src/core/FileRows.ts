@@ -3,7 +3,7 @@ import {
     findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, TrsdosDirEntry,
     type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind, TrsdosProtectionLevel,
     trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost, whyDeletedFileCantBeRestored,
-    Mnfs, MnfsEntry, MnfsEntryType, XenixTar,
+    Mnfs, MnfsEntry, MnfsEntryType, XenixTar, XenixFs,
 } from "trs80-base";
 import {formatYmd, type DiskSession, selectByPatterns, trsdosPasswordIsSet} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -590,7 +590,7 @@ export function getFileRows(session: DiskSession, includeSystemFiles: boolean, i
         session,
         fileSystem,
         generic,
-        hasDirectories: fileSystem instanceof XenixTar || fileSystem instanceof Mnfs,
+        hasDirectories: fileSystem instanceof XenixTar || fileSystem instanceof XenixFs || fileSystem instanceof Mnfs,
         dialect: session.getBasicDialect(),
     };
 

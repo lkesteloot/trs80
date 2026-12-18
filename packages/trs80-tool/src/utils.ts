@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import {
     MnfsEntry, MnfsAttribute, MnfsTime, MnfsTimeKind, ModelIITrsdosDirEntry, Trs80File, TrsdosIIFile, TrsdosIIFileType,
-    TrsdosIIRecordType, XenixTarFile,
+    TrsdosIIRecordType, XenixTarFile, type XenixFsFile,
     compressForName, decodeTrs80File, uncompressFile, withoutGzipSuffix } from "trs80-base";
 import {DiskError as ToolError, DiskErrorKind as ToolErrorKind, fileNameMatchesPattern, patternHasWildcards} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -422,6 +422,21 @@ export function xenixTarModeString(file: XenixTarFile): string {
  */
 export function xenixTarTypeLetter(file: XenixTarFile): string {
     return file.typeFlag === "\0" ? "0" : file.typeFlag;
+}
+
+/**
+ * The permission bits of a file on a Xenix file system in octal, always four digits, such as "0755".
+ */
+export function xenixFsModeString(file: XenixFsFile): string {
+    return file.getPermissions().toString(8).padStart(4, "0");
+}
+
+/**
+ * The kind of a file on a Xenix file system, as the type flag that tar would give it: "1" for a name of a file that
+ * was listed under another name first (a hard link), otherwise "0".
+ */
+export function xenixFsTypeLetter(file: XenixFsFile): string {
+    return file.linkName === "" ? "0" : "1";
 }
 
 /**

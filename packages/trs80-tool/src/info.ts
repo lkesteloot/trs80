@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import {exceptionToString, hostFileError, pluralizeWithCount} from "./utils.js";
+import {exceptionToString, hostFileError, jsonDate, pluralizeWithCount} from "./utils.js";
 import {infoJson} from "./report.js";
 import {pagerYield} from "./pager.js";
 import {decodeNamedCpmFormat} from "./InputFile.js";
@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, XenixFs, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -394,6 +394,30 @@ export interface XenixTarInfoJson {
 }
 
 /**
+ * Details of a Xenix file system, for "info --json --verbose".
+ */
+export interface XenixInfoJson {
+    /** The sides that the file system uses, which can be fewer than the image has. */
+    sideCount: number;
+    /** Blocks in the file system, from the superblock. */
+    blockCount: number;
+    /** The number of inodes there's room for. */
+    inodeCount: number;
+    /** When the superblock was last written, in UTC, such as "1987-04-08T19:33Z". */
+    lastWritten: string;
+    /** Whether the superblock has XENIX 3's magic number, which XENIX 3.1 and later write. */
+    hasMagic: boolean;
+    /** Number of regular files. */
+    fileCount: number;
+    /** Number of directories, not counting the root. */
+    directoryCount: number;
+    /** Number of entries that aren't listed: devices, FIFOs, and the like. */
+    skippedCount: number;
+    /** What's wrong with the directory tree, as short phrases. */
+    problems: string[];
+}
+
+/**
  * Details of an MNFS file system, for "info --json --verbose".
  */
 export interface MnfsInfoJson {
@@ -462,6 +486,8 @@ export interface OsInfoJson {
     trsdosII?: TrsdosIIInfoJson;
     /** See trsdos. */
     xenixTar?: XenixTarInfoJson;
+    /** See trsdos. */
+    xenix?: XenixInfoJson;
     /** See trsdos. */
     mnfs?: MnfsInfoJson;
     /** See trsdos. */
@@ -620,7 +646,7 @@ function trackGeometryToJson(trackGeometry: TrackGeometry): TrackGeometryInfoJso
  */
 function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
     Pick<OsInfoJson, "trsdos" | "cpm" | "microDos" | "ucsdPascal" | "modelIITrsdos" | "trsdosII" | "xenixTar" |
-        "mnfs" | "bootTrackDos"> {
+        "xenix" | "mnfs" | "bootTrackDos"> {
 
     if (fileSystem instanceof Trsdos) {
         const gatInfo = fileSystem.getGatInfo();
@@ -715,6 +741,21 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
             xenixTar: {
                 memberCount: fileSystem.files.length,
                 skippedMemberCount: fileSystem.skippedMemberCount,
+            },
+        };
+    } else if (fileSystem instanceof XenixFs) {
+        const superblock = fileSystem.superblock;
+        return {
+            xenix: {
+                sideCount: fileSystem.sideCount,
+                blockCount: superblock.fsize,
+                inodeCount: fileSystem.getInodeCount(),
+                lastWritten: jsonDate(new Date(superblock.time*1000), true, true),
+                hasMagic: superblock.hasMagic,
+                fileCount: fileSystem.files.length,
+                directoryCount: fileSystem.directoryCount,
+                skippedCount: fileSystem.skippedCount,
+                problems: fileSystem.problems,
             },
         };
     } else if (fileSystem instanceof Mnfs) {

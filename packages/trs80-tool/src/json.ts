@@ -478,6 +478,28 @@ export interface XenixTarFileJson {
 }
 
 /**
+ * The attributes of a file that came from a Xenix file system floppy.
+ */
+export interface XenixFileJson {
+    /** Always false: Unix has no system files. */
+    osFile: boolean;
+    /** Always false: nothing is hidden. */
+    hidden: boolean;
+    /** The permission bits in octal, always four digits, such as "0755". */
+    mode: string;
+    /** The owner's user ID. */
+    uid: number;
+    /** The owner's group ID. */
+    gid: number;
+    /** The inode number. */
+    inode: number;
+    /** The number of names the file has (its inode's link count). */
+    linkCount: number;
+    /** The path the file was listed under first, if this is another name for it (a hard link). */
+    linkName?: string;
+}
+
+/**
  * The attributes of a file that came from an MNFS floppy.
  */
 export interface MnfsFileJson {
@@ -518,6 +540,8 @@ export interface ContainerJson {
     trsdosII?: TrsdosIIFileJson;
     /** The file came from a Xenix tar floppy. */
     xenixTar?: XenixTarFileJson;
+    /** The file came from a Xenix file system floppy. */
+    xenix?: XenixFileJson;
     /** The file came from an MNFS floppy. */
     mnfs?: MnfsFileJson;
 }

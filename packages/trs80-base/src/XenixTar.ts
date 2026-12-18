@@ -11,23 +11,14 @@ import {assertNever} from "z80-base";
 import {concatByteArrays} from "teamten-ts-utils";
 import {TRS80_BASE_LOGGER} from "z80-logger";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
-import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
+import {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
+import {hasXenixGeometry, readXenixBlock, XENIX_BLOCK_SIZE, xenixBlockCount, xenixBlockPosition} from "./XenixDisk.js";
 
 // Bytes in each sector, and in each tar block.
-const SECTOR_SIZE = 512;
-
-// Sectors on each data track, numbered from 1.
-const SECTORS_PER_TRACK = 16;
-
-// Number we give the first sector of a track.
-const FIRST_SECTOR_NUMBER = 1;
-
-// The first track that holds archive data, counting linearly as cylinder*sides + side. Track 0
-// is the boot track, which Xenix leaves unused on these disks.
-const FIRST_DATA_TRACK = 1;
+const SECTOR_SIZE = XENIX_BLOCK_SIZE;
 
 // Offsets and lengths of the fields in a tar header.
 const NAME_OFFSET = 0;
@@ -175,19 +166,6 @@ function typeHasData(type: XenixTarType): boolean {
         default:
             assertNever(type);
     }
-}
-
-/**
- * The position of a sector of the archive stream. Sectors are numbered linearly from the
- * first sector of the first data track.
- *
- * @param sectorIndex index of the sector within the archive stream.
- * @param sideCount the number of sides that the archive spans: 1 or 2.
- */
-function streamSectorPosition(sectorIndex: number, sideCount: number): SectorPosition {
-    const track = FIRST_DATA_TRACK + Math.floor(sectorIndex/SECTORS_PER_TRACK);
-    const sectorNumber = FIRST_SECTOR_NUMBER + sectorIndex % SECTORS_PER_TRACK;
-    return SectorPosition.make(Math.floor(track/sideCount), track % sideCount, sectorNumber);
 }
 
 /**
@@ -568,27 +546,17 @@ function makeFile(header: TarHeader, sectorPositions: SectorPosition[],
  * sectors show up as damage when it's read.
  */
 export function decodeXenixTar(disk: FloppyDisk): XenixTar | undefined {
-    const geometry = disk.getGeometry();
-    if (geometry.modalDataSectorSpan !== SECTORS_PER_TRACK || geometry.modalDataSectorSize !== SECTOR_SIZE ||
-        geometry.modalDataDensity !== Density.DOUBLE || geometry.firstSectorNumber !== FIRST_SECTOR_NUMBER) {
-
+    if (!hasXenixGeometry(disk)) {
         return undefined;
     }
 
     const sideCount = archiveSideCount(disk);
-    const trackCount = geometry.cylinderCount*sideCount;
-    const totalSectors = Math.max(0, trackCount - FIRST_DATA_TRACK)*SECTORS_PER_TRACK;
+    const totalSectors = xenixBlockCount(disk, sideCount);
 
     /**
      * Read a block of the archive stream, or return undefined if the sector is unreadable or past the end.
      */
-    const readBlock = (sectorIndex: number): Uint8Array | undefined => {
-        if (sectorIndex >= totalSectors) {
-            return undefined;
-        }
-        const sector = disk.readSector(streamSectorPosition(sectorIndex, sideCount));
-        return sector === undefined || sector.data.length !== SECTOR_SIZE ? undefined : sector.data;
-    };
+    const readBlock = (sectorIndex: number): Uint8Array | undefined => readXenixBlock(disk, sectorIndex, sideCount);
 
     const files: XenixTarFile[] = [];
     // Listed members by name, for resolving hard links.
@@ -630,7 +598,7 @@ export function decodeXenixTar(disk: FloppyDisk): XenixTar | undefined {
         const dataSectorCount = typeHasData(header.type) ? Math.ceil(header.size/SECTOR_SIZE) : 0;
         const sectorPositions: SectorPosition[] = [];
         for (let i = 0; i < dataSectorCount; i++) {
-            sectorPositions.push(streamSectorPosition(sectorIndex + i, sideCount));
+            sectorPositions.push(xenixBlockPosition(sectorIndex + i, sideCount));
         }
         sectorIndex += dataSectorCount;
 
