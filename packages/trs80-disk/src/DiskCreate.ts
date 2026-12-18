@@ -21,7 +21,7 @@ import {pluralizeWithCount} from "./Plural.js";
  * The file name extensions of other kinds of disk image, which "create" and "format" refuse to save a
  * DMK image under, since the file would then be misnamed.
  */
-const OTHER_IMAGE_EXTENSIONS = [".jv1", ".jv3", ".dsk", ".hfe", ".imd", ".scp", ".hdv"];
+const OTHER_IMAGE_EXTENSIONS = [".jv1", ".jv3", ".dsk", ".hfe", ".mfm", ".imd", ".scp", ".hdv"];
 
 /**
  * What the user chose for the disk to make, with what they left out undefined.

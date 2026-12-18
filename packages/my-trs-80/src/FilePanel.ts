@@ -53,6 +53,7 @@ export class FilePanel extends TabbedPanel implements IFilePanel {
             case "Jv3FloppyDisk":
             case "DmkFloppyDisk":
             case "HfeFloppyDisk":
+            case "HxcMfmFloppyDisk":
             case "ImdFloppyDisk":
                 const fileSystem = decodeFloppyFileSystem(trs80File);
                 if (fileSystem instanceof Trsdos) {

@@ -16,6 +16,7 @@ import {
 import {densityToString, FloppyDisk, TrackPosition} from "./FloppyDisk.js";
 import {decodeFloppyFileSystem, type FloppyDirEntry, type FloppyFileSystem} from "./FloppyFileSystem.js";
 import {HfeFloppyDisk} from "./HfeFloppyDisk.js";
+import {HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 
 /**
  * The ways that a converted disk can differ from its source.
@@ -261,7 +262,7 @@ function firstDifference(a: Uint8Array, b: Uint8Array): number {
  * Whether a disk is stored as raw track bytes or cells.
  */
 function isRawFormat(disk: FloppyDisk): boolean {
-    return disk instanceof DmkFloppyDisk || disk instanceof HfeFloppyDisk;
+    return disk instanceof DmkFloppyDisk || disk instanceof HfeFloppyDisk || disk instanceof HxcMfmFloppyDisk;
 }
 
 /**

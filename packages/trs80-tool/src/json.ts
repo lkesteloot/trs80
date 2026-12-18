@@ -161,6 +161,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "Jv3FloppyDisk":
         case "DmkFloppyDisk":
         case "HfeFloppyDisk":
+        case "HxcMfmFloppyDisk":
         case "ImdFloppyDisk":
         case "ScpFloppyDisk":
             return "floppy";
@@ -172,12 +173,12 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
 /**
  * The format of a floppy disk image file.
  */
-export type FloppyFormat = "JV1" | "JV3" | "DMK" | "HFE" | "IMD" | "SCP";
+export type FloppyFormat = "JV1" | "JV3" | "DMK" | "HFE" | "MFM" | "IMD" | "SCP";
 
 /**
  * Every floppy image format that we read. A record, so that a format missing from it is a compile error.
  */
-const FLOPPY_FORMAT_SET: Record<FloppyFormat, true> = {JV1: true, JV3: true, DMK: true, HFE: true, IMD: true, SCP: true};
+const FLOPPY_FORMAT_SET: Record<FloppyFormat, true> = {JV1: true, JV3: true, DMK: true, HFE: true, MFM: true, IMD: true, SCP: true};
 
 /**
  * Every floppy image format that we read, in a fixed order.
@@ -193,6 +194,7 @@ export function floppyFormatOf(floppy: Trs80Floppy): FloppyFormat {
         case "Jv3FloppyDisk": return "JV3";
         case "DmkFloppyDisk": return "DMK";
         case "HfeFloppyDisk": return "HFE";
+        case "HxcMfmFloppyDisk": return "MFM";
         case "ImdFloppyDisk": return "IMD";
         case "ScpFloppyDisk": return "SCP";
         default: assertNever(floppy);

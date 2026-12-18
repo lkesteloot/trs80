@@ -218,6 +218,7 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
         case "Jv3FloppyDisk":
         case "DmkFloppyDisk":
         case "HfeFloppyDisk":
+        case "HxcMfmFloppyDisk":
         case "ImdFloppyDisk":
         case "ScpFloppyDisk":
         case "HdvHardDisk":

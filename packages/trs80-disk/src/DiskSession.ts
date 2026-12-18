@@ -650,6 +650,7 @@ const FLOPPY_CLASS_EXTENSIONS: { [className: string]: string } = {
     DmkFloppyDisk: ".dmk",
     ScpFloppyDisk: ".scp",
     HfeFloppyDisk: ".hfe",
+    HxcMfmFloppyDisk: ".mfm",
     ImdFloppyDisk: ".imd",
 };
 

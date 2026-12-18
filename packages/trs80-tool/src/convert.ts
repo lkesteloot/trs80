@@ -162,6 +162,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "DmkFloppyDisk":
             case "ScpFloppyDisk":
             case "HfeFloppyDisk":
+            case "HxcMfmFloppyDisk":
             case "ImdFloppyDisk":
             case "HdvHardDisk":
             case "Cassette":
@@ -366,6 +367,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "DmkFloppyDisk":
                     case "ScpFloppyDisk":
                     case "HfeFloppyDisk":
+                    case "HxcMfmFloppyDisk":
                     case "ImdFloppyDisk":
                     case "HdvHardDisk":
                     case "Cassette":

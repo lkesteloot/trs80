@@ -142,7 +142,12 @@
 
                 <dt><strong><code>.HFE</code></strong></dt>
                 <dd>HxC Floppy Emulator floppy disk format, also used by Gotek drives.
-                    Version 1 only. Sectors can be written, but disks can’t be formatted.</dd>
+                    Version 1 only. Sectors can be written, but disks can’t be formatted.
+                    An HFE file is recognized whatever its name.</dd>
+
+                <dt><strong><code>.MFM</code></strong></dt>
+                <dd>HxC Floppy Emulator’s other floppy disk format. Read-only. An HxC MFM file is
+                    recognized whatever its name.</dd>
 
                 <dt><strong><code>.IMD</code></strong></dt>
                 <dd>ImageDisk floppy disk format, from Dave Dunfield’s ImageDisk program.
@@ -273,7 +278,7 @@
 
             <p>The <code>dir</code> command shows the contents of an archive file. Archive
             files are those that can contain other files. These are cassette files
-            (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, or IMD format),
+            (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, HxC MFM, or IMD format),
             and hard disks (in HDV format). Each hard disk partition's files are shown in a
             directory named for the partition, such as <code>LDM3HDB</code>.</p>
 
@@ -387,7 +392,7 @@ Wrote picture.png: 640x480 PNG of a hi-res screen (Model 4)</code></pre>
             format.</strong> If the input is a floppy image and the output ends in <code>.dmk</code>, <code>.jv1</code>,
             <code>.jv3</code>, <code>.hfe</code>, or <code>.imd</code>, the whole disk is converted to that
             image format, whatever file system it has (or if it has none). The input can be any floppy
-            image the tool reads: DMK, JV1, JV3, HFE, IMD, or SCP.</p>
+            image the tool reads: DMK, JV1, JV3, HFE, HxC MFM, IMD, or SCP.</p>
             <div><pre><code>% trs80-tool convert in.dmk out.hfe
 Wrote out.hfe: HFE floppy, 40 cylinders, 1 side, 720 sectors; nothing lost.
 % trs80-tool convert in.imd out.dmk</code></pre>

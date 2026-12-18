@@ -572,6 +572,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "DmkFloppyDisk":
         case "ScpFloppyDisk":
         case "HfeFloppyDisk":
+        case "HxcMfmFloppyDisk":
         case "ImdFloppyDisk":
         case "HdvHardDisk":
             throw new DiskError("Can't add " + hostName + ": it holds a " + trs80File.getDescription().toLowerCase() +

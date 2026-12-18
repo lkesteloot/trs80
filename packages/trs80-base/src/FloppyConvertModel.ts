@@ -11,6 +11,7 @@ import {assertNever} from "z80-base";
 import {DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {Density, FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import {HfeFloppyDisk} from "./HfeFloppyDisk.js";
+import {HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 import {ImdFloppyDisk, ImdMode} from "./ImdFloppyDisk.js";
 import {Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {DATA_ADDRESS_MARK, DELETED_DATA_ADDRESS_MARK, isDeletedDataAddressMark} from "./TrackBytes.js";
@@ -169,6 +170,11 @@ export function guessDiskSize(disk: FloppyDisk): DiskSize | undefined {
         // The bit rate in kbit/s, little-endian.
         const bitRate = disk.binary[12] | (disk.binary[13] << 8);
         return bitRate >= 400 ? DiskSize.EIGHT_INCH : DiskSize.FIVE_INCH;
+    } else if (disk instanceof HxcMfmFloppyDisk) {
+        // The header's bit rate can be half of what HFE would say (see HxcMfmFloppyDisk.ts), so go by the
+        // length of a turn, as for DMK.
+        const turnLength = Math.max(0, ... disk.tracks.map(track => disk.getTurnLength(track.trackPosition) ?? 0));
+        return turnLength >= 0x2800 ? DiskSize.EIGHT_INCH : DiskSize.FIVE_INCH;
     } else {
         return undefined;
     }
@@ -234,9 +240,9 @@ function readDmkTracks(disk: DmkFloppyDisk): ConvertTrack[] {
 }
 
 /**
- * The tracks of an HFE image, from the sectors that were found in its cell streams.
+ * The tracks of an HFE or HxC MFM image, from the sectors that were found in its cell streams.
  */
-function readHfeTracks(disk: HfeFloppyDisk): ConvertTrack[] {
+function readHfeTracks(disk: HfeFloppyDisk | HxcMfmFloppyDisk): ConvertTrack[] {
     const collector = new TrackCollector();
 
     for (const hfeTrack of disk.tracks) {
@@ -365,7 +371,7 @@ function readGenericTracks(disk: FloppyDisk): ConvertTrack[] {
 export function readConvertTracks(disk: FloppyDisk): ConvertTrack[] {
     if (disk instanceof DmkFloppyDisk) {
         return readDmkTracks(disk);
-    } else if (disk instanceof HfeFloppyDisk) {
+    } else if (disk instanceof HfeFloppyDisk || disk instanceof HxcMfmFloppyDisk) {
         return readHfeTracks(disk);
     } else if (disk instanceof Jv3FloppyDisk) {
         return readJv3Tracks(disk);

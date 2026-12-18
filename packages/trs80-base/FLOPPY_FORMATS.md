@@ -5699,6 +5699,27 @@ Once a sector is accepted, the reader ignores every mark that starts before the
 end of its data CRC. It must not instead drop sectors with bad CRCs, because
 copy-protected disks have them on purpose.
 
+**HxC MFM** is HxC's other cell stream format (#235), read by `HxcMfmFloppyDisk.ts`
+using the HFE reader's sector finder. Its one image, Pete's Model II archive's
+`Software/Other/LS-DOS/HANS02.IMD`, was named `.IMD`, so both HxC formats are now
+recognized by signature whatever the file's name. The 19-byte header is all
+little-endian: `HXCMFM\0`, the track count (u16), the side count (u8), the RPM (u16,
+0 on that image), the bit rate (u16, 250), the interface mode (u8), and the offset of
+the track list (u32). Each 11-byte entry is track (u16), side (u8), length (u32),
+and file offset (u32). A track is one side's cells, contiguous, **most significant
+bit first**.
+
+**HxC MFM can store FM at FM's own rate,** two cells a bit (clock, data), not HFE's
+four. On `HANS02` every track is single density at 10,419 or 10,420 bytes a turn,
+which at 360 RPM is 500,000 cells a second, the cell rate of 8-inch FM. In HFE's
+layout that's 20,838 bytes, so read as HFE cells nothing at all is found. The
+reader tries each track as is and with every cell followed by a zero (HFE's
+layout), and keeps whichever finds more sectors, so it needn't trust the bit rate.
+On `HANS02` that finds 27 × 128 sectors (0-26) on cylinder 0 and 16 × 256 on the
+rest, all single density, with every CRC good: LS-DOS 6.3.1. We don't write the
+format: the disk is always write-protected, and `convert` makes DMK, HFE, or IMD
+from it.
+
 **IMD** (Dave Dunfield's ImageDisk) stores sectors, like JV3, but per track. It's
 the usual format for Model II and other 8" disks, because it records each track's
 data rate. After an ASCII header (`IMD 1.18: dd/mm/yyyy hh:mm:ss\r\n`, then a

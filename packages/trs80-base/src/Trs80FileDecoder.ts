@@ -8,7 +8,8 @@ import {decodeJv3FloppyDisk, Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {decodeDmkFloppyDisk, DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {decodeSystemProgram, SystemProgram} from "./SystemProgram.js";
 import {decodeScpFloppyDisk, ScpFloppyDisk} from "./ScpFloppyDisk.js";
-import {decodeHfeFloppyDisk, HfeFloppyDisk} from "./HfeFloppyDisk.js";
+import {decodeHfeFloppyDisk, HFE_V1_MAGIC, HfeFloppyDisk, matchesAscii} from "./HfeFloppyDisk.js";
+import {decodeHxcMfmFloppyDisk, HXC_MFM_MAGIC, HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
@@ -28,6 +29,7 @@ export type Trs80Floppy = Jv1FloppyDisk |
     DmkFloppyDisk |
     ScpFloppyDisk |
     HfeFloppyDisk |
+    HxcMfmFloppyDisk |
     ImdFloppyDisk;
 
 /**
@@ -59,6 +61,7 @@ const CLASS_NAME_TO_EXTENSION = {
     DmkFloppyDisk: ".DMK",
     ScpFloppyDisk: ".SCP",
     HfeFloppyDisk: ".HFE",
+    HxcMfmFloppyDisk: ".MFM",
     ImdFloppyDisk: ".IMD",
     Jv1FloppyDisk: ".JV1",
     Jv3FloppyDisk: ".JV3",
@@ -153,6 +156,7 @@ export function isFloppy(trs80File: Trs80File): trs80File is Trs80Floppy {
         className === "DmkFloppyDisk" ||
         className === "ScpFloppyDisk" ||
         className === "HfeFloppyDisk" ||
+        className === "HxcMfmFloppyDisk" ||
         className === "ImdFloppyDisk";
 }
 
@@ -230,6 +234,17 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
     let trs80File: Trs80File | undefined;
     const extension = getFilenameExtension(filename);
 
+    // HxC's two formats start with a distinctive signature, so they're recognized whatever the file is named:
+    // some are misnamed, such as an HxC MFM file named .IMD.
+    const hfeSignature = matchesAscii(binary, 0, HFE_V1_MAGIC);
+    if (hfeSignature || extension === ".HFE") {
+        return decodeHfeFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+    }
+    const hxcMfmSignature = matchesAscii(binary, 0, HXC_MFM_MAGIC);
+    if (hxcMfmSignature || extension === ".MFM") {
+        return decodeHxcMfmFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+    }
+
     if (extension === ".JV1") {
         return decodeJv1FloppyDisk(binary) ?? new RawBinaryFile(binary);
     }
@@ -255,10 +270,6 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
 
     if (extension === ".SCP") {
         return decodeScpFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
-    }
-
-    if (extension === ".HFE") {
-        return decodeHfeFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
     }
 
     if (extension === ".IMD") {

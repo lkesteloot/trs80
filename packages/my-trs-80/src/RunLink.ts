@@ -7,7 +7,7 @@ import {DialogBox} from "./DialogBox";
 import {reportError} from "./Utils";
 
 /** Extensions (upper case, with the dot) of files that might be programs. */
-const RUNNABLE_EXTENSIONS = new Set([".CMD", ".CAS", ".BAS", ".DMK", ".DSK", ".JV1", ".JV3", ".HFE", ".IMD"]);
+const RUNNABLE_EXTENSIONS = new Set([".CMD", ".CAS", ".BAS", ".DMK", ".DSK", ".JV1", ".JV3", ".HFE", ".MFM", ".IMD"]);
 
 /**
  * A runnable file found in the fetched data.

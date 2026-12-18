@@ -125,9 +125,9 @@ class HfeMark {
 }
 
 /**
- * Data for a sector on an HFE floppy, decoded when the file was loaded.
+ * Data for a sector found in a cell stream, decoded when the file was loaded. HxC MFM images use these too.
  */
-class HfeSector {
+export class HfeSector {
     // Cell index (in its side's stream) of the start of the ID mark.
     public readonly start: number;
     public readonly density: Density;
@@ -260,20 +260,7 @@ export class HfeFloppyDisk extends FloppyDisk {
      * cylinder 0 side 0 still succeeds; the decoder checks for that.)
      */
     public computeGeometry(): boolean {
-        const cylinderCount = Math.max(-1, ... this.tracks.map(track => track.trackPosition.cylinderNumber)) + 1;
-        const sideCount = Math.max(-1, ... this.tracks.map(track => track.trackPosition.side)) + 1;
-
-        // Where each sector physically is, which is what the geometry describes.
-        const sectorInfos = this.tracks.flatMap(track =>
-            track.sectors.map(sector => {
-                const sectorInfo = new SectorInfo(new SectorPosition(track.trackPosition, sector.sectorNumber),
-                    sector.density, sector.getLength());
-                sectorInfo.sizeCode = sector.sizeCode;
-                return sectorInfo;
-            }));
-
-        this.geometry = FloppyDiskGeometry.make(cylinderCount, sideCount, sectorInfos);
-
+        this.geometry = makeCellStreamGeometry(this.tracks);
         return this.geometry !== undefined;
     }
 
@@ -311,10 +298,7 @@ export class HfeFloppyDisk extends FloppyDisk {
     }
 
     /**
-     * Find the sector at a physical position. A sector number can repeat on a track (dual-boot disks have the
-     * same numbers in both densities), and then the later sector replaces the earlier one unless it's worse, the
-     * rule that the geometry and the DMK reader use (see laterSectorReplaces()), so that every format reads the
-     * same sector.
+     * Find the sector at a physical position, and its track. See findCellStreamSector() for repeated numbers.
      */
     private findSector(sectorPosition: SectorPosition): { track: HfeTrack, sector: HfeSector } | undefined {
         const track = this.tracksByPosition.get(sectorPosition.trackPosition.key());
@@ -322,19 +306,7 @@ export class HfeFloppyDisk extends FloppyDisk {
             return undefined;
         }
 
-        // Every HFE sector has a data field, so only the ID's CRC tells copies apart.
-        const copyOf = (sector: HfeSector): SectorCopy => ({
-            hasValidIdCrc: () => sector.idCrc.valid(),
-            hasData: () => true,
-        });
-        let found: HfeSector | undefined = undefined;
-        for (const sector of track.sectors) {
-            if (sector.sectorNumber === sectorPosition.sectorNumber &&
-                (found === undefined || laterSectorReplaces(copyOf(found), copyOf(sector)))) {
-
-                found = sector;
-            }
-        }
+        const found = findCellStreamSector(track.sectors, sectorPosition.sectorNumber);
         return found === undefined ? undefined : {track, sector: found};
     }
 
@@ -449,27 +421,76 @@ export class HfeFloppyDisk extends FloppyDisk {
     readSector(sectorPosition: SectorPosition): SectorData | undefined {
         // If a sector number repeats, see findSector().
         const sector = this.findSector(sectorPosition)?.sector;
-        if (sector === undefined) {
-            return undefined;
-        }
-
-        // What the sector says about itself, which can differ from where it physically is.
-        const logicalSectorPosition = SectorPosition.make(sector.cylinder, sector.side, sector.sectorNumber);
-        // Copy the data, because the caller may change it.
-        const sectorData = new SectorData(sector.data.slice(), logicalSectorPosition, sector.density);
-        sectorData.crc = new SectorCrc(sector.idCrc, sector.dataCrc);
-        sectorData.crcError = !sectorData.crc.valid();
-        sectorData.deleted = isDeletedDataAddressMark(sector.dataMark);
-        sectorData.dataAddressMark = sector.dataMark;
-        sectorData.sizeCode = sector.sizeCode;
-        return sectorData;
+        return sector === undefined ? undefined : cellStreamSectorData(sector);
     }
+}
+
+/**
+ * The geometry of a disk whose sectors were found in cell streams, from the tracks that have sectors.
+ *
+ * @return the geometry, or undefined if no track has sectors.
+ */
+export function makeCellStreamGeometry(tracks: readonly { trackPosition: TrackPosition, sectors: HfeSector[] }[]):
+    FloppyDiskGeometry | undefined {
+
+    const cylinderCount = Math.max(-1, ... tracks.map(track => track.trackPosition.cylinderNumber)) + 1;
+    const sideCount = Math.max(-1, ... tracks.map(track => track.trackPosition.side)) + 1;
+
+    // Where each sector physically is, which is what the geometry describes.
+    const sectorInfos = tracks.flatMap(track =>
+        track.sectors.map(sector => {
+            const sectorInfo = new SectorInfo(new SectorPosition(track.trackPosition, sector.sectorNumber),
+                sector.density, sector.getLength());
+            sectorInfo.sizeCode = sector.sizeCode;
+            return sectorInfo;
+        }));
+
+    return FloppyDiskGeometry.make(cylinderCount, sideCount, sectorInfos);
+}
+
+/**
+ * Find a sector on a track by its number. A sector number can repeat on a track (dual-boot disks have the same
+ * numbers in both densities), and then the later sector replaces the earlier one unless it's worse, the rule that
+ * the geometry and the DMK reader use (see laterSectorReplaces()), so that every format reads the same sector.
+ */
+export function findCellStreamSector(sectors: HfeSector[], sectorNumber: number): HfeSector | undefined {
+    // Every sector found in a cell stream has a data field, so only the ID's CRC tells copies apart.
+    const copyOf = (sector: HfeSector): SectorCopy => ({
+        hasValidIdCrc: () => sector.idCrc.valid(),
+        hasData: () => true,
+    });
+    let found: HfeSector | undefined = undefined;
+    for (const sector of sectors) {
+        if (sector.sectorNumber === sectorNumber &&
+            (found === undefined || laterSectorReplaces(copyOf(found), copyOf(sector)))) {
+
+            found = sector;
+        }
+    }
+    return found;
+}
+
+/**
+ * A sector found in a cell stream, as readSector() returns it: a copy of its data, with its ID values, CRCs,
+ * and data address mark.
+ */
+export function cellStreamSectorData(sector: HfeSector): SectorData {
+    // What the sector says about itself, which can differ from where it physically is.
+    const logicalSectorPosition = SectorPosition.make(sector.cylinder, sector.side, sector.sectorNumber);
+    // Copy the data, because the caller may change it.
+    const sectorData = new SectorData(sector.data.slice(), logicalSectorPosition, sector.density);
+    sectorData.crc = new SectorCrc(sector.idCrc, sector.dataCrc);
+    sectorData.crcError = !sectorData.crc.valid();
+    sectorData.deleted = isDeletedDataAddressMark(sector.dataMark);
+    sectorData.dataAddressMark = sector.dataMark;
+    sectorData.sizeCode = sector.sizeCode;
+    return sectorData;
 }
 
 /**
  * Whether the bytes at "begin" in the binary match the letters in "text".
  */
-function matchesAscii(binary: Uint8Array, begin: number, text: string): boolean {
+export function matchesAscii(binary: Uint8Array, begin: number, text: string): boolean {
     for (let i = 0; i < text.length; i++) {
         if (binary[begin + i] !== text.codePointAt(i)) {
             return false;
@@ -697,9 +718,10 @@ function computeFieldCrc(density: Density, mark: number, bytes: ArrayLike<number
 }
 
 /**
- * Decode all the sectors on one side of one track, in the order they are on the disk.
+ * Decode all the sectors on one side of one track, in the order they are on the disk. HxC MFM images use this
+ * too, with their tracks laid out as HFE lays out its cells.
  */
-function decodeSide(stream: CellStream): HfeSector[] {
+export function decodeCellStream(stream: CellStream): HfeSector[] {
     const marks = stream.findMarks();
     const sectors: HfeSector[] = [];
 
@@ -920,7 +942,7 @@ export function decodeHfeFloppyDisk(binary: Uint8Array, options: FloppyDecodeOpt
                 continue;
             }
 
-            const sectors = decodeSide(new CellStream(sideBytes));
+            const sectors = decodeCellStream(new CellStream(sideBytes));
             if (sectors.length > 0) {
                 tracks.push(new HfeTrack(new TrackPosition(trackIndex, side), sectors, offsetBlocks,
                     sideBytes.length));

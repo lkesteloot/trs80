@@ -44,6 +44,7 @@ import {
     makeJv3FloppyDisk,
 } from "./Jv3FloppyDisk.js";
 import {ScpFloppyDisk} from "./ScpFloppyDisk.js";
+import {HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 import {synthesizeTrackStream, trackFitsDiskSize, TrackStream} from "./TrackStream.js";
 
 /**
@@ -346,7 +347,7 @@ export function convertFloppy(source: FloppyDisk, format: FloppyImageFormat,
     const diskSize = chooseDiskSize(source, tracks);
     const sourceFormat = floppyImageFormatOf(source);
     const sourceName = sourceFormat !== undefined ? floppyImageFormatToString(sourceFormat) :
-        source instanceof ScpFloppyDisk ? "SCP" : "";
+        source instanceof ScpFloppyDisk ? "SCP" : source instanceof HxcMfmFloppyDisk ? "HxC MFM" : "";
     let disk: FloppyDisk | undefined;
 
     switch (format) {
