@@ -136,6 +136,14 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
 }
 
 /**
+ * Whether a DOS of the TRSDOS family is one of the Model II's, which "boot" can't run: DOSPLUS II. ("info" gives
+ * such a disk no model, as it gives none to the Model II's own file systems, such as TRSDOS-II.)
+ */
+export function isModelIIDos(dosName: DosName): boolean {
+    return dosName.family === DosFamily.DOSPLUS_II;
+}
+
+/**
  * The model that a boot sector is for, when it says: RAPIDOS's boot sectors (system disk or data-disk stub)
  * name their model, and undefined for the others.
  */
@@ -186,6 +194,7 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
 /**
  * Choose the TRS-80 model to boot a disk on, from the DOS that the disk has:
  *
+ * - DOSPLUS II is a Model II DOS, which we can't emulate, so it gets the default, a Model III.
  * - TRSDOS 6 and LS-DOS 6 (and DOSPLUS IV and Esoteric) are Model 4 DOSes.
  * - A boot sector that names its model (RAPIDOS's) settles it.
  * - TRSDOS 1.3 is a Model III DOS.
@@ -219,6 +228,10 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     }
 
     const name = fileSystem.nameAndVersion;
+    if (isModelIIDos(fileSystem.dosName)) {
+        return { model: 3, reason: name + " is a Model II DOS, which can't be emulated, so the default is a Model III",
+            guessed: true };
+    }
     const dosModel = modelOfDos(fileSystem.dosName);
     if (dosModel === 4) {
         return { model: 4, reason: name + " is a Model 4 DOS", guessed: false };

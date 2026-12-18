@@ -14,7 +14,7 @@ import {ToolError} from "../utils.js";
 import {BOOT_COMMAND, type BootEnvironment, bootEnvironment} from "./DiskBoot.js";
 import {disk} from "./disk.js";
 import {DiskOptionValues} from "./DiskCommandParser.js";
-import {chooseBootModel, DiskSession, type DiskShellTerminal} from "trs80-disk";
+import {chooseBootModel, DiskSession, type DiskShellTerminal, isModelIIDos} from "trs80-disk";
 import {runDiskLine} from "./DiskShell.js";
 import {openDiskSession, saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 
@@ -216,6 +216,18 @@ describe("chooseBootModel", () => {
         const name = makeDosName(DosFamily.LDOS, "5.3");
         expect(choose(name, TrsdosVersion.V2_3, Density.SINGLE).guessed).to.equal(true);
         expect(choose(name, TrsdosVersion.V2_3, Density.DOUBLE).guessed).to.equal(true);
+    });
+
+    it("falls back to the Model III for DOSPLUS II, a Model II DOS, and says why", () => {
+        const name = makeDosName(DosFamily.DOSPLUS_II, "A.01");
+        expect(isModelIIDos(name)).to.equal(true);
+        expect(isModelIIDos(makeDosName(DosFamily.DOSPLUS, "3.4"))).to.equal(false);
+        for (const density of [Density.SINGLE, Density.DOUBLE]) {
+            const choice = choose(name, TrsdosVersion.V2_3, density);
+            expect(choice.model).to.equal(3);
+            expect(choice.guessed).to.equal(true);
+            expect(choice.reason).to.contain("is a Model II DOS, which can't be emulated");
+        }
     });
 
     it("picks the Model 4 for Esoteric", () => {

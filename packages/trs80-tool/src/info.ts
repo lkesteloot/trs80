@@ -11,7 +11,7 @@ import {
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
     UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
-import {type BootModel, chooseBootModel} from "trs80-disk";
+import {type BootModel, chooseBootModel, isModelIIDos} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
     captureLogs, type ContentType, contentTypeOf, floppyFormatOf, type FloppyFormat, type InfileJson,
@@ -522,10 +522,10 @@ export interface FloppyInfoJson {
     /** The operating system, or null if we didn't recognize one. */
     os: OsInfoJson | null;
     /**
-     * TRSDOS-family, Percom, and MNFS disks, and disks with no DOS we recognize: the TRS-80 model the disk is for, as
-     * "boot" chooses it, and why. "guessed" is true when only the disk's density or the default chose it (double
-     * density is taken as a Model III), false when the DOS or its boot sector settles it, or, on a disk with no DOS,
-     * when only its Model I boot sector is a loader.
+     * TRSDOS-family (except DOSPLUS II, a Model II DOS), Percom, and MNFS disks, and disks with no DOS we recognize:
+     * the TRS-80 model the disk is for, as "boot" chooses it, and why. "guessed" is true when only the disk's density
+     * or the default chose it (double density is taken as a Model III), false when the DOS or its boot sector settles
+     * it, or, on a disk with no DOS, when only its Model I boot sector is a loader.
      */
     model?: {number: BootModel, reason: string, guessed: boolean};
     /**
@@ -840,7 +840,9 @@ export function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmForma
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
         bootPaths: bootPathsToJson(findBootPaths(floppy)),
     };
-    if (fileSystem instanceof Trsdos || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
+    // A Model II disk gets no model, since "boot" can't run one.
+    const trsdosForBoot = fileSystem instanceof Trsdos && !isModelIIDos(fileSystem.dosName);
+    if (trsdosForBoot || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
         fileSystem instanceof Mnfs || fileSystem === undefined) {
         const choice = chooseBootModel(fileSystem, floppy);
         json.model = {number: choice.model, reason: choice.reason, guessed: choice.guessed};
