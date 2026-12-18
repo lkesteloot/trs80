@@ -1034,6 +1034,26 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-18">December 18, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.13.0:
+                    <ul>
+                        <li>Reads the Xenix file system on Model 16 and 6000 floppies, and Xenix and TRSDOS-II hard
+                            disks dumped sector by sector (such as by a DREM), imaged by David Gesswein’s MFM emulator
+                            (<code>.emu</code>), or in the 8-inch FreHD’s F48 format.</li>
+                        <li>Reads HxC MFM floppy images, and knows HFE and HxC MFM files by their contents, whatever
+                            their names.</li>
+                        <li>Can <a href="disk.html#microdos">add, import, kill, and rename</a> files on Model I
+                            MicroDOS disks, and lists the files on Percom OS/80 III disks.</li>
+                        <li><a href="#info"><code>info</code></a> says what the Model I’s and Model III’s ROMs find
+                            in a floppy’s boot sectors, and <a href="disk.html#boot"><code>boot</code></a> starts a
+                            self-booting Model I disk on a Model I.</li>
+                        <li>Writes data disks of more DOSes that use TRSDOS 2.x’s boot sector.</li>
+                        <li>More robust recognition of disk images and DOSes.</li>
+                    </ul>
+                </li>
+            </ul>
+
             <h3 id="2026-12-15">December 15, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.12.0:
