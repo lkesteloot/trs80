@@ -28,10 +28,10 @@ import {
     findCellStreamSector,
     HfeSector,
     makeCellStreamGeometry,
-    matchesAscii,
     MFM_CELLS_PER_BYTE,
 } from "./HfeFloppyDisk.js";
 import {ProgramAnnotation} from "./ProgramAnnotation.js";
+import {matchesAscii} from "./DiskUtils.js";
 
 // Print extra debug stuff.
 const DEBUG = false;

@@ -637,8 +637,8 @@ interface HardDiskInfoJson {
     /** Number of heads. */
     headCount: number;
     /**
-     * The LDOS, LS-DOS, NEWDOS/80, and MultiDOS partitions that we found, in disk order. Other kinds of partitions
-     * aren't listed. Always empty on a Xenix hard disk, whose file system is in "xenix".
+     * The LDOS, LS-DOS, DOSPLUS 3, NEWDOS/80, and MultiDOS partitions that we found, in disk order. Other kinds of
+     * partitions aren't listed. Always empty on a Xenix or TRSDOS-II hard disk, whose file system is in "os".
      */
     partitions: PartitionInfoJson[];
     /** Xenix and TRSDOS-II hard disks only: the interleave the drive was formatted with, 1 for none. */

@@ -14,7 +14,7 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
-import {bytesToText, isPrintable} from "./DiskUtils.js";
+import {bytesToText, isPrintable, readBe16, readBe24, readBe32} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
 
 // Bytes in a granule, which is half of a sector.
@@ -191,27 +191,6 @@ export function trsdosIIProtectionLevelToString(level: number): string {
         case 7: return "NONE";
         default: return "unknown";
     }
-}
-
-/**
- * Read a big-endian 16-bit value.
- */
-function readBe16(bytes: Uint8Array, offset: number): number {
-    return (bytes[offset] << 8) | bytes[offset + 1];
-}
-
-/**
- * Read a big-endian 24-bit value, which is how file numbers and granule numbers are stored.
- */
-function readBe24(bytes: Uint8Array, offset: number): number {
-    return (bytes[offset] << 16) | (bytes[offset + 1] << 8) | bytes[offset + 2];
-}
-
-/**
- * Read a big-endian 32-bit value as a non-negative number.
- */
-function readBe32(bytes: Uint8Array, offset: number): number {
-    return bytes[offset]*0x1000000 + ((bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]);
 }
 
 /**

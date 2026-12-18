@@ -179,7 +179,7 @@ function decode(binary: Uint8Array): TrsdosIIHardDisk {
 describe("TrsdosIIHardDisk", () => {
     it("reads the geometry and the file system", () => {
         const disk = decode(buildImage());
-        expect(disk.getDescription()).to.equal("TRSDOS-II hard disk, 4 cylinders, 2 heads");
+        expect(disk.getDescription()).to.equal("Raw hard disk, 4 cylinders, 2 heads");
         expect(disk.getGeometry()).to.eql({cylinderCount: CYLINDERS, headCount: HEADS,
             sectorsPerTrack: SECTORS_PER_TRACK, sectorSize: SECTOR_SIZE});
         expect(disk.interleave).to.equal(1);

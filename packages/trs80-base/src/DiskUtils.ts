@@ -113,3 +113,37 @@ export function isTextByte(byte: number): boolean {
     const ch = byte & 0x7F;
     return (ch >= 0x20 && ch <= 0x7E) || ch === 0x09 || ch === 0x0A || ch === 0x0C || ch === 0x0D;
 }
+
+/**
+ * Whether the bytes at "begin" in the binary match the letters in "text".
+ */
+export function matchesAscii(binary: Uint8Array, begin: number, text: string): boolean {
+    for (let i = 0; i < text.length; i++) {
+        if (binary[begin + i] !== text.codePointAt(i)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Read a big-endian 16-bit number.
+ */
+export function readBe16(bytes: Uint8Array, offset: number): number {
+    return (bytes[offset] << 8) | bytes[offset + 1];
+}
+
+/**
+ * Read a big-endian 24-bit number.
+ */
+export function readBe24(bytes: Uint8Array, offset: number): number {
+    return (bytes[offset] << 16) | (bytes[offset + 1] << 8) | bytes[offset + 2];
+}
+
+/**
+ * Read a big-endian 32-bit number, as a non-negative number.
+ */
+export function readBe32(bytes: Uint8Array, offset: number): number {
+    return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+}

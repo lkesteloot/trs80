@@ -37,6 +37,7 @@ import {
     MFM_SYNC,
     MFM_SYNC_COUNT,
 } from "./TrackBytes.js";
+import {matchesAscii} from "./DiskUtils.js";
 
 // Print extra debug stuff.
 const DEBUG = false;
@@ -485,19 +486,6 @@ export function cellStreamSectorData(sector: HfeSector): SectorData {
     sectorData.dataAddressMark = sector.dataMark;
     sectorData.sizeCode = sector.sizeCode;
     return sectorData;
-}
-
-/**
- * Whether the bytes at "begin" in the binary match the letters in "text".
- */
-export function matchesAscii(binary: Uint8Array, begin: number, text: string): boolean {
-    for (let i = 0; i < text.length; i++) {
-        if (binary[begin + i] !== text.codePointAt(i)) {
-            return false;
-        }
-    }
-
-    return true;
 }
 
 /**

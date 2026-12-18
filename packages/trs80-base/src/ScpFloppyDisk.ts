@@ -26,6 +26,7 @@ import {
     MFM_SYNC,
     MFM_SYNC_COUNT,
 } from "./TrackBytes.js";
+import {matchesAscii} from "./DiskUtils.js";
 
 // Print extra debug stuff.
 const DEBUG = false;
@@ -279,19 +280,6 @@ export class ScpFloppyDisk extends FloppyDisk {
 
         return undefined;
     }
-}
-
-/**
- * Whether the bytes at "begin" in the binary match the letters in "text".
- */
-function matchesAscii(binary: Uint8Array, begin: number, text: string): boolean {
-    for (let i = 0; i < text.length; i++) {
-        if (binary[begin + i] !== text.codePointAt(i)) {
-            return false;
-        }
-    }
-
-    return true;
 }
 
 /**

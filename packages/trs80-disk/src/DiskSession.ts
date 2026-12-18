@@ -966,8 +966,8 @@ export class DiskSession {
             return session;
         }
         if (trs80File instanceof RawHardDisk) {
-            throw new DiskError("Can't open \"" + name + "\": Xenix and TRSDOS-II hard disks can only be listed " +
-                "(dir) and extracted (extract)");
+            throw new DiskError("Can't open \"" + name + "\": a Xenix or TRSDOS-II hard disk can be read, " +
+                "but not opened as a disk to change");
         }
         if (!isFloppy(trs80File)) {
             throw new DiskError("Can't open \"" + name + "\": it's not a floppy or hard disk image");

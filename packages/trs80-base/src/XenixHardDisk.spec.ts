@@ -59,7 +59,7 @@ describe("XenixHardDisk", () => {
         const {builder, cat} = makeSimpleFs();
         const disk = decode(buildImage(builder.build()));
 
-        expect(disk.getDescription()).to.equal("Xenix hard disk, 40 cylinders, 2 heads");
+        expect(disk.getDescription()).to.equal("Raw hard disk, 40 cylinders, 2 heads");
         expect(disk.getGeometry()).to.eql({cylinderCount: CYLINDERS, headCount: HEADS,
             sectorsPerTrack: SECTORS_PER_TRACK, sectorSize: BLOCK_SIZE});
         expect(disk.interleave).to.equal(1);
@@ -122,12 +122,20 @@ describe("XenixHardDisk", () => {
         putBe(noHeads, 8, 0, 2);
         expect(decodeXenixHardDisk(noHeads)).to.equal(undefined);
 
-        // Longer than the header's geometry, not a whole number of sectors, or too short to reach the file system.
-        expect(decodeXenixHardDisk(buildImage(undefined, 1, CYLINDERS).subarray(0, good.length - 1))).to.equal(undefined);
-        const longer = new Uint8Array(good.length + BLOCK_SIZE);
-        longer.set(good);
-        expect(decodeXenixHardDisk(longer)).to.equal(undefined);
+        // Not a whole number of sectors, or too short to reach the file system.
+        expect(decodeXenixHardDisk(good.subarray(0, good.length - 1))).to.equal(undefined);
         expect(decodeXenixHardDisk(good.subarray(0, BLOCK_SIZE))).to.equal(undefined);
+    });
+
+    it("reads an image longer than the drive, ignoring the rest", () => {
+        const {builder, cat} = makeSimpleFs();
+        const good = buildImage(builder.build());
+        const longer = new Uint8Array(good.length + 100*BLOCK_SIZE);
+        longer.set(good);
+        const disk = decode(longer);
+        expect(disk.getSectorCount()).to.equal(CYLINDERS*HEADS*SECTORS_PER_TRACK);
+        expect(disk.readSector(CYLINDERS, 0, 0)).to.equal(undefined);
+        expect(Array.from(disk.fileSystem!.readFile(disk.fileSystem!.files[1]))).to.eql(Array.from(cat));
     });
 
     it("reads a truncated image up to its end", () => {

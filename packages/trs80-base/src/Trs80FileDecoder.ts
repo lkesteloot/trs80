@@ -8,7 +8,7 @@ import {decodeJv3FloppyDisk, Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {decodeDmkFloppyDisk, DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {decodeSystemProgram, SystemProgram} from "./SystemProgram.js";
 import {decodeScpFloppyDisk, ScpFloppyDisk} from "./ScpFloppyDisk.js";
-import {decodeHfeFloppyDisk, HFE_V1_MAGIC, HfeFloppyDisk, matchesAscii} from "./HfeFloppyDisk.js";
+import {decodeHfeFloppyDisk, HFE_V1_MAGIC, HfeFloppyDisk} from "./HfeFloppyDisk.js";
 import {decodeHxcMfmFloppyDisk, HXC_MFM_MAGIC, HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 import {decodeXenixHardDisk, XenixHardDisk} from "./XenixHardDisk.js";
 import {decodeTrsdosIIHardDisk, TrsdosIIHardDisk} from "./TrsdosIIHardDisk.js";
@@ -22,6 +22,7 @@ import {type FloppyDecodeOptions} from "./FloppyDisk.js";
 import {decodeHdvHardDisk, HdvHardDisk} from "./HdvHardDisk.js";
 import {decodeHiResScreen, HiResScreen, isHiResScreenExtension} from "./HiResScreen.js";
 import {uncompressFile} from "./Gzip.js";
+import {matchesAscii} from "./DiskUtils.js";
 
 /**
  * The various floppy formats we support.

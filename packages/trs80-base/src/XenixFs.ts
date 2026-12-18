@@ -15,7 +15,7 @@ import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import type {DiskVolume} from "./DiskVolume.js";
 import {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
-import {bytesToText} from "./DiskUtils.js";
+import {bytesToText, readBe16, readBe24, readBe32} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
 import {
     hasXenixGeometry,
@@ -79,27 +79,6 @@ const MAX_DIRECTORY_DEPTH = 32;
 // A block number that stands for a block we couldn't find, because the indirect block that holds its address is
 // unreadable. (Zero is a hole: a block the file never wrote, which reads as zeros.)
 const UNKNOWN_BLOCK = -1;
-
-/**
- * Read a big-endian 16-bit number.
- */
-function readBe16(data: Uint8Array, offset: number): number {
-    return (data[offset] << 8) | data[offset + 1];
-}
-
-/**
- * Read a big-endian 24-bit number, the size of an inode's block addresses.
- */
-function readBe24(data: Uint8Array, offset: number): number {
-    return (data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2];
-}
-
-/**
- * Read a big-endian 32-bit number.
- */
-function readBe32(data: Uint8Array, offset: number): number {
-    return ((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]) >>> 0;
-}
 
 /**
  * What we use of the superblock.

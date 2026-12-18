@@ -10,7 +10,7 @@
 
 import {SectorPosition} from "./FloppyDisk.js";
 import type {HardDiskGeometry} from "./HardDisk.js";
-import {bytesToText} from "./DiskUtils.js";
+import {matchesAscii, readBe16} from "./DiskUtils.js";
 import {RawHardDisk, RawHardDiskVolume} from "./RawHardDisk.js";
 import {XENIX_BLOCK_SIZE, type XenixLayout} from "./XenixDisk.js";
 import {decodeXenixFsAt, XenixFs} from "./XenixFs.js";
@@ -32,13 +32,6 @@ const MAX_SECTORS_PER_TRACK = 64;
 
 // The root file system starts this many tracks into the disk.
 const FILE_SYSTEM_TRACK = 2;
-
-/**
- * Read a big-endian 16-bit number.
- */
-function readBe16(data: Uint8Array, offset: number): number {
-    return (data[offset] << 8) | data[offset + 1];
-}
 
 /**
  * Where the root file system's blocks are: every sector from the third track on, track by track, each track's in
@@ -101,22 +94,22 @@ export class XenixHardDisk extends RawHardDisk {
     }
 
     /**
-     * The geometry.
+     * The kind of image and the geometry. The file system is left for the caller to name, as with floppies.
      */
     public getDescription(): string {
         const geometry = this.getGeometry();
-        return `Xenix hard disk, ${geometry.cylinderCount} cylinders, ${geometry.headCount} heads`;
+        return `Raw hard disk, ${geometry.cylinderCount} cylinders, ${geometry.headCount} heads`;
     }
 }
 
 /**
  * Decode a Tandy Xenix hard disk image, or return undefined if it isn't one: it must start with the physical volume
- * header, whose geometry must be plausible, with 512-byte sectors, and the image must hold at least the tracks
- * before the root file system and no more than the geometry says. An image whose file system we can't find is still
- * decoded, without one.
+ * header, whose geometry must be plausible, with 512-byte sectors, and the image must be whole sectors and hold at
+ * least the tracks before the root file system. It can be longer than the geometry says, as a DREM's can be; the rest
+ * is ignored. An image whose file system we can't find is still decoded, without one.
  */
 export function decodeXenixHardDisk(binary: Uint8Array): XenixHardDisk | undefined {
-    if (binary.length < PVH_SIZE || bytesToText(binary.subarray(0, XENIX_PVH_MAGIC.length)) !== XENIX_PVH_MAGIC) {
+    if (binary.length < PVH_SIZE || !matchesAscii(binary, 0, XENIX_PVH_MAGIC)) {
         return undefined;
     }
 
@@ -130,9 +123,8 @@ export function decodeXenixHardDisk(binary: Uint8Array): XenixHardDisk | undefin
         return undefined;
     }
 
-    const diskSize = cylinderCount*headCount*sectorsPerTrack*sectorSize;
     const minimumSize = FILE_SYSTEM_TRACK*sectorsPerTrack*sectorSize;
-    if (binary.length % sectorSize !== 0 || binary.length < minimumSize || binary.length > diskSize) {
+    if (binary.length % sectorSize !== 0 || binary.length < minimumSize) {
         return undefined;
     }
 

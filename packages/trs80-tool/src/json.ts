@@ -425,7 +425,7 @@ export interface GranuleRunJson {
 }
 
 /**
- * The attributes of a file that came from a TRSDOS-II 4.x floppy.
+ * The attributes of a file that came from a TRSDOS-II 4.x floppy or hard disk.
  */
 export interface TrsdosIIFileJson {
     /** Whether the file has the system flag (what "--system" includes). */
@@ -483,7 +483,7 @@ export interface XenixTarFileJson {
 }
 
 /**
- * The attributes of a file that came from a Xenix file system floppy.
+ * The attributes of a file that came from a Xenix file system, on a floppy or a hard disk.
  */
 export interface XenixFileJson {
     /** Always false: Unix has no system files. */
@@ -541,11 +541,11 @@ export interface ContainerJson {
     ucsdPascal?: UcsdPascalFileJson;
     /** The file came from a Model II TRSDOS 1.x or 2.0 floppy. */
     modelIITrsdos?: ModelIITrsdosFileJson;
-    /** The file came from a TRSDOS-II 4.x floppy. */
+    /** The file came from a TRSDOS-II 4.x floppy or hard disk. */
     trsdosII?: TrsdosIIFileJson;
     /** The file came from a Xenix tar floppy. */
     xenixTar?: XenixTarFileJson;
-    /** The file came from a Xenix file system floppy. */
+    /** The file came from a Xenix file system, on a floppy or a hard disk. */
     xenix?: XenixFileJson;
     /** The file came from an MNFS floppy. */
     mnfs?: MnfsFileJson;

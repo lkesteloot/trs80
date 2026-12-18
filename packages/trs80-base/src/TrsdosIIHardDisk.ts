@@ -10,6 +10,7 @@
 import type {HardDiskGeometry} from "./HardDisk.js";
 import {RAW_HARD_DISK_SECTOR_SIZE, RawHardDisk, RawHardDiskVolume} from "./RawHardDisk.js";
 import {decodeTrsdosIIHardDiskVolume, TRSDOS_II_HARD_DISK_SECTORS_PER_TRACK, TrsdosII} from "./TrsdosII.js";
+import {readBe16} from "./DiskUtils.js";
 
 // Where the geometry is in the first sector: big-endian 16-bit numbers.
 const GEOMETRY_CYLINDERS_OFFSET = 6;
@@ -21,13 +22,6 @@ const MAX_HEADS = 16;
 
 // The image must hold at least the boot tracks and the first track of files.
 const MIN_TRACKS = 3;
-
-/**
- * Read a big-endian 16-bit number.
- */
-function readBe16(data: Uint8Array, offset: number): number {
-    return (data[offset] << 8) | data[offset + 1];
-}
 
 /**
  * A TRSDOS-II hard disk image, with its file system.
@@ -50,11 +44,11 @@ export class TrsdosIIHardDisk extends RawHardDisk {
     }
 
     /**
-     * The geometry.
+     * The kind of image and the geometry. The file system is left for the caller to name, as with floppies.
      */
     public getDescription(): string {
         const geometry = this.getGeometry();
-        return `TRSDOS-II hard disk, ${geometry.cylinderCount} cylinders, ${geometry.headCount} heads`;
+        return `Raw hard disk, ${geometry.cylinderCount} cylinders, ${geometry.headCount} heads`;
     }
 }
 
