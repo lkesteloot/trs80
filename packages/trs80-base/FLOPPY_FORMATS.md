@@ -5220,10 +5220,10 @@ Xenix file system (see "Xenix file systems").
   track *n* of each holds cylinder *n* side 0 of the double-sided disk, so every
   other track of the archive is missing.
 - **Tar after a file system:** `XNX320FM` (in both 3.2.0 folders) has a Xenix
-  file system whose superblock gives 1,256 blocks, followed by what looks like a
-  26-member tar archive (games, such as `usr/games/wof`) starting at stream
-  sector 1,500 and ending in a zero block. We don't read it, because the decoder
-  only looks for an archive at the start of the data tracks.
+  file system whose superblock gives 1,256 blocks, followed by a 26-member tar
+  archive (games, such as `usr/games/wof` and its rules) starting at stream block
+  1,500 and ending in a zero block at 2,302 (#231). See "Xenix file systems" for
+  how it's found. No other file system disk has a tar header past its end.
 - **Stale headers:** eight Xenix file system disks have a valid tar header at
   cylinder 1 sector 1 followed by file system data. One header followed by junk
   isn't an archive, so they're rejected. Four more (`X1DEVD1` in both 1.2.0
@@ -5267,6 +5267,11 @@ stream as the tar disks.
 - **What's listed:** regular files, by path. A second name for a file (a hard link, such as
   `bin/l` for `bin/ls` on the 1.x boot disks) has the first as its link target. Devices, FIFOs,
   and the like (the boot disks' `/dev`) are counted but not listed.
+- **A tar archive after the file system:** `XenixFs` looks for one from block `s_fsize` to the
+  end of the stream, starting at the first block that begins a valid archive, and lists its
+  members after the file system's files (#231). Only `XNX320FM` has one (see "Xenix tar disks").
+  Elsewhere the blocks past `s_fsize` are formatting filler or leftovers, such as the hundreds of
+  stale blocks on the 3.x boot and file system disks, none with a tar header.
 - **How it was verified:** every text file over 5 KB, which needs the single indirect block (up to
   56 KB), is plain ASCII throughout. Files over 70,656 bytes need the double indirect block, and 37
   of them are tar archives (such as `soft.tar` on `XDEV321`, 934,400 bytes, and the Unify 3.2

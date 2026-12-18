@@ -5,7 +5,7 @@
  *
  * It's the Seventh Edition (V7) Unix file system, big-endian because the 68000 wrote it, laid out in the same block
  * stream as Xenix tar disks (see XenixDisk.ts). Block 1 is the superblock, the inodes start at block 2, and the root
- * directory is inode 2.
+ * directory is inode 2. A tar archive can follow the file system on the disk, and its members are listed too.
  */
 
 import {concatByteArrays} from "teamten-ts-utils";
@@ -16,6 +16,7 @@ import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
 import {hasXenixGeometry, readXenixBlock, XENIX_BLOCK_SIZE, xenixBlockCount, xenixBlockPosition} from "./XenixDisk.js";
+import {decodeXenixTarStream, XenixTar, XenixTarFile} from "./XenixTar.js";
 
 // Where the superblock and the inodes are, in blocks of the stream.
 const SUPERBLOCK_BLOCK = 1;
@@ -219,9 +220,14 @@ interface DirectoryScan {
 }
 
 /**
+ * A file on a Xenix file system floppy: one in the file system, or a member of the tar archive that follows it.
+ */
+export type XenixFsEntry = XenixFsFile | XenixTarFile;
+
+/**
  * A Xenix floppy with a file system.
  */
-export class XenixFs implements FloppyFileSystem<XenixFsFile> {
+export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
     public readonly disk: FloppyDisk;
     public readonly nameAndVersion = "Xenix";
     // The sides that the file system uses, which can be fewer than the image has.
@@ -235,6 +241,9 @@ export class XenixFs implements FloppyFileSystem<XenixFsFile> {
     public readonly skippedCount: number;
     // What's wrong with the tree, such as unreadable directories, as short phrases. Empty if nothing.
     public readonly problems: string[];
+    // A tar archive on the disk after the file system, or undefined if there isn't one. Its members are listed
+    // after the file system's files.
+    public readonly trailingArchive: XenixTar | undefined;
 
     /**
      * Read the directory tree.
@@ -253,6 +262,7 @@ export class XenixFs implements FloppyFileSystem<XenixFsFile> {
         this.directoryCount = scan.directoryCount;
         this.skippedCount = scan.skippedCount;
         this.problems = scan.problems;
+        this.trailingArchive = this.findTrailingArchive();
     }
 
     /**
@@ -263,18 +273,22 @@ export class XenixFs implements FloppyFileSystem<XenixFsFile> {
     }
 
     /**
-     * Every regular file. Unix has no system files, so the flag has no effect.
+     * Every regular file, then the members of the archive that follows the file system, if there is one. Unix has
+     * no system files, so the flag has no effect.
      */
-    public getDirEntries(includeSystemFiles: boolean): XenixFsFile[] {
-        return this.files;
+    public getDirEntries(includeSystemFiles: boolean): XenixFsEntry[] {
+        return [...this.files, ...(this.trailingArchive?.files ?? [])];
     }
 
     /**
      * The positions of the sectors that hold the file's data. Holes (blocks the file never wrote) and blocks whose
      * addresses couldn't be read have none.
      */
-    public getFileSectorPositions(file: XenixFsFile): SectorPosition[] {
-        return this.getFileBlocks(file.inode).blocks
+    public getFileSectorPositions(entry: XenixFsEntry): SectorPosition[] {
+        if (entry instanceof XenixTarFile) {
+            return entry.sectorPositions;
+        }
+        return this.getFileBlocks(entry.inode).blocks
             .filter(block => block > 0)
             .map(block => xenixBlockPosition(block, this.sideCount));
     }
@@ -282,16 +296,22 @@ export class XenixFs implements FloppyFileSystem<XenixFsFile> {
     /**
      * The file's bytes. Sectors that can't be read are zero-filled.
      */
-    public readFile(file: XenixFsFile): Uint8Array {
-        return this.readFileWithDamage(file).binary;
+    public readFile(entry: XenixFsEntry): Uint8Array {
+        return this.readFileWithDamage(entry).binary;
     }
 
     /**
      * The file's bytes as with readFile(), and what was wrong: sectors that were missing or had CRC errors (including
-     * indirect blocks), and block addresses outside the file system.
+     * indirect blocks), and block addresses outside the file system. An archive member is read by the archive.
      */
-    public readFileWithDamage(file: XenixFsFile): FloppyFileContents {
-        return this.readInode(file.inode);
+    public readFileWithDamage(entry: XenixFsEntry): FloppyFileContents {
+        if (entry instanceof XenixTarFile) {
+            if (this.trailingArchive === undefined) {
+                throw new Error("Xenix: an archive member of another disk");
+            }
+            return this.trailingArchive.readFileWithDamage(entry);
+        }
+        return this.readInode(entry.inode);
     }
 
     /**
@@ -301,6 +321,21 @@ export class XenixFs implements FloppyFileSystem<XenixFsFile> {
         const index = number - 1;
         const block = readXenixBlock(this.disk, FIRST_INODE_BLOCK + Math.floor(index/INODES_PER_BLOCK), this.sideCount);
         return block === undefined ? undefined : parseInode(number, block, (index % INODES_PER_BLOCK)*INODE_SIZE);
+    }
+
+    /**
+     * Look for a tar archive after the end of the file system: the first block past it where one starts. Other
+     * blocks fail at the first header's checksum, so the search is quick.
+     */
+    private findTrailingArchive(): XenixTar | undefined {
+        const blockCount = xenixBlockCount(this.disk, this.sideCount);
+        for (let block = this.superblock.fsize; block < blockCount; block++) {
+            const archive = decodeXenixTarStream(this.disk, this.sideCount, block);
+            if (archive !== undefined) {
+                return archive;
+            }
+        }
+        return undefined;
     }
 
     /**

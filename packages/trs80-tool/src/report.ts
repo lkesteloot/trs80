@@ -226,7 +226,7 @@ export interface OsReport {
     // TRSDOS-II only: names of the subdirectories, such as "SYSTEM/DIR".
     subdirectories?: string[];
     // Xenix tar: archive members that aren't listed as files (directories, symbolic links, devices). Xenix file
-    // system: entries that aren't files or directories (devices, FIFOs).
+    // system: entries that aren't files or directories (devices, FIFOs), plus those of a tar archive after it.
     skippedMemberCount?: number;
 }
 
@@ -1012,10 +1012,15 @@ function reportXenixFs(xenix: XenixFs, report: Omit<DiskReport, "warnings">): vo
         name: xenix.nameAndVersion,
         sideCount: xenix.sideCount,
         sectorsPerTrack: xenix.disk.getGeometry().modalDataSectorSpan,
-        skippedMemberCount: xenix.skippedCount,
+        skippedMemberCount: xenix.skippedCount + (xenix.trailingArchive?.skippedMemberCount ?? 0),
     };
 
-    report.files = xenix.getDirEntries(true).map(file => reportXenixFsFile(xenix, file));
+    // The file system's files, then the members of a tar archive after it.
+    const archive = xenix.trailingArchive;
+    report.files = [
+        ...xenix.files.map(file => reportXenixFsFile(xenix, file)),
+        ...(archive?.getDirEntries(true) ?? []).map(file => reportXenixTarFile(archive!, file)),
+    ];
 }
 
 /**

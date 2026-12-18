@@ -291,16 +291,20 @@ export class XenixTar implements FloppyFileSystem<XenixTarFile> {
     public readonly files: XenixTarFile[];
     // Number of members that aren't listed, such as directories and symbolic links.
     public readonly skippedMemberCount: number;
+    // The block of the stream where the archive starts: 0 on a tar disk, later when it follows a file system.
+    public readonly firstBlock: number;
 
     /**
      * @param disk the floppy.
      * @param files the listed members, in archive order.
      * @param skippedMemberCount the number of members that weren't listed.
+     * @param firstBlock the block of the stream where the archive starts.
      */
-    constructor(disk: FloppyDisk, files: XenixTarFile[], skippedMemberCount: number) {
+    constructor(disk: FloppyDisk, files: XenixTarFile[], skippedMemberCount: number, firstBlock: number) {
         this.disk = disk;
         this.files = files;
         this.skippedMemberCount = skippedMemberCount;
+        this.firstBlock = firstBlock;
     }
 
     /**
@@ -550,7 +554,18 @@ export function decodeXenixTar(disk: FloppyDisk): XenixTar | undefined {
         return undefined;
     }
 
-    const sideCount = archiveSideCount(disk);
+    return decodeXenixTarStream(disk, archiveSideCount(disk), 0);
+}
+
+/**
+ * Decode a tar archive that starts at the given block of the stream, as decodeXenixTar() does from block 0, or
+ * return undefined if there isn't one there. The disk must already be known to have Xenix's data tracks.
+ *
+ * @param disk the floppy.
+ * @param sideCount the sides that the stream spans: 1 or 2.
+ * @param firstBlock the block where the archive's first header must be.
+ */
+export function decodeXenixTarStream(disk: FloppyDisk, sideCount: number, firstBlock: number): XenixTar | undefined {
     const totalSectors = xenixBlockCount(disk, sideCount);
 
     /**
@@ -563,7 +578,7 @@ export function decodeXenixTar(disk: FloppyDisk): XenixTar | undefined {
     const filesByName = new Map<string, XenixTarFile>();
     let skippedMemberCount = 0;
     let memberCount = 0;
-    let sectorIndex = 0;
+    let sectorIndex = firstBlock;
     while (sectorIndex < totalSectors) {
         const block = readBlock(sectorIndex);
         if (block === undefined) {
@@ -611,5 +626,5 @@ export function decodeXenixTar(disk: FloppyDisk): XenixTar | undefined {
         }
     }
 
-    return new XenixTar(disk, files, skippedMemberCount);
+    return new XenixTar(disk, files, skippedMemberCount, firstBlock);
 }

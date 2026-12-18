@@ -209,8 +209,6 @@ None of these blocks anything; each disk's sidecar says more.
 
 ## New formats
 
-- **Tar after a Xenix file system** (#231): `XNX320FM` has a tar archive after its file system,
-  which isn't read (see "Xenix tar disks" in FLOPPY_FORMATS.md).
 - **Xenix file systems on hard disks** (#232): `XenixFs.ts` reads floppies only.
 - **Xenix tar extents** (files split across disks; see "Xenix tar disks"): `dir`, `info`, and the
   web app don't show that a file is only a part, and the ZIP export writes each part as the whole

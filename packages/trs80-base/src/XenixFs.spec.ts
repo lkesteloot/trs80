@@ -213,6 +213,24 @@ class XenixFsBuilder {
 }
 
 /**
+ * An old-style tar header for a regular file, with a good checksum.
+ */
+function makeTarHeader(name: string, size: number): Uint8Array {
+    const header = new Uint8Array(BLOCK_SIZE);
+    const put = (offset: number, text: string) => header.set(Array.from(text, c => c.charCodeAt(0)), offset);
+    put(0, name);
+    put(100, "000644 ");
+    put(108, "000003 ");
+    put(116, "000003 ");
+    put(124, size.toString(8).padStart(11, "0") + " ");
+    put(136, "04036504205 ");
+    put(148, "        ");
+    const sum = header.reduce((total, b) => total + b, 0);
+    put(148, sum.toString(8).padStart(6, "0") + "\0 ");
+    return header;
+}
+
+/**
  * A file system with a text file at the root and a program in a directory.
  */
 function makeSimpleFs(): {builder: XenixFsBuilder, readme: Uint8Array, cat: Uint8Array, bin: number, catInode: number} {
@@ -268,6 +286,7 @@ describe("decodeXenixFs", () => {
         expect(xenix.directoryCount).to.equal(1);
         expect(xenix.problems).to.eql([]);
         expect(xenix.files.map(file => file.getFilename("."))).to.eql(["readme", "bin/cat"]);
+        expect(xenix.trailingArchive).to.be.undefined;
 
         const catFile = findFile(xenix, "bin/cat");
         expect(catFile.getSize()).to.equal(2000);
@@ -436,21 +455,36 @@ describe("decodeXenixFs", () => {
         // A tar header for a two-block member, which covers the superblock and the first inode block. The next
         // block holds inodes 9 to 16, which this file system doesn't use, so it's zero: tar's end of archive.
         const stream = makeSimpleFs().builder.build();
-        const header = stream.subarray(0, BLOCK_SIZE);
-        const put = (offset: number, text: string) => header.set(Array.from(text, c => c.charCodeAt(0)), offset);
-        put(0, "stale");
-        put(100, "000644 ");
-        put(108, "000003 ");
-        put(116, "000003 ");
-        put(124, "00000002000 ");
-        put(136, "04036504205 ");
-        put(148, "        ");
-        const sum = header.reduce((total, b) => total + b, 0);
-        put(148, sum.toString(8).padStart(6, "0") + "\0 ");
+        stream.set(makeTarHeader("stale", 2*BLOCK_SIZE));
         const disk = new XenixTestFloppyDisk(77, 1);
         disk.writeStream(stream);
 
         expect(decodeXenixTar(disk)?.files.map(file => file.name)).to.eql(["stale"]);
         expect(decodeFloppyFileSystem(disk)).to.be.instanceOf(XenixFs);
+    });
+
+    it("lists the members of a tar archive after the file system", () => {
+        // The file system ends at block 100, and the archive starts at 110, after some filler.
+        const fileSystem = makeSimpleFs().builder.build();
+        const game = makeData(1500, 5);
+        const archive = new Uint8Array(4*BLOCK_SIZE + 2*BLOCK_SIZE);
+        archive.set(makeTarHeader("usr/games/wof", game.length));
+        archive.set(game, BLOCK_SIZE);
+        const stream = new Uint8Array(110*BLOCK_SIZE + archive.length).fill(0xE5);
+        stream.set(fileSystem.subarray(0, 100*BLOCK_SIZE));
+        stream.set(archive, 110*BLOCK_SIZE);
+        // The superblock says 100 blocks.
+        stream.set([0, 0, 0, 100], BLOCK_SIZE + 2);
+        const disk = new XenixTestFloppyDisk(77, 1);
+        disk.writeStream(stream);
+        const xenix = decode(disk);
+
+        expect(xenix.trailingArchive?.firstBlock).to.equal(110);
+        const entries = xenix.getDirEntries(true);
+        expect(entries.map(entry => entry.getFilename("."))).to.eql(["readme", "bin/cat", "usr/games/wof"]);
+        const member = entries[2];
+        expect(Array.from(xenix.readFile(member))).to.eql(Array.from(game));
+        expect(keys(xenix.getFileSectorPositions(member))).to.eql(keys([111, 112, 113].map(block =>
+            xenixBlockPosition(block, 1))));
     });
 });

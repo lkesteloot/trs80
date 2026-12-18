@@ -1448,8 +1448,13 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
             inFiles.push(new XenixTarInputFile(fileSystem, file));
         }
     } else if (fileSystem instanceof XenixFs) {
-        for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
+        for (const file of fileSystem.files) {
             inFiles.push(new XenixFsInputFile(fileSystem, file));
+        }
+        // The members of a tar archive after the file system.
+        const archive = fileSystem.trailingArchive;
+        for (const file of archive?.getDirEntries(includeSystemFiles) ?? []) {
+            inFiles.push(new XenixTarInputFile(archive!, file));
         }
         // The problems were logged as warnings when the disk was decoded.
     } else if (fileSystem instanceof Mnfs) {

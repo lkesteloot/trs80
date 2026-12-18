@@ -415,6 +415,15 @@ export interface XenixInfoJson {
     skippedCount: number;
     /** What's wrong with the directory tree, as short phrases. */
     problems: string[];
+    /** A tar archive after the file system, whose members are listed after its files. */
+    trailingArchive?: {
+        /** The block of the stream where it starts. */
+        firstBlock: number;
+        /** Number of archive members that are listed as files. */
+        memberCount: number;
+        /** Number of archive members that aren't listed (directories, symbolic links, devices). */
+        skippedMemberCount: number;
+    };
 }
 
 /**
@@ -756,6 +765,13 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
                 directoryCount: fileSystem.directoryCount,
                 skippedCount: fileSystem.skippedCount,
                 problems: fileSystem.problems,
+                ...(fileSystem.trailingArchive === undefined ? {} : {
+                    trailingArchive: {
+                        firstBlock: fileSystem.trailingArchive.firstBlock,
+                        memberCount: fileSystem.trailingArchive.files.length,
+                        skippedMemberCount: fileSystem.trailingArchive.skippedMemberCount,
+                    },
+                }),
             },
         };
     } else if (fileSystem instanceof Mnfs) {

@@ -162,6 +162,11 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         add("Files", withCommas(xenix.files.length));
         add("Directories", withCommas(xenix.directoryCount));
         add("Devices and other entries skipped", withCommas(xenix.skippedCount));
+        const archive = xenix.trailingArchive;
+        if (archive !== undefined) {
+            add("Tar archive after the file system", `${pluralizeWithCount(archive.files.length, "file")} from block ` +
+                withCommas(archive.firstBlock));
+        }
         if (xenix.problems.length > 0) {
             add("Problems", xenix.problems.join("; "));
         }
