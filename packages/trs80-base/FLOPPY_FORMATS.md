@@ -1738,8 +1738,10 @@ missing sectors. So for 30-sector tracks `generateTrsdos23Candidates()` also tri
 six granules. It doesn't try every count that divides the track: with 4 granules of
 9 sectors on two sides, a lump has 8 granules and no unused GAT bits, so the strict
 check passes any GAT, and that reading beat the right one on four LDOS and MultiDOS
-disks. GAT byte 0xCB is 0x10, as on MultiDOS 1.x, so only the system disk is named,
-from SYS0's banner, "DosPLUS II - Series A.00".
+disks. GAT byte 0xCB is 0x10, as on MultiDOS 1.x, so only system disks are named,
+from a system file's banner: "DosPLUS II - Series A.00", and on the A.01 update disks
+"DP-II Series A.01 - Disk Operation System for Mods II, ..." (#237). Their GATs are named
+"DOS+II-A" (A.00) and "DP-II-A" (A.01).
 
 ### The GAT's name, date and AUTO command
 

@@ -173,8 +173,10 @@ const SYSTEM_BANNERS: readonly SystemFileBanner[] = [
     {pattern: /DOSPLUS IV - Model 4 Disk Operating System - Version (\d\.\d+)/,
         name: m => makeDosName(DosFamily.DOSPLUS_IV, m[1].replace(/^(\d\.\d)0$/, "$1"))},
     {pattern: /DOS ?PLUS IV/, name: () => makeDosName(DosFamily.DOSPLUS_IV)},
-    // The Model II's, by MicroPower: "DosPLUS II - Series A.00".
+    // The Model II's, by MicroPower: "DosPLUS II - Series A.00", and from A.01 "DP-II Series A.01 - Disk
+    // Operation System for Mods II, ...".
     {pattern: /DosPLUS II - Series ([A-Z]\.\d+)/, name: m => makeDosName(DosFamily.DOSPLUS_II, m[1])},
+    {pattern: /DP-II Series ([A-Z]\.\d+) - Disk Operation System/, name: m => makeDosName(DosFamily.DOSPLUS_II, m[1])},
     // DOSPLUS 3.5 says "3.50" but writes 0x35 at 0xCB; use the shorter form for both.
     {pattern: /DOS ?PLUS\b[^\n]{0,50}?(\d\.\d+[a-z]?(?:\.\d+)?)/, name: m => makeDosName(DosFamily.DOSPLUS, m[1].replace(/^(\d\.\d)0$/, "$1"))},
     // "VER 5.1.4", "Ver 5.1.4", "VER. 5.0.1" (the Lobo edition), and "VER 513/R".
