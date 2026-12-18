@@ -314,7 +314,7 @@ export interface HardDiskReport {
     headCount: number;
     // HDV only: the version byte of the header.
     headerVersion?: number;
-    // Xenix and TRSDOS-II only: the interleave that the drive was formatted with, 1 for none.
+    // Xenix and TRSDOS-II only: how the operating system interleaves a track's sectors, 1 for not at all.
     interleave?: number;
 }
 

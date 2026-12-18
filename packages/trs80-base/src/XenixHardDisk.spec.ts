@@ -3,19 +3,24 @@ import {SectorPosition} from "./FloppyDisk.js";
 import {decodeTrs80File} from "./Trs80FileDecoder.js";
 import {decodeXenixHardDisk, XenixHardDisk} from "./XenixHardDisk.js";
 import {BLOCK_SIZE, makeSimpleFs, putBe} from "./XenixTestDisk.js";
+import {decodeF48HardDisk} from "./F48HardDisk.js";
+import {decodeEmuHardDisk} from "./EmuHardDisk.js";
+import {RawHardDiskFormat} from "./RawHardDisk.js";
+import {dumpToEmu, dumpToF48} from "./RawHardDiskTestImages.js";
 
 const CYLINDERS = 40;
 const HEADS = 2;
 const SECTORS_PER_TRACK = 17;
 // The root file system starts on the third track.
 const FILE_SYSTEM_BLOCK = 2*SECTORS_PER_TRACK;
+const GEOMETRY = {cylinderCount: CYLINDERS, headCount: HEADS, sectorsPerTrack: SECTORS_PER_TRACK};
 
 /**
- * Build a Xenix hard disk image: the volume header in sector 0, and the file system from the third track, each
- * track's sectors stored in the order an interleaved format puts them around the track.
+ * Build a dump of a Xenix hard disk: the volume header in sector 0, and the file system from the third track, each
+ * track's sectors in ID order, interleaved as some versions of Xenix do.
  *
  * @param fileSystem the file system's blocks, or none.
- * @param interleave logical sector n of a track goes in slot n*interleave, modulo the sectors per track.
+ * @param interleave logical sector n of a track is the one with the (n*interleave mod the sectors per track)th ID.
  * @param cylinders the cylinders that the header says the drive has.
  */
 function buildImage(fileSystem: Uint8Array | undefined, interleave = 1, cylinders = CYLINDERS): Uint8Array {
@@ -136,6 +141,29 @@ describe("XenixHardDisk", () => {
         expect(disk.getSectorCount()).to.equal(CYLINDERS*HEADS*SECTORS_PER_TRACK);
         expect(disk.readSector(CYLINDERS, 0, 0)).to.equal(undefined);
         expect(Array.from(disk.fileSystem!.readFile(disk.fileSystem!.files[1]))).to.eql(Array.from(cat));
+    });
+
+    it("reads an F48 image, with Xenix's interleave", () => {
+        const {builder, cat} = makeSimpleFs();
+        const f48 = dumpToF48(buildImage(builder.build(), 2), GEOMETRY);
+        const disk = decodeF48HardDisk(f48);
+        expect(disk).to.be.instanceOf(XenixHardDisk);
+        expect(disk!.format).to.equal(RawHardDiskFormat.F48);
+        expect(disk!.getDescription()).to.equal("F48 hard disk, 40 cylinders, 2 heads");
+        expect(disk!.interleave).to.equal(2);
+        const xenix = (disk as XenixHardDisk).fileSystem!;
+        expect(Array.from(xenix.readFile(xenix.files[1]))).to.eql(Array.from(cat));
+        expect(decodeTrs80File(f48, {filename: "hard4-0"}).className).to.equal("XenixHardDisk");
+    });
+
+    it("reads an EMU image", () => {
+        const {builder, cat} = makeSimpleFs();
+        const emu = dumpToEmu(buildImage(builder.build()), GEOMETRY, {physicalInterleave: 4});
+        const disk = decodeEmuHardDisk(emu);
+        expect(disk).to.be.instanceOf(XenixHardDisk);
+        expect(disk!.getDescription()).to.equal("EMU hard disk, 40 cylinders, 2 heads");
+        const xenix = (disk as XenixHardDisk).fileSystem!;
+        expect(Array.from(xenix.readFile(xenix.files[1]))).to.eql(Array.from(cat));
     });
 
     it("reads a truncated image up to its end", () => {

@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, RawHardDiskFormat, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel, isModelIIDos} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -629,6 +629,12 @@ interface PartitionInfoJson {
 }
 
 /**
+ * The format of a hard disk image file: HDV, a dump of the sectors and nothing else (RAW), the 8-inch FreHD's (F48),
+ * or David Gesswein's MFM emulator's (EMU).
+ */
+type HardDiskFormat = "HDV" | "RAW" | "F48" | "EMU";
+
+/**
  * What "info --json" says about a hard disk.
  */
 interface HardDiskInfoJson {
@@ -641,7 +647,9 @@ interface HardDiskInfoJson {
      * partitions aren't listed. Always empty on a Xenix or TRSDOS-II hard disk, whose file system is in "os".
      */
     partitions: PartitionInfoJson[];
-    /** Xenix and TRSDOS-II hard disks only: the interleave the drive was formatted with, 1 for none. */
+    /** The format of the image file. */
+    format: HardDiskFormat;
+    /** Xenix and TRSDOS-II hard disks only: how the operating system interleaves a track's sectors, 1 for not at all. */
     interleave?: number;
     /**
      * Xenix and TRSDOS-II hard disks only: the file system that fills the disk, or null if we didn't find it. Its
@@ -910,6 +918,7 @@ function hardDiskToInfoJson(hardDisk: Trs80HardDisk, verbose: boolean): HardDisk
     return {
         cylinderCount: geometry.cylinderCount,
         headCount: geometry.headCount,
+        format: "HDV",
         partitions: findHardDiskPartitions(hardDisk).map(({partition, trsdos}, index) => ({
             number: index + 1,
             cylinderOffset: partition.cylinderOffset,
@@ -919,6 +928,18 @@ function hardDiskToInfoJson(hardDisk: Trs80HardDisk, verbose: boolean): HardDisk
             os: osToJson(trsdos, verbose),
         })),
     };
+}
+
+/**
+ * The format of a raw hard disk's file, as info's JSON gives it.
+ */
+function rawHardDiskFormatToJson(format: RawHardDiskFormat): HardDiskFormat {
+    switch (format) {
+        case RawHardDiskFormat.DUMP: return "RAW";
+        case RawHardDiskFormat.F48: return "F48";
+        case RawHardDiskFormat.EMU: return "EMU";
+        default: assertNever(format);
+    }
 }
 
 /**
@@ -933,6 +954,7 @@ function rawHardDiskToInfoJson(hardDisk: RawHardDisk, verbose: boolean): HardDis
     return {
         cylinderCount: geometry.cylinderCount,
         headCount: geometry.headCount,
+        format: rawHardDiskFormatToJson(hardDisk.format),
         partitions: [],
         interleave: hardDisk.interleave,
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),

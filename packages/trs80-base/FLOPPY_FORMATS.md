@@ -6136,7 +6136,8 @@ DREM and `.emu` images.
     existence is no evidence of anything.
 - **F48:** bit 1 of byte 8 marks the 8-inch FreHD's extension for the Model II
   (xfile documents it): bits 3-2 give the sector size and byte 29 becomes sectors
-  per head. No sample uses it, and we reject such images.
+  per head. `F48HardDisk.ts` reads the ones that hold Xenix or TRSDOS-II (see "F48
+  hard disks"); `HdvHardDisk` rejects the rest.
 
 ### Partitions
 
@@ -6538,7 +6539,8 @@ reader written from the bytes below extracts.
 
 Tandy's Xenix hard disks (Model 16 and 6000) are a separate class, `XenixHardDisk`
 (#232), since they have 512-byte sectors and no partitions of the kind above. It and
-`TrsdosIIHardDisk` share `RawHardDisk`, which reads a raw dump and finds its interleave. Measured
+`TrsdosIIHardDisk` share `RawHardDisk`, which reads a dump, an F48 image, or an EMU image (see "F48
+hard disks" and "EMU hard disks") and finds the interleave. Measured
 on the 11 DREM images in Pete's Model II archive (`Software/Xenix/*/HD_Images/`):
 TRS-XENIX 1.3.5, XENIX 3.0 to 3.3, and the 3.2 development system, 1,024 cylinders of
 5 or 8 heads and 17 sectors, each file exactly that size, with no container header.
@@ -6557,12 +6559,15 @@ TRS-XENIX 1.3.5, XENIX 3.0 to 3.3, and the 3.2 development system, 1,024 cylinde
   Nothing on the disk points there. Past `s_fsize` the rest of the disk (3,689 to
   3,757 sectors on 3.x, 2,465 on 1.3.5) holds no other file system; it's presumably
   swap.
-- **Interleave:** the images hold each track's sectors in the order they pass the
-  head, and two drives were formatted 2:1 (`DRMX135` and `X30070M`, both DREM
-  `Interleave=` settings other than 1, though `X32070M` says 7 too and is 1:1), so
-  logical sector *n* of a track is in slot 2*n* mod 17. The decoder tries each
-  interleave, 1:1 first, until the file system's superblock and root directory read;
-  exactly one works on each image. With 2:1, 42 files of `DRMX135` (19 of them longer
+- **Interleave:** the images keep each track's sectors in ID order (see "TRSDOS-II hard
+  disks"), and two of them read 2:1 (`DRMX135` and `X30070M`): logical sector *n* of a
+  track is the one with ID (2*n* mod 17) + 1. That's TRS-XENIX 1.3.5's and XENIX 3.0's own
+  mapping, not the drive's format: the F48 image of 1.3.5, which keeps sectors by ID too,
+  needs the same 2:1, and 148 of its 156 files are byte for byte `DRMX135`'s (the rest are
+  logs, accounts, terminal settings, and `cu`). The DREM `Interleave=` setting is the
+  drive's own, which a dump doesn't show (`X32070M` says 7 and reads 1:1). The decoder
+  tries each interleave, 1:1 first, until the file system's superblock and root directory
+  read; exactly one works on each image. With 2:1, 42 files of `DRMX135` (19 of them longer
   than two tracks) are byte for byte those of the 1.3.5 boot floppy `XNX135D1`, and 41
   of `X30070M` those of `XNX300D1`; what differs is the kernel and files in `/etc`.
 - **What they hold:** 169 to 1,379 files each, with no damaged file; text files are
@@ -6583,8 +6588,10 @@ driver reads hard disks the same way.
 
 - **The file is longer than the drive:** 47,185,920 bytes, against 35,651,584 for
   512 × 8 × 17 × 512. What follows the drive's sectors is zeros. Sectors are stored
-  track by track, cylinder then head, 1:1 on all three (the DREM `.cfg` says
-  `Interleave=7`, as on the 1:1 Xenix images), but the decoder tries each interleave.
+  track by track, cylinder then head, in ID order, and read 1:1 on all three; the
+  decoder tries each interleave. The DREM `.cfg`'s `Interleave=7` is the drive's own:
+  the EMU images of the same disks show the IDs passing the head 7:1 (1, 6, 11, 16,
+  4, ...), so the DREM keeps sectors by ID, not by position.
 - **Sector 1 (the first; TRSDOS-II numbers them from 1):** `00 00 00 00 00 00 02 00 00
   08 00 00 00 00 00 80`, then zeros: big-endian cylinders at 6 and heads at 8. The
   meaning of the 0x80 at 15 isn't known. The sectors a track aren't recorded.
@@ -6606,8 +6613,66 @@ driver reads hard disks the same way.
   CHAR/SEQ) are text in HELP and TERMINAL.
 - **The 4.2.5 image is blank from sector 9,280 on,** where 4.2.6 has the block tables
   and data of BASIC and 19 other programs. Their entries are there, with the same
-  granules, so they're reported as damaged: "block table is blank".
+  granules, so they're reported as damaged: "block table is blank". The EMU image of
+  the same disk (see "EMU hard disks") has all 23 files: 20 are byte for byte 4.2.6's,
+  and the 3 that differ are FORMAT, SYSRES/SYS, and SYSTEM/SYS, as between 4.2.6 and
+  the floppy. Pete has since replaced the DREM image in his archive with a decode of it.
 - **Dates** have the year byte 24 (1924, as TRSDOS-II counts), presumably set up in 2024.
+
+### F48 hard disks
+
+`F48HardDisk.ts` reads Xenix and TRSDOS-II hard disks in the 8-inch FreHD's variant of
+HDV (see "The HDV file"), as xfile does. Measured on six images in Pete's archive, all
+made in trs80gp: `HD_Images/F48/hard4-0` for TRSDOS-II 4.2.5 and 4.4 (800 × 8, a separate
+install from the DREM images), and `HD_Images/FreHD48/.../hard4-0` for TRS-XENIX 1.3.5,
+XENIX 3.2 (two), and 3.3 (1,024 × 8).
+
+- **Header:** HDV 1.0's (`56 CB 10`, byte 4 = 1, byte 5 = 4), with byte 8 = 0x0A: bit 1
+  marks F48, and bits 3-2 are 2, for 512-byte sectors (128 << *n*). Byte 26 is the heads,
+  bytes 27-28 the cylinders (high 3 bits, then the low byte), and byte 29 the sectors per
+  track, 17, rather than per cylinder. All three are right on all six. The Xenix images
+  also have "F48vhd " at 0x20, and byte 3 is 0xCE on them and 0 on the TRSDOS-II ones.
+- **Sectors:** after the header, track by track, cylinder then head. Within a track, the
+  sector with ID *n* is in slot *n* mod 17, so slot 0 holds sector 17 (xfile reads them
+  that way too). Both systems number sectors from 1. Each file is exactly 256 + *C* × *H*
+  × 17 × 512 bytes.
+- **Interleave:** the slots follow the IDs, so the drive's interleave doesn't show; only
+  TRS-XENIX 1.3.5's own 2:1 does (see "Xenix hard disks").
+- **What they hold:** 4.2.5's 23 files are byte for byte those of its EMU image, and 4.4's
+  36 those of its DREM image. The Xenix images have 156, 271 (both 3.2), and 1,224 files.
+
+### EMU hard disks
+
+`EmuHardDisk.ts` reads Xenix and TRSDOS-II hard disks imaged by David Gesswein's MFM
+emulator, following xfile's reader. Measured on seven images in Pete's archive: three of
+TRSDOS-II (`HD_Images/DG/*.emu`, 512 × 8) and four of XENIX 3.2
+(`HD_Images/MFMReader/*.emu.gz`, 1,024 × 8); and on Peter Phillips' TRSDOS-II
+`TM603-12MB-TRSDOS-II.emu`, a 230 × 6 drive whose first sector says 203 cylinders, so
+TRSDOS-II was formatted short of the drive. Its 23 files are byte for byte 4.2.6's.
+
+- **Header:** `EE 4D 46 4D 0D 0A 1A 00`, then the version as bytes of minor (9), major
+  (10), and file type (11): 2.2, type 2, an emulator image (xfile requires those). Then
+  little-endian u32s: the header's length at 12 (92 or 93, with the command line), the
+  bytes a track at 16 (20,836), a track header's length at 20 (12), the cylinders at 24,
+  the heads at 28, the bit rate at 32 (10,000,000), and the command line's length at 36,
+  then the command line, such as `--heads 8 --cylinders 512  --rate 10000000`.
+- **Tracks** start at the header's length, cylinder then head: `78 56 34 12`, the
+  cylinder, and the head (u32s), then the MFM cells, as little-endian 32-bit words read
+  from bit 31 down. 4.2.5's file is 12 bytes longer than its tracks, which fits the end
+  marker xfile writes.
+- **Sectors** are a WD1010's. The ID field is the A1 sync (cells `4489`), a mark that
+  holds the cylinder's high bits (FE, FF, FC, and FD for 0, 256, 512, and 768 up; xfile
+  also takes the WD2010's F6, F7, F4, and F5 for 1,024 up), the cylinder's low byte, a
+  size-and-head byte (bits 6-5: 256, 512, 1,024, or 128 bytes; bits 2-0: the head), the
+  sector ID, and a CRC. The data field is A1, F8, the data, and a CRC. Both CRCs are
+  CRC-16-CCITT from 0xFFFF, over the A1 too. IDs run 1 to 17 on every track read.
+- **Order:** the TRSDOS-II drives were formatted 7:1 (IDs 1, 6, 11, 16, 4, ...). The
+  reader keeps sectors by ID, and takes a sector only if both CRCs are good and its ID
+  names the track's cylinder and head.
+- **What they hold:** 4.2.6's and 4.4's files are byte for byte those of their DREM
+  images, and 4.2.5's has the files its DREM image lost (see "TRSDOS-II hard disks"). Pete
+  decoded 4.2.5's on his own and found every ID and data CRC good. The XENIX 3.2 images
+  hold 271, 1,209, and 1,214 files; `1024x8_Xenix32_Formatted_Only` has no file system.
 
 ### Montezuma CP/M on hard disks (not read yet)
 

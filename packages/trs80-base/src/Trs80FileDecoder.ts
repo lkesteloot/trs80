@@ -12,6 +12,8 @@ import {decodeHfeFloppyDisk, HFE_V1_MAGIC, HfeFloppyDisk} from "./HfeFloppyDisk.
 import {decodeHxcMfmFloppyDisk, HXC_MFM_MAGIC, HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 import {decodeXenixHardDisk, XenixHardDisk} from "./XenixHardDisk.js";
 import {decodeTrsdosIIHardDisk, TrsdosIIHardDisk} from "./TrsdosIIHardDisk.js";
+import {decodeF48HardDisk, isF48HardDisk} from "./F48HardDisk.js";
+import {decodeEmuHardDisk, isEmuHardDisk} from "./EmuHardDisk.js";
 import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
@@ -250,6 +252,22 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
     const hxcMfmSignature = matchesAscii(binary, 0, HXC_MFM_MAGIC);
     if (hxcMfmSignature || extension === ".MFM") {
         return decodeHxcMfmFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+    }
+
+    // So is the MFM emulator's hard disk format, though we only read its Xenix and TRSDOS-II disks.
+    const emuSignature = isEmuHardDisk(binary);
+    if (emuSignature || extension === ".EMU") {
+        return decodeEmuHardDisk(binary) ?? new RawBinaryFile(binary);
+    }
+
+    // The 8-inch FreHD's hard disks (F48) have HDV's header, usually in a file named "hard4-0". We read their Xenix
+    // and TRSDOS-II disks. Others fall through to the HDV decoder, which rejects them.
+    const f48Signature = isF48HardDisk(binary);
+    if (f48Signature) {
+        const f48HardDisk = decodeF48HardDisk(binary);
+        if (f48HardDisk !== undefined) {
+            return f48HardDisk;
+        }
     }
 
     // Xenix hard disks are raw dumps, usually named .DSK, recognized by their volume header.

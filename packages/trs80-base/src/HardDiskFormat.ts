@@ -10,7 +10,7 @@ import {assertNever} from "z80-base";
 import {BYTES_PER_SECTOR, Density, SectorData, SectorPosition} from "./FloppyDisk.js";
 import {HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
-import {decodeHdvHardDisk, type HdvHardDisk} from "./HdvHardDisk.js";
+import {decodeHdvHardDisk, HDV_HEADER_SIZE, type HdvHardDisk} from "./HdvHardDisk.js";
 import {
     BOOT_SYS_ATTRIBUTES, BOOT_SYS_HIT_BYTE, BOOT_SYS_SECTOR_COUNT, DEFAULT_MASTER_PASSWORD, DIR_SYS_ATTRIBUTES,
     DIR_SYS_HIT_BYTE, DOUBLE_DENSITY_LOAD_ADDRESS, formatGatDate, GAT_CYLINDER_EXCESS_OFFSET,
@@ -21,11 +21,6 @@ import {
 } from "./TrsdosFormat.js";
 import {hashTrsdosPassword} from "./Trsdos.js";
 import {GAT_DATE_OFFSET, GAT_MEDIA_BLOCK_OFFSET, GAT_NAME_OFFSET, GAT_PASSWORD_OFFSET} from "./TrsdosDiskInfo.js";
-
-/**
- * The size of an HDV file's header.
- */
-const HDV_HEADER_SIZE = 256;
 
 /**
  * The fewest and most heads that an HDV image has (the header's byte 26 and a 3-bit field in the GAT).

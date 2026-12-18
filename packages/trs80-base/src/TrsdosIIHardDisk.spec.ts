@@ -2,6 +2,10 @@ import {describe, expect, it} from "vitest";
 import {SectorPosition} from "./FloppyDisk.js";
 import {decodeTrs80File} from "./Trs80FileDecoder.js";
 import {decodeTrsdosIIHardDisk, TrsdosIIHardDisk} from "./TrsdosIIHardDisk.js";
+import {decodeF48HardDisk} from "./F48HardDisk.js";
+import {decodeEmuHardDisk} from "./EmuHardDisk.js";
+import {RawHardDiskFormat} from "./RawHardDisk.js";
+import {dumpToEmu, dumpToF48} from "./RawHardDiskTestImages.js";
 
 const CYLINDERS = 4;
 const HEADS = 2;
@@ -10,6 +14,7 @@ const SECTOR_SIZE = 512;
 const GRANULE_SIZE = 256;
 const GRANULES_PER_TRACK = 34;
 const DIR_ENTRY_SIZE = 64;
+const GEOMETRY = {cylinderCount: CYLINDERS, headCount: HEADS, sectorsPerTrack: SECTORS_PER_TRACK};
 
 // Granules of the file system's structures and files, all past the two boot tracks (granules 0 to 67).
 const ROOT_TABLE = 70;
@@ -91,10 +96,9 @@ function makeDirectory(entries: Uint8Array[]): Uint8Array {
 }
 
 /**
- * Build a TRSDOS-II hard disk image, each track's sectors stored in the order an interleaved format puts them
- * around the track.
+ * Build a dump of a TRSDOS-II hard disk, each track's sectors in ID order, interleaved as an operating system might.
  *
- * @param interleave logical sector n of a track goes in slot n*interleave, modulo the sectors per track.
+ * @param interleave logical sector n of a track is the one with the (n*interleave mod the sectors per track)th ID.
  * @param deviceType the parameter block's device type, 5 for a hard disk.
  * @param extraSectors sectors of zeros after the drive's, as the DREM's images have.
  */
@@ -244,6 +248,57 @@ describe("TrsdosIIHardDisk", () => {
         for (const filename of ["512x8_trsdos_44.dsk", "disk.jv1", "hard"]) {
             expect(decodeTrs80File(binary, {filename}).className, filename).to.equal("TrsdosIIHardDisk");
         }
+    });
+
+    it("reads an F48 image", () => {
+        const f48 = dumpToF48(buildImage(), GEOMETRY);
+        const disk = decodeF48HardDisk(f48);
+        expect(disk).to.be.instanceOf(TrsdosIIHardDisk);
+        expect(disk!.format).to.equal(RawHardDiskFormat.F48);
+        expect(disk!.getDescription()).to.equal("F48 hard disk, 4 cylinders, 2 heads");
+        const trsdosII = (disk as TrsdosIIHardDisk).fileSystem!;
+        expect(Array.from(trsdosII.readFile(trsdosII.files[1]))).to.eql(Array.from(LONG_BYTES));
+        expect(decodeTrs80File(f48, {filename: "hard4-0"}).className).to.equal("TrsdosIIHardDisk");
+
+        // Only 512-byte sectors.
+        const smallSectors = f48.slice();
+        smallSectors[8] = 0x02 | (1 << 2);
+        expect(decodeF48HardDisk(smallSectors)).to.equal(undefined);
+    });
+
+    it("reads an EMU image, whatever order its sectors pass the head", () => {
+        const emu = dumpToEmu(buildImage(), GEOMETRY, {physicalInterleave: 7});
+        const disk = decodeEmuHardDisk(emu);
+        expect(disk).to.be.instanceOf(TrsdosIIHardDisk);
+        expect(disk!.format).to.equal(RawHardDiskFormat.EMU);
+        expect(disk!.getDescription()).to.equal("EMU hard disk, 4 cylinders, 2 heads");
+        expect(disk!.interleave).to.equal(1);
+        const trsdosII = (disk as TrsdosIIHardDisk).fileSystem!;
+        expect(Array.from(trsdosII.readFile(trsdosII.files[1]))).to.eql(Array.from(LONG_BYTES));
+        for (const filename of ["512x8_trsdos_44.emu", "disk"]) {
+            expect(decodeTrs80File(emu, {filename}).className, filename).to.equal("TrsdosIIHardDisk");
+        }
+    });
+
+    it("leaves out an EMU sector whose data CRC is wrong", () => {
+        const emu = dumpToEmu(buildImage(), GEOMETRY, {badDataCrc: {track: 3, index: 5}});
+        const disk = decodeEmuHardDisk(emu)!;
+        expect(disk.readSector(1, 1, 5)).to.equal(undefined);
+        expect(disk.readSector(1, 1, 4)).not.to.equal(undefined);
+        expect(disk.readSector(1, 1, 6)).not.to.equal(undefined);
+    });
+
+    it("rejects EMU images that aren't TRSDOS-II or Xenix hard disks", () => {
+        const emu = dumpToEmu(buildImage(), GEOMETRY);
+        // A capture of the flux transitions rather than an emulator file.
+        const transitions = emu.slice();
+        transitions[11] = 1;
+        expect(decodeEmuHardDisk(transitions)).to.equal(undefined);
+
+        // No file system.
+        const blank = dumpToEmu(new Uint8Array(CYLINDERS*HEADS*SECTORS_PER_TRACK*SECTOR_SIZE), GEOMETRY);
+        expect(decodeEmuHardDisk(blank)).to.equal(undefined);
+        expect(decodeTrs80File(blank, {filename: "blank.emu"}).className).to.equal("RawBinaryFile");
     });
 
     it("rejects images that aren't TRSDOS-II hard disks", () => {

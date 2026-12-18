@@ -158,10 +158,11 @@
                     LDOS 5, LS-DOS 6, DOSPLUS 3, NEWDOS/80, and MultiDOS partitions are read, and LDOS 5 and LS-DOS 6
                     partitions can also be written and created (see <a href="#limitations">Limitations</a>).</dd>
 
-                <dt><strong><code>.DSK</code> (Xenix or TRSDOS-II hard disk)</strong></dt>
+                <dt><strong><code>.DSK</code>, <code>.EMU</code>, and F48 (Xenix or TRSDOS-II hard disk)</strong></dt>
                 <dd>A Tandy Model II, 12, 16, or 6000 hard disk with Xenix or TRSDOS-II, dumped sector by sector (for
-                    example by a DREM drive emulator). Recognized by its contents whatever its name. Its file system is
-                    read.</dd>
+                    example by a DREM drive emulator), in David Gesswein’s MFM emulator’s <code>.EMU</code> format, or
+                    in the 8-inch FreHD’s (F48’s) variant of HDV, usually named <code>hard4-0</code>. Recognized by its
+                    contents whatever its name. Its file system is read.</dd>
 
                 <dt><strong><code>.ASM</code></strong></dt>
                 <dd>An assembly language source file, read by the <code>asm</code> command and written by
@@ -284,7 +285,7 @@
             <p>The <code>dir</code> command shows the contents of an archive file. Archive
             files are those that can contain other files. These are cassette files
             (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, HxC MFM, or IMD format),
-            and hard disks (in HDV format, and Xenix and TRSDOS-II hard disks). Each hard disk partition's files
+            and hard disks (in HDV format, and Xenix and TRSDOS-II hard disks in DSK, EMU, or F48 format). Each hard disk partition's files
             are shown in a directory named for the partition, such as <code>LDM3HDB</code>. Xenix and TRSDOS-II hard
             disks have no partitions, so their files are listed as on a floppy.</p>
 

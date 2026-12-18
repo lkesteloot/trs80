@@ -10,7 +10,7 @@ import {
 /**
  * The size of the header that precedes the sectors.
  */
-const HEADER_SIZE = 256;
+export const HDV_HEADER_SIZE = 256;
 
 /**
  * The header byte whose bit 7 ({@link HDV_WRITE_PROTECT_BIT}) says that the image is write-protected.
@@ -30,6 +30,20 @@ const MAGIC_1 = 0xCB;
  */
 const VERSION_1_0 = 0x10;
 const VERSION_1_1 = 0x11;
+
+/**
+ * The header byte of flags, whose bit 1 marks the 8-inch FreHD's variant (see F48HardDisk.ts).
+ */
+export const HDV_FLAGS_OFFSET = 8;
+export const HDV_F48_FLAG = 0x02;
+
+/**
+ * Whether the file starts with an HDV header of a version that we read.
+ */
+export function hasHdvHeader(binary: Uint8Array): boolean {
+    return binary.length >= HDV_HEADER_SIZE && binary[0] === MAGIC_0 && binary[1] === MAGIC_1 &&
+        (binary[2] === VERSION_1_0 || binary[2] === VERSION_1_1);
+}
 
 /**
  * The number of bytes in a track.
@@ -161,7 +175,7 @@ export class HdvHardDisk extends HardDisk {
         }
 
         const sectorIndex = (cylinder*geometry.headCount + head)*geometry.sectorsPerTrack + sector;
-        const offset = HEADER_SIZE + sectorIndex*geometry.sectorSize;
+        const offset = HDV_HEADER_SIZE + sectorIndex*geometry.sectorSize;
         return offset + geometry.sectorSize > this.binary.length ? undefined : offset;
     }
 
@@ -194,10 +208,10 @@ export class HdvHardDisk extends HardDisk {
  * Decode an HDV hard disk image, or return undefined if the file isn't one that we can read.
  * The header's cylinder count and checksum are ignored, because the images in circulation get them
  * wrong; the cylinder count comes from the file's length. Images in the 8-inch FreHD's "F48"
- * variant, which changes the sector size, are not supported.
+ * variant, which changes the sector size, are read by F48HardDisk.ts instead.
  */
 export function decodeHdvHardDisk(binary: Uint8Array): HdvHardDisk | undefined {
-    if (binary.length < HEADER_SIZE + TRACK_SIZE || binary[0] !== MAGIC_0 || binary[1] !== MAGIC_1) {
+    if (binary.length < HDV_HEADER_SIZE + TRACK_SIZE || binary[0] !== MAGIC_0 || binary[1] !== MAGIC_1) {
         return undefined;
     }
 
@@ -213,12 +227,13 @@ export function decodeHdvHardDisk(binary: Uint8Array): HdvHardDisk | undefined {
     }
 
     const flags = binary[8];
-    if ((flags & 0x02) !== 0) {
-        TRS80_BASE_LOGGER.warn("HDV: F48 hard disk images are not supported");
+    if ((flags & HDV_F48_FLAG) !== 0) {
+        // Read by F48HardDisk.ts, when it holds Xenix or TRSDOS-II.
+        TRS80_BASE_LOGGER.warn("HDV: F48 hard disk images are only read with Xenix or TRSDOS-II");
         return undefined;
     }
 
-    const dataLength = binary.length - HEADER_SIZE;
+    const dataLength = binary.length - HDV_HEADER_SIZE;
     if (dataLength % HARD_DISK_SECTOR_SIZE !== 0) {
         return undefined;
     }

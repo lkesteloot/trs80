@@ -1,6 +1,6 @@
 /**
- * Tandy Xenix hard disk images (Model 16, 6000), raw dumps of the drive's sectors (see RawHardDisk.ts). See "Xenix
- * hard disks" in FLOPPY_FORMATS.md.
+ * Tandy Xenix hard disk images (Model 16, 6000), of the drive's sectors (see RawHardDisk.ts). See "Xenix hard disks"
+ * in FLOPPY_FORMATS.md.
  *
  * Sector 0 starts with the physical volume header, ".pvh", which gives the drive's geometry. The bad track table
  * (".bad") and the boot loader follow, and the root file system starts on the third track (block 34 with 17 sectors
@@ -11,7 +11,7 @@
 import {SectorPosition} from "./FloppyDisk.js";
 import type {HardDiskGeometry} from "./HardDisk.js";
 import {matchesAscii, readBe16} from "./DiskUtils.js";
-import {RawHardDisk, RawHardDiskVolume} from "./RawHardDisk.js";
+import {makeRawDumpImage, RawHardDisk, type RawHardDiskImage, RawHardDiskVolume} from "./RawHardDisk.js";
 import {XENIX_BLOCK_SIZE, type XenixLayout} from "./XenixDisk.js";
 import {decodeXenixFsAt, XenixFs} from "./XenixFs.js";
 
@@ -83,50 +83,61 @@ export class XenixHardDisk extends RawHardDisk {
     /**
      * Find the interleave and the root file system.
      *
-     * @param binary the whole image.
+     * @param binary the whole file.
+     * @param image where the file keeps the sectors.
      * @param geometry the geometry from the volume header.
      */
-    constructor(binary: Uint8Array, geometry: HardDiskGeometry) {
-        super(binary, geometry);
+    constructor(binary: Uint8Array, image: RawHardDiskImage, geometry: HardDiskGeometry) {
+        super(binary, image, geometry);
         this.fileSystemBlock = FILE_SYSTEM_TRACK*geometry.sectorsPerTrack;
         this.fileSystem = this.findInterleave(() =>
             decodeXenixFsAt(new XenixHardDiskLayout(this, new RawHardDiskVolume(this, 0))));
     }
-
-    /**
-     * The kind of image and the geometry. The file system is left for the caller to name, as with floppies.
-     */
-    public getDescription(): string {
-        const geometry = this.getGeometry();
-        return `Raw hard disk, ${geometry.cylinderCount} cylinders, ${geometry.headCount} heads`;
-    }
 }
 
 /**
- * Decode a Tandy Xenix hard disk image, or return undefined if it isn't one: it must start with the physical volume
- * header, whose geometry must be plausible, with 512-byte sectors, and the image must be whole sectors and hold at
- * least the tracks before the root file system. It can be longer than the geometry says, as a DREM's can be; the rest
- * is ignored. An image whose file system we can't find is still decoded, without one.
+ * Decode a dump of a Tandy Xenix hard disk, or return undefined if it isn't one (see
+ * {@link decodeXenixHardDiskImage}). The file must be whole sectors.
  */
 export function decodeXenixHardDisk(binary: Uint8Array): XenixHardDisk | undefined {
-    if (binary.length < PVH_SIZE || !matchesAscii(binary, 0, XENIX_PVH_MAGIC)) {
+    // Check the magic first, since this runs on every file.
+    if (!matchesAscii(binary, 0, XENIX_PVH_MAGIC)) {
+        return undefined;
+    }
+    const image = makeRawDumpImage(binary);
+    return image === undefined ? undefined : decodeXenixHardDiskImage(binary, image);
+}
+
+/**
+ * Decode a Tandy Xenix hard disk image, or return undefined if it isn't one: its first sector must be the physical
+ * volume header, whose geometry must be plausible, with 512-byte sectors (and the image's sectors per track, if it
+ * records them), and the image must hold at least the tracks before the root file system. It can be longer than the
+ * geometry says, as a DREM's can be; the rest is ignored. An image whose file system we can't find is still decoded,
+ * without one.
+ *
+ * @param binary the whole file.
+ * @param image where the file keeps the sectors.
+ */
+export function decodeXenixHardDiskImage(binary: Uint8Array, image: RawHardDiskImage): XenixHardDisk | undefined {
+    const header = image.readFirstSector();
+    if (header === undefined || header.length < PVH_SIZE || !matchesAscii(header, 0, XENIX_PVH_MAGIC)) {
         return undefined;
     }
 
-    const cylinderCount = readBe16(binary, PVH_CYLINDERS_OFFSET);
-    const headCount = readBe16(binary, PVH_HEADS_OFFSET);
-    const sectorsPerTrack = readBe16(binary, PVH_SECTORS_PER_TRACK_OFFSET);
-    const sectorSize = readBe16(binary, PVH_SECTOR_SIZE_OFFSET);
+    const cylinderCount = readBe16(header, PVH_CYLINDERS_OFFSET);
+    const headCount = readBe16(header, PVH_HEADS_OFFSET);
+    const sectorsPerTrack = readBe16(header, PVH_SECTORS_PER_TRACK_OFFSET);
+    const sectorSize = readBe16(header, PVH_SECTOR_SIZE_OFFSET);
     if (cylinderCount < 1 || cylinderCount > MAX_CYLINDERS || headCount < 1 || headCount > MAX_HEADS ||
-        sectorsPerTrack < 1 || sectorsPerTrack > MAX_SECTORS_PER_TRACK || sectorSize !== XENIX_BLOCK_SIZE) {
+        sectorsPerTrack < 1 || sectorsPerTrack > MAX_SECTORS_PER_TRACK || sectorSize !== XENIX_BLOCK_SIZE ||
+        (image.sectorsPerTrack !== undefined && image.sectorsPerTrack !== sectorsPerTrack)) {
 
         return undefined;
     }
 
-    const minimumSize = FILE_SYSTEM_TRACK*sectorsPerTrack*sectorSize;
-    if (binary.length % sectorSize !== 0 || binary.length < minimumSize) {
+    if (image.getSectorCount(sectorsPerTrack) < FILE_SYSTEM_TRACK*sectorsPerTrack) {
         return undefined;
     }
 
-    return new XenixHardDisk(binary, {cylinderCount, headCount, sectorsPerTrack, sectorSize});
+    return new XenixHardDisk(binary, image, {cylinderCount, headCount, sectorsPerTrack, sectorSize});
 }
