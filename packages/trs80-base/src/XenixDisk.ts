@@ -1,6 +1,7 @@
 /**
  * The block stream of a TRS-80 Model 16 and 6000 Xenix floppy, which both its tar archives (XenixTar.ts) and its
- * file systems (XenixFs.ts) are laid out in. See "Xenix tar disks" in FLOPPY_FORMATS.md.
+ * file systems (XenixFs.ts) are laid out in. See "Xenix tar disks" in FLOPPY_FORMATS.md. A {@link XenixLayout}
+ * says where a file system's blocks are, on a floppy or on a hard disk (XenixHardDisk.ts).
  *
  * Track 0 (cylinder 0 side 0) is the boot track, in FM, which Xenix doesn't use for data. The stream starts on the
  * next track and runs to the end of the disk, through each track's sixteen 512-byte sectors in sector number
@@ -8,6 +9,7 @@
  * side 1.
  */
 
+import type {DiskVolume} from "./DiskVolume.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 
 /**
@@ -66,5 +68,70 @@ export function readXenixBlock(disk: FloppyDisk, blockIndex: number, sideCount: 
         return undefined;
     }
     const sector = disk.readSector(xenixBlockPosition(blockIndex, sideCount));
+    return sector === undefined || sector.data.length !== XENIX_BLOCK_SIZE ? undefined : sector.data;
+}
+
+/**
+ * Where a Xenix file system's blocks are on the volume that holds it.
+ */
+export interface XenixLayout {
+    /**
+     * The floppy or hard disk that holds the blocks.
+     */
+    readonly volume: DiskVolume;
+
+    /**
+     * The number of blocks that the volume holds from the file system's block 0.
+     */
+    readonly blockCount: number;
+
+    /**
+     * The sides of a floppy that the blocks span, or undefined on a hard disk.
+     */
+    readonly sideCount: number | undefined;
+
+    /**
+     * The position on the volume of a block of the file system.
+     *
+     * @param blockIndex the block's number in the file system, from 0.
+     */
+    blockPosition(blockIndex: number): SectorPosition;
+}
+
+/**
+ * A floppy's block stream, spanning one side or two.
+ */
+export class XenixFloppyLayout implements XenixLayout {
+    public readonly volume: FloppyDisk;
+    public readonly blockCount: number;
+    public readonly sideCount: number;
+
+    /**
+     * @param disk the floppy.
+     * @param sideCount the sides that the stream spans: 1 or 2.
+     */
+    constructor(disk: FloppyDisk, sideCount: number) {
+        this.volume = disk;
+        this.sideCount = sideCount;
+        this.blockCount = xenixBlockCount(disk, sideCount);
+    }
+
+    /**
+     * The block's position in the stream, from xenixBlockPosition().
+     */
+    public blockPosition(blockIndex: number): SectorPosition {
+        return xenixBlockPosition(blockIndex, this.sideCount);
+    }
+}
+
+/**
+ * Read a block of a file system, or return undefined if it's past the end of the volume, or its sector is missing
+ * or the wrong size.
+ */
+export function readXenixLayoutBlock(layout: XenixLayout, blockIndex: number): Uint8Array | undefined {
+    if (blockIndex < 0 || blockIndex >= layout.blockCount) {
+        return undefined;
+    }
+    const sector = layout.volume.readSector(layout.blockPosition(blockIndex));
     return sector === undefined || sector.data.length !== XENIX_BLOCK_SIZE ? undefined : sector.data;
 }

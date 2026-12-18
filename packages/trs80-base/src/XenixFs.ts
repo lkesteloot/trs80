@@ -1,21 +1,29 @@
 /**
- * Classes for reading the Xenix file system on TRS-80 Model 16 and 6000 floppies: TRS-XENIX 1.x and XENIX 3.x boot,
- * file system, and update disks, and most of Tandy's Xenix applications. See "Xenix file systems" in
- * FLOPPY_FORMATS.md.
+ * Classes for reading the Xenix file system on TRS-80 Model 16 and 6000 floppies (TRS-XENIX 1.x and XENIX 3.x boot,
+ * file system, and update disks, and most of Tandy's Xenix applications) and hard disks (see XenixHardDisk.ts). See
+ * "Xenix file systems" in FLOPPY_FORMATS.md.
  *
- * It's the Seventh Edition (V7) Unix file system, big-endian because the 68000 wrote it, laid out in the same block
- * stream as Xenix tar disks (see XenixDisk.ts). Block 1 is the superblock, the inodes start at block 2, and the root
- * directory is inode 2. A tar archive can follow the file system on the disk, and its members are listed too.
+ * It's the Seventh Edition (V7) Unix file system, big-endian because the 68000 wrote it. On a floppy it's laid out in
+ * the same block stream as Xenix tar disks (see XenixDisk.ts), and a {@link XenixLayout} says where the blocks are.
+ * Block 1 is the superblock, the inodes start at block 2, and the root directory is inode 2. A tar archive can follow
+ * the file system on a floppy, and its members are listed too.
  */
 
 import {concatByteArrays} from "teamten-ts-utils";
 import {TRS80_BASE_LOGGER} from "z80-logger";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
+import type {DiskVolume} from "./DiskVolume.js";
 import {FloppyDisk, SectorPosition} from "./FloppyDisk.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
-import {hasXenixGeometry, readXenixBlock, XENIX_BLOCK_SIZE, xenixBlockCount, xenixBlockPosition} from "./XenixDisk.js";
+import {
+    hasXenixGeometry,
+    readXenixLayoutBlock,
+    XENIX_BLOCK_SIZE,
+    XenixFloppyLayout,
+    type XenixLayout,
+} from "./XenixDisk.js";
 import {decodeXenixTarStream, XenixTar, XenixTarFile} from "./XenixTar.js";
 
 // Where the superblock and the inodes are, in blocks of the stream.
@@ -220,18 +228,23 @@ interface DirectoryScan {
 }
 
 /**
- * A file on a Xenix file system floppy: one in the file system, or a member of the tar archive that follows it.
+ * A file on a Xenix file system disk: one in the file system, or a member of the tar archive that follows it on a
+ * floppy.
  */
 export type XenixFsEntry = XenixFsFile | XenixTarFile;
 
 /**
- * A Xenix floppy with a file system.
+ * A Xenix file system, on a floppy or a hard disk.
  */
 export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
-    public readonly disk: FloppyDisk;
+    // The floppy or hard disk.
+    public readonly disk: DiskVolume;
+    // Where the file system's blocks are on it.
+    public readonly layout: XenixLayout;
     public readonly nameAndVersion = "Xenix";
-    // The sides that the file system uses, which can be fewer than the image has.
-    public readonly sideCount: number;
+    // The sides of a floppy that the file system uses, which can be fewer than the image has, or undefined on a hard
+    // disk.
+    public readonly sideCount: number | undefined;
     public readonly superblock: XenixSuperblock;
     // The regular files, in the order of a walk of the tree, each directory's entries in the order they're stored.
     public readonly files: XenixFsFile[];
@@ -241,20 +254,20 @@ export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
     public readonly skippedCount: number;
     // What's wrong with the tree, such as unreadable directories, as short phrases. Empty if nothing.
     public readonly problems: string[];
-    // A tar archive on the disk after the file system, or undefined if there isn't one. Its members are listed
+    // A tar archive on the floppy after the file system, or undefined if there isn't one. Its members are listed
     // after the file system's files.
     public readonly trailingArchive: XenixTar | undefined;
 
     /**
      * Read the directory tree.
      *
-     * @param disk the floppy.
-     * @param sideCount the sides that the file system uses.
+     * @param layout where the file system's blocks are.
      * @param superblock the file system's superblock.
      */
-    constructor(disk: FloppyDisk, sideCount: number, superblock: XenixSuperblock) {
-        this.disk = disk;
-        this.sideCount = sideCount;
+    constructor(layout: XenixLayout, superblock: XenixSuperblock) {
+        this.disk = layout.volume;
+        this.layout = layout;
+        this.sideCount = layout.sideCount;
         this.superblock = superblock;
 
         const scan = this.scanDirectories();
@@ -290,7 +303,7 @@ export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
         }
         return this.getFileBlocks(entry.inode).blocks
             .filter(block => block > 0)
-            .map(block => xenixBlockPosition(block, this.sideCount));
+            .map(block => this.layout.blockPosition(block));
     }
 
     /**
@@ -319,18 +332,21 @@ export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
      */
     public getInode(number: number): XenixInode | undefined {
         const index = number - 1;
-        const block = readXenixBlock(this.disk, FIRST_INODE_BLOCK + Math.floor(index/INODES_PER_BLOCK), this.sideCount);
+        const block = readXenixLayoutBlock(this.layout, FIRST_INODE_BLOCK + Math.floor(index/INODES_PER_BLOCK));
         return block === undefined ? undefined : parseInode(number, block, (index % INODES_PER_BLOCK)*INODE_SIZE);
     }
 
     /**
-     * Look for a tar archive after the end of the file system: the first block past it where one starts. Other
-     * blocks fail at the first header's checksum, so the search is quick.
+     * Look for a tar archive on a floppy after the end of the file system: the first block past it where one starts.
+     * Other blocks fail at the first header's checksum, so the search is quick.
      */
     private findTrailingArchive(): XenixTar | undefined {
-        const blockCount = xenixBlockCount(this.disk, this.sideCount);
-        for (let block = this.superblock.fsize; block < blockCount; block++) {
-            const archive = decodeXenixTarStream(this.disk, this.sideCount, block);
+        const layout = this.layout;
+        if (!(layout instanceof XenixFloppyLayout)) {
+            return undefined;
+        }
+        for (let block = this.superblock.fsize; block < layout.blockCount; block++) {
+            const archive = decodeXenixTarStream(layout.volume, layout.sideCount, block);
             if (archive !== undefined) {
                 return archive;
             }
@@ -359,8 +375,8 @@ export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
                 parts.push(new Uint8Array(XENIX_BLOCK_SIZE));
                 continue;
             }
-            const position = xenixBlockPosition(block, this.sideCount);
-            const sector = block < xenixBlockCount(this.disk, this.sideCount) ? this.disk.readSector(position) : undefined;
+            const position = this.layout.blockPosition(block);
+            const sector = block < this.layout.blockCount ? this.disk.readSector(position) : undefined;
             if (sector === undefined || sector.data.length !== XENIX_BLOCK_SIZE) {
                 damage.missingSectors.push(position);
                 parts.push(new Uint8Array(XENIX_BLOCK_SIZE));
@@ -416,11 +432,11 @@ export class XenixFs implements FloppyFileSystem<XenixFsEntry> {
         const end = Math.min(blockCount, blocks.length + span);
 
         const validAddress = address >= this.superblock.isize && address < this.superblock.fsize;
-        const data = address === 0 || !validAddress ? undefined : readXenixBlock(this.disk, address, this.sideCount);
+        const data = address === 0 || !validAddress ? undefined : readXenixLayoutBlock(this.layout, address);
         if (data === undefined) {
             if (address !== 0) {
                 if (validAddress) {
-                    damage.missingSectors.push(xenixBlockPosition(address, this.sideCount));
+                    damage.missingSectors.push(this.layout.blockPosition(address));
                 } else {
                     damage.directoryErrors.push("indirect block address outside the file system");
                 }
@@ -585,12 +601,11 @@ function parseSuperblock(block: Uint8Array, streamBlockCount: number): XenixSupe
  * Whether the root inode is a directory whose first two entries are "." and "..", both itself, as every Unix file
  * system's root is. This is how we tell a file system from other data, since TRS-XENIX 1.x has no magic number.
  *
- * @param disk the floppy.
- * @param sideCount the sides that the file system uses.
+ * @param layout where the file system's blocks are.
  * @param superblock the file system's superblock.
  */
-function hasRootDirectory(disk: FloppyDisk, sideCount: number, superblock: XenixSuperblock): boolean {
-    const inodeBlock = readXenixBlock(disk, FIRST_INODE_BLOCK, sideCount);
+function hasRootDirectory(layout: XenixLayout, superblock: XenixSuperblock): boolean {
+    const inodeBlock = readXenixLayoutBlock(layout, FIRST_INODE_BLOCK);
     if (inodeBlock === undefined) {
         return false;
     }
@@ -602,7 +617,7 @@ function hasRootDirectory(disk: FloppyDisk, sideCount: number, superblock: Xenix
         return false;
     }
 
-    const data = readXenixBlock(disk, firstBlock, sideCount);
+    const data = readXenixLayoutBlock(layout, firstBlock);
     if (data === undefined) {
         return false;
     }
@@ -629,13 +644,24 @@ export function decodeXenixFs(disk: FloppyDisk): XenixFs | undefined {
 
     const sideCounts = disk.getGeometry().sideCount >= 2 ? [2, 1] : [1];
     for (const sideCount of sideCounts) {
-        const block = readXenixBlock(disk, SUPERBLOCK_BLOCK, sideCount);
-        const superblock = block === undefined ? undefined :
-            parseSuperblock(block, xenixBlockCount(disk, sideCount));
-        if (superblock !== undefined && hasRootDirectory(disk, sideCount, superblock)) {
-            return new XenixFs(disk, sideCount, superblock);
+        const xenix = decodeXenixFsAt(new XenixFloppyLayout(disk, sideCount));
+        if (xenix !== undefined) {
+            return xenix;
         }
     }
 
     return undefined;
+}
+
+/**
+ * Decode the Xenix file system whose blocks the layout gives, or return undefined if there isn't one there: the
+ * superblock must make sense, and the root directory must start with "." and "..".
+ */
+export function decodeXenixFsAt(layout: XenixLayout): XenixFs | undefined {
+    const block = readXenixLayoutBlock(layout, SUPERBLOCK_BLOCK);
+    const superblock = block === undefined ? undefined : parseSuperblock(block, layout.blockCount);
+    if (superblock === undefined || !hasRootDirectory(layout, superblock)) {
+        return undefined;
+    }
+    return new XenixFs(layout, superblock);
 }

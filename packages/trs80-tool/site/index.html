@@ -158,6 +158,10 @@
                     LDOS 5, LS-DOS 6, DOSPLUS 3, NEWDOS/80, and MultiDOS partitions are read, and LDOS 5 and LS-DOS 6
                     partitions can also be written and created (see <a href="#limitations">Limitations</a>).</dd>
 
+                <dt><strong><code>.DSK</code> (Xenix hard disk)</strong></dt>
+                <dd>A Tandy Model 16 or 6000 Xenix hard disk, dumped sector by sector (for example by a DREM drive
+                    emulator). Recognized by its volume header whatever its name. Its root file system is read.</dd>
+
                 <dt><strong><code>.ASM</code></strong></dt>
                 <dd>An assembly language source file, read by the <code>asm</code> command and written by
                     the <code>disasm</code> command. It can also be a file saved by EDTASM, with numbered
@@ -279,8 +283,9 @@
             <p>The <code>dir</code> command shows the contents of an archive file. Archive
             files are those that can contain other files. These are cassette files
             (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, HxC MFM, or IMD format),
-            and hard disks (in HDV format). Each hard disk partition's files are shown in a
-            directory named for the partition, such as <code>LDM3HDB</code>.</p>
+            and hard disks (in HDV format, and Xenix hard disks). Each hard disk partition's files are shown in a
+            directory named for the partition, such as <code>LDM3HDB</code>. A Xenix hard disk has no partitions,
+            and its files are shown with their paths.</p>
 
             <div><pre><code>% trs80-tool dir FILE</code></pre>
             </div>
@@ -971,7 +976,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             prompt</a> and the <a href="#mcp">MCP server</a>, so there the tool always expands them.</p>
 
             <h2 id="limitations">Limitations</h2>
-            <p>The tool reads floppy disks and HDV hard disks. Which DOS wrote a disk decides whether the tool can
+            <p>The tool reads floppy disks, HDV hard disks, and Xenix hard disks. Which DOS wrote a disk decides whether the tool can
                 read its files, and whether <a href="disk.html"><code>disk</code></a> can change them:</p>
             <ul>
                 <li><strong>Read and written:</strong> on floppies, TRSDOS 2.x (2.0 through 2.3, and 2.3A) and TRSDOS 3.0 for the Model I,
@@ -1003,10 +1008,11 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                         <li>CP/M floppies in other layouts, from Digital Research, Montezuma Micro, Lifeboat, Aton,
                             Holmes Engineering, LNW Research, Pickles &amp; Trout, Lobo Systems (MAX-80), Genie III,
                             and Le Guepard, and the standard 8-inch format.</li>
-                        <li>On hard disks: DOSPLUS 3, NEWDOS/80, and MultiDOS partitions.</li>
+                        <li>On hard disks: DOSPLUS 3, NEWDOS/80, and MultiDOS partitions, and Tandy’s Xenix hard
+                            disks.</li>
                     </ul>
                 </li>
-                <li><strong>Not read:</strong> CP/M and Xenix hard disks, version 2 HDV images, and any disk
+                <li><strong>Not read:</strong> CP/M hard disks, version 2 HDV images, and any disk
                     whose file system the tool doesn’t recognize, though <a href="#sectors"><code>sectors</code></a>
                     still shows a floppy’s sectors.</li>
                 <li>Hard disks can’t be mounted in the emulator (<a href="#run"><code>run</code></a>

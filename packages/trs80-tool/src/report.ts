@@ -60,6 +60,7 @@ import {
     XenixTar,
     XenixTarFile,
     XenixFs,
+    type XenixHardDisk,
     XenixFsFile,
     uncompressFile,
 } from "trs80-base";
@@ -311,8 +312,10 @@ export interface ImagingArtifactReport {
 export interface HardDiskReport {
     cylinderCount: number;
     headCount: number;
-    // The version byte of the HDV header.
-    headerVersion: number;
+    // HDV only: the version byte of the header.
+    headerVersion?: number;
+    // Xenix only: the interleave that the drive was formatted with, 1 for none.
+    interleave?: number;
 }
 
 /**
@@ -357,7 +360,8 @@ export interface DiskReport extends FileSystemReport {
     bootPaths?: BootPathsReport;
     // For floppies only, and missing if there are none.
     imagingArtifacts?: ImagingArtifactReport[];
-    // For hard disks only. The top-level "os" and "files" are missing for them; each partition has its own.
+    // For hard disks only. The top-level "os" and "files" are missing for them, and each partition has its own,
+    // except on a Xenix hard disk, which has no partitions and whose root file system is at the top level.
     hardDisk?: HardDiskReport;
     partitions?: PartitionReport[];
     exception?: string;
@@ -1010,7 +1014,8 @@ function reportXenixTar(xenixTar: XenixTar, report: Omit<DiskReport, "warnings">
 function reportXenixFs(xenix: XenixFs, report: Omit<DiskReport, "warnings">): void {
     report.os = {
         name: xenix.nameAndVersion,
-        sideCount: xenix.sideCount,
+        // On a hard disk, its heads.
+        sideCount: xenix.sideCount ?? xenix.disk.getGeometry().sideCount,
         sectorsPerTrack: xenix.disk.getGeometry().modalDataSectorSpan,
         skippedMemberCount: xenix.skippedCount + (xenix.trailingArchive?.skippedMemberCount ?? 0),
     };
@@ -1062,6 +1067,22 @@ function reportHardDisk(disk: Trs80HardDisk, report: Omit<DiskReport, "warnings"
 }
 
 /**
+ * Report on a Xenix hard disk: its geometry and interleave, and its root file system.
+ */
+function reportXenixHardDisk(disk: XenixHardDisk, report: Omit<DiskReport, "warnings">): void {
+    const geometry = disk.getGeometry();
+    report.hardDisk = {
+        cylinderCount: geometry.cylinderCount,
+        headCount: geometry.headCount,
+        interleave: disk.interleave,
+    };
+    report.os = null;
+    if (disk.fileSystem !== undefined) {
+        reportXenixFs(disk.fileSystem, report);
+    }
+}
+
+/**
  * Generate a JSON-friendly report of everything we can decode from the file.
  * Never throws; exceptions are recorded in the report.
  */
@@ -1106,6 +1127,8 @@ function reportFile(filename: string): DiskReport {
             reportFloppy(trs80File, report);
         } else if (isHardDisk(trs80File)) {
             reportHardDisk(trs80File, report);
+        } else if (trs80File.className === "XenixHardDisk") {
+            reportXenixHardDisk(trs80File, report);
         }
     } catch (e) {
         report.exception = exceptionToString(e);

@@ -1188,7 +1188,7 @@ export class XenixTarInputFile extends InputFile {
 }
 
 /**
- * Input file that came from a Xenix floppy with a file system. Its filename is the path from the root, without the
+ * Input file that came from a Xenix file system, on a floppy or a hard disk. Its filename is the path from the root, without the
  * leading "/", and can contain "/".
  */
 export class XenixFsInputFile extends InputFile {
@@ -1659,6 +1659,15 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             inFiles.push(...floppy.inFiles);
             deletedSummary = floppy.deletedSummary;
             emptyDirectories = mnfsEmptyDirectories(fileSystem, includeSystemFiles);
+        } else if (trs80File.className === "XenixHardDisk") {
+            const fileSystem = trs80File.fileSystem;
+            if (fileSystem === undefined) {
+                throw new ToolError("Can't find a Xenix file system on \"" + inFilename + "\"");
+            }
+            os = fileSystem.nameAndVersion;
+            for (const file of fileSystem.files) {
+                inFiles.push(new XenixFsInputFile(fileSystem, file));
+            }
         } else if (isHardDisk(trs80File)) {
             const partitions = findHardDiskPartitions(trs80File);
             if (partitions.length === 0) {

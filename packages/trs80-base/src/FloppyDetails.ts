@@ -12,6 +12,7 @@ import {ModelIITrsdos, modelIITrsdosLayoutToString} from "./ModelIITrsdos.js";
 import {TrsdosII} from "./TrsdosII.js";
 import {XenixTar} from "./XenixTar.js";
 import {XenixFs} from "./XenixFs.js";
+import type {XenixHardDisk} from "./XenixHardDisk.js";
 import {isMnfsBootable, Mnfs, MnfsEntryType, MnfsSuperblockUsed, mnfsSuperblockUsedToString} from "./Mnfs.js";
 
 /**
@@ -38,6 +39,57 @@ function trackGeometryToString(trackGeometry: TrackGeometry): string {
     return [`Sectors ${trackGeometry.firstSectorNumber} to ${trackGeometry.lastSectorNumber}`,
         `${densityToString(trackGeometry.modalDensity)} density`,
         `${trackGeometry.modalSectorSize} bytes per sector`].join(", ");
+}
+
+/**
+ * The facts that a Xenix file system records about itself, on a floppy or a hard disk.
+ */
+export function getXenixFsDetails(xenix: XenixFs): FloppyDetail[] {
+    const details: FloppyDetail[] = [];
+    const add = (label: string, value: string): void => {
+        details.push({label, value});
+    };
+
+    const superblock = xenix.superblock;
+    if (xenix.sideCount !== undefined) {
+        add("Sides used", xenix.sideCount.toString());
+    }
+    add("Blocks", withCommas(superblock.fsize));
+    add("Inodes", withCommas(xenix.getInodeCount()));
+    add("Last written", new Date(superblock.time*1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
+    add("XENIX 3 magic number", superblock.hasMagic ? "Yes" : "No");
+    add("Files", withCommas(xenix.files.length));
+    add("Directories", withCommas(xenix.directoryCount));
+    add("Devices and other entries skipped", withCommas(xenix.skippedCount));
+    const archive = xenix.trailingArchive;
+    if (archive !== undefined) {
+        add("Tar archive after the file system", `${pluralizeWithCount(archive.files.length, "file")} from block ` +
+            withCommas(archive.firstBlock));
+    }
+    if (xenix.problems.length > 0) {
+        add("Problems", xenix.problems.join("; "));
+    }
+
+    return details;
+}
+
+/**
+ * The facts about a Xenix hard disk, for "info --verbose": how it was interleaved, where its root file system is,
+ * and the file system's own facts (see getXenixFsDetails()).
+ */
+export function getXenixHardDiskDetails(disk: XenixHardDisk): FloppyDetail[] {
+    const details: FloppyDetail[] = [
+        {label: "Sectors per track", value: disk.getGeometry().sectorsPerTrack.toString()},
+        {label: "Interleave", value: disk.interleave === 1 ? "None" : disk.interleave + ":1"},
+    ];
+    const fileSystem = disk.fileSystem;
+    if (fileSystem === undefined) {
+        details.push({label: "Root file system", value: "Not found"});
+    } else {
+        details.push({label: "Root file system", value: "From block " + withCommas(disk.fileSystemBlock)});
+        details.push(...getXenixFsDetails(fileSystem));
+    }
+    return details;
 }
 
 /**
@@ -152,24 +204,7 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         add("Files", xenixTar.files.length.toString());
         add("Archive members skipped", xenixTar.skippedMemberCount.toString());
     } else if (fileSystem instanceof XenixFs) {
-        const xenix = fileSystem;
-        const superblock = xenix.superblock;
-        add("Sides used", xenix.sideCount.toString());
-        add("Blocks", withCommas(superblock.fsize));
-        add("Inodes", withCommas(xenix.getInodeCount()));
-        add("Last written", new Date(superblock.time*1000).toISOString().slice(0, 16).replace("T", " ") + " UTC");
-        add("XENIX 3 magic number", superblock.hasMagic ? "Yes" : "No");
-        add("Files", withCommas(xenix.files.length));
-        add("Directories", withCommas(xenix.directoryCount));
-        add("Devices and other entries skipped", withCommas(xenix.skippedCount));
-        const archive = xenix.trailingArchive;
-        if (archive !== undefined) {
-            add("Tar archive after the file system", `${pluralizeWithCount(archive.files.length, "file")} from block ` +
-                withCommas(archive.firstBlock));
-        }
-        if (xenix.problems.length > 0) {
-            add("Problems", xenix.problems.join("; "));
-        }
+        details.push(...getXenixFsDetails(fileSystem));
     } else if (fileSystem instanceof Mnfs) {
         const mnfs = fileSystem;
         const superblock = mnfs.superblock;

@@ -5237,7 +5237,7 @@ Xenix file system (see "Xenix file systems").
 ## Xenix file systems
 
 The other Model 16 and 6000 Xenix floppies hold a Xenix file system, decoded by `XenixFs.ts`
-(#230): TRS-XENIX 1.x and XENIX 3.x boot, file system, and update disks, and most of Tandy's
+(#230), as do Xenix hard disks (#232, see "Xenix hard disks"): TRS-XENIX 1.x and XENIX 3.x boot, file system, and update disks, and most of Tandy's
 Xenix applications. Measured on Pete's archive: 88 images hold one, with 1,965 regular files, none
 damaged. It's the Seventh Edition (V7) Unix file system, big-endian (68000), in the same block
 stream as the tar disks.
@@ -6532,6 +6532,44 @@ reader written from the bytes below extracts.
 - Writing isn't supported: the write gate refuses these partitions
   (`unsupportedLayoutMessage()`), and the disk session refuses to add, delete or
   format partitions on a disk that has any (`DiskSession.checkPartitionsCanChange()`).
+
+### Xenix hard disks
+
+Tandy's Xenix hard disks (Model 16 and 6000) are a separate class, `XenixHardDisk`
+(#232), since they have 512-byte sectors and no partitions of the kind above. Measured
+on the 11 DREM images in Pete's Model II archive (`Software/Xenix/*/HD_Images/`):
+TRS-XENIX 1.3.5, XENIX 3.0 to 3.3, and the 3.2 development system, 1,024 cylinders of
+5 or 8 heads and 17 sectors, each file exactly that size, with no container header.
+
+- **Sector 0, the physical volume header:** `.pvh`, then big-endian u16s: 0x0010
+  (unknown), cylinders, heads, sectors a track, sector size (512), and 0x0200 (unknown).
+  The rest of the sector is zero. That's what the decoder recognizes, whatever the
+  file's name (they're `.DSK`, which used to send them to the JV1 reader, #234).
+- **Offset 0x400 (sector 2), the bad track table:** `.bad`, then a u16 (0x18 on
+  1.3.5, 0x60 on the rest), then zeros up to 0x5A0 on every image, so presumably no
+  bad tracks are recorded. Not read. At 0x5A0 is a version line, such as "Copyright
+  1987 Tandy Corp. 3(42) 3-Mar-87" (1(10) 2-Jan-85 on 1.3.5), at 0x600 a build date,
+  and from sector 8 the boot loader ("Tandy 68000/XENIX Boot").
+- **The root file system starts on the third track,** sector 34, with its superblock
+  in sector 35, in the same V7 layout as the floppies' (see "Xenix file systems").
+  Nothing on the disk points there. Past `s_fsize` the rest of the disk (3,689 to
+  3,757 sectors on 3.x, 2,465 on 1.3.5) holds no other file system; it's presumably
+  swap.
+- **Interleave:** the images hold each track's sectors in the order they pass the
+  head, and two drives were formatted 2:1 (`DRMX135` and `X30070M`, both DREM
+  `Interleave=` settings other than 1, though `X32070M` says 7 too and is 1:1), so
+  logical sector *n* of a track is in slot 2*n* mod 17. The decoder tries each
+  interleave, 1:1 first, until the file system's superblock and root directory read;
+  exactly one works on each image. With 2:1, 42 files of `DRMX135` (19 of them longer
+  than two tracks) are byte for byte those of the 1.3.5 boot floppy `XNX135D1`, and 41
+  of `X30070M` those of `XNX300D1`; what differs is the kernel and files in `/etc`.
+- **What they hold:** 169 to 1,379 files each, with no damaged file; text files are
+  plain ASCII, and the tar archives in them read to the end with Python's `tarfile`.
+  The nine 1:1 images match the file counts in #232 from an independent parser.
+  `DRMX320D` has junk entries in `/tmp/temp` (names with `/`, a directory listed
+  twice), reported as problems.
+- **Positions:** a file's sectors are given as cylinder, head (as the side), and
+  logical sector from 0.
 
 ### Montezuma CP/M on hard disks (not read yet)
 

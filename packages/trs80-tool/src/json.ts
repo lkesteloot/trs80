@@ -165,7 +165,9 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "ImdFloppyDisk":
         case "ScpFloppyDisk":
             return "floppy";
-        case "HdvHardDisk": return "hardDisk";
+        case "HdvHardDisk":
+        case "XenixHardDisk":
+            return "hardDisk";
         default: assertNever(trs80File);
     }
 }

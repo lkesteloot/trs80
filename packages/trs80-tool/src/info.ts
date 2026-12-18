@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, XenixFs, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, XenixFs, type XenixHardDisk, getXenixHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -172,6 +172,14 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
                         partitionLines.push(`partition ${index + 1} (${partition.describeLocation()}): ` +
                             [diskName, trsdos.nameAndVersion, fileCount].filter(part => part !== "").join(", "));
                     });
+                } else if (trs80File.className === "XenixHardDisk") {
+                    const fileSystem = trs80File.fileSystem;
+                    description += fileSystem === undefined ? ", no file system found" :
+                        ", " + pluralizeWithCount(fileSystem.files.length, "file");
+                    if (verbose) {
+                        verboseLines.push(...getXenixHardDiskDetails(trs80File).map(detail =>
+                            detail.label + ": " + detail.value));
+                    }
                 }
             }
         } catch (e: any) {
@@ -397,8 +405,8 @@ export interface XenixTarInfoJson {
  * Details of a Xenix file system, for "info --json --verbose".
  */
 export interface XenixInfoJson {
-    /** The sides that the file system uses, which can be fewer than the image has. */
-    sideCount: number;
+    /** Floppies only: the sides that the file system uses, which can be fewer than the image has. */
+    sideCount?: number;
     /** Blocks in the file system, from the superblock. */
     blockCount: number;
     /** The number of inodes there's room for. */
@@ -576,6 +584,31 @@ function bootPathsToJson(paths: BootPaths): BootPathsInfoJson {
 }
 
 /**
+ * What "info --json" says about a Xenix file system, on a floppy or a hard disk.
+ */
+function xenixInfoJson(fileSystem: XenixFs): XenixInfoJson {
+    const superblock = fileSystem.superblock;
+    return {
+        ...(fileSystem.sideCount === undefined ? {} : {sideCount: fileSystem.sideCount}),
+        blockCount: superblock.fsize,
+        inodeCount: fileSystem.getInodeCount(),
+        lastWritten: jsonDate(new Date(superblock.time*1000), true, true),
+        hasMagic: superblock.hasMagic,
+        fileCount: fileSystem.files.length,
+        directoryCount: fileSystem.directoryCount,
+        skippedCount: fileSystem.skippedCount,
+        problems: fileSystem.problems,
+        ...(fileSystem.trailingArchive === undefined ? {} : {
+            trailingArchive: {
+                firstBlock: fileSystem.trailingArchive.firstBlock,
+                memberCount: fileSystem.trailingArchive.files.length,
+                skippedMemberCount: fileSystem.trailingArchive.skippedMemberCount,
+            },
+        }),
+    };
+}
+
+/**
  * One partition of a hard disk, for "info --json".
  */
 interface PartitionInfoJson {
@@ -601,8 +634,15 @@ interface HardDiskInfoJson {
     cylinderCount: number;
     /** Number of heads. */
     headCount: number;
-    /** The LDOS and LS-DOS partitions that we found, in disk order. Other kinds of partitions aren't listed. */
+    /**
+     * The LDOS, LS-DOS, NEWDOS/80, and MultiDOS partitions that we found, in disk order. Other kinds of partitions
+     * aren't listed. Always empty on a Xenix hard disk, whose file system is in "xenix".
+     */
     partitions: PartitionInfoJson[];
+    /** Xenix hard disks only: the interleave the drive was formatted with, 1 for none. */
+    interleave?: number;
+    /** Xenix hard disks only: the root file system, if we found it. */
+    xenix?: XenixInfoJson;
 }
 
 /**
@@ -753,27 +793,7 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
             },
         };
     } else if (fileSystem instanceof XenixFs) {
-        const superblock = fileSystem.superblock;
-        return {
-            xenix: {
-                sideCount: fileSystem.sideCount,
-                blockCount: superblock.fsize,
-                inodeCount: fileSystem.getInodeCount(),
-                lastWritten: jsonDate(new Date(superblock.time*1000), true, true),
-                hasMagic: superblock.hasMagic,
-                fileCount: fileSystem.files.length,
-                directoryCount: fileSystem.directoryCount,
-                skippedCount: fileSystem.skippedCount,
-                problems: fileSystem.problems,
-                ...(fileSystem.trailingArchive === undefined ? {} : {
-                    trailingArchive: {
-                        firstBlock: fileSystem.trailingArchive.firstBlock,
-                        memberCount: fileSystem.trailingArchive.files.length,
-                        skippedMemberCount: fileSystem.trailingArchive.skippedMemberCount,
-                    },
-                }),
-            },
-        };
+        return { xenix: xenixInfoJson(fileSystem) };
     } else if (fileSystem instanceof Mnfs) {
         const superblock = fileSystem.superblock;
         return {
@@ -895,6 +915,21 @@ function hardDiskToInfoJson(hardDisk: Trs80HardDisk, verbose: boolean): HardDisk
 }
 
 /**
+ * Convert what we know about a Xenix hard disk to JSON.
+ */
+function xenixHardDiskToInfoJson(hardDisk: XenixHardDisk): HardDiskInfoJson {
+    const geometry = hardDisk.getGeometry();
+    const fileSystem = hardDisk.fileSystem;
+    return {
+        cylinderCount: geometry.cylinderCount,
+        headCount: geometry.headCount,
+        partitions: [],
+        interleave: hardDisk.interleave,
+        ...(fileSystem === undefined ? {} : {xenix: xenixInfoJson(fileSystem)}),
+    };
+}
+
+/**
  * Decode one input file and convert what we know about it to JSON. Never throws because of the contents
  * of the file; problems are in the "error" field.
  */
@@ -950,6 +985,8 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
                 json.floppy = floppyToInfoJson(trs80File, verbose, cpmFormat);
             } else if (isHardDisk(trs80File)) {
                 json.hardDisk = hardDiskToInfoJson(trs80File, verbose);
+            } else if (trs80File.className === "XenixHardDisk") {
+                json.hardDisk = xenixHardDiskToInfoJson(trs80File);
             }
         }
     } catch (e: unknown) {

@@ -965,6 +965,10 @@ export class DiskSession {
             }
             return session;
         }
+        if (trs80File.className === "XenixHardDisk") {
+            throw new DiskError("Can't open \"" + name + "\": Xenix hard disks can only be listed (dir) and " +
+                "extracted (extract)");
+        }
         if (!isFloppy(trs80File)) {
             throw new DiskError("Can't open \"" + name + "\": it's not a floppy or hard disk image");
         }

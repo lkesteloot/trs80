@@ -209,7 +209,12 @@ None of these blocks anything; each disk's sidecar says more.
 
 ## New formats
 
-- **Xenix file systems on hard disks** (#232): `XenixFs.ts` reads floppies only.
+- **Other copies of the Xenix hard disks:** Pete's archive also has the same systems as FreHD
+  images (`HD_Images/FreHD48/hard4-0`, four of them), in HDV's "F48" variant, which we don't read,
+  and as MFM reader images (`HD_Images/MFMReader/*.emu.gz`, four), a format we don't know. The DREM
+  `.DSK` copies are read (see "Xenix hard disks" in FLOPPY_FORMATS.md).
+- **Xenix hard disks in the web apps:** the disk web app and my-trs-80 don't open them, since
+  they aren't partitioned like the other hard disks. Only trs80-tool reads them.
 - **Xenix tar extents** (files split across disks; see "Xenix tar disks"): `dir`, `info`, and the
   web app don't show that a file is only a part, and the ZIP export writes each part as the whole
   file. `extract` can't check where a middle part of three or more belongs. The suite has no disk

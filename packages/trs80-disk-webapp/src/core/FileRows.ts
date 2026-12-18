@@ -222,6 +222,7 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
         case "ImdFloppyDisk":
         case "ScpFloppyDisk":
         case "HdvHardDisk":
+        case "XenixHardDisk":
             return FileKind.DATA;
         default:
             assertNever(trs80File);
