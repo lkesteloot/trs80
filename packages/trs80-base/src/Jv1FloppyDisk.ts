@@ -19,6 +19,11 @@ const BYTES_PER_TRACK = BYTES_PER_SECTOR * SECTORS_PER_TRACK;
  * directory. JV1 can't record marks, so this is the only place a directory's deleted marks survive.
  */
 export const JV1_DIRECTORY_CYLINDER = 17;
+/**
+ * The most tracks a JV1 image can have (Tim Mann's spec). A longer file whose length happens to be a
+ * multiple of a track's, such as a hard disk image, isn't JV1.
+ */
+export const JV1_MAX_CYLINDERS = 254;
 
 /**
  * Floppy disk in the JV1 format.
@@ -205,8 +210,8 @@ export function decodeJv1FloppyDisk(binary: Uint8Array): Jv1FloppyDisk | undefin
     const annotations: ProgramAnnotation[] = [];
     const length = binary.length;
 
-    // Length check. An empty file isn't a disk.
-    if (length === 0 || length % BYTES_PER_TRACK !== 0) {
+    // Length check. An empty file isn't a disk, and neither is one with more tracks than JV1 allows.
+    if (length === 0 || length % BYTES_PER_TRACK !== 0 || length > JV1_MAX_CYLINDERS*BYTES_PER_TRACK) {
         return undefined;
     }
 

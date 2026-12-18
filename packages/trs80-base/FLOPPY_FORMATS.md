@@ -5395,7 +5395,10 @@ UCSD Pascal (the operating system that UCSD Pascal runs on) on a TRS-80 floppy, 
 ## Image formats
 
 **JV1** is fixed by definition: 256-byte sectors, 10 per track numbered 0-9, one
-side, single density, up to 254 tracks, track count = size / 2560. All sectors
+side, single density, up to 254 tracks, track count = size / 2560. The decoder
+rejects longer files, whose length can be a multiple of 2,560 by chance: headerless
+hard disk images of 1,024 × 5 × 17 × 512 bytes are, and read as JV1 they had
+17,408 "tracks" and sometimes a DOS (#234). All sectors
 on track 17 carry the 0xFA mark. The `00 FE` magic used to detect it assumes a
 Model I TRSDOS-style *boot* disk, so data disks and other DOSes' boot code are
 rejected.

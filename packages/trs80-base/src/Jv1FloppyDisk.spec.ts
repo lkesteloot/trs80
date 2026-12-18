@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {Density, SectorData, SectorPosition} from "./FloppyDisk.js";
-import {decodeJv1FloppyDisk, Jv1FloppyDisk} from "./Jv1FloppyDisk.js";
+import {decodeJv1FloppyDisk, JV1_MAX_CYLINDERS, Jv1FloppyDisk} from "./Jv1FloppyDisk.js";
 import {DATA_ADDRESS_MARK, USER_DATA_ADDRESS_MARK_FA} from "./TrackBytes.js";
 
 const BYTES_PER_SECTOR = 256;
@@ -27,6 +27,14 @@ function writeSector(disk: Jv1FloppyDisk, position: SectorPosition, value: numbe
 }
 
 describe("Jv1FloppyDisk", () => {
+    it("rejects more tracks than JV1 allows", () => {
+        const trackLength = 10*BYTES_PER_SECTOR;
+        expect(decodeJv1FloppyDisk(new Uint8Array(JV1_MAX_CYLINDERS*trackLength))).to.not.be.undefined;
+        expect(decodeJv1FloppyDisk(new Uint8Array((JV1_MAX_CYLINDERS + 1)*trackLength))).to.be.undefined;
+        // A Xenix hard disk image: 1,024 cylinders, 5 heads, 17 sectors of 512 bytes.
+        expect(decodeJv1FloppyDisk(new Uint8Array(1024*5*17*512))).to.be.undefined;
+    });
+
     it("marks the directory cylinder deleted", () => {
         const disk = makeDisk();
         expect(disk.readSector(SectorPosition.make(17, 0, 3))?.getDataAddressMark()).to.equal(USER_DATA_ADDRESS_MARK_FA);
