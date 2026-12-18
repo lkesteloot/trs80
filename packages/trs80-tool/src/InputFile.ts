@@ -10,7 +10,7 @@ import {
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
-    DatePrecision, describeMnfsSizeMismatch, TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile } from "trs80-base";
+    DatePrecision, describeMnfsSizeMismatch, TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile, RawHardDisk} from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
 import {decodeWithCpmFormat, fileNameMatchesPattern, mnfsPathMatchesPattern, parseDeletedFileSpec} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -1659,15 +1659,13 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             inFiles.push(...floppy.inFiles);
             deletedSummary = floppy.deletedSummary;
             emptyDirectories = mnfsEmptyDirectories(fileSystem, includeSystemFiles);
-        } else if (trs80File.className === "XenixHardDisk") {
+        } else if (trs80File instanceof RawHardDisk) {
             const fileSystem = trs80File.fileSystem;
             if (fileSystem === undefined) {
-                throw new ToolError("Can't find a Xenix file system on \"" + inFilename + "\"");
+                throw new ToolError("Can't find a file system on \"" + inFilename + "\"");
             }
             os = fileSystem.nameAndVersion;
-            for (const file of fileSystem.files) {
-                inFiles.push(new XenixFsInputFile(fileSystem, file));
-            }
+            inFiles.push(...floppyInputFilesWithNote(fileSystem, includeSystemFiles).inFiles);
         } else if (isHardDisk(trs80File)) {
             const partitions = findHardDiskPartitions(trs80File);
             if (partitions.length === 0) {

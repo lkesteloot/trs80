@@ -11,6 +11,7 @@ import {decodeScpFloppyDisk, ScpFloppyDisk} from "./ScpFloppyDisk.js";
 import {decodeHfeFloppyDisk, HFE_V1_MAGIC, HfeFloppyDisk, matchesAscii} from "./HfeFloppyDisk.js";
 import {decodeHxcMfmFloppyDisk, HXC_MFM_MAGIC, HxcMfmFloppyDisk} from "./HxcMfmFloppyDisk.js";
 import {decodeXenixHardDisk, XenixHardDisk} from "./XenixHardDisk.js";
+import {decodeTrsdosIIHardDisk, TrsdosIIHardDisk} from "./TrsdosIIHardDisk.js";
 import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
@@ -45,6 +46,7 @@ export type Trs80File = BasicProgram |
     Trs80Floppy |
     Trs80HardDisk |
     XenixHardDisk |
+    TrsdosIIHardDisk |
     Cassette |
     SystemProgram |
     CmdProgram |
@@ -69,6 +71,7 @@ const CLASS_NAME_TO_EXTENSION = {
     Jv3FloppyDisk: ".JV3",
     HdvHardDisk: ".HDV",
     XenixHardDisk: ".DSK",
+    TrsdosIIHardDisk: ".DSK",
     RawBinaryFile: ".BIN",
     SystemProgram: ".3BN",
     Level1Program: ".L1",
@@ -252,6 +255,12 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
     const xenixHardDisk = decodeXenixHardDisk(binary);
     if (xenixHardDisk !== undefined) {
         return xenixHardDisk;
+    }
+
+    // So are TRSDOS-II hard disks, which have no signature, so they're recognized by their file system.
+    const trsdosIIHardDisk = decodeTrsdosIIHardDisk(binary);
+    if (trsdosIIHardDisk !== undefined) {
+        return trsdosIIHardDisk;
     }
 
     if (extension === ".JV1") {

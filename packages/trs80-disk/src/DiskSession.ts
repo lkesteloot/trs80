@@ -8,7 +8,7 @@ import {
     MicroDosWriteError, MicroDosWriteErrorKind, MicroDosWriter, Mnfs, MnfsSuperblockUsed, MnfsVerdict, MnfsWriteError,
     MnfsWriteErrorKind, MnfsWriter, mnfsVerdictToString, SectorOverlay, Trsdos, trsdosBasicDialect, TrsdosGranuleMap,
     type TrsdosRuleSet, TrsdosWriteAccess, type TrsdosWriteBlocker, TrsdosWriteBlockerKind, TrsdosWriteError,
-    TrsdosWriteErrorKind, type TrsdosWriteGate, TrsdosWriter, type WritableDiskVolume, writeProtectionMessage,
+    TrsdosWriteErrorKind, type TrsdosWriteGate, TrsdosWriter, type WritableDiskVolume, writeProtectionMessage, RawHardDisk,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {decodeWithCpmFormat} from "./CpmFormatOption.js";
@@ -965,9 +965,9 @@ export class DiskSession {
             }
             return session;
         }
-        if (trs80File.className === "XenixHardDisk") {
-            throw new DiskError("Can't open \"" + name + "\": Xenix hard disks can only be listed (dir) and " +
-                "extracted (extract)");
+        if (trs80File instanceof RawHardDisk) {
+            throw new DiskError("Can't open \"" + name + "\": Xenix and TRSDOS-II hard disks can only be listed " +
+                "(dir) and extracted (extract)");
         }
         if (!isFloppy(trs80File)) {
             throw new DiskError("Can't open \"" + name + "\": it's not a floppy or hard disk image");

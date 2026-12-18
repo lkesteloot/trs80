@@ -166,6 +166,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "ImdFloppyDisk":
             case "HdvHardDisk":
             case "XenixHardDisk":
+            case "TrsdosIIHardDisk":
             case "Cassette":
             case "BootSector":
             case "TrsdosDirectoryFile":
@@ -372,6 +373,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "ImdFloppyDisk":
                     case "HdvHardDisk":
                     case "XenixHardDisk":
+                    case "TrsdosIIHardDisk":
                     case "Cassette":
                     case "BootSector":
                     case "TrsdosDirectoryFile":

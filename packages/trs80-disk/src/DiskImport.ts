@@ -576,6 +576,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "ImdFloppyDisk":
         case "HdvHardDisk":
         case "XenixHardDisk":
+        case "TrsdosIIHardDisk":
             throw new DiskError("Can't add " + hostName + ": it holds a " + trs80File.getDescription().toLowerCase() +
                 ", which can't be put on a disk. Use --binary to copy it as it is.");
 

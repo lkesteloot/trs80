@@ -209,12 +209,14 @@ None of these blocks anything; each disk's sidecar says more.
 
 ## New formats
 
-- **Other copies of the Xenix hard disks:** Pete's archive also has the same systems as FreHD
-  images (`HD_Images/FreHD48/hard4-0`, four of them), in HDV's "F48" variant, which we don't read,
-  and as MFM reader images (`HD_Images/MFMReader/*.emu.gz`, four), a format we don't know. The DREM
-  `.DSK` copies are read (see "Xenix hard disks" in FLOPPY_FORMATS.md).
-- **Xenix hard disks in the web apps:** the disk web app and my-trs-80 don't open them, since
-  they aren't partitioned like the other hard disks. Only trs80-tool reads them.
+- **Other copies of the Xenix and TRSDOS-II hard disks:** Pete's archive also has the same
+  systems as FreHD images (`HD_Images/FreHD48/hard4-0` and `HD_Images/F48/hard4-0`), in HDV's "F48"
+  variant, which we don't read, and as MFM reader images (`HD_Images/MFMReader/*.emu.gz` and
+  `HD_Images/DG/*.emu`), a format we don't know. The DREM `.dsk` copies are read (see "Xenix hard
+  disks" and "TRSDOS-II hard disks" in FLOPPY_FORMATS.md).
+- **Xenix and TRSDOS-II hard disks in the web apps:** the disk web app and my-trs-80 don't open
+  them, since they aren't partitioned like the other hard disks. Only trs80-tool reads them, and
+  `disk` refuses them.
 - **Xenix tar extents** (files split across disks; see "Xenix tar disks"): `dir`, `info`, and the
   web app don't show that a file is only a part, and the ZIP export writes each part as the whole
   file. `extract` can't check where a middle part of three or more belongs. The suite has no disk
@@ -350,9 +352,10 @@ None of these blocks anything; each disk's sidecar says more.
   `hxchard-ldos5-6part.hdv` means.
 - **F48 images** (the 8-inch FreHD's) are rejected. Pete's Model II archive
   (`~/others/model2archive`, `HD_Images/F48/` and `HD_Images/FreHD48/`) has four, TRSDOS-II and
-  Xenix; reading them needs those file systems on a hard disk, and 512-byte sectors in `HardDisk`.
-- **Other formats:** Reed's HDV version 2, DREM (`.cfg` plus `.dsk`), and the Gesswein MFM
-  emulator's `.emu`. Pete's archive has DREM and `.emu` samples (`HD_Images/DREM/`,
+  Xenix. Both file systems are now read from raw hard disks (`RawHardDisk`), so an F48 reader could
+  hand them its sectors.
+- **Other formats:** Reed's HDV version 2, DREM (`.cfg` plus `.dsk`; Xenix and TRSDOS-II `.dsk`
+  files are read without the `.cfg`), and the Gesswein MFM emulator's `.emu`. Pete's archive has DREM and `.emu` samples (`HD_Images/DREM/`,
   `HD_Images/DG/`); xfile's and trsfs's readers are references.
 
 ## Deleted files

@@ -532,7 +532,9 @@ describe("decodeTrsdosII", () => {
         const trsdosII = decodeTrsdosII(disk)!;
         const big = trsdosII.getDirEntries(false)[2];
         expect(big.extents).to.eql([]);
-        expect(trsdosII.readFileWithDamage(big).damage.directoryErrors).to.eql(["size exceeds allocation"]);
+        expect(big.blockTableError).to.equal("block table is blank");
+        expect(trsdosII.readFileWithDamage(big).damage.directoryErrors).to.eql(
+            ["block table is blank", "size exceeds allocation"]);
     });
 
     it("decodes a double-sided disk, whose sides alternate", () => {

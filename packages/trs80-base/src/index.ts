@@ -59,6 +59,8 @@ export * from "./UcsdPascal.js";
 export * from "./XenixTar.js";
 export * from "./XenixFs.js";
 export * from "./XenixHardDisk.js";
+export * from "./RawHardDisk.js";
+export * from "./TrsdosIIHardDisk.js";
 export * from "./XenixDisk.js";
 export * from "./Mnfs.js";
 export * from "./MnfsCheck.js";

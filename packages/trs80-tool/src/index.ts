@@ -181,7 +181,7 @@ async function main(): Promise<void> {
     program
         .command("dir <infiles...>")
         .description("list files in the infiles", {
-            infiles: "floppy (JV1, JV3, DMK, DSK, HFE, MFM, IMD, SCP), hard disk (HDV, Xenix), CAS, or WAV file",
+            infiles: "floppy (JV1, JV3, DMK, DSK, HFE, MFM, IMD, SCP), hard disk (HDV, Xenix, TRSDOS-II), CAS, or WAV file",
         })
         .option("--system", "include system files from floppies and hard disks")
         .option("--cpm-records", "keep CP/M files' whole 128-byte records instead of ending text files at Ctrl-Z")
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
     program
         .command("extract <infile> [names...]")
         .description("extract the files in a floppy, hard disk, CAS, or WAV file into a directory", {
-            infile: "floppy (JV1, JV3, DMK, DSK, HFE, MFM, IMD, SCP), hard disk (HDV, Xenix), CAS, or WAV file",
+            infile: "floppy (JV1, JV3, DMK, DSK, HFE, MFM, IMD, SCP), hard disk (HDV, Xenix, TRSDOS-II), CAS, or WAV file",
             names: "files to extract, which may have wildcards (quote them, as in \"*.bas\"); all files if left out",
         })
         .option("--out-dir <dir>", "directory to write the files to, created if needed (default: the current directory)")

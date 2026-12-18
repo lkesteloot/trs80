@@ -5118,7 +5118,8 @@ Pete's archive that hold it, all of which decode.
 
 ## TRSDOS-II
 
-TRSDOS-II 4.1-4.4, for the Model II, 12, 16 and 6000, decoded by `TrsdosII.ts`.
+TRSDOS-II 4.1-4.4, for the Model II, 12, 16 and 6000, decoded by `TrsdosII.ts`
+(hard disks: see "TRSDOS-II hard disks").
 It shares nothing on disk with Model II TRSDOS. The *TRSDOS-II Reference Manual*
 gives commands and the RAM directory record but no byte layouts; this was
 measured on the 35 TRSDOS-II disks in Pete's archive (31 single-sided, 4
@@ -6536,7 +6537,8 @@ reader written from the bytes below extracts.
 ### Xenix hard disks
 
 Tandy's Xenix hard disks (Model 16 and 6000) are a separate class, `XenixHardDisk`
-(#232), since they have 512-byte sectors and no partitions of the kind above. Measured
+(#232), since they have 512-byte sectors and no partitions of the kind above. It and
+`TrsdosIIHardDisk` share `RawHardDisk`, which reads a raw dump and finds its interleave. Measured
 on the 11 DREM images in Pete's Model II archive (`Software/Xenix/*/HD_Images/`):
 TRS-XENIX 1.3.5, XENIX 3.0 to 3.3, and the 3.2 development system, 1,024 cylinders of
 5 or 8 heads and 17 sectors, each file exactly that size, with no container header.
@@ -6570,6 +6572,42 @@ TRS-XENIX 1.3.5, XENIX 3.0 to 3.3, and the 3.2 development system, 1,024 cylinde
   twice), reported as problems.
 - **Positions:** a file's sectors are given as cylinder, head (as the side), and
   logical sector from 0.
+
+### TRSDOS-II hard disks
+
+`TrsdosIIHardDisk` (#233) reads TRSDOS-II 4.2 and 4.4 hard disks, raw dumps like the
+Xenix ones. Measured on the three DREM images in Pete's archive (`Software/Tandy/26-4912
+.../04.02.05/` and `04.02.06/`, `260-4902 .../1985-07-31/`, each `HD_Images/DREM/512x8_*.dsk`),
+for a 512-cylinder, 8-head drive with 17 sectors of 512 bytes a track. trsfs's TRSDOS-II
+driver reads hard disks the same way.
+
+- **The file is longer than the drive:** 47,185,920 bytes, against 35,651,584 for
+  512 × 8 × 17 × 512. What follows the drive's sectors is zeros. Sectors are stored
+  track by track, cylinder then head, 1:1 on all three (the DREM `.cfg` says
+  `Interleave=7`, as on the 1:1 Xenix images), but the decoder tries each interleave.
+- **Sector 1 (the first; TRSDOS-II numbers them from 1):** `00 00 00 00 00 00 02 00 00
+  08 00 00 00 00 00 80`, then zeros: big-endian cylinders at 6 and heads at 8. The
+  meaning of the 0x80 at 15 isn't known. The sectors a track aren't recorded.
+- **Sector 2, the parameter block,** in the floppies' layout (see "TRSDOS-II") with
+  device type 0x05. The decoder recognizes these images by it and by the file system,
+  since there's no signature.
+- **Sector 3 on, the boot loader,** with "64K Memory", "BOOT ERROR", and the names of
+  SYSRES/SYS and SYSTEM/SYS; no version banner, so the version comes from SYSTEM/SYS.
+- **Granules:** 34 a track (two per sector), counted through the heads of each cylinder,
+  then the next cylinder. Granules below 68 are the first two tracks and hold no files.
+- **The granule count at 0x23 is too small on 4.2:** 8,192 on both 4.2 images, though
+  4.2.6's files go up to granule 19,204; 4.4 says 139,264, which is 512 × 8 × 34. So the
+  decoder takes the count from the geometry. trsfs notes the same.
+- **What they hold:** SYSTEM/DIR and an empty USER001/DIR on all three: 23 system files
+  on 4.2, 36 on 4.4, no user files. 19 files of 4.2.6, including BASIC (70 granules, over
+  two tracks), are byte for byte those of the 4.2 system floppy (`26-4912.IMD`); the 4
+  that differ are BACKUP, FORMAT, SYSRES/SYS, and SYSTEM/SYS. All 32 programs on 4.4 are
+  whole load modules. The other names in the first megabytes of 4.4 (MAIL/DAT,
+  CHAR/SEQ) are text in HELP and TERMINAL.
+- **The 4.2.5 image is blank from sector 9,280 on,** where 4.2.6 has the block tables
+  and data of BASIC and 19 other programs. Their entries are there, with the same
+  granules, so they're reported as damaged: "block table is blank".
+- **Dates** have the year byte 24 (1924, as TRSDOS-II counts), presumably set up in 2024.
 
 ### Montezuma CP/M on hard disks (not read yet)
 

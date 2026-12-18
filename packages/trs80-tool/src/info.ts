@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, XenixFs, type XenixHardDisk, getXenixHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -172,12 +172,14 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
                         partitionLines.push(`partition ${index + 1} (${partition.describeLocation()}): ` +
                             [diskName, trsdos.nameAndVersion, fileCount].filter(part => part !== "").join(", "));
                     });
-                } else if (trs80File.className === "XenixHardDisk") {
+                } else if (trs80File instanceof RawHardDisk) {
+                    // Users don't care about system files.
                     const fileSystem = trs80File.fileSystem;
                     description += fileSystem === undefined ? ", no file system found" :
-                        ", " + pluralizeWithCount(fileSystem.files.length, "file");
+                        ", " + fileSystem.nameAndVersion + " with " +
+                        pluralizeWithCount(fileSystem.getDirEntries(false).length, "file");
                     if (verbose) {
-                        verboseLines.push(...getXenixHardDiskDetails(trs80File).map(detail =>
+                        verboseLines.push(...getRawHardDiskDetails(trs80File).map(detail =>
                             detail.label + ": " + detail.value));
                     }
                 }
@@ -639,10 +641,13 @@ interface HardDiskInfoJson {
      * aren't listed. Always empty on a Xenix hard disk, whose file system is in "xenix".
      */
     partitions: PartitionInfoJson[];
-    /** Xenix hard disks only: the interleave the drive was formatted with, 1 for none. */
+    /** Xenix and TRSDOS-II hard disks only: the interleave the drive was formatted with, 1 for none. */
     interleave?: number;
-    /** Xenix hard disks only: the root file system, if we found it. */
-    xenix?: XenixInfoJson;
+    /**
+     * Xenix and TRSDOS-II hard disks only: the file system that fills the disk, or null if we didn't find it. Its
+     * details are there with "--verbose", as for a partition.
+     */
+    os?: OsInfoJson | null;
 }
 
 /**
@@ -915,9 +920,12 @@ function hardDiskToInfoJson(hardDisk: Trs80HardDisk, verbose: boolean): HardDisk
 }
 
 /**
- * Convert what we know about a Xenix hard disk to JSON.
+ * Convert what we know about a raw hard disk (Xenix or TRSDOS-II) to JSON.
+ *
+ * @param hardDisk the decoded hard disk image.
+ * @param verbose whether to include the details of its file system.
  */
-function xenixHardDiskToInfoJson(hardDisk: XenixHardDisk): HardDiskInfoJson {
+function rawHardDiskToInfoJson(hardDisk: RawHardDisk, verbose: boolean): HardDiskInfoJson {
     const geometry = hardDisk.getGeometry();
     const fileSystem = hardDisk.fileSystem;
     return {
@@ -925,7 +933,7 @@ function xenixHardDiskToInfoJson(hardDisk: XenixHardDisk): HardDiskInfoJson {
         headCount: geometry.headCount,
         partitions: [],
         interleave: hardDisk.interleave,
-        ...(fileSystem === undefined ? {} : {xenix: xenixInfoJson(fileSystem)}),
+        os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
     };
 }
 
@@ -985,8 +993,8 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
                 json.floppy = floppyToInfoJson(trs80File, verbose, cpmFormat);
             } else if (isHardDisk(trs80File)) {
                 json.hardDisk = hardDiskToInfoJson(trs80File, verbose);
-            } else if (trs80File.className === "XenixHardDisk") {
-                json.hardDisk = xenixHardDiskToInfoJson(trs80File);
+            } else if (trs80File instanceof RawHardDisk) {
+                json.hardDisk = rawHardDiskToInfoJson(trs80File, verbose);
             }
         }
     } catch (e: unknown) {

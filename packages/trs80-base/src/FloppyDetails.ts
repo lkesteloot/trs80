@@ -13,6 +13,7 @@ import {TrsdosII} from "./TrsdosII.js";
 import {XenixTar} from "./XenixTar.js";
 import {XenixFs} from "./XenixFs.js";
 import type {XenixHardDisk} from "./XenixHardDisk.js";
+import type {TrsdosIIHardDisk} from "./TrsdosIIHardDisk.js";
 import {isMnfsBootable, Mnfs, MnfsEntryType, MnfsSuperblockUsed, mnfsSuperblockUsedToString} from "./Mnfs.js";
 
 /**
@@ -74,20 +75,53 @@ export function getXenixFsDetails(xenix: XenixFs): FloppyDetail[] {
 }
 
 /**
- * The facts about a Xenix hard disk, for "info --verbose": how it was interleaved, where its root file system is,
- * and the file system's own facts (see getXenixFsDetails()).
+ * The facts that a TRSDOS-II file system records about itself, on a floppy or a hard disk.
  */
-export function getXenixHardDiskDetails(disk: XenixHardDisk): FloppyDetail[] {
+function getTrsdosIIDetails(trsdosII: TrsdosII, isHardDisk: boolean): FloppyDetail[] {
+    const details: FloppyDetail[] = [];
+    const add = (label: string, value: string): void => {
+        if (value !== "") {
+            details.push({label, value});
+        }
+    };
+
+    add(isHardDisk ? "Disk name" : "Floppy name", trsdosII.diskName);
+    add("Version", trsdosII.nameAndVersion.replace(/^TRSDOS-II ?/, ""));
+    if (!isHardDisk) {
+        add("Sides used", trsdosII.sideCount.toString());
+    }
+    add("Granules", withCommas(trsdosII.granuleCount));
+    add("Subdirectories", trsdosII.subdirectories.join(", "));
+    return details;
+}
+
+/**
+ * The facts about a raw hard disk (Xenix or TRSDOS-II), for "info --verbose": its sectors, how it was interleaved,
+ * where a Xenix root file system is, and the file system's own facts.
+ */
+export function getRawHardDiskDetails(disk: XenixHardDisk | TrsdosIIHardDisk): FloppyDetail[] {
     const details: FloppyDetail[] = [
         {label: "Sectors per track", value: disk.getGeometry().sectorsPerTrack.toString()},
         {label: "Interleave", value: disk.interleave === 1 ? "None" : disk.interleave + ":1"},
     ];
-    const fileSystem = disk.fileSystem;
-    if (fileSystem === undefined) {
-        details.push({label: "Root file system", value: "Not found"});
-    } else {
-        details.push({label: "Root file system", value: "From block " + withCommas(disk.fileSystemBlock)});
-        details.push(...getXenixFsDetails(fileSystem));
+    switch (disk.className) {
+        case "XenixHardDisk": {
+            const fileSystem = disk.fileSystem;
+            if (fileSystem === undefined) {
+                details.push({label: "Root file system", value: "Not found"});
+            } else {
+                details.push({label: "Root file system", value: "From block " + withCommas(disk.fileSystemBlock)});
+                details.push(...getXenixFsDetails(fileSystem));
+            }
+            break;
+        }
+        case "TrsdosIIHardDisk":
+            if (disk.fileSystem !== undefined) {
+                details.push(...getTrsdosIIDetails(disk.fileSystem, true));
+            }
+            break;
+        default:
+            assertNever(disk);
     }
     return details;
 }
@@ -193,12 +227,7 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
             add("Unusable directory entries", modelIITrsdos.rejectedEntryCount.toString());
         }
     } else if (fileSystem instanceof TrsdosII) {
-        const trsdosII = fileSystem;
-        add("Floppy name", trsdosII.diskName);
-        add("Version", trsdosII.nameAndVersion.replace(/^TRSDOS-II ?/, ""));
-        add("Sides used", trsdosII.sideCount.toString());
-        add("Granules", withCommas(trsdosII.granuleCount));
-        add("Subdirectories", trsdosII.subdirectories.join(", "));
+        details.push(...getTrsdosIIDetails(fileSystem, false));
     } else if (fileSystem instanceof XenixTar) {
         const xenixTar = fileSystem;
         add("Files", xenixTar.files.length.toString());

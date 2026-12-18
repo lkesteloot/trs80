@@ -1,6 +1,6 @@
 /**
- * Classes for reading TRSDOS-II 4.x diskettes, the DOS of the Model II, 12, 16, and 6000 (8-inch
- * floppies). See "TRSDOS-II 4.x" in FLOPPY_FORMATS.md.
+ * Classes for reading TRSDOS-II 4.x diskettes and hard disks, the DOS of the Model II, 12, 16, and
+ * 6000 (8-inch floppies). See "TRSDOS-II 4.x" and "TRSDOS-II hard disks" in FLOPPY_FORMATS.md.
  *
  * It shares nothing with TRSDOS 1.3 or 2.3. The disk is divided into 256-byte granules (half of
  * a 512-byte sector), and a file is named by the number of the granule that holds its block table,
@@ -12,6 +12,7 @@ import {assertNever} from "z80-base";
 import {concatByteArrays} from "teamten-ts-utils";
 import {FileDamage, type FloppyFileContents} from "./FileDamage.js";
 import {Density, FloppyDisk, SectorPosition} from "./FloppyDisk.js";
+import type {DiskVolume} from "./DiskVolume.js";
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, isPrintable} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
@@ -22,17 +23,27 @@ const GRANULE_SIZE = 256;
 // Bytes in a data sector.
 const SECTOR_SIZE = 512;
 
-// Number of sectors on each data track.
+// Number of sectors on each data track of a floppy.
 const SECTORS_PER_TRACK = 16;
 
-// Number of granules on each track.
+// Number of granules on each track of a floppy.
 const GRANULES_PER_TRACK = SECTORS_PER_TRACK*SECTOR_SIZE/GRANULE_SIZE;
 
-// Granules below this number are on the FM boot cylinder, so they can't hold files.
-const FIRST_DATA_GRANULE = GRANULES_PER_TRACK;
+// Number of sectors on each track of a hard disk.
+export const TRSDOS_II_HARD_DISK_SECTORS_PER_TRACK = 17;
+
+// Number of granules on each track of a hard disk.
+const HARD_DISK_GRANULES_PER_TRACK = TRSDOS_II_HARD_DISK_SECTORS_PER_TRACK*SECTOR_SIZE/GRANULE_SIZE;
+
+// Granules on the first tracks of a hard disk, which hold its geometry, parameter block, and boot loader, and
+// not files.
+const HARD_DISK_RESERVED_TRACKS = 2;
 
 // Position of the parameter block: cylinder 0, side 0, and this sector number.
 const PARAMETER_BLOCK_SECTOR = 3;
+
+// The same on a hard disk.
+const HARD_DISK_PARAMETER_BLOCK_SECTOR = 2;
 
 // Position of the first boot sector, which holds the banner on system disks.
 const BANNER_SECTOR = 1;
@@ -58,6 +69,7 @@ const DISK_NAME_LENGTH = 8;
 // Values of the device type byte.
 const DEVICE_TYPE_SINGLE_SIDED_FLOPPY = 0x15;
 const DEVICE_TYPE_DOUBLE_SIDED_FLOPPY = 0x10;
+const DEVICE_TYPE_HARD_DISK = 0x05;
 
 // The only directory type that we understand.
 const DIRECTORY_TYPE = 3;
@@ -255,39 +267,50 @@ interface GranuleLocation {
  * Maps granule numbers to sectors and reads them.
  */
 export class GranuleReader {
-    private readonly disk: FloppyDisk;
-    // Number of sides that the DOS uses.
+    private readonly disk: DiskVolume;
+    // Number of sides that the DOS uses: the heads of a hard disk.
     public readonly sideCount: number;
     // Number of granules on the disk. Valid granule numbers are less than this.
     public readonly granuleCount: number;
+    // Number of granules on each track: two for each sector.
+    private readonly granulesPerTrack: number;
+    // Granules below this number are on the boot tracks, so they can't hold files.
+    private readonly firstDataGranule: number;
 
     /**
-     * @param disk the floppy.
-     * @param sideCount number of sides that the DOS uses, 1 or 2.
+     * @param disk the floppy, or the whole hard disk.
+     * @param sideCount number of sides that the DOS uses, 1 or 2, or a hard disk's heads.
      * @param granuleCount number of granules on the disk.
+     * @param granulesPerTrack number of granules on each track.
+     * @param firstDataGranule the first granule that's not on a boot track.
      */
-    constructor(disk: FloppyDisk, sideCount: number, granuleCount: number) {
+    constructor(disk: DiskVolume, sideCount: number, granuleCount: number,
+                granulesPerTrack = GRANULES_PER_TRACK, firstDataGranule = GRANULES_PER_TRACK) {
+
         this.disk = disk;
         this.sideCount = sideCount;
         this.granuleCount = granuleCount;
+        this.granulesPerTrack = granulesPerTrack;
+        this.firstDataGranule = firstDataGranule;
     }
 
     /**
      * Whether the number can be the start of a file's data or a block table.
      */
     public isDataGranule(granule: number): boolean {
-        return granule >= FIRST_DATA_GRANULE && granule < this.granuleCount;
+        return granule >= this.firstDataGranule && granule < this.granuleCount;
     }
 
     /**
      * Where the granule is. Tracks are numbered in order through the granules, and on a
-     * double-sided disk they alternate between the sides of each cylinder.
+     * double-sided disk they alternate between the sides of each cylinder (on a hard disk, they go
+     * through the heads of each cylinder).
      */
     public locate(granule: number): GranuleLocation {
-        const track = Math.floor(granule/GRANULES_PER_TRACK);
+        const track = Math.floor(granule/this.granulesPerTrack);
         const cylinder = Math.floor(track/this.sideCount);
         const side = track % this.sideCount;
-        const granuleInTrack = granule % GRANULES_PER_TRACK;
+        const granuleInTrack = granule % this.granulesPerTrack;
         // Sectors are numbered from 1.
         const sectorNumber = Math.floor(granuleInTrack/2) + 1;
         return {
@@ -525,13 +548,14 @@ export class TrsdosIIFile implements FloppyDirEntry {
  * A TRSDOS-II 4.x file system.
  */
 export class TrsdosII implements FloppyFileSystem<TrsdosIIFile> {
-    public readonly disk: FloppyDisk;
+    // The floppy, or the whole hard disk.
+    public readonly disk: DiskVolume;
     public readonly nameAndVersion: string;
     // The name given when the disk was formatted, without padding.
     public readonly diskName: string;
     // Hash of the master password, little-endian.
     public readonly masterPasswordHash: number;
-    // Number of sides that the file system uses.
+    // Number of sides that the file system uses: on a hard disk, its heads.
     public readonly sideCount: number;
     // Number of granules on the disk.
     public readonly granuleCount: number;
@@ -544,7 +568,7 @@ export class TrsdosII implements FloppyFileSystem<TrsdosIIFile> {
     private readonly granules: GranuleReader;
 
     /**
-     * @param disk the floppy.
+     * @param disk the floppy, or the whole hard disk.
      * @param nameAndVersion the name and version of the DOS.
      * @param diskName the name of the disk.
      * @param masterPasswordHash hash of the master password.
@@ -553,7 +577,7 @@ export class TrsdosII implements FloppyFileSystem<TrsdosIIFile> {
      * @param subdirectories names of the subdirectories.
      * @param files the files.
      */
-    constructor(disk: FloppyDisk, nameAndVersion: string, diskName: string, masterPasswordHash: number,
+    constructor(disk: DiskVolume, nameAndVersion: string, diskName: string, masterPasswordHash: number,
                 osVersionByte: number, granules: GranuleReader, subdirectories: string[], files: TrsdosIIFile[]) {
 
         this.disk = disk;
@@ -640,7 +664,7 @@ export class TrsdosII implements FloppyFileSystem<TrsdosIIFile> {
  * operating system  version 4.2.  Jan ...". Returns undefined if there's no banner, as on a
  * data disk.
  */
-function readBannerVersion(disk: FloppyDisk): string | undefined {
+function readBannerVersion(disk: DiskVolume): string | undefined {
     const sector = disk.readSector(SectorPosition.make(0, 0, BANNER_SECTOR));
     if (sector === undefined) {
         return undefined;
@@ -694,6 +718,19 @@ function entryName(entry: Uint8Array): string {
 }
 
 /**
+ * Check the parameter block's identifying bytes: a printable disk name, version 4.x, the directory type that we
+ * know, and the device type.
+ *
+ * @param pb the parameter block.
+ * @param deviceTypes the device types that the disk may have.
+ */
+function isParameterBlock(pb: Uint8Array, deviceTypes: number[]): boolean {
+    const diskName = bytesToText(pb.subarray(PB_DISK_NAME, PB_DISK_NAME + DISK_NAME_LENGTH));
+    return pb.length >= PARAMETER_BLOCK_LENGTH && isPrintable(diskName) && (pb[PB_VERSION] >> 4) === 4 &&
+        pb[PB_DIRECTORY_TYPE] === DIRECTORY_TYPE && deviceTypes.includes(pb[PB_DEVICE_TYPE]);
+}
+
+/**
  * Decode the TRSDOS-II file system of the floppy, or return undefined if it doesn't have one.
  * This is strict, because other systems share the geometry of 16 sectors of 512 bytes.
  */
@@ -706,16 +743,9 @@ export function decodeTrsdosII(disk: FloppyDisk): TrsdosII | undefined {
     }
 
     // The parameter block.
-    const parameterSector = disk.readSector(SectorPosition.make(0, 0, PARAMETER_BLOCK_SECTOR));
-    if (parameterSector === undefined || parameterSector.data.length < PARAMETER_BLOCK_LENGTH) {
-        return undefined;
-    }
-    const pb = parameterSector.data;
-    const diskName = bytesToText(pb.subarray(PB_DISK_NAME, PB_DISK_NAME + DISK_NAME_LENGTH));
-    const version = pb[PB_VERSION];
-    const deviceType = pb[PB_DEVICE_TYPE];
-    if (!isPrintable(diskName) || (version >> 4) !== 4 || pb[PB_DIRECTORY_TYPE] !== DIRECTORY_TYPE ||
-        (deviceType !== DEVICE_TYPE_SINGLE_SIDED_FLOPPY && deviceType !== DEVICE_TYPE_DOUBLE_SIDED_FLOPPY)) {
+    const pb = disk.readSector(SectorPosition.make(0, 0, PARAMETER_BLOCK_SECTOR))?.data;
+    if (pb === undefined ||
+        !isParameterBlock(pb, [DEVICE_TYPE_SINGLE_SIDED_FLOPPY, DEVICE_TYPE_DOUBLE_SIDED_FLOPPY])) {
 
         return undefined;
     }
@@ -723,8 +753,44 @@ export function decodeTrsdosII(disk: FloppyDisk): TrsdosII | undefined {
     // The number of granules says whether the DOS uses both sides.
     const granuleCount = readBe24(pb, PB_GRANULE_COUNT);
     const sideCount = granuleCount > geometry.cylinderCount*GRANULES_PER_TRACK ? 2 : 1;
-    const granules = new GranuleReader(disk, sideCount, granuleCount);
+    return decodeFileSystem(disk, pb, new GranuleReader(disk, sideCount, granuleCount), readBannerVersion(disk));
+}
 
+/**
+ * Decode the TRSDOS-II file system of a whole hard disk, or return undefined if it doesn't have one. The volume's
+ * sectors are numbered from 1, as TRSDOS-II numbers them. The number of granules comes from the geometry, because
+ * TRSDOS-II 4.2 records too few in the parameter block, as described in FLOPPY_FORMATS.md.
+ *
+ * @param volume the whole disk.
+ * @param headCount the heads of the drive.
+ * @param cylinderCount the cylinders of the drive.
+ */
+export function decodeTrsdosIIHardDiskVolume(volume: DiskVolume, headCount: number,
+                                             cylinderCount: number): TrsdosII | undefined {
+
+    const pb = volume.readSector(SectorPosition.make(0, 0, HARD_DISK_PARAMETER_BLOCK_SECTOR))?.data;
+    if (pb === undefined || !isParameterBlock(pb, [DEVICE_TYPE_HARD_DISK])) {
+        return undefined;
+    }
+
+    const granules = new GranuleReader(volume, headCount, cylinderCount*headCount*HARD_DISK_GRANULES_PER_TRACK,
+        HARD_DISK_GRANULES_PER_TRACK, HARD_DISK_RESERVED_TRACKS*HARD_DISK_GRANULES_PER_TRACK);
+    return decodeFileSystem(volume, pb, granules, undefined);
+}
+
+/**
+ * Decode the directories of a floppy or a hard disk whose parameter block has been checked, or return undefined if
+ * they don't read.
+ *
+ * @param disk the floppy or hard disk.
+ * @param pb the parameter block.
+ * @param granules the reader of the disk's granules.
+ * @param bannerVersion the version of the DOS from the boot sector's banner, if any.
+ */
+function decodeFileSystem(disk: DiskVolume, pb: Uint8Array, granules: GranuleReader,
+                          bannerVersion: string | undefined): TrsdosII | undefined {
+
+    const diskName = bytesToText(pb.subarray(PB_DISK_NAME, PB_DISK_NAME + DISK_NAME_LENGTH));
     const rootFile = readBe24(pb, PB_ROOT_FILE);
     const rootBackupFile = readBe24(pb, PB_ROOT_BACKUP_FILE);
     const bitmapFile = readBe24(pb, PB_BITMAP_FILE);
@@ -753,16 +819,21 @@ export function decodeTrsdosII(disk: FloppyDisk): TrsdosII | undefined {
         for (const entry of entries ?? []) {
             const primary = readBe24(entry, DE_PRIMARY_FILE);
             const secondary = readBe24(entry, DE_SECONDARY_FILE);
-            const extents = granules.readBlockTable(primary) ?? granules.readBlockTable(secondary);
-            // An empty file has no block table.
+            // An empty file has no block table, and a file with data has extents, so a blank block table (as
+            // where an image lost its data) is taken from the secondary copy if that has any.
             const empty = readBe32(entry, DE_EOF) === EMPTY_EOF;
-            files.push(new TrsdosIIFile(entry, subdirectory, extents ?? [],
-                extents === undefined && !empty ? "block table unreadable" : undefined));
+            const primaryExtents = granules.readBlockTable(primary);
+            const extents = primaryExtents !== undefined && (primaryExtents.length > 0 || empty) ? primaryExtents :
+                granules.readBlockTable(secondary) ?? primaryExtents;
+            const blockTableError = empty ? undefined :
+                extents === undefined ? "block table unreadable" :
+                extents.length === 0 ? "block table is blank" : undefined;
+            files.push(new TrsdosIIFile(entry, subdirectory, extents ?? [], blockTableError));
         }
     }
 
-    const dosVersion = readBannerVersion(disk) ?? readSystemFileVersion(granules, files);
+    const dosVersion = bannerVersion ?? readSystemFileVersion(granules, files);
     const nameAndVersion = dosVersion === undefined ? "TRSDOS-II" : "TRSDOS-II " + dosVersion;
     return new TrsdosII(disk, nameAndVersion, diskName.trimEnd(), pb[PB_MASTER_PASSWORD] | (pb[PB_MASTER_PASSWORD + 1] << 8),
-        version, granules, subdirectories, files);
+        pb[PB_VERSION], granules, subdirectories, files);
 }

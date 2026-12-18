@@ -60,7 +60,7 @@ import {
     XenixTar,
     XenixTarFile,
     XenixFs,
-    type XenixHardDisk,
+    RawHardDisk,
     XenixFsFile,
     uncompressFile,
 } from "trs80-base";
@@ -314,7 +314,7 @@ export interface HardDiskReport {
     headCount: number;
     // HDV only: the version byte of the header.
     headerVersion?: number;
-    // Xenix only: the interleave that the drive was formatted with, 1 for none.
+    // Xenix and TRSDOS-II only: the interleave that the drive was formatted with, 1 for none.
     interleave?: number;
 }
 
@@ -361,7 +361,7 @@ export interface DiskReport extends FileSystemReport {
     // For floppies only, and missing if there are none.
     imagingArtifacts?: ImagingArtifactReport[];
     // For hard disks only. The top-level "os" and "files" are missing for them, and each partition has its own,
-    // except on a Xenix hard disk, which has no partitions and whose root file system is at the top level.
+    // except on a Xenix or TRSDOS-II hard disk, which has no partitions and whose file system is at the top level.
     hardDisk?: HardDiskReport;
     partitions?: PartitionReport[];
     exception?: string;
@@ -1067,9 +1067,9 @@ function reportHardDisk(disk: Trs80HardDisk, report: Omit<DiskReport, "warnings"
 }
 
 /**
- * Report on a Xenix hard disk: its geometry and interleave, and its root file system.
+ * Report on a raw hard disk (Xenix or TRSDOS-II): its geometry and interleave, and the file system that fills it.
  */
-function reportXenixHardDisk(disk: XenixHardDisk, report: Omit<DiskReport, "warnings">): void {
+function reportRawHardDisk(disk: RawHardDisk, report: Omit<DiskReport, "warnings">): void {
     const geometry = disk.getGeometry();
     report.hardDisk = {
         cylinderCount: geometry.cylinderCount,
@@ -1077,8 +1077,11 @@ function reportXenixHardDisk(disk: XenixHardDisk, report: Omit<DiskReport, "warn
         interleave: disk.interleave,
     };
     report.os = null;
-    if (disk.fileSystem !== undefined) {
-        reportXenixFs(disk.fileSystem, report);
+    const fileSystem = disk.fileSystem;
+    if (fileSystem instanceof XenixFs) {
+        reportXenixFs(fileSystem, report);
+    } else if (fileSystem instanceof TrsdosII) {
+        reportTrsdosII(fileSystem, report);
     }
 }
 
@@ -1127,8 +1130,8 @@ function reportFile(filename: string): DiskReport {
             reportFloppy(trs80File, report);
         } else if (isHardDisk(trs80File)) {
             reportHardDisk(trs80File, report);
-        } else if (trs80File.className === "XenixHardDisk") {
-            reportXenixHardDisk(trs80File, report);
+        } else if (trs80File instanceof RawHardDisk) {
+            reportRawHardDisk(trs80File, report);
         }
     } catch (e) {
         report.exception = exceptionToString(e);
