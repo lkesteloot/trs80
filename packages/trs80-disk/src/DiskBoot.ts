@@ -46,12 +46,13 @@ export interface BootModelChoice {
  * finds on cylinder 0 (see "Boot paths" in FLOPPY_FORMATS.md). Only a disk whose one loader is the Model I's is
  * settled: a Model III's ROM finds nothing there that it can boot. A loader for the Model III alone may still be
  * a Model 4 program, and a disk with a loader for each may run on only one of them, so those stay guesses, as does
- * a disk with neither.
+ * a disk with neither: that one goes by its density, since a Model III's ROM can't boot a single-density disk.
  *
  * @param what why the DOS doesn't decide, such as "No DOS was recognized on the disk", for the reason.
  * @param paths the disk's boot sectors.
+ * @param density the density of the disk's data.
  */
-function chooseModelByBootPaths(what: string, paths: BootPaths): BootModelChoice {
+function chooseModelByBootPaths(what: string, paths: BootPaths, density: Density): BootModelChoice {
     const models = bootPathModels(paths);
     const hasModelI = models.includes(1);
     const hasModelIII = models.includes(3);
@@ -64,6 +65,10 @@ function chooseModelByBootPaths(what: string, paths: BootPaths): BootModelChoice
     if (hasModelI && hasModelIII) {
         return { model: 3, reason: what + ", and it has a loader for each model, so the default is a Model III",
             guessed: true };
+    }
+    if (density === Density.SINGLE) {
+        return { model: 1, reason: what + ", it has no loader for either model, and it's single density, " +
+            "which a Model III can't boot", guessed: true };
     }
     return { model: 3, reason: what + ", so the default is a Model III", guessed: true };
 }
@@ -220,7 +225,8 @@ function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
  *   DOS (18 double-density sectors); a DOS known only from its boot track runs on the model that its kind says.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
  * - A disk with another kind of file system, or none we recognize, gets a Model I if only its Model I boot sector
- *   is a loader (a self-booting Model I disk), and otherwise a Model III, the most common.
+ *   is a loader (a self-booting Model I disk) or if it has no loader and is single density, and otherwise a
+ *   Model III, the most common.
  *
  * @param fileSystem the disk's file system, or undefined if none was recognized.
  * @param floppy the disk, for its density and its boot sectors.
@@ -241,7 +247,7 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     if (!(fileSystem instanceof Trsdos)) {
         const what = fileSystem === undefined ? "No DOS was recognized on the disk" :
             fileSystem.nameAndVersion + " isn't a TRSDOS-family disk";
-        return chooseModelByBootPaths(what, findBootPaths(floppy));
+        return chooseModelByBootPaths(what, findBootPaths(floppy), floppy.getGeometry().modalDataDensity);
     }
 
     const name = fileSystem.nameAndVersion;

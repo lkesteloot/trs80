@@ -261,7 +261,8 @@ describe("chooseBootModel", () => {
      * A fake floppy whose cylinder 0 holds the boot sectors given: a Model I loader in sector 0 in single
      * density, and a Model III loader or message in sector 1 in double density.
      */
-    function bootFloppy(modelILoader: boolean, modelIII: "loader" | "message" | "none"): FloppyDisk {
+    function bootFloppy(modelILoader: boolean, modelIII: "loader" | "message" | "none",
+                        density: Density = Density.SINGLE): FloppyDisk {
         const sectors = new Map<number, SectorData>();
         if (modelILoader) {
             // LD HL,37ECh: the Model I's controller.
@@ -277,18 +278,29 @@ describe("chooseBootModel", () => {
             sectors.set(1, new SectorData(data, SectorPosition.make(0, 0, 1), Density.DOUBLE));
         }
         return {
-            getGeometry: () => ({ modalDataDensity: Density.SINGLE }),
+            getGeometry: () => ({ modalDataDensity: density }),
             readSector: (position: SectorPosition) => position.trackPosition.cylinderNumber === 0 &&
                 position.trackPosition.side === 0 ? sectors.get(position.sectorNumber) : undefined,
         } as unknown as FloppyDisk;
     }
 
     it("picks the Model III when there is no TRSDOS-family file system and no boot sector settles it", () => {
-        const floppy = bootFloppy(false, "none");
+        const floppy = bootFloppy(false, "none", Density.DOUBLE);
         expect(chooseBootModel(undefined, floppy).model).to.equal(3);
         expect(chooseBootModel(undefined, floppy).guessed).to.equal(true);
         const cpm = { nameAndVersion: "Montezuma CP/M" } as unknown as KnownFloppyFileSystem;
         expect(chooseBootModel(cpm, floppy).model).to.equal(3);
+    });
+
+    it("picks the Model I for a single-density disk without a DOS or a loader", () => {
+        // A Model III's ROM can't boot single density; such disks are Model I data disks (MMSForth and the like).
+        for (const modelIII of ["none", "message"] as const) {
+            const choice = chooseBootModel(undefined, bootFloppy(false, modelIII));
+            expect(choice.model, modelIII).to.equal(1);
+            expect(choice.guessed, modelIII).to.equal(true);
+            expect(choice.reason, modelIII).to.equal("No DOS was recognized on the disk, it has no loader for " +
+                "either model, and it's single density, which a Model III can't boot");
+        }
     });
 
     it("picks the Model I for a disk without a DOS whose only loader is the Model I's", () => {
