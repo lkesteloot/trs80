@@ -1,5 +1,5 @@
 import {
-    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, Mnfs, Trsdos, TrsdosVersion,
+    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, MicroDosLayout, Mnfs, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -192,6 +192,21 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
 }
 
 /**
+ * The model that a MicroDOS layout is for: Percom MicroDOS runs on the Model I, and OS/80 III, its port, on the
+ * Model III.
+ */
+function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
+    switch (layout) {
+        case MicroDosLayout.MODEL_I:
+            return 1;
+        case MicroDosLayout.OS_80_III:
+            return 3;
+        default:
+            assertNever(layout);
+    }
+}
+
+/**
  * Choose the TRS-80 model to boot a disk on, from the DOS that the disk has:
  *
  * - DOSPLUS II is a Model II DOS, which we can't emulate, so it gets the default, a Model III.
@@ -201,8 +216,8 @@ function modelOfBootSectorDos(dos: BootSectorDos): BootModel | undefined {
  * - TRSDOS 2.x, including Tandy's 2.7 and 2.8, are Model I DOSes.
  * - Any other DOS of the TRSDOS family (LDOS 5, DOSPLUS, NEWDOS/80, and the ones we don't recognize) is a
  *   Model I's if its disk is single density, and a Model III's if double.
- * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and a DOS known only from its boot track
- *   (Percom OS/80 III, or MicroDOS) runs on the model that its kind says.
+ * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and Percom OS/80 III, its port, a Model III
+ *   DOS (18 double-density sectors); a DOS known only from its boot track runs on the model that its kind says.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
  * - A disk with another kind of file system, or none we recognize, gets a Model I if only its Model I boot sector
  *   is a loader (a self-booting Model I disk), and otherwise a Model III, the most common.
@@ -216,7 +231,9 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
             bootModelToString(fileSystem.model) + " DOS", guessed: false };
     }
     if (fileSystem instanceof MicroDos) {
-        return { model: 1, reason: fileSystem.nameAndVersion + " is a Model I DOS", guessed: false };
+        const model = modelOfMicroDosLayout(fileSystem.layout);
+        return { model, reason: fileSystem.nameAndVersion + " is a " + bootModelToString(model) + " DOS",
+            guessed: false };
     }
     if (fileSystem instanceof Mnfs) {
         return { model: 3, reason: "MNFS is MyDOS/80's file system, a Model III DOS", guessed: false };

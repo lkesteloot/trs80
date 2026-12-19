@@ -3,7 +3,7 @@ import os from "os";
 import path from "path";
 import {
     BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, dosNameToString, type FloppyDisk, type KnownFloppyFileSystem, makeDosName,
-    MicroDos, SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
+    MicroDos, MicroDosLayout, SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
     BasicLevel, CassettePlayer, Config, getScreenModeDimensions, Keyboard, ModelType, model1ScreenCodeToModel3, SilentSoundPlayer, Trs80, Trs80Screen,
@@ -175,11 +175,19 @@ describe("chooseBootModel", () => {
         expect(bootTrackChoice.reason).to.equal("Percom OS/80 III 2.10 is a Model III DOS");
 
         const microDos = Object.assign(Object.create(MicroDos.prototype),
-            { nameAndVersion: "Percom MicroDOS 1.15" }) as MicroDos;
+            { nameAndVersion: "Percom MicroDOS 1.15", layout: MicroDosLayout.MODEL_I }) as MicroDos;
         const microDosChoice = chooseBootModel(microDos, floppy);
         expect(microDosChoice.model).to.equal(1);
         expect(microDosChoice.guessed).to.equal(false);
         expect(microDosChoice.reason).to.equal("Percom MicroDOS 1.15 is a Model I DOS");
+
+        // OS/80 III is read as a MicroDOS disk in its own layout, and it's the Model III port.
+        const os80III = Object.assign(Object.create(MicroDos.prototype),
+            { nameAndVersion: "Percom OS/80 III 2.10", layout: MicroDosLayout.OS_80_III }) as MicroDos;
+        const os80IIIChoice = chooseBootModel(os80III, floppy);
+        expect(os80IIIChoice.model).to.equal(3);
+        expect(os80IIIChoice.guessed).to.equal(false);
+        expect(os80IIIChoice.reason).to.equal("Percom OS/80 III 2.10 is a Model III DOS");
     });
 
     it("picks the Model III for TRSDOS 1.3", () => {
