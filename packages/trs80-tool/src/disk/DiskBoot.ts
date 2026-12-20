@@ -83,9 +83,9 @@ export const BOOT_COMMAND: DiskCommand = {
             },
         ],
         extraHelp: [
-            "The default model: 1 for TRSDOS 2.x and for other DOSes on single-density disks, 3 for TRSDOS 1.3 " +
-            "and for other DOSes on double-density disks, and 4 for TRSDOS 6 and LS-DOS 6. A disk with no DOS we " +
-            "recognize gets a 3.",
+            "The default model: 1 for TRSDOS 2.x, 3 for TRSDOS 1.3, and 4 for TRSDOS 6 and LS-DOS 6. Other disks " +
+            "get a 1 if only a Model I can boot them (as on a Model I double-density disk, whose track 0 is single " +
+            "density) or if they're single density, and otherwise a 3.",
             "The DOS can write to the disk, but only in memory: it's one change that \"undo\" takes back, and " +
             "\"save\" or \"quit\" saves. A disk whose image is marked write-protected stays so.",
         ],

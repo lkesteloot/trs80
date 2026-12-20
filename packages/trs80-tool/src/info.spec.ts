@@ -48,7 +48,7 @@ describe("info --json for system disk templates", () => {
     const expected = new Map<string, {family: string, model: BootModel, guessed: boolean}>([
         ["trsdos-2.3-model1", {family: "TRSDOS", model: 1, guessed: false}],
         ["trsdos-1.3-model3", {family: "TRSDOS", model: 3, guessed: false}],
-        ["ldos-5.3.1-model1", {family: "LDOS", model: 1, guessed: true}],
+        ["ldos-5.3.1-model1", {family: "LDOS", model: 1, guessed: false}],
         ["ldos-5.3.1-model3", {family: "LDOS", model: 3, guessed: true}],
         ["trsdos-6.2.1-model4", {family: "TRSDOS", model: 4, guessed: false}],
         ["lsdos-6.3.1-model4", {family: "LS-DOS", model: 4, guessed: false}],

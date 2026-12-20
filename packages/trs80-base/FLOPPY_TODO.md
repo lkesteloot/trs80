@@ -139,12 +139,6 @@ item outright; git history keeps what was done. Choices not to do something are 
   5.1 with a MultiDOS-like boot sector), and `willus/K0-320.dmk`.
 - **The boot model from FreHD's loader.** Its model byte (1, 3, 4, or 5) could choose the model in
   `chooseBootModel()`. `BootModel` has no 4P.
-- **Model I double-density DOSes get a Model III.** `chooseModelByDensity()` goes by the data's
-  density, but a Model I double-density disk has a single-density track 0 whose only loader is the
-  Model I's (see "Boot paths" in `FLOPPY_FORMATS.md`), so a Model III's ROM can't boot it. 83 suite
-  disks booted to their banner on a Model I and get a Model III: DOSPLUS 3.xD, MultiDOS's D and P
-  versions, DoubleDOS, NEWDOS/80 with DoubleZap, NEWDOS/80 2.5 DD, Z'DOS, and LDOS with Sole.
-  Checking the boot paths before the density would settle them; then give them `model` facts.
 - **Boot-screen models that aren't facts yet.** 31 `[M4]`/`[M4P]` disks of Model III-mode DOSes
   (TRSDOS 1.3 with MODELA/III, MultiDOS's Model 4 releases, NEWDOS/80 2.0, LDOS 5.3.1) were
   booted in trs80gp as a 4 or 4P and get a Model III, which may be right. 65 CP/M disks

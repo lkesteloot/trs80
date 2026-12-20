@@ -93,6 +93,23 @@ function chooseModelByDensity(name: string, density: Density): BootModelChoice {
 }
 
 /**
+ * Choose the model for a DOS that runs on more than one: by its boot track if only a Model I can boot it (a
+ * single-density track 0 has a Model I boot sector and no Model III one, as on a Model I double-density disk),
+ * and otherwise by the density of its data.
+ *
+ * @param name the DOS's name and version, for the reason.
+ * @param floppy the disk, for its boot sectors and its density.
+ */
+function chooseModelByBootTrack(name: string, floppy: FloppyDisk): BootModelChoice {
+    const paths = findBootPaths(floppy);
+    if (paths.modelI !== undefined && paths.modelIII === undefined) {
+        return { model: 1, reason: name + " has a boot sector for the Model I and none for the Model III",
+            guessed: false };
+    }
+    return chooseModelByDensity(name, floppy.getGeometry().modalDataDensity);
+}
+
+/**
  * The model that a DOS is for, when its name alone says: 4 for TRSDOS 6, LS-DOS 6, DOSPLUS IV and Esoteric
  * (a Model 4 release), 1 for TRSDOS 2.x, and undefined for the others, whose disks say it only by their layout or density.
  */
@@ -220,7 +237,8 @@ function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
  * - TRSDOS 1.3 is a Model III DOS.
  * - TRSDOS 2.x, including Tandy's 2.7 and 2.8, are Model I DOSes.
  * - Any other DOS of the TRSDOS family (LDOS 5, DOSPLUS, NEWDOS/80, and the ones we don't recognize) is a
- *   Model I's if its disk is single density, and a Model III's if double.
+ *   Model I's if its disk has a boot sector for the Model I and none for the Model III (a Model I
+ *   double-density disk), and otherwise a Model I's if its disk is single density, and a Model III's if double.
  * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and Percom OS/80 III, its port, a Model III
  *   DOS (18 double-density sectors); a DOS known only from its boot track runs on the model that its kind says.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
@@ -278,7 +296,7 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
             if (dosModel === 1) {
                 return { model: 1, reason: name + " is a Model I DOS", guessed: false };
             }
-            return chooseModelByDensity(name, floppy.getGeometry().modalDataDensity);
+            return chooseModelByBootTrack(name, floppy);
 
         default:
             assertNever(fileSystem.version);

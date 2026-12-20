@@ -146,17 +146,27 @@ function killTest1(machine: TestMachine): void {
 
 describe("chooseBootModel", () => {
     /**
-     * Make a fake TRSDOS-family file system with this DOS and layout, and a fake floppy with this density, for
-     * the DOSes that we have no disk image of.
+     * Make a fake TRSDOS-family file system with this DOS and layout, for the DOSes that we have no disk image
+     * of.
      */
-    function choose(dosName: DosName, version: TrsdosVersion, density: Density, bootSectorDos?: BootSectorDos) {
-        const fileSystem = Object.assign(Object.create(Trsdos.prototype), {
+    function fakeTrsdos(dosName: DosName, version: TrsdosVersion, bootSectorDos?: BootSectorDos): Trsdos {
+        return Object.assign(Object.create(Trsdos.prototype), {
             dosName,
             version,
             getBootSectorDos: () => bootSectorDos,
         }) as Trsdos;
-        const floppy = { getGeometry: () => ({ modalDataDensity: density }) } as unknown as FloppyDisk;
-        return chooseBootModel(fileSystem, floppy);
+    }
+
+    /**
+     * Choose the model for a fake TRSDOS-family file system (see fakeTrsdos()) on a fake floppy with this density
+     * and no boot sectors.
+     */
+    function choose(dosName: DosName, version: TrsdosVersion, density: Density, bootSectorDos?: BootSectorDos) {
+        const floppy = {
+            getGeometry: () => ({ modalDataDensity: density }),
+            readSector: () => undefined,
+        } as unknown as FloppyDisk;
+        return chooseBootModel(fakeTrsdos(dosName, version, bootSectorDos), floppy);
     }
 
     it("picks the Model I for TRSDOS 2.x on any density", () => {
@@ -313,6 +323,21 @@ describe("chooseBootModel", () => {
         }
         const cpm = { nameAndVersion: "Lifeboat CP/M 1.4" } as unknown as KnownFloppyFileSystem;
         expect(chooseBootModel(cpm, bootFloppy(true, "none")).model).to.equal(1);
+    });
+
+    it("picks the Model I for a double-density disk of another DOS with only a Model I boot sector", () => {
+        // A Model I double-density disk, such as DOSPLUS 3.4D's: a single-density track 0 that a Model III's
+        // ROM can't boot.
+        const dosplus = fakeTrsdos(makeDosName(DosFamily.DOSPLUS, "3.4"), TrsdosVersion.V2_3);
+        const choice = chooseBootModel(dosplus, bootFloppy(true, "none", Density.DOUBLE));
+        expect(choice.model).to.equal(1);
+        expect(choice.guessed).to.equal(false);
+        expect(choice.reason).to.equal("DOSPLUS 3.4 has a boot sector for the Model I and none for the Model III");
+
+        // With a boot sector for each, the density still decides.
+        const dualBoot = chooseBootModel(dosplus, bootFloppy(true, "loader", Density.DOUBLE));
+        expect(dualBoot.model).to.equal(3);
+        expect(dualBoot.guessed).to.equal(true);
     });
 
     it("still guesses the Model III when its boot sector is a loader", () => {

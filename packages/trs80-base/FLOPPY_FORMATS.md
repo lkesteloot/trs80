@@ -285,7 +285,11 @@ listing the models whose sector is a loader.
   for Fortress II; the Model III path for Calcs-III; Scarfman [Make CMD] boots
   on the Model I only).
 - **So `models: [1, 3]` says what the bytes show, not that the disk runs on both.**
-  The single `model` field, chosen from the DOS, is unchanged.
+  The single `model` field is chosen from the DOS first. Where the DOS runs on
+  either machine, a disk with a Model I sector and no Model III one is a Model I
+  disk, whatever its data's density: a Model I double-density disk keeps track 0
+  in single density for the ROM, so a Model III can't boot it. Only then does the
+  data's density decide.
 
 ## System disks and data disks
 
