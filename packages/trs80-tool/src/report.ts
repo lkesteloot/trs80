@@ -7,8 +7,10 @@ import {
     Cpm,
     CpmFile,
     cpmWriteBlockerKindToString,
+    decodeBlankCpm,
     decodeCpm,
     decodeCpmWithLayout,
+    type KnownFloppyFileSystem,
     decodeBootTrackDos,
     BootTrackDos,
     decodeMicroDos,
@@ -65,6 +67,7 @@ import {
     uncompressFile,
 } from "trs80-base";
 import {LogLevel, MAIN_SINK} from "z80-logger";
+import {chooseInfoBootModel} from "trs80-disk";
 import {imagingArtifactKindToJson, type ImagingArtifactKindJson} from "./artifacts.js";
 import {version} from "./version.js";
 import {BUILD_DATE, BUILD_GIT_HASH} from "./build.js";
@@ -75,7 +78,7 @@ import {
 
 // Bump when the structure of the report changes in a way that consumers must know about.
 // The trs80-floppy-regress repo keeps a copy of the types below; update it too.
-export const REPORT_VERSION = 10;
+export const REPORT_VERSION = 11;
 
 export type DensityName = "single" | "double";
 
@@ -155,6 +158,18 @@ export interface UcsdPascalReport {
 export interface BootPathsReport {
     modelI?: string;
     modelIII?: string;
+}
+
+/**
+ * The model that "boot" runs a floppy on (see chooseBootModel() in trs80-disk).
+ */
+export interface BootModelReport {
+    // 1, 3, or 4.
+    number: number;
+    // Whether only the disk's density or a default decided it.
+    guessed: boolean;
+    // Why, such as "TRSDOS 1.3 is a Model III DOS".
+    reason: string;
 }
 
 /**
@@ -358,6 +373,9 @@ export interface DiskReport extends FileSystemReport {
     bootSectorPrefix?: number[] | null;
     // For floppies only: what the boot sector that each model's ROM reads holds (see BootPaths.ts).
     bootPaths?: BootPathsReport;
+    // For floppies only: the model that "boot" runs the disk on, as "info --json" gives it. Missing for a disk
+    // that "info" gives no model, such as a Model II, CP/M, or Xenix disk.
+    model?: BootModelReport;
     // For floppies only, and missing if there are none.
     imagingArtifacts?: ImagingArtifactReport[];
     // For hard disks only. The top-level "os" and "files" are missing for them, and each partition has its own,
@@ -731,76 +749,94 @@ function reportFloppy(disk: FloppyDisk, report: Omit<DiskReport, "warnings">): v
         }));
     }
 
+    // A blank CP/M disk isn't reported, since it has no files, but it's still CP/M to "info", which shows no model.
+    const fileSystem = reportFloppyFileSystem(disk, report) ?? decodeBlankCpm(disk);
+    const choice = chooseInfoBootModel(fileSystem, disk);
+    if (choice !== undefined) {
+        report.model = {number: choice.model, guessed: choice.guessed, reason: choice.reason};
+    }
+}
+
+/**
+ * Report on the file system of the floppy, trying them in the order of decodeFloppyFileSystem(), except for a
+ * CP/M disk with a blank directory.
+ *
+ * @returns the file system reported, or undefined if none was recognized.
+ */
+function reportFloppyFileSystem(disk: FloppyDisk, report: Omit<DiskReport, "warnings">):
+    KnownFloppyFileSystem | undefined {
+
     // In the order of decodeFloppyFileSystem().
     const mnfs = decodeMnfs(disk);
     if (mnfs !== undefined) {
         reportMnfs(mnfs, report);
-        return;
+        return mnfs;
     }
 
     const trsdosII = decodeTrsdosII(disk);
     if (trsdosII !== undefined) {
         reportTrsdosII(trsdosII, report);
-        return;
+        return trsdosII;
     }
 
     const modelIITrsdos = decodeModelIITrsdos(disk);
     if (modelIITrsdos !== undefined) {
         reportModelIITrsdos(modelIITrsdos, report);
-        return;
+        return modelIITrsdos;
     }
 
     const trsdos = decodeTrsdos(disk);
     if (trsdos !== undefined) {
         reportTrsdos(trsdos, report);
-        return;
+        return trsdos;
     }
 
     const cpm = decodeCpm(disk);
     if (cpm !== undefined) {
         reportCpm(cpm, report);
-        return;
+        return cpm;
     }
 
     // Before tar, as in decodeFloppyFileSystem(): a file system disk can have a stale tar header.
     const xenixFs = decodeXenixFs(disk);
     if (xenixFs !== undefined) {
         reportXenixFs(xenixFs, report);
-        return;
+        return xenixFs;
     }
 
     const xenixTar = decodeXenixTar(disk);
     if (xenixTar !== undefined) {
         reportXenixTar(xenixTar, report);
-        return;
+        return xenixTar;
     }
 
     const microDos = decodeMicroDos(disk);
     if (microDos !== undefined) {
         reportMicroDos(microDos, report);
-        return;
+        return microDos;
     }
 
     const ucsdPascal = decodeUcsdPascal(disk);
     if (ucsdPascal !== undefined) {
         reportUcsdPascal(ucsdPascal, report);
-        return;
+        return ucsdPascal;
     }
 
     // A disk that only has an MNFS backup superblock, which an older volume may have left.
     const staleMnfs = decodeMnfs(disk, true);
     if (staleMnfs !== undefined) {
         reportMnfs(staleMnfs, report);
-        return;
+        return staleMnfs;
     }
 
     const bootTrackDos = decodeBootTrackDos(disk);
     if (bootTrackDos !== undefined) {
         reportBootTrackDos(bootTrackDos, report);
-        return;
+        return bootTrackDos;
     }
 
     report.os = null;
+    return undefined;
 }
 
 /**

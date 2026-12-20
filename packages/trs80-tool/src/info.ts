@@ -11,7 +11,7 @@ import {
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
     UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, RawHardDiskFormat, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
-import {type BootModel, chooseBootModel, isModelIIDos} from "trs80-disk";
+import {type BootModel, chooseInfoBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
     captureLogs, type ContentType, contentTypeOf, floppyFormatOf, type FloppyFormat, type InfileJson,
@@ -848,11 +848,8 @@ export function floppyToInfoJson(floppy: Trs80Floppy, verbose: boolean, cpmForma
         os: fileSystem === undefined ? null : osToJson(fileSystem, verbose),
         bootPaths: bootPathsToJson(findBootPaths(floppy)),
     };
-    // A Model II disk gets no model, since "boot" can't run one.
-    const trsdosForBoot = fileSystem instanceof Trsdos && !isModelIIDos(fileSystem.dosName);
-    if (trsdosForBoot || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
-        fileSystem instanceof Mnfs || fileSystem === undefined) {
-        const choice = chooseBootModel(fileSystem, floppy);
+    const choice = chooseInfoBootModel(fileSystem, floppy);
+    if (choice !== undefined) {
         json.model = {number: choice.model, reason: choice.reason, guessed: choice.guessed};
     }
     if (verbose) {

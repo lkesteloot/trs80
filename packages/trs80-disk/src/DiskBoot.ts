@@ -284,3 +284,19 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
             assertNever(fileSystem.version);
     }
 }
+
+/**
+ * The model that "info" shows for a disk: chooseBootModel()'s, for a disk of the TRS-80 Models I, III, and 4's own
+ * DOSes or with no file system we recognize, and undefined for the others, such as a Model II DOS, CP/M, or Xenix.
+ *
+ * @param fileSystem the disk's file system, or undefined if none was recognized.
+ * @param floppy the disk, for its density and its boot sectors.
+ */
+export function chooseInfoBootModel(fileSystem: KnownFloppyFileSystem | undefined,
+                                    floppy: FloppyDisk): BootModelChoice | undefined {
+
+    const trsdosForBoot = fileSystem instanceof Trsdos && !isModelIIDos(fileSystem.dosName);
+    const hasModel = trsdosForBoot || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
+        fileSystem instanceof Mnfs || fileSystem === undefined;
+    return hasModel ? chooseBootModel(fileSystem, floppy) : undefined;
+}
