@@ -1,5 +1,5 @@
+import {HDV_HEADER_SIZE, hasHdvHeader} from "trs80-base";
 import {DiskError} from "trs80-disk";
-import {DISK_IMAGE_EXTENSIONS} from "../core/Opening.js";
 
 // The folder on the user's computer that a panel can show: Chromium's File System Access API, with the chosen
 // folder's handle remembered in IndexedDB so that the next visit can offer to reopen it.
@@ -37,6 +37,12 @@ export interface HostEntry {
     /** The entry's handle. */
     handle: FileSystemFileHandle | FileSystemDirectoryHandle;
 }
+
+/**
+ * The extensions (without the dot) of files that we open as disk images, or archives of them. A ".gz" of any
+ * of them is opened too.
+ */
+const DISK_IMAGE_EXTENSIONS = ["dmk", "dsk", "jv1", "jv3", "hfe", "imd", "scp", "hdv", "img", "zip", "gz"];
 
 /** The name of the IndexedDB database that remembers the folder. */
 const DATABASE_NAME = "disk-commander";
@@ -189,11 +195,23 @@ export async function listFolder(folder: FileSystemDirectoryHandle): Promise<Hos
 }
 
 /**
- * Whether a host file's name says it's probably a disk image, which Enter opens like a folder.
+ * Whether a host file is probably a disk image, which Enter opens like a folder. Its extension decides, or if it has
+ * none, whether it starts with a hard disk image's header: FreHD's images have names like "hard4-0".
  *
- * @param name the file's name.
+ * @param name the file's name, which may be a path in a ZIP.
+ * @param file the file, which is only read if its name has no extension.
  */
-export function looksLikeDiskImage(name: string): boolean {
-    const dot = name.lastIndexOf(".");
-    return dot > 0 && DISK_IMAGE_EXTENSIONS.includes(name.substring(dot + 1).toLowerCase());
+export async function looksLikeDiskImage(name: string, file: File): Promise<boolean> {
+    const baseName = name.substring(name.lastIndexOf("/") + 1);
+    const dot = baseName.lastIndexOf(".");
+    if (dot > 0) {
+        return DISK_IMAGE_EXTENSIONS.includes(baseName.substring(dot + 1).toLowerCase());
+    }
+
+    try {
+        return hasHdvHeader(new Uint8Array(await file.slice(0, HDV_HEADER_SIZE).arrayBuffer()));
+    } catch (e) {
+        // It can't be read (perhaps it's gone since the folder was listed), so treat it as an ordinary file.
+        return false;
+    }
 }

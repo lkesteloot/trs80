@@ -54,9 +54,9 @@ describe("items", () => {
         expect(attributeTitle(changed)).to.equal("System file, hidden, password-protected");
     });
 
-    it("sorts Your files by name ignoring case", () => {
+    it("sorts Your files by name ignoring case", async () => {
         const files = new Map<string, File>([["b.txt", new File([""], "b.txt")], ["A.txt", new File(["x"], "A.txt")]]);
-        const items = yourFilesItems(files);
+        const items = await yourFilesItems(files);
         expect(items.map(item => item.kind === ItemKind.HOST_FILE ? item.name : "")).to.eql(["A.txt", "b.txt"]);
         expect(makeUpItem("..").key).to.equal("..");
     });
@@ -66,7 +66,7 @@ describe("sortItems", () => {
     /** Make a host file item for sorting. */
     function file(name: string, size: number, time: number | undefined): Item {
         return {kind: ItemKind.HOST_FILE, key: "f:" + name, name, size, date: time === undefined ? undefined : new Date(time),
-            file: undefined as unknown as File, handle: undefined};
+            file: undefined as unknown as File, handle: undefined, isDiskImage: false};
     }
 
     /** Make a folder item for sorting. */

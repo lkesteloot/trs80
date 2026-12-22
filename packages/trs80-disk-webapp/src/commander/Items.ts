@@ -1,7 +1,7 @@
 import {TrsdosProtectionLevel} from "trs80-base";
 import {assertNever} from "z80-base";
 import type {FileRow} from "../core/FileRows.js";
-import type {HostEntry} from "./HostFolder.js";
+import {type HostEntry, looksLikeDiskImage} from "./HostFolder.js";
 
 // What a panel lists: the rows of a disk, the entries of a folder, or the partitions of a hard disk, each as an
 // item with a key that keeps its mark when the listing is rebuilt.
@@ -61,6 +61,8 @@ export interface HostFileItem {
     file: File;
     /** Its handle, which lets a disk image opened from it be saved back, or undefined for a file in "Your files". */
     handle: FileSystemFileHandle | undefined;
+    /** Whether it's probably a disk image, which Enter opens like a folder. */
+    isDiskImage: boolean;
 }
 
 /**
@@ -111,19 +113,32 @@ export function makeUpItem(name: string): UpItem {
 }
 
 /**
+ * The item for a file on the user's computer.
+ *
+ * @param name the file's name, or its path in a ZIP.
+ * @param file the file.
+ * @param date when it was last modified, or undefined if that isn't known.
+ * @param handle its handle, or undefined if the browser gave us only the file.
+ */
+async function makeHostFileItem(name: string, file: File, date: Date | undefined,
+                                handle: FileSystemFileHandle | undefined): Promise<HostFileItem> {
+    return {kind: ItemKind.HOST_FILE, key: "f:" + name, name, size: file.size, date, file, handle,
+        isDiskImage: await looksLikeDiskImage(name, file)};
+}
+
+/**
  * The items for a folder's entries.
  *
  * @param entries the entries from {@link listFolder}.
  */
-export function folderItems(entries: readonly HostEntry[]): Item[] {
+export async function folderItems(entries: readonly HostEntry[]): Promise<Item[]> {
     const items: Item[] = [];
     for (const entry of entries) {
         if (entry.isFolder) {
             items.push({kind: ItemKind.FOLDER, key: "d:" + entry.name, name: entry.name,
                 handle: entry.handle as FileSystemDirectoryHandle});
         } else if (entry.file !== undefined) {
-            items.push({kind: ItemKind.HOST_FILE, key: "f:" + entry.name, name: entry.name, size: entry.size,
-                date: entry.date, file: entry.file, handle: entry.handle as FileSystemFileHandle});
+            items.push(await makeHostFileItem(entry.name, entry.file, entry.date, entry.handle as FileSystemFileHandle));
         }
     }
     return items;
@@ -134,16 +149,9 @@ export function folderItems(entries: readonly HostEntry[]): Item[] {
  *
  * @param files the files, by name.
  */
-export function yourFilesItems(files: ReadonlyMap<string, File>): Item[] {
-    return [...files.values()].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())).map(file => ({
-        kind: ItemKind.HOST_FILE as const,
-        key: "f:" + file.name,
-        name: file.name,
-        size: file.size,
-        date: new Date(file.lastModified),
-        file,
-        handle: undefined,
-    }));
+export async function yourFilesItems(files: ReadonlyMap<string, File>): Promise<Item[]> {
+    const sorted = [...files.values()].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    return Promise.all(sorted.map(file => makeHostFileItem(file.name, file, new Date(file.lastModified), undefined)));
 }
 
 /**
@@ -151,17 +159,10 @@ export function yourFilesItems(files: ReadonlyMap<string, File>): Item[] {
  *
  * @param files the files, by their path in the ZIP.
  */
-export function archiveItems(files: ReadonlyMap<string, File>): Item[] {
-    const items: Item[] = [...files.entries()].sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()))
-        .map(([path, file]) => ({
-            kind: ItemKind.HOST_FILE as const,
-            key: "f:" + path,
-            name: path,
-            size: file.size,
-            date: file.lastModified > 0 ? new Date(file.lastModified) : undefined,
-            file,
-            handle: undefined,
-        }));
+export async function archiveItems(files: ReadonlyMap<string, File>): Promise<Item[]> {
+    const sorted = [...files.entries()].sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
+    const items = await Promise.all(sorted.map(([path, file]) =>
+        makeHostFileItem(path, file, file.lastModified > 0 ? new Date(file.lastModified) : undefined, undefined)));
     return [makeUpItem(".."), ...items];
 }
 

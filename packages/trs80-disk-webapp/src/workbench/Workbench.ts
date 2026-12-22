@@ -19,7 +19,7 @@ import {installUndoKeys} from "../core/Keys.js";
 import {DiskStore} from "../core/DiskStore.js";
 import {type OpenDisk, SaveKind} from "../core/OpenDisk.js";
 import {
-    DISK_IMAGE_ACCEPT, getDroppedInputs, newDisk, newMnfsDisk, openFiles, openFromHandles, type OpenInput, type OpenProgress, type OpenResult, pickFiles,
+    getDroppedInputs, newDisk, newMnfsDisk, openFiles, openFromHandles, type OpenInput, type OpenProgress, type OpenResult, pickFiles,
     supportsFilePicker, type UnopenedFile,
 } from "../core/Opening.js";
 import {installUnsavedChangesWarning, saveDisk, saveDiskAs} from "../core/Saving.js";
@@ -225,8 +225,6 @@ export class Workbench implements FilesViewHost {
             },
         });
 
-        // The fallback for browsers without a file picker. The input for adding files takes any file, so isn't filtered.
-        this.openInput.accept = DISK_IMAGE_ACCEPT.join(",");
         this.addInput.type = "file";
         this.addInput.multiple = true;
         this.addInput.addEventListener("change", () => {

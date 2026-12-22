@@ -12,7 +12,7 @@ import {
 import {type FileRow, getFileRows, hasDeletedFileSupport} from "../core/FileRows.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {
-    DISK_IMAGE_ACCEPT, getDroppedInputs, openFiles, type OpenInput, type OpenResult, pickFiles, supportsFilePicker,
+    getDroppedInputs, openFiles, type OpenInput, type OpenResult, pickFiles, supportsFilePicker,
 } from "../core/Opening.js";
 import {
     availablePreviews, type PreviewFile, renderPreview,
@@ -28,7 +28,7 @@ import {
 import {type ArchiveListing, readArchive} from "./Archive.js";
 import {DialogLayer} from "./Dialogs.js";
 import {
-    ensureFolderPermission, listFolder, looksLikeDiskImage, pickFolder, recallFolder, rememberFolder,
+    ensureFolderPermission, listFolder, pickFolder, recallFolder, rememberFolder,
     supportsDirectoryPicker,
 } from "./HostFolder.js";
 import {infoHtmlOf} from "./InfoText.js";
@@ -232,7 +232,6 @@ export class Commander implements ActionHost {
         // The way to open disk images in a browser that has no file picker.
         this.diskInput.type = "file";
         this.diskInput.multiple = true;
-        this.diskInput.accept = DISK_IMAGE_ACCEPT.join(",");
         this.diskInput.hidden = true;
         this.diskInput.addEventListener("change", () => {
             const files = Array.from(this.diskInput.files ?? []);
@@ -412,7 +411,7 @@ export class Commander implements ActionHost {
                 case HostKind.FOLDER: {
                     const folder = host.path[host.path.length - 1];
                     try {
-                        items = folderItems(await listFolder(folder));
+                        items = await folderItems(await listFolder(folder));
                     } catch (e) {
                         if (!(e instanceof DiskError)) {
                             throw e;
@@ -425,10 +424,10 @@ export class Commander implements ActionHost {
                     break;
                 }
                 case HostKind.YOUR_FILES:
-                    items = yourFilesItems(this.yourFiles);
+                    items = await yourFilesItems(this.yourFiles);
                     break;
                 case HostKind.ARCHIVE:
-                    items = archiveItems(host.files);
+                    items = await archiveItems(host.files);
                     break;
                 default:
                     assertNever(host);
@@ -650,7 +649,7 @@ export class Commander implements ActionHost {
         if (item.kind === ItemKind.DISK_FILE) {
             file = previewFileOf(item.row);
         } else {
-            if (looksLikeDiskImage(item.name)) {
+            if (item.isDiskImage) {
                 const open = this.openDiskOf(subject, item);
                 body.innerHTML = this.hintHtml(open === undefined ? "A disk image. Press Enter to open it in this panel's place." :
                     "A disk image that's open. Switch the other panel to Info or Map to see it.");
@@ -1475,7 +1474,7 @@ export class Commander implements ActionHost {
                 break;
             }
             case ItemKind.HOST_FILE:
-                if (looksLikeDiskImage(item.name)) {
+                if (item.isDiskImage) {
                     await this.openImageItem(panel, item);
                 } else if (panel.host?.kind === HostKind.YOUR_FILES) {
                     // Your files is a list of files that the browser gave us, which can only leave as downloads.
@@ -1844,7 +1843,7 @@ export class Commander implements ActionHost {
 
     /**
      * Ctrl-O and [Open Disk]: choose disk image files and open the first in the active panel. Browsers without a
-     * file picker use a file input that shows disk images.
+     * file picker use a file input.
      */
     private async openImageFiles(): Promise<void> {
         if (!supportsFilePicker()) {
@@ -2243,7 +2242,7 @@ export class Commander implements ActionHost {
                 break;
             }
             case ItemKind.HOST_FILE: {
-                if (looksLikeDiskImage(item.name)) {
+                if (item.isDiskImage) {
                     await this.openImageItem(panel, item);
                     return;
                 }
@@ -2288,7 +2287,7 @@ export class Commander implements ActionHost {
         }
         if (source.disk === undefined) {
             const files = items.filter((item): item is HostFileItem => item.kind === ItemKind.HOST_FILE);
-            if (files.some(file => looksLikeDiskImage(file.name))) {
+            if (files.some(file => file.isDiskImage)) {
                 this.log.error("A disk image isn't copied as a file. Open it with Enter, then mark its files.");
                 return;
             }
