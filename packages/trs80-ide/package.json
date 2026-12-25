@@ -39,6 +39,6 @@
   },
   "devDependencies": {
     "@types/gtag.js": "^0.0.20",
-    "vite": "^8.3.6"
+    "vite": "^8.4.4"
   }
 }
