@@ -340,6 +340,19 @@ describe("chooseBootModel", () => {
         expect(dualBoot.guessed).to.equal(true);
     });
 
+    it("picks the Model III for a single-density disk of another DOS with only a Model III loader", () => {
+        // A self-booting Model III game: single-density data and a double-density boot
+        // sector. A Model I's ROM finds nothing on it that it can boot.
+        const unknown = fakeTrsdos(makeDosName(DosFamily.UNKNOWN), TrsdosVersion.V2_3);
+        const choice = chooseBootModel(unknown, bootFloppy(false, "loader"));
+        expect(choice.model).to.equal(3);
+        expect(choice.guessed).to.equal(true);
+        expect(choice.reason).to.contain("only its Model III boot sector is a loader");
+
+        // A Model III sector that only prints a message doesn't make it a Model III disk.
+        expect(chooseBootModel(unknown, bootFloppy(false, "message")).model).to.equal(1);
+    });
+
     it("still guesses the Model III when its boot sector is a loader", () => {
         // A Model III loader may be a Model 4 program's, and a dual-boot disk may run on only one machine.
         const onlyModelIII = chooseBootModel(undefined, bootFloppy(false, "loader"));

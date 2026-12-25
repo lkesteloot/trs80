@@ -95,6 +95,7 @@ function chooseModelByDensity(name: string, density: Density): BootModelChoice {
 /**
  * Choose the model for a DOS that runs on more than one: by its boot track if only a Model I can boot it (a
  * single-density track 0 has a Model I boot sector and no Model III one, as on a Model I double-density disk),
+ * by its loader if its data is single density but only the Model III has a loader (a self-booting Model III disk),
  * and otherwise by the density of its data.
  *
  * @param name the DOS's name and version, for the reason.
@@ -106,7 +107,14 @@ function chooseModelByBootTrack(name: string, floppy: FloppyDisk): BootModelChoi
         return { model: 1, reason: name + " has a boot sector for the Model I and none for the Model III",
             guessed: false };
     }
-    return chooseModelByDensity(name, floppy.getGeometry().modalDataDensity);
+    const density = floppy.getGeometry().modalDataDensity;
+    const models = bootPathModels(paths);
+    if (density === Density.SINGLE && models.includes(3) && !models.includes(1)) {
+        // Still a guess, since the loader may be a Model 4 program's.
+        return { model: 3, reason: name + " is on a single-density disk, but only its Model III boot sector is a loader",
+            guessed: true };
+    }
+    return chooseModelByDensity(name, density);
 }
 
 /**
@@ -238,7 +246,9 @@ function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
  * - TRSDOS 2.x, including Tandy's 2.7 and 2.8, are Model I DOSes.
  * - Any other DOS of the TRSDOS family (LDOS 5, DOSPLUS, NEWDOS/80, and the ones we don't recognize) is a
  *   Model I's if its disk has a boot sector for the Model I and none for the Model III (a Model I
- *   double-density disk), and otherwise a Model I's if its disk is single density, and a Model III's if double.
+ *   double-density disk), a Model III's if its disk is single density but only its Model III boot sector is a
+ *   loader (a self-booting Model III disk), and otherwise a Model I's if its disk is single density, and a
+ *   Model III's if double.
  * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and Percom OS/80 III, its port, a Model III
  *   DOS (18 double-density sectors); a DOS known only from its boot track runs on the model that its kind says.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
