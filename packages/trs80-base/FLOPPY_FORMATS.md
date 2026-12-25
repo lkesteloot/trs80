@@ -3475,11 +3475,20 @@ EOF byte of 62 is two full sectors and 62 bytes. The NEWDOS/80 manual (pages
 100 and 187) calls the 2.3 rule the "old TRSDOS format", which NEWDOS/80 keeps in
 the directory for compatibility although its FCBs use a plain byte offset, and
 says Model III TRSDOS 1.3 switched its directory to the plain offset, which made
-**TRSDOS 1.1 and 1.2 disks unreadable by 1.3** and vice versa. So 1.1 and 1.2
-directories differ from 1.3's at least in the size rule. `trsdos-1.2.dmk` is
-1.2 (its boot code says "version 1.2") and decodes with the 1.3 layout, which
-we report as 1.3, but its three files all end on a sector boundary, so it can't
-tell the two rules apart.
+**TRSDOS 1.1 and 1.2 disks unreadable by 1.3** and vice versa.
+
+So 1.1 and 1.2 have 1.3's layout but 2.3's size rule. Measured in December 2026 on Ira's
+15 disks of 1.1 and 48 of 1.2, by finding where each BASIC and CMD program really ends: of
+the programs whose size differs between the rules, 40 of 40 on 1.1 and 114 of 120 on 1.2 end
+where the 2.3 rule says. Three on 1.2 fit 1.3's rule (`M` and `O` on `Dionysus Journeys [Set
+2]`, `TEXTRITE` on `Kwikrite`), probably written by 1.3, and one, TALKING/CMD on the three
+`Forbidden Planet` disks, fits neither. Another that fits 1.3's is `TETRS4/CMD` on
+`trsdisk1.dmk` (1.2), a self-extracting archive whose end marker is at 1.3's size.
+
+**A sector count of zero** with a non-zero EOF byte can't include the partial last sector, so
+the byte is the whole size, whatever the DOS. It's 1.3's way to write a file shorter than a
+sector, but it also turns up on 2.3-family disks: `HERZ50/BLD` on a 1.2 disk (40 bytes),
+`KINETICS/DAT` (69) and `SCOM/BLD` (241) all end cleanly there.
 
 **Programs that run past their EOF byte.** Many programs' EOF byte is short:
 the directory's size ends before the transfer record, which sits further into

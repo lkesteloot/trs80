@@ -74,11 +74,17 @@ item outright; git history keeps what was done. Choices not to do something are 
     `peter/F05 - Monas Main Disk 2.dmk`, the Post Man files on `ira/lk-341-set-1`, `FASTER/CMD`).
     Something else is going on.
   - `repair` can't run on disks whose DOS is unknown.
+- **Which size rule a TRSDOS 1.x disk's files use, when the disk doesn't say its release.** We read
+  those with 1.3's rule, but some of their files were written with 1.1's and 1.2's, and come out 256
+  bytes too long. One disk can have both: on `APL Plus 80 System v3.5 ... [Disk 1 of 2]`, 17 CMD files
+  end where the 1.2 rule says and 9 where 1.3's does, and `Lazy Writer v1.8d` and `Creator and Reporter
+  v3.11` are mixed too. So it would take a per-file test (where the program ends), not a per-disk one.
+  The reverse happens on 1.2 disks, where a file that 1.3 wrote loses its last 256 bytes
+  (`TETRS4/CMD` on `trsdisk1.dmk`). See "File sizes" in `FLOPPY_FORMATS.md`.
 - **Intact files whose extents are shorter than their size.** About 30 files, which `readFile()`
   clips; that's why file damage doesn't check this.
   - TRSDOS 1.x, one sector short: BASIC programs that decode cleanly (`PageIt v2.0 ...[M3].dmk`,
-    `Education Demo VS v1.0`, the `Network 3 Student` disks). Maybe the last-sector byte counts as
-    on 2.3 in some 1.x versions.
+    the `Network 3 Student` disks). On 1.1 and 1.2 it was the size rule, now fixed.
   - Copy-protected originals: STELLAR/CMD (104 of 116 sectors on all three `Stellar Escort` sets),
     DEFENSE/CMD, WEERD/CMD.
   - System files: DIR/SYS on `telanoc/model1/m1_ld53_ds_dd_40_system.hfe` (12 of 18), SYSRES/SYS on

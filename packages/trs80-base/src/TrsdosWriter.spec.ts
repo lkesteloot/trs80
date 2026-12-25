@@ -2117,6 +2117,36 @@ function granuleCount(trsdos: Trsdos, dirEntry: TrsdosDirEntry): number {
 }
 
 describe("TrsdosWriter on TRSDOS 1.3 disks", () => {
+    it("counts a partial last sector on TRSDOS 1.1 and 1.2, which 1.3 doesn't", () => {
+        for (const [release, size] of [[0x11, 356], [0x12, 356], [0x13, 612]]) {
+            // Tandy's boot sector, with the release in its last two bytes.
+            const {disk, overlay, writer} = make13Fixture();
+            writer.addFile(name("A/DAT"), makeContents(612));
+            writer.addFile(name("SHORT/DAT"), makeContents(100));
+            writer.flush();
+            const position = SectorPosition.make(0, 0, 1);
+            const boot = new Uint8Array(256);
+            boot.set([0xFE, 0x11, 0x3E, 0xD0, 0xD3, 0xF0, 0x21, 0x02, 0x00, 0x22, 0xEA, 0x43]);
+            boot.set([release, 0x28], 0xFE);
+            overlay.writeSector(position, boot);
+            overlay.commit();
+
+            // 1.3 wrote a count of 2 and an end of 100. The older DOSes take that as 1 full sector and 100 bytes.
+            const trsdos = decodeTrsdos(disk)!;
+            expect(getFile(trsdos, "A/DAT").getSize()).to.eql(size);
+            // Its count of 0 can't include the last sector, so the size is 100 bytes on all of them.
+            expect(entry13(trsdos, "SHORT/DAT")[20]).to.eql(0);
+            expect(getFile(trsdos, "SHORT/DAT").getSize()).to.eql(100);
+
+            // What we write there reads back at its size.
+            const newWriter = writerFor(decodeTrsdos(new SectorOverlay(disk))!);
+            newWriter.addFile(name("B/DAT"), makeContents(612));
+            const newTrsdos = newWriter.flush();
+            expect(getFile(newTrsdos, "B/DAT").getSize()).to.eql(612);
+            expect(entry13(newTrsdos, "B/DAT")[20]).to.eql(release === 0x13 ? 2 : 3);
+        }
+    });
+
     it("adds files of every size around the sector and granule boundaries, and reads them back", () => {
         const {writer} = make13Fixture();
         const sizes = [0, 1, 255, 256, 257, 512, 767, 768, 769, 5000];

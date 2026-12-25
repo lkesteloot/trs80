@@ -2001,6 +2001,28 @@ export function trsdosCountsLastSector(version: TrsdosVersion, lastSectorIsCount
 }
 
 /**
+ * Whether a DOS counts a partial last sector in its directory entries' sector count, for the DOSes that differ
+ * from others with the same layout, or undefined for the ones that follow it (see {@link trsdosCountsLastSector}).
+ * TRSDOS 2.3B leaves it out, unlike 2.3, and TRSDOS 1.1 and 1.2 count it, unlike 1.3. See "File sizes" in
+ * FLOPPY_FORMATS.md.
+ *
+ * @param version the layout of the disk.
+ * @param dosName the DOS that wrote the disk. If it may be one of several releases, they must all agree.
+ */
+function dosCountsLastSector(version: TrsdosVersion, dosName: DosName): boolean | undefined {
+    if (dosName.family !== DosFamily.TRSDOS || dosName.versions.length === 0) {
+        return undefined;
+    }
+    if (dosName.versions.every(release => release.is("2.3B"))) {
+        return false;
+    }
+    if (version === TrsdosVersion.V1_3 && dosName.versions.every(release => release.is("1.1") || release.is("1.2"))) {
+        return true;
+    }
+    return undefined;
+}
+
+/**
  * The full filename for a raw filename (8 + 3 characters, padded with spaces), without its
  * spaces. If the file has an extension, it's preceded by the specified separator.
  */
@@ -2221,8 +2243,9 @@ export class TrsdosDirEntry implements FloppyDirEntry {
 
         // On model 1/4, the last sector size byte represents the size of the last sector, which is
         // counted in the sector count. On model 3 (and 2.7) it's in addition to the sector count.
+        // A count of zero can't include it, so then the byte is the whole size.
         const lastSectorIsCounted = trsdosCountsLastSector(this.version, this.lastSectorIsCounted);
-        if (lastSectorIsCounted && this.lastSectorSize > 0) {
+        if (lastSectorIsCounted && this.lastSectorSize > 0 && this.sectorCount > 0) {
             size -= BYTES_PER_SECTOR;
         }
 
@@ -3104,8 +3127,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     /**
      * Whether a directory entry's sector count includes the partial last sector, when the DOS
      * differs from its layout (see {@link TrsdosDirEntry.getSize}), or undefined to follow the
-     * layout. Only TRSDOS 2.3B differs. evaluate() runs before the DOS is named, so it uses the
-     * layout's rule, which is safe: on 2.3B that gives the smaller size, so no file looks short.
+     * layout (see {@link dosCountsLastSector}). evaluate() runs before the DOS is named, so it uses the
+     * layout's rule. On 2.3B that gives the smaller size, so no file looks short. On TRSDOS 1.1 and 1.2
+     * it gives the larger one, so a file that fills its last granule can look a sector short.
      */
     public readonly lastSectorIsCounted: boolean | undefined;
     /**
@@ -3205,9 +3229,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             this.dosName.family === DosFamily.NEWDOS_90;
         this.dateForm = dateFormFor(ruleSetForDisk(this.dosName, this.bootLoader, this.version), this.hasTimeStamps,
             multidosPartition, isNewdos86);
-        const isTrsdos23B = this.dosName.family === DosFamily.TRSDOS && this.dosName.versions.length > 0 &&
-            this.dosName.versions.every(version => version.is("2.3B"));
-        this.lastSectorIsCounted = isTrsdos23B ? false : undefined;
+        this.lastSectorIsCounted = dosCountsLastSector(this.version, this.dosName);
     }
 
     /**
