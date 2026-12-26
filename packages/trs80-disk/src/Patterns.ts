@@ -1,3 +1,5 @@
+import {foldMnfsName} from "trs80-base";
+
 /**
  * Whether the name of a file inside a container matches a pattern given to "extract". Matching is
  * case-insensitive. A "*" matches any run of characters except "/", a "?" matches one character
@@ -68,24 +70,17 @@ export function mnfsPattern(text: string): string {
 
 /**
  * Whether a file or directory of an MNFS volume matches a pattern as typed by the user, by one rule for every
- * command (see {@link mnfsPattern}). A name without wildcards also matches the entry's 8.3 alias in the entry's own
- * directory, as the commands that look a name up do ("rename", for one); wildcards never match aliases.
+ * command (see {@link mnfsPattern}). A name without wildcards must be the entry's whole path, apart from case, so
+ * "NAME." isn't "NAME": MNFS allows both. An entry's 8.3 alias never matches, since another file could have that name.
  *
  * @param path the entry's path, with or without the leading "/", such as "DOCS/Letter to Bob.txt".
- * @param alias the entry's alias text, such as "LETTER~1.TXT", or undefined if it isn't known.
  * @param text the pattern as typed.
  */
-export function mnfsPathMatchesPattern(path: string, alias: string | undefined, text: string): boolean {
+export function mnfsPathMatchesPattern(path: string, text: string): boolean {
     const rooted = path.startsWith("/") ? path : "/" + path;
     const pattern = mnfsPattern(text);
-    if (fileNameMatchesPattern(rooted, true, pattern)) {
-        return true;
-    }
-    if (alias === undefined || patternHasWildcards(text)) {
-        return false;
-    }
-    const aliasPath = rooted.substring(0, rooted.lastIndexOf("/") + 1) + alias;
-    return fileNameMatchesPattern(aliasPath, true, pattern);
+    return patternHasWildcards(pattern) ? fileNameMatchesPattern(rooted, true, pattern) :
+        foldMnfsName(rooted) === foldMnfsName(pattern);
 }
 
 /**

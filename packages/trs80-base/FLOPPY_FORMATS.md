@@ -5346,7 +5346,10 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   chain that breaks one of these (which also stops loops).
 - **Directories** are mirrored files of blocks holding records: an inode number, a name hash, an
   8.3 alias, and a name of 0 to 63 bytes. A name length of 0 means that the name is the alias's text.
-  A record's *hash* is a rotate-and-XOR over the folded name. Names are compared without case. There
+  A record's *hash* is a rotate-and-XOR over the folded name. Names are compared without case. An alias
+  isn't another name for its entry, though section 8.1 of the package's (0.9.0) `MNFS_SPEC.md` says that it is: its
+  author withdrew that in issue #244, since `CHAPTER10.TXT` has the alias `CHAPTER1.TXT`, so deleting
+  `CHAPTER1.TXT` deleted the wrong file. There
   is no "." or "..", and no file type: the format stores no type, only attributes.
 - **Times** are four bytes: a code and a day count from 1970-01-01. Codes 0 to 43199 are UTC (the
   second of the day halved), 43200 to 44639 are local with the minute of the day, and
@@ -5396,7 +5399,9 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   when there is none; times are what the caller gives, and unknown (zero) when it gives none; the
   superblocks are rewritten, with both hints right, only when the inode table grows; and each flush that
   changed anything writes one new intent block (operation 0, the next sequence number, the chained state
-  tag, and the latest time given). A rename remakes the alias (`MNFS_SPEC.md` section 8.2) and may move the
+  tag, and the latest time given). No name may equal another entry's alias, so a new name
+  that does gives the other entry a new alias, in its record and its inode, rather than being refused as
+  `WRITER_RULES.md` section 2 says (issue #244). A rename remakes the alias (`MNFS_SPEC.md` section 8.2) and may move the
   record to another directory block when the new name doesn't fit, which RC5 refuses. The block encoders
   are in `MnfsFormat.ts` beside their parsers. The package's `operations.json` and `sources/` are in
   `testdata/mnfs/`, and the writer's tests replay all 17 operations. Our DMK reader keeps one copy of a

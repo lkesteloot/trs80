@@ -1364,12 +1364,11 @@ export class MnfsInputFile extends InputFile {
     }
 
     /**
-     * A name without wildcards is that path from the root, or the file's alias in its directory, and a wildcard
-     * pattern matches as it does on other file systems with directories (see mnfsPathMatchesPattern()). So
-     * "LETTER.TXT" doesn't select "DOCS/LETTER.TXT".
+     * A name without wildcards is that path from the root, and a wildcard pattern matches as it does on other file
+     * systems with directories (see mnfsPathMatchesPattern()). So "LETTER.TXT" doesn't select "DOCS/LETTER.TXT".
      */
     public override matchesPattern(pattern: string): boolean {
-        return mnfsPathMatchesPattern(this.filename, this.file.alias, pattern);
+        return mnfsPathMatchesPattern(this.filename, pattern);
     }
 }
 
@@ -1535,14 +1534,13 @@ export function mnfsEmptyDirectories(fileSystem: KnownFloppyFileSystem, includeS
 
 /**
  * Whether a pattern names an empty directory, in the same way that it names a file: a name without wildcards
- * names one path from the root, and a wildcard matches (see mnfsPathMatchesPattern(), which also matches aliases of
- * files but isn't given one here).
+ * names one path from the root, and a wildcard matches (see mnfsPathMatchesPattern()).
  *
  * @param directory the directory's path, such as "DOCS/OLD".
  * @param pattern the pattern.
  */
 export function patternMatchesDirectory(directory: string, pattern: string): boolean {
-    return mnfsPathMatchesPattern(directory, undefined, pattern);
+    return mnfsPathMatchesPattern(directory, pattern);
 }
 
 /**

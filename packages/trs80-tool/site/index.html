@@ -544,7 +544,7 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             name without a <code>/</code> is matched against the last part of each path, so
             <code>"*.CMD"</code> finds the <code>.CMD</code> files in every directory; a name with
             a <code>/</code> is matched against the whole path. On an MNFS floppy a name without wildcards is
-            that path from the root (or the file’s 8.3 alias in its directory), so <code>LETTER.TXT</code> doesn’t
+            that path from the root (not a file’s 8.3 alias), so <code>LETTER.TXT</code> doesn’t
             find <code>DOCS/LETTER.TXT</code>, and only a wildcard without a <code>/</code> is matched against the
             last part of each path. Elsewhere a <code>/</code> in the name
             means <code>.</code>, so <code>HELLO/BAS</code> finds <code>HELLO.BAS</code>. It’s an error

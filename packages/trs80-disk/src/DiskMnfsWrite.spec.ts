@@ -203,7 +203,21 @@ describe("writing MNFS disks", () => {
                 .to.contain("--into only applies to MNFS");
         });
 
-        it("finds a collision with an alias", () => {
+        it("adds a file whose name is another file's alias", () => {
+            const session = openFixture("empty/empty-720");
+            add(session, "CHAPTER10.TXT", "chapter ten");
+            const plan = planAdd(session, [hostFile("CHAPTER1.TXT", "chapter one")], DEFAULT_OPTIONS);
+            expect(plan[0].existingName).to.equal(undefined);
+            addFiles(session, plan, {...DEFAULT_OPTIONS, overwrite: true});
+            expect(reopenedPaths(session)).to.eql(["CHAPTER1.TXT", "CHAPTER10.TXT"]);
+            const mnfs = session.fileSystem as Mnfs;
+            const text = (path: string): string =>
+                new TextDecoder().decode(mnfs.readFile(mnfs.entries.find(entry => entry.path === path)!));
+            expect(text("/CHAPTER10.TXT")).to.equal("chapter ten");
+            expect(text("/CHAPTER1.TXT")).to.equal("chapter one");
+        });
+
+        it("finds a collision with a name in another case, in its directory", () => {
             const session = openFixture("populated/tree-720");
             const plan = planAdd(session, [hostFile("x", "x")], {...DEFAULT_OPTIONS, as: "DOCS/note.txt"});
             expect(plan[0].existingName).to.equal(undefined);
@@ -263,16 +277,24 @@ describe("writing MNFS disks", () => {
             expect(killFiles(session, ["/docs/s3000.dat"])).to.eql(["DOCS/S3000.DAT"]);
         });
 
-        it("takes a file's alias as its name, in its directory, but not in a wildcard", () => {
+        it("doesn't take a file's alias as its name", () => {
             const session = openFixture("populated/tree-720");
             add(session, "Letter to Bob.txt", "x");
             const alias = (session.fileSystem as Mnfs).entries.find(entry => entry.path === "/Letter to Bob.txt")!.alias;
             expect(alias).to.not.equal("Letter to Bob.txt");
 
-            // The alias names the file at the top, and not one that's in a directory.
-            expect(errorOf(() => killFiles(session, ["docs/" + alias])).kind).to.equal(DiskErrorKind.NOT_FOUND);
+            expect(errorOf(() => killFiles(session, [alias])).kind).to.equal(DiskErrorKind.NOT_FOUND);
             expect(errorOf(() => killFiles(session, [alias.slice(0, -1) + "?"])).kind).to.equal(DiskErrorKind.NOT_FOUND);
-            expect(killFiles(session, [alias.toLowerCase()])).to.eql(["Letter to Bob.txt"]);
+            expect(killFiles(session, ["letter TO bob.txt"])).to.eql(["Letter to Bob.txt"]);
+        });
+
+        it("tells a name that ends in a dot from one that doesn't", () => {
+            const session = openFixture("empty/empty-720");
+            add(session, "ends", "x");
+            expect(errorOf(() => killFiles(session, ["ends."])).kind).to.equal(DiskErrorKind.NOT_FOUND);
+            add(session, "ends.", "x");
+            expect(killFiles(session, ["ends."])).to.eql(["ends."]);
+            expect(paths(session)).to.eql(["ends"]);
         });
 
         it("limits a wildcard with a directory to it", () => {

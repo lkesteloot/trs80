@@ -44,7 +44,7 @@ export enum MnfsWriteErrorKind {
     /** A path names nothing. */
     NOT_FOUND,
 
-    /** The name is already taken, as a name or as an alias, or the file exists and wasn't to be replaced. */
+    /** The name is already taken, or the file exists and wasn't to be replaced. */
     EXISTS,
 
     /** A name that the format doesn't allow. */
@@ -1044,8 +1044,8 @@ export class MnfsWriter {
     }
 
     /**
-     * Find the record in a directory that a name matches: by its name or by its alias's text, in any case
-     * (MNFS_SPEC.md section 8.1).
+     * Find the record in a directory that a name matches, in any case. Only the name counts, which is the alias's
+     * text when none is stored: another entry's alias isn't a name for it (see "MNFS" in FLOPPY_FORMATS.md).
      *
      * @param exceptInode an inode whose record doesn't count.
      */
@@ -1053,9 +1053,7 @@ export class MnfsWriter {
         const folded = foldMnfsName(name);
         for (const block of directory.dirBlocks!) {
             for (const record of block.records) {
-                if (record.inode !== exceptInode &&
-                    (foldMnfsName(record.name) === folded || foldMnfsName(record.alias) === folded)) {
-
+                if (record.inode !== exceptInode && foldMnfsName(record.name) === folded) {
                     return {block, record};
                 }
             }
@@ -1067,9 +1065,13 @@ export class MnfsWriter {
      * Make the alias for a name in a directory (MNFS_SPEC.md section 8.2).
      *
      * @param exceptInode the inode of the object that's being renamed, whose old entry doesn't count as taken.
+     * @param reservedName a name that counts as taken although no entry has it yet.
      */
-    private makeAlias(directory: WriterNode, name: string, exceptInode?: number): string {
+    private makeAlias(directory: WriterNode, name: string, exceptInode?: number, reservedName?: string): string {
         const taken = new Set<string>();
+        if (reservedName !== undefined) {
+            taken.add(foldMnfsName(reservedName));
+        }
         for (const block of directory.dirBlocks!) {
             for (const record of block.records) {
                 if (record.inode !== exceptInode) {
@@ -1079,6 +1081,34 @@ export class MnfsWriter {
             }
         }
         return makeMnfsAlias(name, candidate => taken.has(foldMnfsName(candidate)));
+    }
+
+    /**
+     * Make way for a new name in a directory: if it equals another entry's alias, give that entry a new alias, since
+     * no name may equal another entry's alias. The other entry keeps its name and everything else. No entry may have
+     * the new name yet.
+     *
+     * @param exceptInode the inode of the object that's being renamed, whose old entry doesn't count.
+     */
+    private releaseAlias(directory: WriterNode, name: string, exceptInode?: number): void {
+        const folded = foldMnfsName(name);
+        for (const block of directory.dirBlocks!) {
+            const index = block.records.findIndex(record =>
+                record.inode !== exceptInode && foldMnfsName(record.alias) === folded);
+            if (index >= 0) {
+                const record = block.records[index];
+                const alias = this.makeAlias(directory, record.name, record.inode, name);
+                // The record can't get bigger, since its name was already stored. Copies of the state share the
+                // records, so replace it rather than change it.
+                block.records[index] = {...record, alias};
+                block.dirty = true;
+                const node = this.state.nodes.get(record.inode)!;
+                node.alias = alias;
+                this.markDirty(node);
+                // Aliases are unique in a directory.
+                return;
+            }
+        }
     }
 
     /**
@@ -1350,9 +1380,9 @@ export class MnfsWriter {
      * Create a file, or replace an existing file's contents.
      *
      * A new file gets the lowest free inode, an alias (MNFS_SPEC.md section 8.2), the attributes given or just
-     * archive, and the time given as both its created and its modified time. A replaced file keeps its inode and
-     * created time, gets the archive attribute, and the given modified time; its old clusters are freed first, so
-     * the new contents may use them.
+     * archive, and the time given as both its created and its modified time. If its name equals another entry's
+     * alias, that entry gets a new alias. A replaced file keeps its inode and created time, gets the archive
+     * attribute, and the given modified time; its old clusters are freed first, so the new contents may use them.
      *
      * @param path the file's path, such as "/DOCS/Letter.txt".
      * @param contents the file's bytes.
@@ -1404,6 +1434,7 @@ export class MnfsWriter {
 
             const storage = this.allocateStorage(clusterCount);
             const inode = this.allocateInode();
+            this.releaseAlias(directory, name);
             const alias = this.makeAlias(directory, name);
             const node = new WriterNode({
                 inode, type: INODE_TYPE_FILE, attributes: (options.attributes ?? MnfsAttribute.ARCHIVE) & ALL_ATTRIBUTES,
@@ -1467,6 +1498,7 @@ export class MnfsWriter {
             const unit = this.mirroredUnit();
             const extents = this.allocate(unit, unit);
             const inode = this.allocateInode();
+            this.releaseAlias(directory, name);
             const alias = this.makeAlias(directory, name);
             const node = new WriterNode({
                 inode, type: INODE_TYPE_DIRECTORY, attributes: 0,
@@ -1557,12 +1589,13 @@ export class MnfsWriter {
             const conflict = this.findRecord(directory, name, node.inode);
             if (conflict !== undefined) {
                 throw new MnfsWriteError(`"${name}" can't be used, since the directory already has an entry named ` +
-                    `"${conflict.record.name}" (alias ${conflict.record.alias}).`, MnfsWriteErrorKind.EXISTS);
+                    `"${conflict.record.name}".`, MnfsWriteErrorKind.EXISTS);
             }
             if (directory === source.parent && source.found.record.name === name) {
                 return false;
             }
 
+            this.releaseAlias(directory, name, node.inode);
             const alias = this.makeAlias(directory, name, node.inode);
             this.removeRecord(source.found);
             this.addRecord(directory, {inode: node.inode, name, alias},

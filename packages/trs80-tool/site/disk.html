@@ -1375,7 +1375,7 @@ Saved new.hdv.</code></pre>
 
             <p>A name is a path with <code>/</code> between directories, such as <code>DOCS/Letter.txt</code>, and is
             matched without regard to case. A name without wildcards means that path from the root (a leading
-            <code>/</code> is optional), or the file’s 8.3 alias in its directory, in every command that takes names, so
+            <code>/</code> is optional), not a file’s 8.3 alias, in every command that takes names, so
             <code>kill Letter.txt</code> and <code>extract Letter.txt</code> don’t touch <code>DOCS/Letter.txt</code>; a
             wildcard with no <code>/</code>, such as <code>*.txt</code>, matches in every directory, and
             <code>DOCS/*</code> only in DOCS. Wildcards never match

@@ -312,12 +312,12 @@ describe("MNFS writer: refusals", () => {
         expect(writer.hasChanges()).to.eql(false);
     });
 
-    it("refuses a name that another entry has, in any case, or as its alias", () => {
+    it("refuses a name that another entry has, in any case", () => {
         const {writer} = open("empty/empty-720");
         writer.writeFile("/My long file name.txt", new Uint8Array(10));
         writer.makeDirectory("/Docs");
         expect(writer.find("/My long file name.txt")!.alias).to.eql("MYLONGFI.TXT");
-        const bad = ["/my LONG file NAME.txt", "/MYLONGFI.TXT", "/mylongfi.txt"];
+        const bad = ["/my LONG file NAME.txt", "/MY LONG FILE NAME.TXT"];
         for (const path of bad) {
             expect(errorOf(() => writer.writeFile(path, new Uint8Array(1))).kind, path)
                 .to.eql(MnfsWriteErrorKind.EXISTS);
@@ -328,20 +328,37 @@ describe("MNFS writer: refusals", () => {
         // Not replacing by default.
         expect(errorOf(() => writer.writeFile("/my long file name.TXT", new Uint8Array(1))).kind)
             .to.eql(MnfsWriteErrorKind.EXISTS);
-        // Renaming onto another's name or alias.
+        // Renaming onto another's name.
         writer.writeFile("/b", new Uint8Array(1));
-        expect(errorOf(() => writer.rename("/b", "/mylongfi.TXT")).kind).to.eql(MnfsWriteErrorKind.EXISTS);
+        expect(errorOf(() => writer.rename("/b", "/my long file name.TXT")).kind).to.eql(MnfsWriteErrorKind.EXISTS);
         expect(errorOf(() => writer.rename("/b", "/DOCS")).kind).to.eql(MnfsWriteErrorKind.EXISTS);
         writer.flush();
     });
 
-    it("finds an entry by its alias text, for replacing", () => {
+    it("doesn't find an entry by its alias", () => {
         const {writer} = open("empty/empty-720");
-        writer.writeFile("/My long file name.txt", new Uint8Array(10));
-        writer.writeFile("/mylongfi.txt", new Uint8Array(20), {replace: true});
-        expect(writer.list("/").length).to.eql(1);
-        expect(writer.find("/MYLONGFI.TXT")!.size).to.eql(20);
-        expect(writer.find("/MYLONGFI.TXT")!.name).to.eql("My long file name.txt");
+        writer.writeFile("/CHAPTER10.TXT", new Uint8Array(10));
+        writer.makeDirectory("/A Directory");
+        writer.writeFile("/A Directory/x", new Uint8Array(1));
+        expect(writer.find("/CHAPTER10.TXT")!.alias).to.eql("CHAPTER1.TXT");
+        expect(writer.find("/A Directory")!.alias).to.eql("ADIRECTO");
+        expect(writer.find("/CHAPTER1.TXT")).to.eql(undefined);
+        expect(writer.find("/ADIRECTO/x")).to.eql(undefined);
+        for (const operation of [
+            () => writer.deleteFile("/CHAPTER1.TXT"),
+            () => writer.readFile("/CHAPTER1.TXT"),
+            () => writer.rename("/CHAPTER1.TXT", "/b"),
+            () => writer.setAttributes("/CHAPTER1.TXT", {hidden: true}),
+            () => writer.removeDirectory("/ADIRECTO"),
+            () => writer.writeFile("/ADIRECTO/y", new Uint8Array(1)),
+        ]) {
+            expect(errorOf(operation).kind).to.eql(MnfsWriteErrorKind.NOT_FOUND);
+        }
+        expect(writer.list("/").map(entry => entry.name)).to.eql(["CHAPTER10.TXT", "A Directory"]);
+
+        // An entry with no stored name is found by its alias's text, which is its name.
+        writer.writeFile("/UPPER.TXT", new Uint8Array(1));
+        expect(writer.find("/upper.txt")!.name).to.eql("UPPER.TXT");
     });
 
     it("refuses to remove a directory that isn't empty, or the root, or a file", () => {
@@ -517,6 +534,56 @@ describe("MNFS writer: aliases", () => {
         // Another that collides: the number goes on the end.
         writer.rename("/Another one.txt", "/Annual report 2.txt");
         expect(writer.find("/Annual report 2.txt")!.alias).to.eql("ANNUALR1.TXT");
+        expectClean(writer.flush());
+    });
+
+    it("gives an entry a new alias when a new name equals its alias", () => {
+        // Each way of making a name, on a volume where the other entry was saved earlier.
+        const makers: [string, (writer: MnfsWriter) => void][] = [
+            ["write", writer => writer.writeFile("/chapter1.txt", new Uint8Array(20))],
+            ["replace", writer => writer.writeFile("/chapter1.txt", new Uint8Array(20), {replace: true})],
+            ["mkdir", writer => writer.makeDirectory("/chapter1.txt")],
+            ["rename", writer => writer.rename("/other", "/chapter1.txt")],
+            ["move", writer => writer.rename("/Dir/other", "/chapter1.txt")],
+        ];
+        for (const [what, make] of makers) {
+            const {writer: writer1} = open("empty/empty-720");
+            const contents = new TextEncoder().encode("chapter ten");
+            writer1.writeFile("/CHAPTER10.TXT", contents, {time: new Date("2026-01-02T03:04:06Z")});
+            writer1.setAttributes("/CHAPTER10.TXT", {readOnly: true});
+            writer1.writeFile("/other", new Uint8Array(5));
+            writer1.makeDirectory("/Dir");
+            writer1.writeFile("/Dir/other", new Uint8Array(5));
+            const before = writer1.flush();
+            const old = before.entries.find(e => e.path === "/CHAPTER10.TXT")!;
+            expect(old.alias).to.eql("CHAPTER1.TXT");
+
+            const writer2 = new MnfsWriter(before.disk as SectorOverlay, before);
+            make(writer2);
+            const after = writer2.flush();
+            expectClean(after);
+            expect(after.entries.find(e => e.path === "/chapter1.txt")!.alias, what).to.eql("CHAPTER1.TXT");
+            // The other entry is the same except for its alias.
+            const now = after.entries.find(e => e.path === "/CHAPTER10.TXT")!;
+            expect(now.alias, what).to.eql("CHAPTER2.TXT");
+            expect(now.inode).to.eql(old.inode);
+            expect(now.attributes).to.eql(old.attributes);
+            expect(now.modified.raw).to.eql(old.modified.raw);
+            expect(after.readFile(now)).to.eql(contents);
+        }
+    });
+
+    it("leaves aliases alone when the operation fails, and in other directories", () => {
+        const {writer} = open("empty/empty-720");
+        writer.writeFile("/CHAPTER10.TXT", new Uint8Array(1));
+        expect(errorOf(() => writer.writeFile("/CHAPTER1.TXT", new Uint8Array(4*1024*1024))).kind)
+            .to.eql(MnfsWriteErrorKind.NO_SPACE);
+        writer.makeDirectory("/Dir");
+        writer.writeFile("/Dir/CHAPTER1.TXT", new Uint8Array(1));
+        expect(writer.find("/CHAPTER10.TXT")!.alias).to.eql("CHAPTER1.TXT");
+        // A file can take its own alias as its name.
+        writer.rename("/CHAPTER10.TXT", "/CHAPTER1.TXT");
+        expect(writer.find("/CHAPTER1.TXT")!.alias).to.eql("CHAPTER1.TXT");
         expectClean(writer.flush());
     });
 
@@ -905,10 +972,10 @@ describe("MNFS writer: a random sequence of operations", () => {
             const join = (directory: string, name: string): string => (directory === "/" ? "" : directory) + "/" + name;
             const directories = (): string[] => ["/", ...[...model.values()].filter(i => i.isDirectory).map(i => i.path)];
 
-            // Whether a name is taken in a directory, by another entry's name or alias, as the writer sees it.
+            // Whether a name is taken in a directory by another entry's name, as the writer sees it.
             const taken = (directory: string, name: string, except?: string): boolean =>
                 writer.list(directory).some(entry => entry.path !== except &&
-                    (entry.name.toLowerCase() === name.toLowerCase() || entry.alias.toLowerCase() === name.toLowerCase()));
+                    entry.name.toLowerCase() === name.toLowerCase());
             const isUnder = (path: string, ancestor: string): boolean =>
                 key(path) === key(ancestor) || key(path).startsWith(key(ancestor) + "/");
 
@@ -917,15 +984,9 @@ describe("MNFS writer: a random sequence of operations", () => {
             const stats = new Map<string, number>();
             const count = (what: string): void => void stats.set(what, (stats.get(what) ?? 0) + 1);
 
-            // The model's item that a name in a directory names, by name or by the alias of a record.
-            const findExisting = (directory: string, name: string): ModelItem | undefined => {
-                const byName = model.get(key(join(directory, name)));
-                if (byName !== undefined) {
-                    return byName;
-                }
-                const byAlias = writer.list(directory).find(entry => entry.alias.toLowerCase() === name.toLowerCase());
-                return byAlias === undefined ? undefined : model.get(key(byAlias.path));
-            };
+            // The model's item that a name in a directory names.
+            const findExisting = (directory: string, name: string): ModelItem | undefined =>
+                model.get(key(join(directory, name)));
 
             for (let step = 0; step < 400; step++) {
                 const kind = Math.floor(random()*8);
@@ -1014,7 +1075,9 @@ describe("MNFS writer: a random sequence of operations", () => {
                         // Rename or move.
                         const target = pick(items);
                         const clash = taken(dir, name, target.path) && key(path) !== key(target.path);
-                        const inside = target.isDirectory && isUnder(path, target.path);
+                        // A directory can be renamed to its own path, or to another case of it.
+                        const inside = target.isDirectory && isUnder(path, target.path) &&
+                            key(path) !== key(target.path);
                         const sameName = key(parentOf(target.path)) === key(dir) && baseOf(target.path) === name;
                         try {
                             writer.rename(target.path, path);

@@ -68,9 +68,9 @@ const MNFS_NO_DISK_INFO = "An MNFS disk has a label, not a TRSDOS-style name, da
 const CPM_LACKS_PROTECTION = "CP/M 2.2 has no protection levels, passwords, or dates";
 
 /**
- * What an MNFS file or directory needs for the commands to pick it: the path, the type, the attributes, and the
- * alias. Both {@link MnfsEntry} (from a volume that was read) and {@link MnfsWriterEntry} (from a writer, with the
- * changes made so far) have these.
+ * What an MNFS file or directory needs for the commands to pick it: the path, the type, and the attributes. Both
+ * {@link MnfsEntry} (from a volume that was read) and {@link MnfsWriterEntry} (from a writer, with the changes made
+ * so far) have these.
  */
 interface MnfsNamed {
     /** The full path, starting with "/". */
@@ -79,8 +79,6 @@ interface MnfsNamed {
     type: MnfsEntryType;
     /** The attribute bits (see MnfsAttribute). */
     attributes: number;
-    /** The alias, as text, such as "LETTER~1.TXT". */
-    alias: string;
 }
 
 /**
@@ -144,11 +142,11 @@ function selectMnfsFiles<T extends MnfsNamed>(all: T[], patterns: string[], dire
         name: entry => entry.path,
         hasDirectories: () => true,
         isSystem: entry => (entry.attributes & MnfsAttribute.SYSTEM) !== 0,
-        matches: (entry, pattern) => mnfsPathMatchesPattern(entry.path, entry.alias, pattern),
+        matches: (entry, pattern) => mnfsPathMatchesPattern(entry.path, pattern),
     }, false);
     if (unmatchedPattern !== undefined) {
         const directory = all.find(entry => entry.type === MnfsEntryType.DIRECTORY &&
-            mnfsPathMatchesPattern(entry.path, entry.alias, unmatchedPattern));
+            mnfsPathMatchesPattern(entry.path, unmatchedPattern));
         if (directory !== undefined) {
             throw new DiskError("\"" + directory.path.substring(1) + "\" is a directory; " + directoryAdvice);
         }
@@ -1458,22 +1456,15 @@ function mnfsPathProblem(mnfs: Mnfs, path: string): string | undefined {
 }
 
 /**
- * The entry of an MNFS volume that a new path would collide with: one in the same directory with the same name, or
- * the same alias, ignoring case (a name is also an alias's equal, see MNFS_SPEC.md section 8).
+ * The entry of an MNFS volume that a new path would collide with: one in the same directory with the same name,
+ * ignoring case. An entry whose alias equals the name isn't one, since the writer gives it another alias.
  *
  * @param mnfs the volume.
  * @param path the new path without its leading "/".
  */
 function findMnfsCollision(mnfs: Mnfs, path: string): MnfsEntry | undefined {
-    const slash = path.lastIndexOf("/");
-    const directory = foldMnfsName(path.substring(0, slash + 1));
-    const name = foldMnfsName(path.substring(slash + 1));
-    return mnfs.entries.find(entry => {
-        const entrySlash = entry.path.lastIndexOf("/");
-        const entryDirectory = foldMnfsName(entry.path.substring(1, entrySlash + 1));
-        return entryDirectory === directory &&
-            (foldMnfsName(entry.name) === name || foldMnfsName(entry.alias) === name);
-    });
+    const folded = foldMnfsName("/" + path);
+    return mnfs.entries.find(entry => foldMnfsName(entry.path) === folded);
 }
 
 /**
