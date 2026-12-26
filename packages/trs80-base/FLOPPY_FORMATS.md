@@ -5399,7 +5399,9 @@ volumes. This section is what's needed to follow the code; it isn't the specific
   when there is none; times are what the caller gives, and unknown (zero) when it gives none; the
   superblocks are rewritten, with both hints right, only when the inode table grows; and each flush that
   changed anything writes one new intent block (operation 0, the next sequence number, the chained state
-  tag, and the latest time given). No name may equal another entry's alias, so a new name
+  tag, and the time of the save). Section 7 of `MNFS_SPEC.md` says that two copies of a volume that were changed
+  separately always differ in that block, but its state tag covers only the block's own fields, so two copies saved
+  within the same 2 seconds have identical ones (issue #245). No name may equal another entry's alias, so a new name
   that does gives the other entry a new alias, in its record and its inode, rather than being refused as
   `WRITER_RULES.md` section 2 says (issue #244). A rename remakes the alias (`MNFS_SPEC.md` section 8.2) and may move the
   record to another directory block when the new name doesn't fit, which RC5 refuses. The block encoders

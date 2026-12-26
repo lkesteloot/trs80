@@ -398,6 +398,9 @@ and partitions (#63). Left:
 - **The 42-cylinder leniency** in the package's GEOMETRY.md section 1: we require *N* to equal the
   image's size. Add it if such images turn up.
 - **Hard disks:** the package defines no hard disk volumes.
+- **The intent block's sequence number** goes up by 1, so two copies of a disk that are changed differently within
+  the same 2 seconds still get identical intent blocks (issue #245). The package's author is considering a random
+  step instead, but wants to check it against wraparound and recovery first. Wait for the revised package.
 - **The draft.** We accept only revision 2. Watch #170 and new editions of the package, and update
   `testdata/mnfs/` with `tools/ImportMnfsPackage.ts`.
 
