@@ -95,12 +95,34 @@ describe("Zeus source", () => {
         expect(ZEUS_OPERANDS).to.have.length(40);
     });
 
-    it("allows 00h padding after the last record, and nothing else", () => {
+    it("allows 00h padding after the last record, and nothing else in a file of any length", () => {
         const padded = decodeZeusFile(new Uint8Array([...Z80E_START, 0, 0, 0, 0]));
         expect(padded?.lines).to.have.length(2);
         expect(padded?.annotations.at(-1)?.text).to.equal("Padding");
         expect(isZeusSource(new Uint8Array([...Z80E_START, 0, 0, 0x41, 0]))).to.be.false;
         expect(isZeusSource(new Uint8Array([...Z80E_START, 0x1A]))).to.be.false;
+    });
+
+    it("allows leftover data in the last sector of a file of whole sectors", () => {
+        // Part of a symbol table: each entry is a length, a name, and an address.
+        const leftover = [...bytes("AR2r\x07READDAY"), 0xB1, 0x70, 0x05, ...bytes("START"), 0x00, 0x70];
+        const source = [...Z80E_START, ...record(0x00, [], ["\t", op("END"), "\tZ80E"])];
+        /** The source, then the leftover data over and over up to the given size. */
+        const fill = (size: number): Uint8Array =>
+            Uint8Array.from({length: size}, (_, i) => i < source.length ? source[i] :
+                leftover[(i - source.length) % leftover.length]);
+
+        const file = decodeZeusFile(fill(256));
+        expect(file?.asSourceLines()).to.eql(["Z80E\tNOP", "\tLD\tBC,WORD", "\tEND\tZ80E"]);
+        expect(file?.annotations.at(-1)?.text).to.equal("Leftover data");
+        expect(file?.annotations.at(-1)?.begin).to.equal(source.length);
+        expect(file?.annotations.at(-1)?.end).to.equal(256);
+
+        // Not whole sectors, and more than the rest of a sector.
+        expect(isZeusSource(fill(255))).to.be.false;
+        expect(isZeusSource(fill(512))).to.be.false;
+        // No record before the leftover data.
+        expect(isZeusSource(fill(256 + source.length).subarray(source.length))).to.be.false;
     });
 
     it("isn't fooled by other files", () => {

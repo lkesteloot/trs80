@@ -8,11 +8,12 @@
  *     text      the line, with each mnemonic, pseudo-op, register and condition as one byte of 80h or more
  *     0Dh
  *
- * The file ends after the last record, or with 00h bytes up to the end of its last sector. In the text, every
- * byte of 80h or more is a keyword: the first in a line is from the mnemonic table, the rest from the
- * operand table, four characters an entry with trailing spaces. "(IX" and "(IY" are followed in the text by
- * the sign and offset, as in "(IX" "+5)". Everything else, labels, numbers, strings, comments and the tabs
- * or spaces between the fields, is kept as typed. This is how ZEUS/CMD lists a line (at 596Dh in version 1.0).
+ * The file ends after the last record, or is filled to the end of its last sector, with 00h bytes or with
+ * whatever was in memory, such as part of the symbol table. In the text, every byte of 80h or more is a
+ * keyword: the first in a line is from the mnemonic table, the rest from the operand table, four characters
+ * an entry with trailing spaces. "(IX" and "(IY" are followed in the text by the sign and offset, as in
+ * "(IX" "+5)". Everything else, labels, numbers, strings, comments and the tabs or spaces between the fields,
+ * is kept as typed. This is how ZEUS/CMD lists a line (at 596Dh in version 1.0).
  *
  * The tables are copied from ZEUS/CMD: versions 1.0 and 1.1 (1983) have the mnemonics up to DW; the Model 4
  * version 1.4 and the 7.x versions for MultiDOS 4 and 5 add WAIT, SHOW, MESV and MESP. The operand table is
@@ -32,6 +33,7 @@ const CR = 0x0D;
 const TAB = 0x09;
 const FIRST_TOKEN = 0x80;
 const MAX_OBJECT_BYTES = 4;
+const SECTOR_SIZE = 256;
 
 /**
  * Mnemonics and pseudo-ops, from token 80h.
@@ -77,6 +79,7 @@ interface ZeusRecord {
     begin: number;      // The length byte.
     textBegin: number;  // After the object bytes.
     end: number;        // After the 0Dh.
+    hasKeyword: boolean;
 }
 
 /**
@@ -91,50 +94,61 @@ function isTextByte(b: number, firstKeyword: boolean): boolean {
 }
 
 /**
- * Walk the records, or return undefined if the binary isn't Zeus source: every record must end in 0Dh
- * where its length says, have no more than four object bytes, and have only tabs, printable characters and
- * known keywords in its text, and the records must run to the end of the file or to 00h padding. The file
- * must hold at least one keyword, which a Zeus line with an instruction always has.
+ * The record at the given position, or undefined if there isn't a valid one: it must end in 0Dh where its
+ * length says, have no more than four object bytes, and have only tabs, printable characters and known
+ * keywords in its text.
+ */
+function zeusRecordAt(binary: Uint8Array, begin: number): ZeusRecord | undefined {
+    const length = binary[begin];
+    const end = begin + length;
+    if (length < 3 || end > binary.length || binary[end - 1] !== CR) {
+        return undefined;
+    }
+    const objectLength = binary[begin + 1] & 0x07;
+    const textBegin = begin + 2 + objectLength;
+    if (objectLength > MAX_OBJECT_BYTES || textBegin > end - 1) {
+        return undefined;
+    }
+    let hasKeyword = false;
+    for (let i = textBegin; i < end - 1; i++) {
+        const b = binary[i];
+        if (!isTextByte(b, !hasKeyword)) {
+            return undefined;
+        }
+        if (b >= FIRST_TOKEN) {
+            hasKeyword = true;
+        }
+    }
+    return {begin, textBegin, end, hasKeyword};
+}
+
+/**
+ * Whether what follows the last record can be there in a Zeus file: nothing, 00h padding, or, in a file of
+ * whole sectors, anything at all in the rest of the last sector.
+ */
+function isValidTail(binary: Uint8Array, begin: number): boolean {
+    const tail = binary.subarray(begin);
+    return tail.every(b => b === 0) ||
+        (binary.length % SECTOR_SIZE === 0 && tail.length < SECTOR_SIZE);
+}
+
+/**
+ * Walk the records, or return undefined if the binary isn't Zeus source: the records must run to the end of
+ * the file or to a valid tail (see isValidTail()), and the file must hold at least one keyword, which a Zeus
+ * line with an instruction always has.
  */
 function zeusRecords(binary: Uint8Array): ZeusRecord[] | undefined {
     const records: ZeusRecord[] = [];
-    let sawKeyword = false;
     let pos = 0;
     while (pos < binary.length) {
-        const length = binary[pos];
-        if (length === 0) {
-            // Padding to the end of the sector.
-            for (let i = pos; i < binary.length; i++) {
-                if (binary[i] !== 0) {
-                    return undefined;
-                }
-            }
+        const record = zeusRecordAt(binary, pos);
+        if (record === undefined) {
             break;
         }
-        const end = pos + length;
-        if (length < 3 || end > binary.length || binary[end - 1] !== CR) {
-            return undefined;
-        }
-        const objectLength = binary[pos + 1] & 0x07;
-        const textBegin = pos + 2 + objectLength;
-        if (objectLength > MAX_OBJECT_BYTES || textBegin > end - 1) {
-            return undefined;
-        }
-        let firstKeyword = true;
-        for (let i = textBegin; i < end - 1; i++) {
-            const b = binary[i];
-            if (!isTextByte(b, firstKeyword)) {
-                return undefined;
-            }
-            if (b >= FIRST_TOKEN) {
-                firstKeyword = false;
-                sawKeyword = true;
-            }
-        }
-        records.push({begin: pos, textBegin, end});
-        pos = end;
+        records.push(record);
+        pos = record.end;
     }
-    return records.length > 0 && sawKeyword ? records : undefined;
+    return records.some(record => record.hasKeyword) && isValidTail(binary, pos) ? records : undefined;
 }
 
 /**
@@ -217,7 +231,8 @@ export function decodeZeusFile(binary: Uint8Array): ZeusFile | undefined {
     }
     const last = records[records.length - 1].end;
     if (last < binary.length) {
-        annotations.push(new ProgramAnnotation("Padding", last, binary.length));
+        const isPadding = binary.subarray(last).every(b => b === 0);
+        annotations.push(new ProgramAnnotation(isPadding ? "Padding" : "Leftover data", last, binary.length));
     }
 
     return new ZeusFile(binary, annotations, lines);
