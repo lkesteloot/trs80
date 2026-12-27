@@ -103,7 +103,8 @@ export const IMPORT_COMMAND: DiskCommand = {
             {
                 name: "--binary",
                 valueName: undefined,
-                description: "copy every file byte for byte, even BASIC between Model III and Model 4 BASIC",
+                description: "copy every file byte for byte, even BASIC between Model III and Model 4 BASIC, and " +
+                    "what follows the Ctrl-Z in a CP/M text file",
             },
             {
                 name: "--system",
@@ -163,7 +164,8 @@ export const IMPORT_COMMAND: DiskCommand = {
         const dateText = options.getString("--date");
         const date = dateText === undefined ? undefined : parseAddDate(dateText);
 
-        const loaded = loadInputFile(imageName, true, false);
+        // With --binary, CP/M text files keep their whole records rather than ending at their Ctrl-Z.
+        const loaded = loadInputFile(imageName, true, binary);
         if (!loaded.isContainer) {
             throw new ToolError("Can't import from \"" + imageName + "\": it's not a floppy image, hard disk " +
                 "image, CAS file, or WAV file (to copy a host file onto the disk, use \"add\")");

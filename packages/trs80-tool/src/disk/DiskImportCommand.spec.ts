@@ -8,6 +8,7 @@ import {
 import {binaryAsCasFile} from "trs80-cassette";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {setColorLevel} from "../colors.js";
+import {loadInputFile} from "../InputFile.js";
 import {disk} from "./disk.js";
 import {openDiskSession, sessionInputFiles} from "./DiskFiles.js";
 import type {DiskRunJson, ImportResultJson} from "./DiskJson.js";
@@ -346,6 +347,27 @@ describe("disk import", () => {
             expect(lines.some(line => line.startsWith("Converted"))).to.equal(false);
             expect(fileBytes(dstPathname, "HELLO.BAS")).to.eql(fileBytes(src, "HELLO.BAS"));
         });
+    });
+
+    it("keeps what follows a CP/M text file's Ctrl-Z with --binary, and only then", async () => {
+        // Text, a Ctrl-Z, and then something other than padding, to the end of the 128-byte record.
+        const contents = new Uint8Array(128).fill(0x55);
+        contents.set(new TextEncoder().encode("Hello.\r\n\x1A"));
+        const hostPathname = path.join(dir, "NOTE.TXT");
+        fs.writeFileSync(hostPathname, contents);
+        const src = path.join(dir, "src.dmk");
+        await runDiskOn(src, "create", "cpm", ":", "add", "--binary", hostPathname);
+
+        // The blank rest of the record is Ctrl-Z, so the tail reads back as 0x1A bytes if it was cut.
+        const imported = async (...args: string[]): Promise<number[]> => {
+            fs.rmSync(dstPathname, {force: true});
+            await makeDestination("cpm");
+            await runDisk("import", src, "NOTE.TXT", ...args);
+            const whole = loadInputFile(dstPathname, false, true).inFiles;
+            return Array.from(whole.find(f => f.filename === "NOTE.TXT")!.binary);
+        };
+        expect(await imported("--binary")).to.eql(Array.from(contents));
+        expect(await imported()).to.eql([...contents.subarray(0, 8), ...new Array<number>(120).fill(0x1A)]);
     });
 
     it("converts the BASIC program in a CAS file to tokenized disk BASIC", async () => {
