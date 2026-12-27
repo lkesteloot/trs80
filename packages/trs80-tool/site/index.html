@@ -1064,6 +1064,27 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-26">December 26, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.14.0:
+                    <ul>
+                        <li>New <a href="#text"><code>text</code></a> command, which converts the line endings of a
+                            text file.</li>
+                        <li><a href="#convert"><code>convert</code></a> can write <code>.txt</code> files (same behavior
+                            as <code>.asc</code> files), and writes
+                            text with the host computer’s line endings.</li>
+                        <li><a href="disk.html#boot"><code>boot</code></a> and <a href="#info"><code>info</code></a>
+                            choose the right model for more disks, such as Model&nbsp;I double-density disks.</li>
+                        <li>On <a href="disk.html#mnfs">MNFS disks</a>, names no longer match a file’s 8.3 alias,
+                            which could kill or overwrite the wrong file.</li>
+                        <li>Fixes the length of files on TRSDOS 1.1 and 1.2 disks.</li>
+                        <li>Recognizes more Zeus source files.</li>
+                    </ul>
+                </li>
+                <li><a href="/disk/">Disk workbench</a> and <a href="/commander/">Commander</a>: Open FreHD hard
+                    disk images that have no extension, and boot more disks on the right model.</li>
+            </ul>
+
             <h3 id="2026-12-18">December 18, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.13.0:
