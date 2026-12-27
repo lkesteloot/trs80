@@ -9,11 +9,22 @@ import {
     hiResScreenFormatToString, whyNotHiResScreen, withoutGzipSuffix,
 } from "trs80-base";
 import {convertFloppyFile} from "./convertDisk.js";
+import {convertTextLineEndings, hostLineEnding, looksLikeText} from "./hostText.js";
 import {encodeBlackAndWhitePng} from "./png.js";
 import { concatByteArrays } from "teamten-ts-utils";
 
 // Hi-res screens' pixels are about twice as tall as they are wide, so their PNGs have each row twice.
 const HI_RES_ROW_COPIES = 2;
+
+/**
+ * The bytes to write for a program converted to text, with this computer's line endings.
+ *
+ * @param text the program, with "\n" after each line.
+ * @param encoding how to write the characters past ASCII.
+ */
+function textToBytes(text: string, encoding: "utf-8" | "latin1"): Uint8Array {
+    return convertTextLineEndings(Buffer.from(text, encoding), hostLineEnding());
+}
 
 /**
  * Handle the "convert" command.
@@ -116,6 +127,14 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                         throw new ToolError("Can't convert " + infile.filename + " to PNG: " + reason);
                     }
 
+                    case ".asc":
+                    case ".txt":
+                        if (looksLikeText(infile.binary)) {
+                            throw new ToolError(infile.filename + " is already text; to change its line " +
+                                "endings, use \"trs80-tool text\"");
+                        }
+                        throw new ToolError("Can't convert a raw binary program to " + outExt.toUpperCase());
+
                     default:
                         throw new ToolError("Can't convert a raw binary program to " + outExt.toUpperCase());
                 }
@@ -131,8 +150,9 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                         break;
 
                     case ".asc":
+                    case ".txt":
                         // Convert to ASCII.
-                        outBinary = Buffer.from(infile.trs80File.asAscii());
+                        outBinary = textToBytes(infile.trs80File.asAscii(), "utf-8");
                         description = "Basic file (plain text)";
                         break;
 
@@ -299,7 +319,8 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "EdtasmFile":
                 switch (outExt) {
                     case ".asc":
-                        outBinary = Buffer.from(infile.trs80File.asAscii());
+                    case ".txt":
+                        outBinary = textToBytes(infile.trs80File.asAscii(), "utf-8");
                         description = "EDTASM file (plain text)";
                         break;
 
@@ -329,7 +350,8 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "ZeusFile":
                 switch (outExt) {
                     case ".asc":
-                        outBinary = Buffer.from(infile.trs80File.asAscii(), "latin1");
+                    case ".txt":
+                        outBinary = textToBytes(infile.trs80File.asAscii(), "latin1");
                         description = "Zeus source (plain text)";
                         break;
 

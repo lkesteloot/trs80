@@ -569,8 +569,8 @@ export interface HostTextJson {
  * line endings converted and their trailing Ctrl-Z and NUL padding dropped.
  */
 export interface TextJson {
-    /** The line ending that was used, from "--text", "--crlf", and "--lf". */
-    lineEnding: "LF" | "CRLF";
+    /** The line ending that was used, from "--text", "--crlf", and "--lf" (which never give "CR"). */
+    lineEnding: "LF" | "CRLF" | "CR";
     /** Length in bytes of the converted text. */
     size: number;
     /** SHA-256 of the converted text, in lowercase hexadecimal. */

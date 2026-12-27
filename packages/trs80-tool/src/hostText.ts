@@ -51,24 +51,44 @@ export function looksLikeText(binary: Uint8Array): boolean {
 }
 
 /**
- * The line ending that --text writes.
+ * The line ending that --text and the "text" command write.
  */
 export enum LineEnding {
     /** A line feed, as on macOS and Linux. */
     LF,
     /** A carriage return and a line feed, as on Windows. */
     CRLF,
+    /** A carriage return, as on the TRS-80. Only the "text" command writes it. */
+    CR,
 }
 
 /**
  * The name of a line ending, such as "LF".
  */
-export function lineEndingToString(lineEnding: LineEnding): "LF" | "CRLF" {
+export function lineEndingToString(lineEnding: LineEnding): "LF" | "CRLF" | "CR" {
     switch (lineEnding) {
         case LineEnding.LF:
             return "LF";
         case LineEnding.CRLF:
             return "CRLF";
+        case LineEnding.CR:
+            return "CR";
+        default:
+            assertNever(lineEnding);
+    }
+}
+
+/**
+ * The bytes of a line ending.
+ */
+function lineEndingToBytes(lineEnding: LineEnding): number[] {
+    switch (lineEnding) {
+        case LineEnding.LF:
+            return [0x0A];
+        case LineEnding.CRLF:
+            return [0x0D, 0x0A];
+        case LineEnding.CR:
+            return [0x0D];
         default:
             assertNever(lineEnding);
     }
@@ -97,6 +117,7 @@ export function convertTextLineEndings(binary: Uint8Array, lineEnding: LineEndin
         end--;
     }
 
+    const lineEndingBytes = lineEndingToBytes(lineEnding);
     const result: number[] = [];
     for (let i = 0; i < end; i++) {
         const c = binary[i];
@@ -105,10 +126,7 @@ export function convertTextLineEndings(binary: Uint8Array, lineEnding: LineEndin
                 // CRLF is one line end.
                 i++;
             }
-            if (lineEnding === LineEnding.CRLF) {
-                result.push(0x0D);
-            }
-            result.push(0x0A);
+            result.push(...lineEndingBytes);
         } else {
             result.push(c);
         }
@@ -149,6 +167,31 @@ export function parseTextOptions(text: boolean, crlf: boolean, lf: boolean): Lin
     }
     if (!text) {
         return undefined;
+    }
+    if (crlf) {
+        return LineEnding.CRLF;
+    }
+    if (lf) {
+        return LineEnding.LF;
+    }
+    return hostLineEnding();
+}
+
+/**
+ * Work out which line ending the "text" command's --cr, --crlf, and --lf ask for.
+ *
+ * @param cr whether --cr was given.
+ * @param crlf whether --crlf was given.
+ * @param lf whether --lf was given.
+ * @returns the line ending to write, which is this computer's if no flag was given.
+ * @throws ToolError if more than one is given.
+ */
+export function parseLineEndingOptions(cr: boolean, crlf: boolean, lf: boolean): LineEnding {
+    if ([cr, crlf, lf].filter(given => given).length > 1) {
+        throw new ToolError("Use only one of --cr, --crlf, and --lf");
+    }
+    if (cr) {
+        return LineEnding.CR;
     }
     if (crlf) {
         return LineEnding.CRLF;

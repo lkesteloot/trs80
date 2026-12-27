@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {
-    convertTextLineEndings, hostLineEnding, LineEnding, lineEndingToString, parseTextOptions, textForHost, textHint,
+    convertTextLineEndings, hostLineEnding, LineEnding, lineEndingToString, parseLineEndingOptions,
+    parseTextOptions, textForHost, textHint,
 } from "./hostText.js";
 
 /**
@@ -50,6 +51,7 @@ describe("lineEndingToString and hostLineEnding", () => {
     it("names the endings", () => {
         expect(lineEndingToString(LineEnding.LF)).to.equal("LF");
         expect(lineEndingToString(LineEnding.CRLF)).to.equal("CRLF");
+        expect(lineEndingToString(LineEnding.CR)).to.equal("CR");
         expect([LineEnding.LF, LineEnding.CRLF]).to.include(hostLineEnding());
     });
 });
@@ -69,6 +71,20 @@ describe("parseTextOptions", () => {
         expect(() => parseTextOptions(false, true, false)).to.throw("--crlf and --lf only make sense with --text");
         expect(() => parseTextOptions(false, false, true)).to.throw("--crlf and --lf only make sense with --text");
         expect(() => parseTextOptions(true, true, true)).to.throw("Use either --crlf or --lf, not both");
+    });
+});
+
+describe("parseLineEndingOptions", () => {
+    it("gives the ending asked for, or the host's", () => {
+        expect(parseLineEndingOptions(true, false, false)).to.equal(LineEnding.CR);
+        expect(parseLineEndingOptions(false, true, false)).to.equal(LineEnding.CRLF);
+        expect(parseLineEndingOptions(false, false, true)).to.equal(LineEnding.LF);
+        expect(parseLineEndingOptions(false, false, false)).to.equal(hostLineEnding());
+    });
+
+    it("rejects more than one", () => {
+        expect(() => parseLineEndingOptions(true, true, false)).to.throw("Use only one of --cr, --crlf, and --lf");
+        expect(() => parseLineEndingOptions(true, true, true)).to.throw("Use only one of --cr, --crlf, and --lf");
     });
 });
 

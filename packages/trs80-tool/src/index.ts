@@ -8,7 +8,8 @@ import {BasicLevel, basicLevelFromString, Config, getDefaultRamSize, ModelType, 
 import {dir} from "./dir.js";
 import {info} from "./info.js";
 import {convert} from "./convert.js";
-import {parseTextOptions} from "./hostText.js";
+import {parseLineEndingOptions, parseTextOptions} from "./hostText.js";
+import {text} from "./text.js";
 import {extract, extractJson, makeExtractDeletedOptions} from "./extract.js";
 import {sectors, sectorsJson} from "./sectors.js";
 import {hexdump} from "./hexdump.js";
@@ -210,7 +211,7 @@ async function main(): Promise<void> {
     program
         .command("convert <files...>")
         .description("convert one or more infiles to one outfile", {
-            files: "one or more infiles (any TRS-80 file), then the outfile (WAV, CAS, CMD, 3BN, BAS, or ASC file), " +
+            files: "one or more infiles (any TRS-80 file), then the outfile (WAV, CAS, CMD, 3BN, BAS, TXT, or ASC file), " +
                 "or a floppy image (DMK, JV1, JV3, HFE, or IMD) to convert to another floppy image format, " +
                 "or a hi-res screen (HR, HRG, HRX, CHR, or SHR) and a PNG file",
         })
@@ -229,6 +230,20 @@ async function main(): Promise<void> {
             const infiles = expandInputPatterns(files.slice(0, files.length - 1));
             const outfile = files[files.length - 1];
             convert(infiles, outfile, speed, start, includeSystemFiles, options.cpmRecords, options.force ?? false);
+        });
+    program
+        .command("text <infile> <outfile>")
+        .description("convert the line endings of a text file", {
+            infile: "text file, with any line endings",
+            outfile: "text file to write, with this computer's line endings (CRLF on Windows, LF elsewhere) " +
+                "unless a flag says otherwise",
+        })
+        .option("--cr", "end lines with CR, as on the TRS-80")
+        .option("--crlf", "end lines with CRLF")
+        .option("--lf", "end lines with LF")
+        .action((infile, outfile, options) => {
+            text(expandInputPattern(infile), outfile,
+                parseLineEndingOptions(options.cr ?? false, options.crlf ?? false, options.lf ?? false));
         });
     program
         .command("extract <infile> [names...]")
