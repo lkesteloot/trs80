@@ -39,6 +39,15 @@ export abstract class AbstractTrs80File {
     }
 
     /**
+     * How many bytes of the binary the file takes, going by the end that its own format marks, so that
+     * whatever follows it (such as the next file on a cassette) can be told from it. Undefined if the format
+     * doesn't mark its end, as this version assumes, or if the end is missing because the file was cut short.
+     */
+    public getMarkedLength(): number | undefined {
+        return undefined;
+    }
+
+    /**
      * Make a different array the file's binary, for a subclass that edits itself in a way that
      * changes the binary's length.
      */

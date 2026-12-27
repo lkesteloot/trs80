@@ -89,6 +89,13 @@ export class SystemProgram extends AbstractTrs80File {
         this.annotations = annotations;
     }
 
+    /**
+     * A system program ends after its entry point address, and the decoder keeps only the bytes up to there.
+     */
+    public override getMarkedLength(): number | undefined {
+        return this.error === undefined ? this.binary.length : undefined;
+    }
+
     public getDescription(): string {
         let description = "System program (" + this.filename;
 

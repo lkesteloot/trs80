@@ -560,12 +560,22 @@ export class BasicElement {
 export class BasicProgram extends AbstractTrs80File {
     public readonly className = "BasicProgram";
     public elements: BasicElement[];
+    // The number of bytes up to and including the end-of-program marker, or undefined if there's no marker.
+    private readonly markedLength: number | undefined;
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
-                elements: BasicElement[]) {
+                elements: BasicElement[], markedLength: number | undefined) {
 
         super(binary, error, annotations);
         this.elements = elements;
+        this.markedLength = markedLength;
+    }
+
+    /**
+     * A Basic program ends with its end-of-program marker, a next-line address of zero.
+     */
+    public override getMarkedLength(): number | undefined {
+        return this.markedLength;
     }
 
     public getDescription(): string {
@@ -691,6 +701,7 @@ export function decodeBasicProgram(binary: Uint8Array, dialect: BasicDialect = B
     let state: ParserState;
     let preStringState = ParserState.NORMAL;
     let error: string | undefined;
+    let markedLength: number | undefined = undefined;
     const annotations: ProgramAnnotation[] = [];
 
     // Map from byte address to BasicElement for that byte.
@@ -725,6 +736,7 @@ export function decodeBasicProgram(binary: Uint8Array, dialect: BasicDialect = B
         }
         // Zero address indicates end of program.
         if (address === 0) {
+            markedLength = b.addr();
             annotations.push(new ProgramAnnotation("End-of-program marker", b.addr() - 2, b.addr()));
             break;
         }
@@ -851,7 +863,7 @@ export function decodeBasicProgram(binary: Uint8Array, dialect: BasicDialect = B
         annotations.push(new ProgramAnnotation("End-of-line marker", b.addr() - 1, b.addr()));
     }
 
-    return new BasicProgram(binary, error, annotations, elements);
+    return new BasicProgram(binary, error, annotations, elements, markedLength);
 }
 
 /**

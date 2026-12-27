@@ -339,7 +339,17 @@ export function decodeCassette(binary: Uint8Array, strict: boolean, disassemble:
         }
 
         // See what kind of file it is.
-        const file = decodeTrs80CassetteFile(fileBinary, disassemble);
+        let file = decodeTrs80CassetteFile(fileBinary, disassemble);
+
+        // The bytes of a file that isn't the last one run through the next file's header and sync byte. The
+        // header's own bytes don't show where it starts, since a low-speed header is zeros and so is the end of a
+        // Basic program, so go by the end that the file marks. A file that doesn't mark one keeps the header.
+        const markedLength = file.getMarkedLength();
+        const isLast = i === headers.length - 1;
+        if (!isLast && markedLength !== undefined && markedLength < fileBinary.length) {
+            fileBinary = fileBinary.subarray(0, markedLength);
+            file = decodeTrs80CassetteFile(fileBinary, disassemble);
+        }
         const cassetteFile = new CassetteFile(fileBinary, header.programPosition, header.speed, file);
         cassetteFiles.push(cassetteFile);
 

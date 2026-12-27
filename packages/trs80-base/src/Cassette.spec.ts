@@ -14,6 +14,18 @@ function makeLowSpeedCas(): Uint8Array {
 }
 
 /**
+ * A low-speed CAS file holding the program, after a header and sync byte.
+ */
+function makeCas(program: number[]): Uint8Array {
+    return new Uint8Array([...new Array(256).fill(0x00), 0xA5, ...program]);
+}
+
+/** The bytes of ASCII text. */
+function bytes(text: string): number[] {
+    return [...text].map(c => c.charCodeAt(0));
+}
+
+/**
  * Shift the bits of the binary right, as if the recording had started that many bits early.
  */
 function shiftRight(binary: Uint8Array, bitCount: number): Uint8Array {
@@ -53,5 +65,28 @@ describe("cassette", () => {
             expect(Array.from(cassette.files[0].binary.subarray(0, 12)))
                 .to.eql(Array.from(aligned.files[0].binary));
         }
+    });
+
+    it("ends a file that isn't the last one before the next file's header", () => {
+        const basic = makeLowSpeedCas();
+        // A one-block system program named P: LD A,1 and RET at 0x5200.
+        const system = makeCas([0x55, ...bytes("P     "), 0x3C, 0x03, 0x00, 0x52, 0x3E, 0x01, 0xC9, 0x5A,
+            0x78, 0x00, 0x52]);
+        // An EDTASM file named TEST with one line, numbered 00010.
+        const edtasm = makeCas([0xD3, ...bytes("TEST  "), 0xB0, 0xB0, 0xB0, 0xB1, 0xB0, ...bytes(" \tEND\r"), 0x1A]);
+
+        const files = decodeCas(new Uint8Array([...basic, ...system, ...edtasm, ...basic, ...basic])).files;
+        expect(files.map(file => file.file.className)).to.eql(
+            ["BasicProgram", "SystemProgram", "EdtasmFile", "BasicProgram", "BasicProgram"]);
+        expect(files.map(file => file.binary.length)).to.eql([12, 18, 19, 12, 12]);
+        expect(files.map(file => file.file.error)).to.eql(new Array(5).fill(undefined));
+        expect(Array.from(files[0].binary)).to.eql(Array.from(files[4].binary));
+    });
+
+    it("leaves a file with no end marker as it is, up to the next file", () => {
+        const data = [1, 2, 3, 4, 5, 6, 7, 8];
+        const files = decodeCas(new Uint8Array([...makeCas(data), ...makeLowSpeedCas()])).files;
+        expect(files.map(file => file.file.className)).to.eql(["RawBinaryFile", "BasicProgram"]);
+        expect(files[0].binary.length).to.equal(data.length + 257);
     });
 });

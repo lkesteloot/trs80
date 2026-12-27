@@ -144,17 +144,27 @@ export class EdtasmFile extends AbstractTrs80File {
     public readonly className = "EdtasmFile";
     public readonly name: string;
     public readonly lines: EdtasmLine[];
+    // The number of bytes up to and including the end marker, or undefined if there's no marker.
+    private readonly markedLength: number | undefined;
 
     public override getDescription(): string {
         return "EDTASM file" + (this.name !== "" ? " (" + this.name + ")" : "");
     }
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
-                name: string, lines: EdtasmLine[]) {
+                name: string, lines: EdtasmLine[], markedLength: number | undefined) {
 
         super(binary, error, annotations);
         this.name = name;
         this.lines = lines;
+        this.markedLength = markedLength;
+    }
+
+    /**
+     * An EDTASM file ends with its end marker, 0x1A.
+     */
+    public override getMarkedLength(): number | undefined {
+        return this.markedLength;
     }
 
     /**
@@ -197,12 +207,14 @@ export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
     while (true) {
         if (pos + LINE_NUMBER_LENGTH >= binary.length || (pos < binary.length && binary[pos] === END_OF_PROGRAM)) {
             // End of program.
+            let markedLength: number | undefined = undefined;
             if (pos < binary.length && binary[pos] === END_OF_PROGRAM) {
+                markedLength = pos + 1;
                 annotations.push(new ProgramAnnotation("End of file marker", pos, pos + 1));
             } else if (error === undefined) {
                 error = "File is not terminated with 0x" + toHexByte(END_OF_PROGRAM);
             }
-            return new EdtasmFile(binary, error, annotations, name, lines);
+            return new EdtasmFile(binary, error, annotations, name, lines, markedLength);
         }
 
         // Read line number.
