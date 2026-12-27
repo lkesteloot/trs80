@@ -97,6 +97,23 @@ export class SystemProgram extends AbstractTrs80File {
     }
 
     /**
+     * How many of the chunks have a checksum that doesn't match their address and data. The ROM stops loading
+     * the program at the first one, showing a C.
+     */
+    public getBadChecksumCount(): number {
+        return this.chunks.filter(chunk => !chunk.isChecksumValid()).length;
+    }
+
+    /**
+     * Warns about bad checksums. (To the user, a chunk is a block.)
+     */
+    public override getWarning(): string | undefined {
+        const badCount = this.getBadChecksumCount();
+        const count = this.chunks.length;
+        return badCount === 0 ? undefined : `bad checksum in ${badCount} of ${count} ${count === 1 ? "block" : "blocks"}`;
+    }
+
+    /**
      * A system program's name is what the user types after SYSTEM to load it.
      */
     public override getTapeName(): string | undefined {

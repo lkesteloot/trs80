@@ -6,7 +6,7 @@ import {pagerYield} from "./pager.js";
 import {decodeNamedCpmFormat} from "./InputFile.js";
 import {AudioFile, Decoder, readWavFile, Tape, WAV_INFO_TAGS} from "trs80-cassette";
 import {
-    bootLoaderNameToString, type BootPath, bootPathKindToString, bootPathModels, type BootPaths, findBootPaths, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
+    bootLoaderNameToString, type BootPath, bootPathKindToString, bootPathModels, type BootPaths, findBootPaths, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, decodeTrs80CassetteFile, isFloppy,
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
@@ -31,6 +31,19 @@ function getWavFileMetadataEntries(wavFile: AudioFile): [string, string][] {
     }
 
     return entries;
+}
+
+/**
+ * What may be wrong with the programs on a tape even though they decoded, each with the program's name as "dir"
+ * lists it, without its extension.
+ *
+ * @param tape the decoded tape.
+ */
+function tapeWarnings(tape: Tape): string[] {
+    return tape.programs.flatMap(program => {
+        const warning = decodeTrs80CassetteFile(program.binary, false).getWarning();
+        return warning === undefined ? [] : [program.getPseudoFilename() + ": " + warning];
+    });
 }
 
 /**
@@ -126,6 +139,10 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
         const decoder = new Decoder(tape);
         decoder.decode();
         description = "Audio file with " + pluralizeWithCount(tape.programs.length, "file");
+        const warnings = tapeWarnings(tape);
+        if (warnings.length > 0) {
+            description += " (" + warnings.join("; ") + ")";
+        }
     } else {
         try {
             const trs80File = decodeTrs80File(buffer, { filename });
@@ -183,6 +200,10 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
                             detail.label + ": " + detail.value));
                     }
                 }
+            }
+            const warning = trs80File.getWarning();
+            if (warning !== undefined) {
+                description += " (" + warning + ")";
             }
         } catch (e: any) {
             if ("message" in e) {
@@ -960,16 +981,14 @@ function rawHardDiskToInfoJson(hardDisk: RawHardDisk, verbose: boolean): HardDis
 
 /**
  * Decode one input file and convert what we know about it to JSON. Never throws because of the contents
- * of the file; problems are in the "error" field.
+ * of the file; problems are in the "error" field. Its warnings are only those about the contents, not the logged ones.
  */
-function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVerifiedLayout | undefined):
-    Omit<InfoJson, "warnings"> {
-
+function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVerifiedLayout | undefined): InfoJson {
     let buffer;
     try {
         buffer = fs.readFileSync(inFilename);
     } catch (e) {
-        return { infile: inFilename, ...infileErrorJson(hostFileError("Can't open file", e)) };
+        return { infile: inFilename, warnings: [], ...infileErrorJson(hostFileError("Can't open file", e)) };
     }
 
     // A ".gz" file is described as the file inside it, decoded by the rest of its name.
@@ -979,12 +998,13 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
         filename = uncompressed.name;
         buffer = uncompressed.bytes;
     } catch (e) {
-        return { infile: inFilename, ...infileErrorJson(hostFileError("Can't open file", e)) };
+        return { infile: inFilename, warnings: [], ...infileErrorJson(hostFileError("Can't open file", e)) };
     }
     const {base, ext} = path.parse(filename);
 
-    const json: Omit<InfoJson, "warnings"> = {
+    const json: InfoJson = {
         infile: inFilename,
+        warnings: [],
         size: buffer.length,
         sha256: sha256(buffer),
     };
@@ -999,6 +1019,7 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
             json.contentType = "audio";
             json.description = "Audio file with " + pluralizeWithCount(tape.programs.length, "file");
             json.cassette = { fileCount: tape.programs.length };
+            json.warnings.push(...tapeWarnings(tape));
             if (verbose) {
                 json.cassette.metadata = Object.fromEntries(getWavFileMetadataEntries(wavFile));
             }
@@ -1016,6 +1037,10 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
                 json.hardDisk = hardDiskToInfoJson(trs80File, verbose);
             } else if (trs80File instanceof RawHardDisk) {
                 json.hardDisk = rawHardDiskToInfoJson(trs80File, verbose);
+            }
+            const warning = trs80File.getWarning();
+            if (warning !== undefined) {
+                json.warnings.push(warning);
             }
         }
     } catch (e: unknown) {
@@ -1035,7 +1060,7 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
 export function infoJsonInfiles(infiles: string[], verbose: boolean, cpmFormat?: CpmVerifiedLayout): InfoJson[] {
     return infiles.map((infile): InfoJson => {
         const {result, warnings} = captureLogs(() => infoFileToJson(infile, verbose, cpmFormat));
-        return { ...result, warnings };
+        return { ...result, warnings: [...warnings, ...result.warnings] };
     });
 }
 

@@ -48,6 +48,14 @@ export abstract class AbstractTrs80File {
     }
 
     /**
+     * What may be wrong with the file even though it decoded, as a clause such as "bad checksum in 1 of 3 blocks",
+     * or undefined if nothing is, as this version assumes. Unlike an {@link error}, it's no reason to refuse the file.
+     */
+    public getWarning(): string | undefined {
+        return undefined;
+    }
+
+    /**
      * The name that a cassette would have the file under, as stored in the file itself, without its padding.
      * Undefined if it has none, or if this kind of file never does, as this version assumes.
      */

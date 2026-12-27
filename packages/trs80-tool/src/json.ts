@@ -24,7 +24,7 @@ import {
 // The promise to programs that read it: new fields may be added, but existing fields keep their names,
 // types and meanings. New values may appear in the lists of string values (such as content types), so a
 // program should accept values it doesn't know. Fields meant for people can change wording: "description",
-// "error", "warnings", "directoryErrors", and the "disk" command's, which DiskJson.ts lists. There's no
+// "error", "warning", "warnings", "directoryErrors", and the "disk" command's, which DiskJson.ts lists. There's no
 // version number, since the above makes one unnecessary.
 
 /**
@@ -291,6 +291,10 @@ export interface CassetteFileJson {
      * and up to six for a system program or EDTASM source. Missing if it has none.
      */
     name?: string;
+    /** System programs only: the number of blocks that the program is loaded in. */
+    blocks?: number;
+    /** System programs only: how many of the blocks have a bad checksum. */
+    badChecksums?: number;
 }
 
 /**
@@ -673,6 +677,11 @@ export interface FileJson extends ContainerJson {
     /** Missing if the contents decoded without an error. */
     error?: string;
     /**
+     * What may be wrong with the contents even though they decoded, such as bad checksums in a system program.
+     * Missing if nothing is.
+     */
+    warning?: string;
+    /**
      * The date recorded in the directory, as "YYYY-MM-DD" or, if the time is recorded too,
      * "YYYY-MM-DDTHH:MM". These have no time zone, except those that end in "Z", which are UTC.
      * Some TRSDOS entries (such as TRSDOS 1.3's) record only the year and month, and then it's just
@@ -743,6 +752,10 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
     };
     if (inFile.trs80File.error !== undefined) {
         json.error = inFile.trs80File.error;
+    }
+    const warning = inFile.trs80File.getWarning();
+    if (warning !== undefined) {
+        json.warning = warning;
     }
 
     const date = inFile.getJsonDate();
@@ -832,7 +845,10 @@ export interface InfileJson {
      * "trs80-tool --help"). Only when error is.
      */
     errorCode?: number;
-    /** Warnings that the decoders logged while reading the input. */
+    /**
+     * Warnings that the decoders logged while reading the input. For "info", also what may be wrong with its
+     * contents even though they decoded (see FileJson.warning).
+     */
     warnings: string[];
 }
 

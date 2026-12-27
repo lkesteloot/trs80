@@ -8,6 +8,7 @@ import {
     CassetteSpeed, decodeTrs80File, floppyImageFormatFromExtension, isFloppy, Trs80File, Trs80Floppy,
     hiResScreenFormatToString, whyNotHiResScreen, withoutGzipSuffix,
 } from "trs80-base";
+import {colors} from "./colors.js";
 import {convertFloppyFile} from "./convertDisk.js";
 import {convertTextLineEndings, hostLineEnding, looksLikeText} from "./hostText.js";
 import {encodeBlackAndWhitePng} from "./png.js";
@@ -58,6 +59,14 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
 
     // Read all input files into an internal data structure, expanding archives like cassettes and floppies.
     const inFiles = inFilenames.flatMap(filename => expandFile(filename, includeSystemFiles, cpmWholeRecords));
+
+    // The output may not show that the input was damaged: a CMD program has no checksums.
+    for (const inFile of inFiles) {
+        const warning = inFile.trs80File.getWarning();
+        if (warning !== undefined) {
+            console.log(colors.warning("Warning: " + inFile.filename + ": " + warning));
+        }
+    }
 
     // Update start address if requested.
     if (start !== undefined) {

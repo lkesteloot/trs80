@@ -97,11 +97,12 @@ function isPathClash(error: unknown): boolean {
 
 /**
  * The part of a "Wrote" or "Appended" line after the byte count that mentions damage to the file
- * and an error decoding it, or an empty string if there's neither. The result goes inside the parentheses.
+ * and an error or warning from decoding it, or an empty string if there's none. The result goes inside the parentheses.
  */
 function damageNotes(infile: InputFile): string {
     return (infile.damage !== undefined ? ", damaged: " + infile.damage.toString() : "") +
-        (infile.trs80File.error !== undefined ? ", " + infile.trs80File.error : "");
+        [infile.trs80File.error, infile.trs80File.getWarning()]
+            .map(problem => problem === undefined ? "" : ", " + problem).join("");
 }
 
 /**

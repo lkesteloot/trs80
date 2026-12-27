@@ -428,11 +428,16 @@ function cassetteDirExtras(speed: CassetteSpeed, trs80File: Trs80File): string[]
 }
 
 /**
- * The name of a file from a cassette, as a part of its JSON, which is empty if it has none.
+ * The part of the JSON of a file from a cassette that comes from its contents: its name on the tape if it has
+ * one, and a system program's blocks.
  */
-function tapeNameJson(trs80File: Trs80File): Pick<CassetteFileJson, "name"> {
+function cassetteContentsJson(trs80File: Trs80File): Pick<CassetteFileJson, "name" | "blocks" | "badChecksums"> {
     const name = trs80File.getTapeName();
-    return name === undefined ? {} : {name};
+    return {
+        ...(name === undefined ? {} : {name}),
+        ...(trs80File.className !== "SystemProgram" ? {} :
+            {blocks: trs80File.chunks.length, badChecksums: trs80File.getBadChecksumCount()}),
+    };
 }
 
 /**
@@ -457,7 +462,7 @@ export class WavInputFile extends InputFile {
     }
 
     /**
-     * The baud rate, where on the tape the program was, and its name there.
+     * The baud rate, where on the tape the program was, and what its contents say about it.
      */
     public override getJsonContainer(): ContainerJson {
         return {
@@ -465,7 +470,7 @@ export class WavInputFile extends InputFile {
                 baud: this.program.speed.nominalBaud,
                 track: this.program.trackNumber,
                 copy: this.program.copyNumber,
-                ...tapeNameJson(this.trs80File),
+                ...cassetteContentsJson(this.trs80File),
             },
         };
     }
@@ -491,13 +496,13 @@ export class CasInputFile extends InputFile {
     }
 
     /**
-     * The baud rate, and the file's name on the tape.
+     * The baud rate, and what the file's contents say about it.
      */
     public override getJsonContainer(): ContainerJson {
         return {
             cassette: {
                 baud: this.cassetteFile.speed.nominalBaud,
-                ...tapeNameJson(this.trs80File),
+                ...cassetteContentsJson(this.trs80File),
             },
         };
     }

@@ -1,3 +1,4 @@
+import {concatByteArrays} from "teamten-ts-utils";
 import {describe, expect, it} from "vitest";
 import {Cassette} from "./Cassette.js";
 import {decodeTrs80File} from "./Trs80FileDecoder.js";
@@ -82,6 +83,17 @@ describe("cassette", () => {
         expect(files.map(file => file.file.error)).to.eql(new Array(5).fill(undefined));
         expect(Array.from(files[0].binary)).to.eql(Array.from(files[4].binary));
         expect(files.map(file => file.file.getTapeName())).to.eql(["A", "P", "TEST", "A", "A"]);
+    });
+
+    it("gives its files' warnings, numbering the files if there are several", () => {
+        // A one-block system program whose checksum should be 0x5A.
+        const system = (checksum: number) => makeCas([0x55, ...bytes("P     "), 0x3C, 0x03, 0x00, 0x52, 0x3E, 0x01,
+            0xC9, checksum, 0x78, 0x00, 0x52]);
+        const warning = (...parts: Uint8Array[]) => decodeCas(concatByteArrays(parts)).getWarning();
+        expect(warning(system(0x5A))).to.be.undefined;
+        expect(warning(system(0x5B))).to.equal("bad checksum in 1 of 1 block");
+        expect(warning(system(0x5B), makeLowSpeedCas(), system(0x5A), system(0x00))).to.equal(
+            "file 1: bad checksum in 1 of 1 block; file 4: bad checksum in 1 of 1 block");
     });
 
     it("leaves a file with no end marker as it is, up to the next file", () => {

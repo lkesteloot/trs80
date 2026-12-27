@@ -131,6 +131,18 @@ export class Cassette extends AbstractTrs80File {
         this.files = files;
     }
 
+    /**
+     * The warnings of the files on the cassette, with the number of each file, from 1, if there are several.
+     */
+    public override getWarning(): string | undefined {
+        const warnings = this.files.flatMap(({file}, index) => {
+            const warning = file.getWarning();
+            return warning === undefined ? [] :
+                [(this.files.length === 1 ? "" : "file " + (index + 1) + ": ") + warning];
+        });
+        return warnings.length === 0 ? undefined : warnings.join("; ");
+    }
+
     public getDescription(): string {
         if (this.files.length === 0) {
             return "Empty cassette";

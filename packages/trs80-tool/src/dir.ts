@@ -158,10 +158,15 @@ function fileLines(inFiles: InputFile[]): string[] {
         if (damageText !== "") {
             parts.push(colorError("damaged: " + damageText));
         }
-        // An overwritten deleted file's bytes are partly zeros or someone else's, so a decoding error says nothing.
+        // An overwritten deleted file's bytes are partly zeros or someone else's, so a decoding error or
+        // warning says nothing.
         const overwritten = inFile.deleted !== undefined && deletedFileIsOverwritten(inFile.deleted);
-        if (inFile.trs80File.error !== undefined && !overwritten) {
-            parts.push(colorError(inFile.trs80File.error));
+        if (!overwritten) {
+            for (const problem of [inFile.trs80File.error, inFile.trs80File.getWarning()]) {
+                if (problem !== undefined) {
+                    parts.push(colorError(problem));
+                }
+            }
         }
         if (inFile.deleted !== undefined) {
             const note = deletedFileNote(inFile.deleted);
