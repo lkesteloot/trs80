@@ -1,13 +1,13 @@
 import {
     CmdLoadBlockChunk, CmdTransferAddressChunk, decodeCmdProgram, encodeCmdProgram, type CmdProgram, type FloppyDisk,
-    makeTrsdos23TestDisk,
+    isModel4CmdProgram, makeTrsdos23TestDisk,
 } from "trs80-base";
 import {describe, expect, it} from "vitest";
 import {CassettePlayer} from "./CassettePlayer.js";
 import {Config, ModelType} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
 import {SilentSoundPlayer} from "./SoundPlayer.js";
-import {isModel4CmdProgram, Trs80} from "./Trs80.js";
+import {Trs80} from "./Trs80.js";
 import {Trs80Screen} from "./Trs80Screen.js";
 
 // Tests for running CMD programs on a Model 4.

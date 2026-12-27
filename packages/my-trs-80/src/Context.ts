@@ -1,11 +1,11 @@
 import {Analytics, logEvent} from "firebase/analytics";
-import {BasicLevel, isModel4CmdProgram, ModelType, Trs80} from "trs80-emulator";
+import {BasicLevel, ModelType, Trs80} from "trs80-emulator";
 import {makeAutoRunDisks} from "trs80-disk";
 import {ensureModel4Template, TEMPLATES} from "./DiskTemplates";
 import {PanelManager} from "./PanelManager";
 import {Library, LibraryModifyEvent, LibraryRemoveEvent} from "./Library";
 import {File} from "./File";
-import {Cassette, decodeTrs80File, Trs80File} from "trs80-base";
+import {Cassette, decodeTrs80File, isModel4CmdProgram, Trs80File} from "trs80-base";
 import {User} from "./User";
 import {SimpleEventDispatcher} from "strongly-typed-events";
 import {Database} from "./Database";

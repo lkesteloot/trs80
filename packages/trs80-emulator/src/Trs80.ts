@@ -18,6 +18,7 @@ import {
     ElementType,
     FloppyDisk,
     isFloppy,
+    isModel4CmdProgram,
     Level1Program,
     Level1Type,
     SystemProgram,
@@ -86,14 +87,6 @@ const INITIAL_CLOCKS_PER_TICK = 2000;
  * Printer status: Printer selected, ready, with paper, not busy.
  */
 const PRINTER_STATUS = 0x30;
-
-/**
- * Whether a CMD program is for the Model 4's TRSDOS 6 instead of the Model III. TRSDOS 6 programs load at
- * 0x3000 and up, and a Model III program can't load below 0x3C00, which is the Model III's ROM and keyboard.
- */
-export function isModel4CmdProgram(program: CmdProgram): boolean {
-    return program.chunks.some(chunk => chunk.className === "CmdLoadBlockChunk" && chunk.address < 0x3C00);
-}
 
 /**
  * Makes the disks that run a Model 4 CMD program: a bootable system disk for drive 0, whose AUTO command

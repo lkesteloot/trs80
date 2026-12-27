@@ -3,7 +3,8 @@ import path from "path";
 import {fileURLToPath} from "url";
 import zlib from "zlib";
 import {
-    CmdLoadBlockChunk, CmdTransferAddressChunk, decodeCmdProgram, decodeFloppyFileSystem, encodeCmdProgram, Trsdos,
+    BasicDialect, CmdLoadBlockChunk, CmdTransferAddressChunk, decodeBasicProgram, decodeCmdProgram,
+    decodeFloppyFileSystem, encodeCmdProgram, parseBasicText, Trsdos,
 } from "trs80-base";
 import {describe, expect, it} from "vitest";
 import {autoRunFileName, makeAutoRunDisks} from "./AutoRunDisks.js";
@@ -79,6 +80,16 @@ describe("makeAutoRunDisks", () => {
         const dirEntry = programFs.getDirEntries(true).find(entry => entry.getFilename("/") === "HELLO/CMD")!;
         expect(dirEntry).to.not.equal(undefined);
         expect(Array.from(programFs.readFile(dirEntry))).to.eql(Array.from(program.binary));
+    });
+
+    it("runs a BASIC program with the DOS's BASIC", () => {
+        const binary = parseBasicText("10 PRINT \"HI\"\n", BasicDialect.MODEL_4) as Uint8Array;
+        const program = decodeBasicProgram(binary, BasicDialect.MODEL_4)!;
+        const disks = makeAutoRunDisks(TEMPLATES, program, "hi.bas");
+        expect(disks.autoCommand).to.equal("BASIC HI/BAS:1");
+        const programFs = decodeFloppyFileSystem(disks.programDisk) as Trsdos;
+        const dirEntry = programFs.getDirEntries(true).find(entry => entry.getFilename("/") === "HI/BAS")!;
+        expect(Array.from(programFs.readFile(dirEntry))).to.eql(Array.from(binary));
     });
 
     it("throws a DiskError without a system disk template", () => {

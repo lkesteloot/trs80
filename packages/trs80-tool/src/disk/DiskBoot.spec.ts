@@ -14,7 +14,7 @@ import {ToolError} from "../utils.js";
 import {BOOT_COMMAND, type BootEnvironment, bootEnvironment} from "./DiskBoot.js";
 import {disk} from "./disk.js";
 import {DiskOptionValues} from "./DiskCommandParser.js";
-import {chooseBootModel, DiskSession, type DiskShellTerminal, isModelIIDos} from "trs80-disk";
+import {chooseBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, isModelIIDos} from "trs80-disk";
 import {runDiskLine} from "./DiskShell.js";
 import {openDiskSession, saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 
@@ -173,6 +173,15 @@ describe("chooseBootModel", () => {
         expect(choose(makeDosName(DosFamily.TRSDOS, "2.3"), TrsdosVersion.V2_3, Density.SINGLE).model).to.equal(1);
         expect(choose(makeDosName(DosFamily.TRSDOS, "2.x"), TrsdosVersion.V2_3, Density.DOUBLE).model).to.equal(1);
         expect(choose(makeDosName(DosFamily.TRSDOS, "2.7DD"), TrsdosVersion.V2_7, Density.DOUBLE).model).to.equal(1);
+    });
+
+    it("picks a hard disk's model for its programs by its DOS alone", () => {
+        const model4 = chooseProgramModel(fakeTrsdos(makeDosName(DosFamily.LS_DOS, "6.3"), TrsdosVersion.V2_3), undefined);
+        expect(model4.model).to.equal(4);
+        expect(model4.guessed).to.equal(false);
+        const either = chooseProgramModel(fakeTrsdos(makeDosName(DosFamily.DOSPLUS, "3.5"), TrsdosVersion.V2_3), undefined);
+        expect(either.model).to.equal(3);
+        expect(either.guessed).to.equal(true);
     });
 
     it("picks the DOS's own model for a Percom disk", () => {

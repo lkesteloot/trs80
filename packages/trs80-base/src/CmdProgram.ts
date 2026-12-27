@@ -515,6 +515,14 @@ export class CmdProgram extends AbstractTrs80File {
 }
 
 /**
+ * Whether a CMD program is for the Model 4's TRSDOS 6 instead of the Model III. TRSDOS 6 programs load at
+ * 0x3000 and up, and a Model III program can't load below 0x3C00, which is the Model III's ROM and keyboard.
+ */
+export function isModel4CmdProgram(program: CmdProgram): boolean {
+    return program.chunks.some(chunk => chunk.className === "CmdLoadBlockChunk" && chunk.address < 0x3C00);
+}
+
+/**
  * Whether the bytes from offset on are whole CMD records that load something: every record
  * complete, at least one load block, up to a transfer address or the end of the file. Used to tell
  * a 0x03 chunk that ends the file from one that is only a comment. A transfer address with no load

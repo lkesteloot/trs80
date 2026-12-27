@@ -314,6 +314,28 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
 }
 
 /**
+ * Choose the model to run one of a disk's programs on, going by the disk alone: the model that a floppy boots on, and
+ * for a hard disk, whose boot sectors don't say, the model that its DOS is for. Most programs run on either a Model I
+ * or a Model III, so it doesn't matter much that a hard disk's DOS is often for both.
+ *
+ * @param fileSystem the file system that holds the program.
+ * @param floppy the disk, or undefined if it's a hard disk.
+ */
+export function chooseProgramModel(fileSystem: KnownFloppyFileSystem | undefined,
+                                   floppy: FloppyDisk | undefined): BootModelChoice {
+
+    if (floppy !== undefined) {
+        return chooseBootModel(fileSystem, floppy);
+    }
+
+    const dosModel = fileSystem instanceof Trsdos ? modelOfDos(fileSystem.dosName) : undefined;
+    const name = fileSystem === undefined ? "The disk" : fileSystem.nameAndVersion;
+    return dosModel === undefined ?
+        { model: 3, reason: name + " doesn't say which model it's for, so the default is a Model III", guessed: true } :
+        { model: dosModel, reason: name + " is a " + bootModelToString(dosModel) + " DOS", guessed: false };
+}
+
+/**
  * The model that "info" shows for a disk: chooseBootModel()'s, for a disk of the TRS-80 Models I, III, and 4's own
  * DOSes or with no file system we recognize, and undefined for the others, such as a Model II DOS, CP/M, or Xenix.
  *
