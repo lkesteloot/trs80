@@ -83,7 +83,8 @@ export enum TrsdosFindingKind {
     USED_BUT_UNCLAIMED,
     /**
      * Granules that the GAT says are free but that the image doesn't fully hold: some of their sectors
-     * have no ID, no data field, or the wrong size. New files skip them, since writing them would fail.
+     * have no ID, no data field, or the wrong size, or can't be written without losing data (see
+     * {@link DiskVolume.sectorWriteProblem}). New files skip them, since writing them would fail.
      * See {@link findUnusableFreeGranules}.
      */
     FREE_BUT_MISSING,
@@ -538,7 +539,7 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
                 message: `The GAT says ${count} ${plural(count, "granule")} ${plural(count, "is", "are")} free ` +
                     `that the image doesn't fully hold (${formatGranules(unusable.missing, lumpTerm)}): ` +
                     `${unusable.missingSectorCount} of ${one ? "its" : "their"} sectors ` +
-                    `${plural(unusable.missingSectorCount, "is", "are")} missing or the wrong size. New files skip ` +
+                    `${plural(unusable.missingSectorCount, "is", "are")} missing, the wrong size, or unsafe to write. New files skip ` +
                     `${one ? "it" : "them"}, so ${lostBytes.toLocaleString()} bytes of the free space can't be used.`,
                 dirEntries: [],
                 granules: unusable.missing,
@@ -563,12 +564,12 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
 export interface UnusableFreeGranules {
     /**
      * The granules inside the disk's proven size that the image doesn't fully hold: some sector has no
-     * ID, no data field, or the wrong size ({@link findUnwritableGranuleSectors}), so a file given the
-     * granule would fail when saved. In disk order.
+     * ID, no data field, or the wrong size, or can't be written safely ({@link findUnwritableGranuleSectors}),
+     * so a file given the granule would fail when saved. In disk order.
      */
     missing: TrsdosGranule[];
 
-    /** How many of the missing granules' sectors are missing or the wrong size. */
+    /** How many of the missing granules' sectors are missing, the wrong size, or unsafe to write. */
     missingSectorCount: number;
 
     /**

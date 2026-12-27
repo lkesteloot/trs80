@@ -714,9 +714,26 @@ export class DmkFloppyDisk extends FloppyDisk {
     }
 
     /**
-     * Why a sector that reads can't be written: the track has two good copies of it, or it's on a track that the header doesn't count, which
-     * emulators don't read, so a file written there would be lost to them. Undefined for every other
-     * sector.
+     * The sector whose ID field starts inside the bytes that writing this sector's data field would fill (its
+     * data address mark, data, and CRC), or undefined if there's none. Some images have this where the read of the
+     * original disk slipped: the sector has a CRC error and is short, and the next one starts before its 256th
+     * byte. The sector still "reads", as a CRC error, but writing it would destroy the next sector.
+     */
+    private sectorOverlappedByData(sector: DmkSector): DmkSector | undefined {
+        if (sector.dataIndex === undefined) {
+            return undefined;
+        }
+        const byteStride = sector.getByteStride();
+        const begin = sector.offset + (sector.dataIndex - 1)*byteStride;
+        const end = begin + (1 + sector.getSectorSize() + 2)*byteStride;
+        return sector.track.sectors.find(other =>
+            other !== sector && other.offset >= begin && other.offset < end);
+    }
+
+    /**
+     * Why a sector that reads can't be written: the track has two good copies of it, its data field runs into
+     * another sector's ID, or it's on a track that the header doesn't count, which emulators don't read, so a
+     * file written there would be lost to them. Undefined for every other sector.
      */
     public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
         const sector = this.sectorMap.get(sectorPosition.key());
@@ -726,6 +743,10 @@ export class DmkFloppyDisk extends FloppyDisk {
         if (this.duplicateSectors.has(sectorPosition.key())) {
             return `the track has more than one sector numbered ${sectorPosition.sectorNumber}, ` +
                 "and writing one would leave the other";
+        }
+        const overlapped = this.sectorOverlappedByData(sector);
+        if (overlapped !== undefined) {
+            return `its data runs into sector ${overlapped.getSectorNumber()}, so writing it would destroy that sector`;
         }
         if (sector.track.countedByHeader) {
             return undefined;
@@ -739,8 +760,8 @@ export class DmkFloppyDisk extends FloppyDisk {
      * and a new CRC. The sector's ID field and size don't change.
      *
      * @throws if the disk is write-protected, has no such sector, the sector has no data field (an ID
-     * with no data after it, which we have no room to add one to), the sector is on a track that the
-     * header doesn't count ({@link sectorWriteProblem}), or the data is the wrong size.
+     * with no data after it, which we have no room to add one to), writing it would lose data
+     * ({@link sectorWriteProblem}), or the data is the wrong size.
      */
     public writeSector(sectorPosition: SectorPosition, data: SectorData): void {
         TRS80_FLOPPY_LOGGER.trace(`DMK: Writing sector ${sectorPosition.key()}`);

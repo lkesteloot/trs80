@@ -691,7 +691,7 @@ partition --delete [N|NAME] [--force]</code></pre>
             or <code>"block"</code>, and a CP/M disk’s has <code>freeBlocks</code>, <code>blockBytes</code>,
             <code>freeBytes</code>, and <code>missingBlocks</code> instead of the granule fields. Free granules
             that new files never get are counted after it: those that the image doesn’t fully hold (a sector
-            is missing, often lost by the imager, or the wrong size), which
+            is missing, often lost by the imager, is the wrong size, or runs into the next sector), which
             <a href="#check"><code>check</code></a> notes, and those past the disk’s end, which only a
             TRSDOS 1.3 disk’s GAT has, on an image with a tail past its 40 cylinders. <code>info</code>
             and the one-line description count the same way. With <code>--json</code> they’re

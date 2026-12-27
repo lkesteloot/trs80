@@ -499,7 +499,7 @@ export interface GranuleFreeResultJson {
     freeBytes: number;
     /**
      * The number of granules that the GAT calls free but that the image doesn't fully hold (some sector is
-     * missing or the wrong size), which new files skip.
+     * missing, the wrong size, or unsafe to write), which new files skip.
      */
     missingGranules: number;
     /** The number of granules that the GAT calls free past the disk's proven size, which new files never get. */

@@ -69,7 +69,7 @@ export interface DiskVolume {
     /**
      * Why a sector that reads can't be written, as a clause, or undefined if it can. Volumes that can
      * write every sector they read leave this out; a DMK has it for the tracks that its header
-     * doesn't count. {@link findWritableSector} asks it, so the allocator and the check do too.
+     * doesn't count and for sectors whose data runs into the next one. {@link findWritableSector} asks it, so the allocator and the check do too.
      */
     sectorWriteProblem?(sectorPosition: SectorPosition): string | undefined;
 

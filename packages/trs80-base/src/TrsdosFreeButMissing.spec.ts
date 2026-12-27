@@ -94,7 +94,7 @@ describe("free granules that the image doesn't fully hold", () => {
             finding.kind === TrsdosFindingKind.FREE_BUT_MISSING);
         expect(findings.map(finding => finding.message)).to.eql([
             "The GAT says 1 granule is free that the image doesn't fully hold (cylinder 0, granule 1): 1 of its " +
-            "sectors is missing or the wrong size. New files skip it, so 1,280 bytes of the free space can't be used.",
+            "sectors is missing, the wrong size, or unsafe to write. New files skip it, so 1,280 bytes of the free space can't be used.",
         ]);
         expect(findings[0].granules.map(granule => granule.lump + ":" + granule.granule)).to.eql(["0:1"]);
         expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
