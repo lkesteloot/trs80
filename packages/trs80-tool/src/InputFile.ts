@@ -20,7 +20,7 @@ import {
     xenixTarTypeLetter, xenixFsModeString, selectByPatterns, mnfsAttributesString, mnfsTimeToJsonString, mnfsTimeToListingString, pluralizeWithCount,
 } from "./utils.js";
 import {colorDate} from "./lscolors.js";
-import type {ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixFileJson, XenixTarFileJson} from "./json.js";
+import type {CassetteFileJson, ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixFileJson, XenixTarFileJson} from "./json.js";
 
 /**
  * What a deleted file's directory entry says, and whether its data is still there. Not tied to a file system,
@@ -416,6 +416,26 @@ export class InputFile {
 }
 
 /**
+ * What "dir" shows after the size of a file from a cassette: its speed, and its name on the tape if it has one.
+ */
+function cassetteDirExtras(speed: CassetteSpeed, trs80File: Trs80File): string[] {
+    const extras = [speed.nominalBaud + " baud"];
+    const tapeName = trs80File.getTapeName();
+    if (tapeName !== undefined) {
+        extras.push("name " + tapeName);
+    }
+    return extras;
+}
+
+/**
+ * The name of a file from a cassette, as a part of its JSON, which is empty if it has none.
+ */
+function tapeNameJson(trs80File: Trs80File): Pick<CassetteFileJson, "name"> {
+    const name = trs80File.getTapeName();
+    return name === undefined ? {} : {name};
+}
+
+/**
  * Input file that came from an audio file.
  */
 export class WavInputFile extends InputFile {
@@ -429,9 +449,7 @@ export class WavInputFile extends InputFile {
     }
 
     public override getDirExtras(): string[] {
-        return [
-            this.program.speed.nominalBaud + " baud",
-        ];
+        return cassetteDirExtras(this.program.speed, this.trs80File);
     }
 
     public override getSpeed(): CassetteSpeed | undefined {
@@ -439,7 +457,7 @@ export class WavInputFile extends InputFile {
     }
 
     /**
-     * The baud rate, and where on the tape the program was.
+     * The baud rate, where on the tape the program was, and its name there.
      */
     public override getJsonContainer(): ContainerJson {
         return {
@@ -447,6 +465,7 @@ export class WavInputFile extends InputFile {
                 baud: this.program.speed.nominalBaud,
                 track: this.program.trackNumber,
                 copy: this.program.copyNumber,
+                ...tapeNameJson(this.trs80File),
             },
         };
     }
@@ -464,9 +483,7 @@ export class CasInputFile extends InputFile {
     }
 
     public override getDirExtras(): string[] {
-        return [
-            this.cassetteFile.speed.nominalBaud + " baud",
-        ];
+        return cassetteDirExtras(this.cassetteFile.speed, this.trs80File);
     }
 
     public override getSpeed(): CassetteSpeed | undefined {
@@ -474,12 +491,13 @@ export class CasInputFile extends InputFile {
     }
 
     /**
-     * The baud rate.
+     * The baud rate, and the file's name on the tape.
      */
     public override getJsonContainer(): ContainerJson {
         return {
             cassette: {
                 baud: this.cassetteFile.speed.nominalBaud,
+                ...tapeNameJson(this.trs80File),
             },
         };
     }

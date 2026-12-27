@@ -562,13 +562,17 @@ export class BasicProgram extends AbstractTrs80File {
     public elements: BasicElement[];
     // The number of bytes up to and including the end-of-program marker, or undefined if there's no marker.
     private readonly markedLength: number | undefined;
+    // The one-character name in the tape header, or undefined if there's no such header (as on a disk) or the
+    // byte isn't a printable character.
+    private readonly tapeName: string | undefined;
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
-                elements: BasicElement[], markedLength: number | undefined) {
+                elements: BasicElement[], markedLength: number | undefined, tapeName: string | undefined) {
 
         super(binary, error, annotations);
         this.elements = elements;
         this.markedLength = markedLength;
+        this.tapeName = tapeName;
     }
 
     /**
@@ -578,8 +582,15 @@ export class BasicProgram extends AbstractTrs80File {
         return this.markedLength;
     }
 
+    /**
+     * A Basic program's name on tape is the one character that CSAVE "A" gave it, which CLOAD "A" looks for.
+     */
+    public override getTapeName(): string | undefined {
+        return this.tapeName;
+    }
+
     public getDescription(): string {
-        // Don't include filename, it's usually worthless.
+        // Don't include the tape name, it's often arbitrary.
         return "Basic program";
     }
 
@@ -702,6 +713,7 @@ export function decodeBasicProgram(binary: Uint8Array, dialect: BasicDialect = B
     let preStringState = ParserState.NORMAL;
     let error: string | undefined;
     let markedLength: number | undefined = undefined;
+    let tapeName: string | undefined = undefined;
     const annotations: ProgramAnnotation[] = [];
 
     // Map from byte address to BasicElement for that byte.
@@ -715,8 +727,12 @@ export function decodeBasicProgram(binary: Uint8Array, dialect: BasicDialect = B
 
         annotations.push(new ProgramAnnotation("Header", 0, b.addr()));
 
-        // One-byte ASCII program name. This is nearly always meaningless, so we do nothing with it.
-        b.read();
+        // One-byte ASCII program name. Often it's arbitrary, but CLOAD can look for it, as when a menu program
+        // loads the next one on the tape by its name.
+        const nameByte = b.read();
+        if (nameByte !== EOF && nameByte > 0x20 && nameByte < 0x7F) {
+            tapeName = String.fromCodePoint(nameByte);
+        }
         annotations.push(new ProgramAnnotation("Name", b.addr() - 1, b.addr()));
     } else if (firstByte === BASIC_HEADER_BYTE) {
         // All good.
@@ -863,7 +879,7 @@ export function decodeBasicProgram(binary: Uint8Array, dialect: BasicDialect = B
         annotations.push(new ProgramAnnotation("End-of-line marker", b.addr() - 1, b.addr()));
     }
 
-    return new BasicProgram(binary, error, annotations, elements, markedLength);
+    return new BasicProgram(binary, error, annotations, elements, markedLength, tapeName);
 }
 
 /**

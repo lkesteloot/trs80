@@ -207,6 +207,13 @@ export class EdtasmFile extends AbstractTrs80File {
     }
 
     /**
+     * An EDTASM file's name is in its header.
+     */
+    public override getTapeName(): string | undefined {
+        return this.name === "" ? undefined : this.name;
+    }
+
+    /**
      * Return this program in ASCII, with its line numbers if it has them.
      */
     public asAscii(): string {

@@ -48,6 +48,14 @@ export abstract class AbstractTrs80File {
     }
 
     /**
+     * The name that a cassette would have the file under, as stored in the file itself, without its padding.
+     * Undefined if it has none, or if this kind of file never does, as this version assumes.
+     */
+    public getTapeName(): string | undefined {
+        return undefined;
+    }
+
+    /**
      * Make a different array the file's binary, for a subclass that edits itself in a way that
      * changes the binary's length.
      */

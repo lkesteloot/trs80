@@ -81,6 +81,7 @@ describe("cassette", () => {
         expect(files.map(file => file.binary.length)).to.eql([12, 18, 19, 12, 12]);
         expect(files.map(file => file.file.error)).to.eql(new Array(5).fill(undefined));
         expect(Array.from(files[0].binary)).to.eql(Array.from(files[4].binary));
+        expect(files.map(file => file.file.getTapeName())).to.eql(["A", "P", "TEST", "A", "A"]);
     });
 
     it("leaves a file with no end marker as it is, up to the next file", () => {

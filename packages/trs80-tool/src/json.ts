@@ -286,6 +286,11 @@ export interface CassetteFileJson {
     track?: number;
     /** WAV files only: which copy of the file this is within its track, from 1. */
     copy?: number;
+    /**
+     * The file's name on the tape, without padding: one character for a BASIC program, which CLOAD "A" looks for,
+     * and up to six for a system program or EDTASM source. Missing if it has none.
+     */
+    name?: string;
 }
 
 /**

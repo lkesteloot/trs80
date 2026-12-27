@@ -96,6 +96,14 @@ export class SystemProgram extends AbstractTrs80File {
         return this.error === undefined ? this.binary.length : undefined;
     }
 
+    /**
+     * A system program's name is what the user types after SYSTEM to load it.
+     */
+    public override getTapeName(): string | undefined {
+        const name = this.filename.trim();
+        return name === "" ? undefined : name;
+    }
+
     public getDescription(): string {
         let description = "System program (" + this.filename;
 
