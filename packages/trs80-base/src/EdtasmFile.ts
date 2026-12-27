@@ -39,13 +39,12 @@ function formatLineNumber(lineNumber: number): string {
 }
 
 /**
- * Whether the binary represents an EDTASM program, with or without the header (see
- * {@link edtasmHeaderLength}).
+ * Whether the binary represents an EDTASM program, in any of its forms (see {@link findEdtasmLayout}).
  *
  * https://www.trs-80.com/wordpress/tips/formats/#edasfile
  */
 export function isEdtasmProgram(binary: Uint8Array): boolean {
-    return edtasmHeaderLength(binary) !== undefined;
+    return findEdtasmLayout(binary) !== undefined;
 }
 
 /**
@@ -68,14 +67,43 @@ function isLineStart(binary: Uint8Array, pos: number): boolean {
 }
 
 /**
- * How many bytes of header the EDTASM file has: 7 for the usual 0xD3 and six-character name, then a line
- * whose number is followed by a space or a tab; 0 for a file with no header, as the disk versions save them
- * (a tab after the number from the Series I EDTASM and EDIT-80, a space from others); or undefined if it
- * isn't an EDTASM file.
+ * Whether the bytes at pos are a line of plain text (tabs and printable ASCII) that ends with a CR or the end of
+ * the program.
+ *
+ * @param binary the file.
+ * @param pos where the line would start.
+ */
+function isTextLine(binary: Uint8Array, pos: number): boolean {
+    while (pos < binary.length && (binary[pos] === TAB || (binary[pos] >= SPACE && binary[pos] <= 0x7E))) {
+        pos++;
+    }
+    return pos < binary.length && (binary[pos] === CR || binary[pos] === END_OF_PROGRAM);
+}
+
+/**
+ * Which of its forms an EDTASM file is in.
+ */
+interface EdtasmLayout {
+    /** How many bytes of header come before the first line. */
+    headerLength: number;
+    /** Whether each line starts with a line number. */
+    numbered: boolean;
+}
+
+/**
+ * Find which form the EDTASM file is in, or undefined if it isn't an EDTASM file. The header, if there is one,
+ * is 0xD3 and a six-character name. The forms are:
+ *
+ * - The usual one: the header, then lines whose number is followed by a space or a tab.
+ * - The header, then lines with no numbers, as EDAS can save them. The first line must be plain text, so that
+ *   other data that starts like the header isn't taken for source.
+ * - No header, then numbered lines, as the disk versions save them (a tab after the number from the Series I
+ *   EDTASM and EDIT-80, a space from others).
+ *
  * With no magic number to go by, a file with no header must end its first line with a CR, and have a second
  * line, the end of the program, or the end of the file right after it.
  */
-function edtasmHeaderLength(binary: Uint8Array | null | undefined): number | undefined {
+function findEdtasmLayout(binary: Uint8Array | null | undefined): EdtasmLayout | undefined {
     if (binary == null || binary.length < HEADER_LENGTH) {
         return undefined;
     }
@@ -85,7 +113,10 @@ function edtasmHeaderLength(binary: Uint8Array | null | undefined): number | und
                 return undefined;
             }
         }
-        return isLineStart(binary, HEADER_LENGTH) ? HEADER_LENGTH : undefined;
+        if (isLineStart(binary, HEADER_LENGTH)) {
+            return {headerLength: HEADER_LENGTH, numbered: true};
+        }
+        return isTextLine(binary, HEADER_LENGTH) ? {headerLength: HEADER_LENGTH, numbered: false} : undefined;
     }
     if (!isLineStart(binary, 0)) {
         return undefined;
@@ -99,41 +130,38 @@ function edtasmHeaderLength(binary: Uint8Array | null | undefined): number | und
     if (pos >= binary.length) {
         return undefined;
     }
+    const layout: EdtasmLayout = {headerLength: 0, numbered: true};
     if (binary[pos] === END_OF_PROGRAM) {
-        return 0;
+        return layout;
     }
     pos++;
     const followedByLine = pos >= binary.length || binary[pos] === END_OF_PROGRAM || isLineStart(binary, pos);
-    return followedByLine ? 0 : undefined;
+    return followedByLine ? layout : undefined;
 }
 
 /**
  * Single line of assembly language source code.
  */
 export class EdtasmLine {
-    // Originally as five-digit number.
-    public readonly lineNumber: number;
-    // Tabs expanded, no newline.
+    // Originally as five-digit number. Undefined if the file's lines aren't numbered.
+    public readonly lineNumber: number | undefined;
+    // Tabs expanded, no newline. After a line number, starts with the separator, as a space.
     public readonly line: string;
+    // The line as an assembler reads it: without the line number or the separator after it, so that a label
+    // starts in the first column, and with its tabs, since one in a string is part of the program.
+    public readonly source: string;
 
-    constructor(lineNumber: number, line: string) {
+    constructor(lineNumber: number | undefined, line: string, source: string) {
         this.lineNumber = lineNumber;
         this.line = line;
+        this.source = source;
     }
 
     /**
-     * Return this line in ASCII, without terminating newline.
+     * Return this line in ASCII, with its line number if it has one, without terminating newline.
      */
     public asAscii(): string {
-        return formatLineNumber(this.lineNumber) + " " + this.line;
-    }
-
-    /**
-     * Return this line as an assembler reads it: without the line number or the separator after it, so that
-     * a label starts in the first column and an instruction is indented.
-     */
-    public asSource(): string {
-        return this.line.startsWith(" ") ? this.line.substring(1) : this.line;
+        return this.lineNumber === undefined ? this.line : formatLineNumber(this.lineNumber) + " " + this.line;
     }
 }
 
@@ -144,6 +172,8 @@ export class EdtasmFile extends AbstractTrs80File {
     public readonly className = "EdtasmFile";
     public readonly name: string;
     public readonly lines: EdtasmLine[];
+    // Where the first line starts in the binary, after the header if there is one.
+    public readonly linesOffset: number;
     // The number of bytes up to and including the end marker, or undefined if there's no marker.
     private readonly markedLength: number | undefined;
 
@@ -152,11 +182,12 @@ export class EdtasmFile extends AbstractTrs80File {
     }
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
-                name: string, lines: EdtasmLine[], markedLength: number | undefined) {
+                name: string, lines: EdtasmLine[], linesOffset: number, markedLength: number | undefined) {
 
         super(binary, error, annotations);
         this.name = name;
         this.lines = lines;
+        this.linesOffset = linesOffset;
         this.markedLength = markedLength;
     }
 
@@ -168,7 +199,7 @@ export class EdtasmFile extends AbstractTrs80File {
     }
 
     /**
-     * Return this program in ASCII, with line numbers.
+     * Return this program in ASCII, with its line numbers if it has them.
      */
     public asAscii(): string {
         return this.lines.map(line => line.asAscii() + "\n").join("");
@@ -178,7 +209,7 @@ export class EdtasmFile extends AbstractTrs80File {
      * Return this program's lines as an assembler reads them, without line numbers.
      */
     public asSourceLines(): string[] {
-        return this.lines.map(line => line.asSource());
+        return this.lines.map(line => line.source);
     }
 }
 
@@ -186,10 +217,11 @@ export class EdtasmFile extends AbstractTrs80File {
  * Decode the program or return undefined if the file isn't an EDTASM file.
  */
 export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
-    const headerLength = edtasmHeaderLength(binary);
-    if (headerLength === undefined) {
+    const layout = findEdtasmLayout(binary);
+    if (layout === undefined) {
         return undefined;
     }
+    const {headerLength, numbered} = layout;
 
     let error: string | undefined = undefined;
     const annotations: ProgramAnnotation[] = [];
@@ -205,7 +237,8 @@ export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
     const lines: EdtasmLine[] = [];
     let pos = headerLength;
     while (true) {
-        if (pos + LINE_NUMBER_LENGTH >= binary.length || (pos < binary.length && binary[pos] === END_OF_PROGRAM)) {
+        const pastEnd = pos + (numbered ? LINE_NUMBER_LENGTH : 0) >= binary.length;
+        if (pastEnd || binary[pos] === END_OF_PROGRAM) {
             // End of program.
             let markedLength: number | undefined = undefined;
             if (pos < binary.length && binary[pos] === END_OF_PROGRAM) {
@@ -214,21 +247,24 @@ export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
             } else if (error === undefined) {
                 error = "File is not terminated with 0x" + toHexByte(END_OF_PROGRAM);
             }
-            return new EdtasmFile(binary, error, annotations, name, lines, markedLength);
+            return new EdtasmFile(binary, error, annotations, name, lines, headerLength, markedLength);
         }
 
         // Read line number.
-        let lineNumber = 0;
-        for (let i = 0; i < LINE_NUMBER_LENGTH; i++) {
-            if (error === undefined && !isValidLineNumberChar(binary[pos])) {
-                error = "Invalid line number at position " + pos;
+        let lineNumber: number | undefined = undefined;
+        if (numbered) {
+            lineNumber = 0;
+            for (let i = 0; i < LINE_NUMBER_LENGTH; i++) {
+                if (error === undefined && !isValidLineNumberChar(binary[pos])) {
+                    error = "Invalid line number at position " + pos;
+                }
+                lineNumber = lineNumber*10 + (binary[pos] - 0xB0);
+                pos++;
             }
-            lineNumber = lineNumber*10 + (binary[pos] - 0xB0);
-            pos++;
-        }
 
-        annotations.push(new ProgramAnnotation("Line number (" + formatLineNumber(lineNumber) + ")",
-            pos - LINE_NUMBER_LENGTH, pos));
+            annotations.push(new ProgramAnnotation("Line number (" + formatLineNumber(lineNumber) + ")",
+                pos - LINE_NUMBER_LENGTH, pos));
+        }
 
         // Parse line.
         let columnNumber = 0;
@@ -236,7 +272,7 @@ export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
         const parts: string[] = [];
         while (pos < binary.length && !isNewline(binary[pos]) && binary[pos] !== END_OF_PROGRAM) {
             let text: string;
-            if (pos === linePos && binary[pos] === TAB) {
+            if (numbered && pos === linePos && binary[pos] === TAB) {
                 // A tab after the line number, where most files have a space.
                 text = " ";
             } else if (binary[pos] === TAB) {
@@ -251,10 +287,17 @@ export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
             pos++;
         }
 
-        lines.push(new EdtasmLine(lineNumber, parts.join("")));
+        const hasSeparator = numbered && pos > linePos && (binary[linePos] === SPACE || binary[linePos] === TAB);
+        const source = Array.from(binary.subarray(linePos + (hasSeparator ? 1 : 0), pos),
+            b => String.fromCodePoint(b)).join("");
+        lines.push(new EdtasmLine(lineNumber, parts.join(""), source));
 
-        // Skip EOL.
-        while (pos < binary.length && isNewline(binary[pos])) {
+        // Skip EOL. Without line numbers, a second one is a blank line.
+        if (numbered) {
+            while (pos < binary.length && isNewline(binary[pos])) {
+                pos++;
+            }
+        } else if (pos < binary.length && isNewline(binary[pos])) {
             pos++;
         }
 

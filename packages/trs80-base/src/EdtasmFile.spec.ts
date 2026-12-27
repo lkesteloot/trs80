@@ -80,7 +80,26 @@ describe("EDTASM files", () => {
         const file = decodeEdtasmFile(new Uint8Array([...HEADER,
             ...lineNumber(10), ...bytes(" START\tORG\t7000H\r"), ...lineNumber(20), ...bytes("\t\tRET\r"),
             ...lineNumber(30), ...bytes(" ; NOTE\r"), ...lineNumber(40), ...bytes("  END\tSTART\r"), 0x1A]));
-        expect(file?.asSourceLines()).to.eql(["START  ORG     7000H", "       RET", "; NOTE", " END   START"]);
+        expect(file?.asSourceLines()).to.eql(["START\tORG\t7000H", "\tRET", "; NOTE", " END\tSTART"]);
+    });
+
+    it("reads a file with the header whose lines aren't numbered, as EDAS can save them", () => {
+        const binary = new Uint8Array([...HEADER,
+            ...bytes("START\tORG\t7000H\r\r\tDEFM\t'A\tB'\r\tEND\r"), 0x1A, ...bytes("OLD\r")]);
+        expect(isEdtasmProgram(binary)).to.be.true;
+        const file = decodeEdtasmFile(binary);
+        expect(file?.name).to.equal("TEST");
+        expect(file?.error).to.be.undefined;
+        expect(file?.lines.map(line => line.lineNumber)).to.eql(new Array(4).fill(undefined));
+        expect(file?.asSourceLines()).to.eql(["START\tORG\t7000H", "", "\tDEFM\t'A\tB'", "\tEND"]);
+        expect(file?.asAscii()).to.equal("START   ORG     7000H\n\n        DEFM    'A      B'\n        END\n");
+        expect(file?.getMarkedLength()).to.equal(binary.length - 4);
+    });
+
+    it("doesn't take the header for source when something other than text follows it", () => {
+        expect(isEdtasmProgram(new Uint8Array([...HEADER, 0x3C, 0x00, 0x00, 0x52, 0xC3, 0x00]))).to.be.false;
+        // Text that never ends.
+        expect(isEdtasmProgram(new Uint8Array([...HEADER, ...bytes("\tORG\t7000H")]))).to.be.false;
     });
 
     it("stops at the end marker, leaving what an older, longer version left after it", () => {

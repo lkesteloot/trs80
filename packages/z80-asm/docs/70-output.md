@@ -63,7 +63,9 @@ The `--edtasm` flag assembles in [EDTASM mode](#edtasm-mode).
 The source file can be text, with any computer's line endings, including the
 TRS-80's carriage return, or a file that EDTASM saved, with a line number at
 the start of each line. The tool skips the line numbers, and assembles such a
-file in EDTASM mode automatically. So is a file saved by Zeus, whose lines hold
+file in EDTASM mode automatically. It does the same for a file with EDTASM's
+header (the byte `D3h` and a name) but no line numbers, as EDAS can save it, and
+for a file saved by Zeus, whose lines hold
 their mnemonics and registers as one-byte codes: the tool reads it as the text
 those codes stand for. Zeus evaluates expressions left to right as EDTASM does,
 but its `IF` ... `ENIF`, `GET`, and `#` (exclusive or) aren't supported. A text

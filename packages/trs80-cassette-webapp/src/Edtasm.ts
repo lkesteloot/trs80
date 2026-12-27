@@ -5,6 +5,7 @@
 
 import jss from './Jss';
 import {Highlightable} from "./Highlighter";
+import {decodeEdtasmFile} from "trs80-base";
 
 // Stylesheet.
 const BACKGROUND_COLOR = "#1E1E1E";
@@ -65,9 +66,9 @@ function add(out: HTMLElement, text: string, className: string): HTMLElement {
 }
 
 /**
- * Decoded the program into the DIV, returning the program name and array of created elements.
- *
- * TODO: Just decode the binary into an EdtasmFile object.
+ * Decoded the program into the DIV, returning the program name and array of created elements. There's an element
+ * for every byte, for highlighting it, so this goes through the bytes itself rather than using the lines of the
+ * decoded EdtasmFile, which only says how the file is laid out.
  */
 export function decodeEdtasm(bytes: Uint8Array, out: HTMLElement): [string, Highlightable[]] {
     sheet.attach();
@@ -75,32 +76,18 @@ export function decodeEdtasm(bytes: Uint8Array, out: HTMLElement): [string, High
     const elements: Highlightable[] = [];
     let e: HTMLElement;
 
-    // Check magic.
-    if (bytes.length < 7 || bytes[0] !== 0xD3) {
-        add(out, "EDTASM: missing magic -- not a EDTASM file.", classes.error);
+    const file = decodeEdtasmFile(bytes);
+    if (file === undefined) {
+        add(out, "EDTASM: not an EDTASM file.", classes.error);
         return ["Error", elements];
     }
 
-    // Read name of program.
-    const name =
-        (String.fromCodePoint(bytes[1]) +
-        String.fromCodePoint(bytes[2]) +
-        String.fromCodePoint(bytes[3]) +
-        String.fromCodePoint(bytes[4]) +
-        String.fromCodePoint(bytes[5]) +
-        String.fromCodePoint(bytes[6])).trim();
-
-    let i = 7;
-    while (true) {
-        if (bytes.length - i < 5) {
-            // End of program.
-            return [name, elements];
-        }
-
+    let i = file.linesOffset;
+    for (const {lineNumber} of file.lines) {
         const line = document.createElement("div");
 
-        // Read line number.
-        for (let j = 0; j < 5; j++) {
+        // Read line number, if the lines have them.
+        for (let j = 0; lineNumber !== undefined && j < 5; j++) {
             e = add(line, (bytes[i] - 0xB0).toString(), classes.lineNumber);
             elements.push(new Highlightable(i, i, e));
             i++;
@@ -132,11 +119,17 @@ export function decodeEdtasm(bytes: Uint8Array, out: HTMLElement): [string, High
             i++;
         }
 
-        // Skip EOL.
-        while (i < bytes.length && (bytes[i] === 0x0D || bytes[i] === 0x0A)) {
+        // Skip EOL. Without line numbers, a second one is a blank line.
+        do {
             i++;
-        }
+        } while (lineNumber !== undefined && i < bytes.length && (bytes[i] === 0x0D || bytes[i] === 0x0A));
 
+        if (!line.hasChildNodes()) {
+            // Give a blank line its height.
+            line.appendChild(document.createElement("br"));
+        }
         out.appendChild(line);
     }
+
+    return [file.name, elements];
 }

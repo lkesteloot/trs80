@@ -35,7 +35,7 @@ class FileSystemImpl implements FileSystem {
 
     /**
      * Read a source file as lines. Besides plain text, this reads what a TRS-80 saves: text whose lines end
-     * in a bare CR, EDTASM's format, with its line numbers removed, and Zeus's, with its keywords spelled out.
+     * in a bare CR, EDTASM's format, with its header and line numbers removed, and Zeus's, with its keywords spelled out.
      */
     readTextFile(pathname: string): string[] | undefined {
         let binary: Uint8Array;
@@ -54,7 +54,7 @@ class FileSystemImpl implements FileSystem {
 }
 
 /**
- * The lines of a source file: an EDTASM file's lines without their line numbers, a Zeus file's lines with
+ * The lines of a source file: an EDTASM file's lines without its header or line numbers, a Zeus file's lines with
  * their keywords spelled out (Zeus saves them as one-byte codes), or else the file as UTF-8
  * text, whose lines may end in LF, CRLF, or the TRS-80's bare CR. A text file saved on a TRS-80 ends at its
  * first 1Ah byte (anything after that is left over from an older version of the file), so reading stops
@@ -84,7 +84,7 @@ export function sourceLines(binary: Uint8Array): { lines: string[], error: strin
 }
 
 /**
- * Whether the file was saved by EDTASM, with its numbered lines, or by Zeus, which evaluates expressions
+ * Whether the file was saved by EDTASM or a relative, in its format, or by Zeus, which evaluates expressions
  * as EDTASM does (strictly left to right, with "<" shifting and "!" an or), so that it should be assembled
  * in EDTASM mode. False if it can't be read.
  */

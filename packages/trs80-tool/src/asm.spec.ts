@@ -50,9 +50,14 @@ describe("sourceLines", () => {
             ...lineNumber(10), ...bytes(" START\tORG\t7000H\r"), ...lineNumber(20), ...bytes(" \tRET\r"),
             ...lineNumber(30), ...bytes(" \tEND\tSTART\r"), 0x1A]);
         expect(sourceLines(binary)).to.eql({
-            lines: ["START  ORG     7000H", "       RET", "       END     START"],
+            lines: ["START\tORG\t7000H", "\tRET", "\tEND\tSTART"],
             error: undefined,
         });
+    });
+
+    it("reads a file with EDTASM's header and no line numbers without the header", () => {
+        const binary = new Uint8Array([0xD3, ...bytes("STRONG\tORG\t4500H\rPAUSE?\tRET\r\tEND\r"), 0x1A, ...bytes("old")]);
+        expect(sourceLines(binary)).to.eql({lines: ["\tORG\t4500H", "PAUSE?\tRET", "\tEND"], error: undefined});
     });
 
     it("reports a damaged EDTASM file", () => {
