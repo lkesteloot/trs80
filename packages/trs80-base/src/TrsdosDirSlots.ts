@@ -1,7 +1,5 @@
 import {assertNever} from "z80-base";
-import {DosFamily} from "./DosName.js";
-import {HardDiskPartition} from "./HardDiskPartition.js";
-import {SectorOverlay} from "./SectorOverlay.js";
+import {DosFamily, type DosVersion} from "./DosName.js";
 import type {Trsdos} from "./Trsdos.js";
 import {multidos4ReservedDecs, multidosReservedDecs} from "./TrsdosMultidos.js";
 import {newdos80IsSystemDisk, newdos80IsVersion1} from "./TrsdosNewdos80.js";
@@ -73,25 +71,59 @@ function dosplusIvSystemFileDecs(trsdos: Trsdos): number[] {
 }
 
 /**
- * The number of system files at the start of a DOSPLUS 3.5 hard disk's directory: BOOT/SYS, DIR/SYS and SYS0-SYS16.
+ * The number of system files that DOSPLUS 3.5 has: BOOT/SYS, DIR/SYS and SYS0-SYS16. No DOSPLUS 3 release has more.
  */
-const DOSPLUS_PARTITION_SYSTEM_FILE_COUNT = 19;
+const DOSPLUS_MAX_SYSTEM_FILE_COUNT = 19;
 
 /**
- * The DECs that DOSPLUS 3's system files occupy, or might, on a hard disk partition. DOSPLUS gives them the first
- * DECs in order, which on a partition's 30 or 32 directory sectors are all entry 0. See "Writing to partitions" in
- * FLOPPY_FORMATS.md.
+ * The number of system files that a DOSPLUS 3 release has, with BOOT/SYS and DIR/SYS, or the most that any has if we
+ * don't know the release. See "System files sit at fixed DECs" in FLOPPY_FORMATS.md.
  */
-function dosplusPartitionSystemFileDecs(): number[] {
-    return Array.from({length: DOSPLUS_PARTITION_SYSTEM_FILE_COUNT}, (_, dec) => dec);
+function dosplusSystemFileCount(version: DosVersion): number {
+    const match = /^3\.(\d)/.exec(version.text);
+    switch (match === null ? undefined : match[1]) {
+        case "1":
+        case "2":
+            // SYS0-SYS8.
+            return 11;
+        case "3":
+            // SYS0-SYS13.
+            return 16;
+        case "4":
+            // SYS0-SYS15.
+            return 18;
+        default:
+            return DOSPLUS_MAX_SYSTEM_FILE_COUNT;
+    }
 }
 
 /**
- * Whether the file system is on a hard disk partition, perhaps through a {@link SectorOverlay}.
+ * The DECs that DOSPLUS 3's system files occupy, or might, on a system disk. DOSPLUS gives them the directory's first
+ * slots in order (BOOT/SYS, DIR/SYS, SYS0, SYS1, ...), going through entry 0 of every directory sector before entry 1
+ * of any. So where SYS6/SYS and later ones are depends on the number of directory sectors: 0x20 on for the eight of a
+ * single-density floppy, 0x08 on for the sixteen of a double-density one or the 30 or 32 of a hard disk partition. If
+ * the disk holds a later system file than its release has, the slots up to that one are included.
  */
-function isOnPartition(trsdos: Trsdos): boolean {
-    const volume = trsdos.disk instanceof SectorOverlay ? trsdos.disk.base : trsdos.disk;
-    return volume instanceof HardDiskPartition;
+function dosplusSystemFileDecs(trsdos: Trsdos): number[] {
+    const versions = trsdos.dosName.family === DosFamily.DOSPLUS ? trsdos.dosName.versions : [];
+    let count = versions.length === 0 ? DOSPLUS_MAX_SYSTEM_FILE_COUNT :
+        Math.max(...versions.map(version => dosplusSystemFileCount(version)));
+    for (const slot of trsdos.getDirectory().slots) {
+        const match = /^SYS(\d{1,2}) *SYS$/.exec(slot.dirEntry.rawFilename);
+        if (match !== null && !slot.dirEntry.isExtendedEntry()) {
+            // After BOOT/SYS and DIR/SYS.
+            count = Math.max(count, Math.min(parseInt(match[1], 10) + 3, DOSPLUS_MAX_SYSTEM_FILE_COUNT));
+        }
+    }
+
+    const decs: number[] = [];
+    const sectorIndexes = [...trsdos.getDirSectors()].map(({sectorIndex}) => sectorIndex);
+    for (let entryIndex = 0; entryIndex < trsdos.dirEntriesPerSector; entryIndex++) {
+        for (const sectorIndex of sectorIndexes) {
+            decs.push(trsdos.dirEntryToHitNumber(sectorIndex, entryIndex));
+        }
+    }
+    return decs.slice(0, count);
 }
 
 /**
@@ -155,9 +187,9 @@ function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
  *
  * - TRSDOS 2.x and LDOS 5: entries 0 and 1 of the first eight directory sectors (16).
  * - DOSPLUS 4.0, under DOSPLUS 3's rules: DOSPLUS IV's slots (see {@link isDosplus4}).
- * - DOSPLUS 3: those 16 on a system disk, but only DECs 0 and 1 on a data disk (one with no SYS files,
- *   {@link Trsdos.isSystemDisk}), where DOSPLUS itself puts user files in the others. A hard disk partition with
- *   the system on it keeps other slots (see {@link dosplusPartitionSystemFileDecs}).
+ * - DOSPLUS 3: on a system disk, as many of the directory's first slots as its release has system files (see
+ *   {@link dosplusSystemFileDecs}), but only DECs 0 and 1 on a data disk (one with no SYS files,
+ *   {@link Trsdos.isSystemDisk}), where DOSPLUS itself puts user files in the others.
  * - TRSDOS 6: those 16 on a system disk, but only DECs 0 and 1 (BOOT/SYS and DIR/SYS) on a data
  *   disk, which the GAT says with bit 7 of byte 0xCD.
  * - NEWDOS/80: DECs 0 and 1 on a data disk, and on a system disk the slots of the system files of the disk's
@@ -187,7 +219,7 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
             if (!trsdos.isSystemDisk()) {
                 return new Set([0, 1]);
             }
-            return new Set(isOnPartition(trsdos) ? dosplusPartitionSystemFileDecs() : systemFileDecs(trsdos));
+            return new Set(dosplusSystemFileDecs(trsdos));
 
         case TrsdosRuleSet.TRSDOS_6: {
             const dataDisk = isTrsdos6DataDisk(trsdos);

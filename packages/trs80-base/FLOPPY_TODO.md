@@ -359,9 +359,6 @@ None of these blocks anything; each disk's sidecar says more.
   them too (16 of 45 and 18 of 66), perhaps only on files copied from other DOSes. Needs a rule by
   version in `makeDateFields()`, `trsdosFileDateYears()`, and the date-changing code, and a check of
   which versions write them.
-- **DOSPLUS 3.4 and 3.5 floppies' system slots.** Double-density system disks keep SYS6-SYS13 at DECs
-  0x08-0x0F and SYS14-SYS16 at 0x20-0x22, but the writer reserves 0x20-0x27 and not 0x08-0x0F, so on a
-  disk without those SYS files it could put a user file where the loader looks for one.
 - **Unconfirmed:** media data block FLAG1 bits 3-2 and FLAG2 bit 4 (set on every sample); what the
   `DCT` driver's block in `hxchard-ldos5-6part.hdv` means.
 - **F48 and EMU images of other systems** are rejected: we read only Xenix and TRSDOS-II

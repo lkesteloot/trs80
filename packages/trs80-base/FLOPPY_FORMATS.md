@@ -450,16 +450,32 @@ position rather than by name. The reservations differ:
 | LDOS 5.1 | the same 16, on data disks too (LDOS manual, page 209) |
 | TRSDOS 6, LS-DOS | the same 16 on system disks; only 0x00 and 0x01 on data disks (*Programmer's Guide*, page 53), as GAT byte 0xCD bit 7 says |
 | NEWDOS/80 | only 0x00 and 0x01 are kept free; everything else is used when the system files are absent |
-| DOSPLUS 3 | the same 16 on system disks; only 0x00 and 0x01 on data disks (no SYS files), whose other 14 it gives to user files; on a hard disk's system partition, 0x00-0x12 (see "Writing to partitions") |
+| DOSPLUS 3 | on system disks, as many of the directory's first slots as the release has system files (see below); only 0x00 and 0x01 on data disks (no SYS files), whose other slots it gives to user files |
 
 DOSPLUS 3's row is measured, not documented: of 141 DOSPLUS 3 data disks in Ira's collection, 107 have a user
 file in 0x02-0x07 or 0x20-0x27 (0x20 and 0x21 most of all), and Anitek's Le Script masters keep LESCRIPT/CMD
 in 0x20. On 348 of 572 system disks it uses the slots of SYS files that aren't there (SYS6-SYS13 most of all),
-but the writer keeps all 16 on a system disk, since the loader would take a user file in one as the overlay. The
+but the writer keeps them all on a system disk, since the loader would take a user file in one as the overlay. The
 same is seen on 17 of 72 TRSDOS 6 data disks whose GAT doesn't mark them as data disks and on 36 of 324 LDOS 5
 data disks, against their manuals; neither is changed (see FLOPPY_TODO.md).
 
-In all of them BOOT/SYS is 0x00, DIR/SYS 0x01, SYS0-SYS5 0x02-0x07 and SYS6-SYS13
+**DOSPLUS 3 fills the directory's first slots in order**, whatever its length: BOOT/SYS, DIR/SYS, SYS0, SYS1, and
+so on, through entry 0 of every directory sector before entry 1 of any. So SYS6 is at 0x20 on a single-density
+floppy (eight entry sectors), and at 0x08 on a double-density one (16) or a hard disk partition (30 or 32).
+Measured on the suite's 120 or so system disks of 3.1 to 3.5 (December 2026), with no exception among the SYS files:
+
+| Release | System files | Slots | Single density | Double density |
+|---|---|---|---|---|
+| 3.1, 3.2, 3.2.1 | SYS0-SYS8 | 11 | 0x00-0x07, 0x20-0x22 | 0x00-0x0A |
+| 3.3 | SYS0-SYS13 | 16 | 0x00-0x07, 0x20-0x27 | 0x00-0x0F |
+| 3.4, 4.0 | SYS0-SYS15 | 18 | 0x00-0x07, 0x20-0x27, 0x40-0x41 | 0x00-0x0F, 0x20-0x21 |
+| 3.5 | SYS0-SYS16 | 19 | 0x00-0x07, 0x20-0x27, 0x40-0x42 | 0x00-0x0F, 0x20-0x22 |
+
+DOSPLUS puts user files in the very next slot (FORMAT/CMD at 0x20 on double-density 3.3, BASIC/CMD at 0x22 on
+3.4). The writer reserves the release's slots, or 19 if the disk doesn't say which release it is, and as far as
+the last SYS file on the disk if that's more (`dosplusSystemFileDecs()`).
+
+In the others BOOT/SYS is 0x00, DIR/SYS 0x01, SYS0-SYS5 0x02-0x07 and SYS6-SYS13
 0x20-0x27. On a directory longer than eight sectors, entries 0 and 1 of the later
 sectors hold ordinary files. NEWDOS/80 version 2 continues the pattern with
 SYS14-SYS21 at 0x40-0x47 (measured on every NEWDOS/80 v2 system disk; version 1 stops
@@ -3849,9 +3865,9 @@ OPERATING SYSTEM - 4.0/a"), and checked by booting it on a Model III (December 2
   layout on cylinder 17, 6 sectors per granule, 3 granules per cylinder, GAT 0xCB-0xCD `40 05 00`.
 - **Entries** have bytes 1 and 2 zero, so no dates; DOSPLUS's own COPY writes `10 00 00 <eof> 00`, as the writer
   does. Its KILL zeroes byte 0 and leaves the rest of the entry.
-- **System files** are where DOSPLUS IV's are, not DOSPLUS 3's: BOOT/SYS at DEC 0x00, DIR/SYS at 0x01, SYS0-SYS13
-  at 0x02-0x0F (entry 0 of the first sixteen directory sectors), and SYS14-SYS15 at 0x20-0x21. So on a disk named
-  DOSPLUS 4.0 the writer reserves DOSPLUS IV's slots (`dosplusIvSystemFileDecs()`) rather than DOSPLUS 3's.
+- **System files** are where they are on a double-density 3.4 disk: BOOT/SYS at DEC 0x00, DIR/SYS at 0x01, SYS0-SYS13
+  at 0x02-0x0F (entry 0 of the first sixteen directory sectors), and SYS14-SYS15 at 0x20-0x21. On a disk named
+  DOSPLUS 4.0 the writer reserves DOSPLUS IV's slots (`dosplusIvSystemFileDecs()`), which are those and a few more.
 - Under the DOS, FREE agreed with our free count before and after its own COPY and KILL, and its BASIC ran a
   program the writer had tokenized. A COPY with no drive numbers on its names never returned in the emulator,
   presumably looking for the hard disk.

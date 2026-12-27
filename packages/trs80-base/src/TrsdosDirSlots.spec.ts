@@ -70,10 +70,41 @@ describe("reservedDecs", () => {
         }
     });
 
-    it("reserves the same 16 on a DOSPLUS 3 system disk", () => {
+    it("reserves the slots of the system files that a DOSPLUS 3 disk's release has", () => {
+        // The first DECs in order on this directory of eight sectors.
+        const inOrder = [...SYSTEM_FILE_DECS, 0x40, 0x41, 0x42];
+        const cases: [string[], number][] = [
+            [["3.1"], 11], [["3.2.1"], 11], [["3.3"], 16], [["3.4a"], 18], [["3.5"], 19],
+            // The most of the releases that it could be, or of them all.
+            [["3.2.1", "3.3", "3.4"], 18], [[], 19],
+        ];
+        for (const [versions, count] of cases) {
+            const trsdos = withName(makeTrsdos([SYS0_FILE]), makeDosName(DosFamily.DOSPLUS, ...versions));
+            expect(trsdos.isSystemDisk()).to.be.true;
+            expect(sorted(reservedDecs(trsdos, TrsdosRuleSet.DOSPLUS)), versions.join()).to.eql(inOrder.slice(0, count));
+        }
+    });
+
+    it("reserves DOSPLUS 3's slots across the 16 sectors of a double-density directory", () => {
         const trsdos = withName(makeTrsdos([SYS0_FILE]), makeDosName(DosFamily.DOSPLUS, "3.5"));
-        expect(trsdos.isSystemDisk()).to.be.true;
-        expect(sorted(reservedDecs(trsdos, TrsdosRuleSet.DOSPLUS))).to.eql(SYSTEM_FILE_DECS);
+        // The test disk's directory has eight sectors, so read it before pretending that it has sixteen.
+        const directory = trsdos.getDirectory();
+        Object.defineProperties(trsdos, {
+            isSystemDisk: {value: () => true},
+            getDirectory: {value: () => directory},
+            getDirSectors: {value: () => Array.from({length: 16}, (_, sectorIndex) => ({sectorIndex}))},
+        });
+        expect(sorted(reservedDecs(trsdos, TrsdosRuleSet.DOSPLUS))).to.eql([
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+            0x20, 0x21, 0x22,
+        ]);
+    });
+
+    it("reserves the slots up to a system file that DOSPLUS's release doesn't have", () => {
+        const sys9: TestFile = {name: "SYS9/SYS", extents: [{lump: 3, granuleOffset: 0, granuleCount: 1}], system: true,
+            dec: 0x23};
+        const trsdos = withName(makeTrsdos([SYS0_FILE, sys9]), makeDosName(DosFamily.DOSPLUS, "3.1"));
+        expect(sorted(reservedDecs(trsdos, TrsdosRuleSet.DOSPLUS))).to.eql(SYSTEM_FILE_DECS.slice(0, 12));
     });
 
     it("reserves only DECs 0 and 1 on a DOSPLUS 3 data disk", () => {
