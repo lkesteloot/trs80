@@ -4586,6 +4586,20 @@ included library out of the listing:</p>
                         nolist
                         list
 5203: C9                ret</code></pre>
+<p>The listing ends with a symbol table, sorted by name, with each value in hex and
+decimal:</p>
+<pre><code>Symbols:
+
+DEBUG  = 0001      1  unused
+msg      5208  21000
+start    5200  20992
+vdchar   0033     51  predefined
+WIDTH  = 0040     64</code></pre>
+<p>An <code>=</code> marks a constant or variable, as opposed to a label. A variable has its
+last value. The notes are <code>unused</code>, for a symbol that nothing refers to,
+<code>predefined</code>, for one that the assembler defines, listed only if the program
+uses it, and <code>undefined</code>. Symbols that <code>nolist</code> hides are in the table, but those
+in a <a href="#local-scopes">local scope</a> aren&#39;t, unless they&#39;re made global with <code>::</code>.</p>
 <p>For what the IDE does when the source has no entry address, see <a href="#entry-address-and-load-address">Entry address and
 load address</a>. See the <a href="https://www.my-trs-80.com/trs80-tool/#asm">trs80-tool
 page</a> for the rest.</p>

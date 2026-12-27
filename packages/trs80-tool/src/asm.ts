@@ -2,9 +2,9 @@ import * as fs from "fs";
 import * as path from "path";
 import {colors} from "./colors.js";
 import {pluralizeWithCount, ToolError, writeOutputFile} from "./utils.js";
-import {Z80_KNOWN_LABELS, toHex, toHexWord } from "z80-base";
+import {Z80_KNOWN_LABELS, toHex, toHexLong, toHexWord } from "z80-base";
 import { asmToCmdBinary, asmToIntelHex, asmToRawBinary, asmToSystemBinary } from "trs80-asm";
-import {Asm, FileSystem} from "z80-asm";
+import {Asm, FileSystem, MNEMONIC_VALUES, SymbolType} from "z80-asm";
 import {DEFAULT_SAMPLE_RATE, binaryAsCasFile, casAsAudio, writeWavFile } from "trs80-cassette";
 import {CassetteSpeed, TRS80_MODEL_III_BASIC_TOKENS_KNOWN_LABELS, TRS80_MODEL_III_KNOWN_LABELS, decodeEdtasmFile,
     decodeZeusFile, isZeusSource, withoutGzipSuffix } from "trs80-base";
@@ -128,6 +128,68 @@ function createAsm(modelType: ModelType, edtasm: boolean): Asm {
 }
 
 /**
+ * A symbol's value in hex for the symbol table: four digits, or eight if it doesn't fit in 16 bits. A negative
+ * value is in two's complement, so that -1 is FFFF, as it is when stored in a word.
+ */
+function symbolValueToHex(value: number): string {
+    return value >= -0x8000 && value <= 0xFFFF ? toHexWord(value & 0xFFFF) : toHexLong(value);
+}
+
+/**
+ * The lines of the symbol table at the end of a listing, with a heading, or none if there are no symbols.
+ * Each line has a symbol's name, "=" if it's a constant or variable instead of a label, its value in hex and
+ * decimal, and notes. They're sorted by name, since the listing itself is in address order.
+ *
+ * The symbols are the global ones that the program defines, the predefined ones that it uses, and the ones it
+ * uses that aren't defined. Those inside a #local are left out: most are branch targets, like "loop", that mean
+ * nothing without the code around them.
+ *
+ * @param asm the assembler, after it has assembled the program.
+ */
+export function symbolTableLines(asm: Asm): string[] {
+    const rows: { name: string, separator: string, hex: string, decimal: string, notes: string }[] = [];
+
+    const symbols = [...asm.scopes[0].symbols.values()]
+        .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const symbol of symbols) {
+        const isDefined = symbol.definitions.length > 0;
+        const isPredefined = isDefined && symbol.definitions.every(definition => definition.assembledLine === undefined);
+        const isUsed = symbol.references.length > 0;
+
+        if (!isDefined) {
+            // A mnemonic used as a value, as in "dw ldir", isn't a symbol.
+            if (!MNEMONIC_VALUES.has(symbol.name)) {
+                rows.push({name: symbol.originalSpelling, separator: " ", hex: "", decimal: "", notes: "undefined"});
+            }
+        } else if (isUsed || !isPredefined) {
+            rows.push({
+                name: symbol.originalSpelling,
+                separator: symbol.type === SymbolType.CONSTANT ? "=" : " ",
+                hex: symbolValueToHex(symbol.value),
+                decimal: symbol.value.toString(),
+                notes: isPredefined ? "predefined" : isUsed ? "" : "unused",
+            });
+        }
+    }
+    if (rows.length === 0) {
+        return [];
+    }
+
+    const nameWidth = Math.max(...rows.map(row => row.name.length));
+    const hexWidth = Math.max(...rows.map(row => row.hex.length));
+    const decimalWidth = Math.max(...rows.map(row => row.decimal.length));
+    return [
+        "Symbols:",
+        "",
+        ...rows.map(row => [
+            row.name.padEnd(nameWidth) + " " + row.separator + " " + row.hex.padStart(hexWidth),
+            row.decimal.padStart(decimalWidth),
+            row.notes,
+        ].join("  ").trimEnd()),
+    ];
+}
+
+/**
  * Handle the "asm" command.
  *
  * @param edtasm whether to read the source as EDTASM's. It's also read that way if the file was saved by
@@ -189,6 +251,11 @@ export function asm(srcPathname: string, outPathname: string, speed: CassetteSpe
             if (line.error !== undefined) {
                 lstLines.push("error: " + line.error + "\n");
             }
+        }
+
+        const symbolLines = symbolTableLines(asm);
+        if (symbolLines.length > 0) {
+            lstLines.push("\n", ...symbolLines.map(line => line + "\n"));
         }
 
         writeOutputFile(lstPathname, Buffer.from(lstLines.join("")));

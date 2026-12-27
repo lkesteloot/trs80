@@ -97,6 +97,25 @@ With that source, the listing looks like this, with no lines of `library.asm`:
 5203: C9                ret
 ```
 
+The listing ends with a symbol table, sorted by name, with each value in hex and
+decimal:
+
+```text
+Symbols:
+
+DEBUG  = 0001      1  unused
+msg      5208  21000
+start    5200  20992
+vdchar   0033     51  predefined
+WIDTH  = 0040     64
+```
+
+An `=` marks a constant or variable, as opposed to a label. A variable has its
+last value. The notes are `unused`, for a symbol that nothing refers to,
+`predefined`, for one that the assembler defines, listed only if the program
+uses it, and `undefined`. Symbols that `nolist` hides are in the table, but those
+in a [local scope](#local-scopes) aren't, unless they're made global with `::`.
+
 For what the IDE does when the source has no entry address, see [Entry address and
 load address](#entry-address-and-load-address). See the [trs80-tool
 page](https://www.my-trs-80.com/trs80-tool/#asm) for the rest.

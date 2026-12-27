@@ -1,11 +1,12 @@
 import {describe, expect, it} from "vitest";
 import {Asm} from "z80-asm";
 import {asmToCmdBinary} from "trs80-asm";
-import {decodeCmdProgram, CmdCopyrightChunk} from "trs80-base";
+import {CassetteSpeed, decodeCmdProgram, CmdCopyrightChunk} from "trs80-base";
+import {ModelType} from "trs80-emulator";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {isEdtasmFile, sourceLines} from "./asm.js";
+import {asm, isEdtasmFile, sourceLines, symbolTableLines} from "./asm.js";
 
 /** The bytes of ASCII text. */
 function bytes(text: string): number[] {
@@ -159,5 +160,133 @@ describe("com in a CMD file", () => {
         const binary = assembleCmd(["    org 7000h", "    com " + "x".repeat(300), "    nop"]);
         expect(binary[7 + 0]).to.eql(0x1F);
         expect(binary[7 + 1]).to.eql(255);
+    });
+});
+
+describe("symbol table", () => {
+    /**
+     * Assemble the source lines, with a few predefined symbols, and return the symbol table.
+     */
+    function symbolTable(lines: string[]): string[] {
+        const asm = new Asm({
+            readTextFile: () => lines,
+            readBinaryFile: () => undefined,
+            readDirectory: () => undefined,
+        });
+        asm.addKnownLabels([{name: "vdchar", address: 0x0033}, {name: "vdcls", address: 0x01C9}]);
+        asm.addConstant("__MODEL__", 3);
+        asm.assembleFile("x.asm");
+        return symbolTableLines(asm);
+    }
+
+    it("has the value in hex and decimal, sorted by name in any case, with = for a constant", () => {
+        expect(symbolTable([
+            "    org 5200h",
+            "Start: ld b,WIDTH",
+            "loop: djnz loop",
+            "    jp Start",
+            "    jp ALPHA",
+            "ALPHA: ret",
+            "WIDTH equ 64",
+        ])).to.eql([
+            "Symbols:",
+            "",
+            "ALPHA   520A  21002",
+            "loop    5202  20994",
+            "Start   5200  20992",
+            "WIDTH = 0040     64",
+        ]);
+    });
+
+    it("marks symbols that nothing uses, counting ifdef as a use", () => {
+        expect(symbolTable([
+            "DEBUG equ 1",
+            "SPARE equ 2",
+            "    ifdef DEBUG",
+            "    nop",
+            "    endif",
+        ])).to.eql([
+            "Symbols:",
+            "",
+            "DEBUG = 0001  1",
+            "SPARE = 0002  2  unused",
+        ]);
+    });
+
+    it("has only the predefined symbols that the program uses", () => {
+        expect(symbolTable(["    call vdchar", "    ld a,__MODEL__"])).to.eql([
+            "Symbols:",
+            "",
+            "__MODEL__ = 0003   3  predefined",
+            "vdchar      0033  51  predefined",
+        ]);
+    });
+
+    it("treats a predefined symbol that the program defines as the program's", () => {
+        expect(symbolTable(["vdcls equ 5"])).to.eql(["Symbols:", "", "vdcls = 0005  5  unused"]);
+    });
+
+    it("leaves out symbols inside #local, except global ones", () => {
+        expect(symbolTable([
+            "#local",
+            "loop: djnz loop",
+            "    call vdchar",
+            "shared:: jp outside",
+            "#endlocal",
+            "outside: jp shared",
+        ])).to.eql([
+            "Symbols:",
+            "",
+            "outside   0008   8",
+            "shared    0005   5",
+            "vdchar    0033  51  predefined",
+        ]);
+    });
+
+    it("shows undefined symbols without a value, but not a mnemonic used as a value", () => {
+        expect(symbolTable(["here: call Nowhere", "    jp here", "    dw ldir"])).to.eql([
+            "Symbols:",
+            "",
+            "here      0000  0",
+            "Nowhere            undefined",
+        ]);
+    });
+
+    it("shows negative values in 16 bits, and values that don't fit in eight digits", () => {
+        expect(symbolTable(["neg equ -1", "big equ 12345678h", "low equ -40000"])).to.eql([
+            "Symbols:",
+            "",
+            "big = 12345678  305419896  unused",
+            "low = FFFF63C0     -40000  unused",
+            "neg =     FFFF         -1  unused",
+        ]);
+    });
+
+    it("shows the last value of a variable", () => {
+        expect(symbolTable(["n defl 1", "    ld a,n", "n defl 2"])).to.eql(["Symbols:", "", "n = 0002  2"]);
+    });
+
+    it("is empty if there are no symbols", () => {
+        expect(symbolTable(["    nop"])).to.eql([]);
+    });
+
+    it("is at the end of the listing, even for symbols that nolist hides", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "trs80-tool-"));
+        try {
+            const source = path.join(dir, "x.asm");
+            const listing = path.join(dir, "x.lst");
+            fs.writeFileSync(source, "    org 5200h\n    nolist\nstart: ret\n    list\n    end start");
+            asm(source, path.join(dir, "x.cmd"), CassetteSpeed.LOW, listing, ModelType.MODEL3, false);
+            expect(fs.readFileSync(listing, "utf-8").split("\n").slice(-6)).to.eql([
+                " ".repeat(24) + "    end start",
+                "",
+                "Symbols:",
+                "",
+                "start   5200  20992",
+                "",
+            ]);
+        } finally {
+            fs.rmSync(dir, {recursive: true});
+        }
     });
 });

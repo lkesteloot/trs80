@@ -667,6 +667,10 @@ describe("predefined constants", () => {
         expect(symbolInfo?.originalSpelling).to.equal("__MODEL_3__");
         expect(symbolInfo?.type).to.equal(SymbolType.CONSTANT);
     });
+    it("constant type when used above its definition", () => {
+        const asm = assembleWithConstants(["    ld a,later", "    nop", "later equ 2", "    nop"], []);
+        expect(asm.scopes[0].get("later")?.type).to.equal(SymbolType.CONSTANT);
+    });
     it("redefined by the program", () => {
         // A predefined constant isn't part of the program, so the program may define its own.
         const asm = assembleWithConstants([
@@ -1744,6 +1748,19 @@ describe("ifdef and ifndef", () => {
             "    endif",
         ], [{name: "KNOWN", value: 0}]);
         expect(asm.assembledLines.flatMap(line => line.binary)).to.deep.equal([1, 2]);
+    });
+    it("counts as a reference to a symbol that's defined, and doesn't record one that isn't", () => {
+        const asm = assembleWithConstants([
+            "foo equ 1",
+            "    ifdef foo",
+            "    endif",
+            "    ifndef unknown",
+            "    endif",
+        ], []);
+        const references = asm.scopes[0].get("foo")?.references ?? [];
+        expect(references.map(reference => reference.assembledLine?.line)).to.deep.equal(["    ifdef foo"]);
+        expect(references.map(reference => reference.column)).to.deep.equal([10]);
+        expect(asm.scopes[0].get("unknown")).to.equal(undefined);
     });
     it("sees a symbol in an enclosing scope but not in a sibling scope", () => {
         expect(run([

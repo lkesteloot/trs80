@@ -2507,7 +2507,14 @@ class LineParser {
                 }
                 return false;
             }
-            return this.isDefinedAbove(identifierInfo.name) === (mnemonic === "ifdef");
+            const symbolInfo = this.findSymbolDefinedAbove(identifierInfo.name);
+            if (symbolInfo !== undefined && this.pass.passNumber === 1) {
+                // The symbol is used here. Don't record a name that isn't defined, since that's not an error.
+                symbolInfo.references.push(new SymbolAppearance(symbolInfo,
+                    this.assembledLine, identifierInfo.column, symbolInfo.references.length));
+            }
+            const isDefined = symbolInfo !== undefined || this.isMacroDefinedAbove(identifierInfo.name);
+            return isDefined === (mnemonic === "ifdef");
         } else if (PSEUDO_IFCMP.has(mnemonic)) {
             const first = this.readExpressionUpdateError();
             if (!this.tokenizer.found(",")) {
@@ -2535,24 +2542,33 @@ class LineParser {
     }
 
     /**
-     * Whether a symbol or macro of this name is defined on a line above this one, in the current
-     * scope or an enclosing one, or is predefined. A definition below doesn't count, in any pass,
-     * so the answer is the same in every pass. Records no reference to the name.
+     * The symbol of this name that's defined on a line above this one, in the current scope or
+     * an enclosing one, or is predefined, or undefined if there's none. A definition below doesn't
+     * count, in any pass, so the answer is the same in every pass. Records no reference to the name.
      *
      * @param name the name, in lower case.
      */
-    private isDefinedAbove(name: string): boolean {
+    private findSymbolDefinedAbove(name: string): SymbolInfo | undefined {
         const lineNumber = this.assembledLine.listingLineNumber;
         for (let scope: Scope | undefined = this.pass.locals(); scope !== undefined; scope = scope.parent) {
-            const definitions = scope.get(name)?.definitions ?? [];
-            const isDefined = definitions.some(definition =>
+            const symbolInfo = scope.get(name);
+            const isDefined = symbolInfo !== undefined && symbolInfo.definitions.some(definition =>
                 definition.assembledLine === undefined || definition.assembledLine.listingLineNumber < lineNumber);
             if (isDefined) {
-                return true;
+                return symbolInfo;
             }
         }
+        return undefined;
+    }
+
+    /**
+     * Whether a macro of this name is defined on a line above this one.
+     *
+     * @param name the name, in lower case.
+     */
+    private isMacroDefinedAbove(name: string): boolean {
         const macro = this.pass.asm.macros.get(name);
-        return macro !== undefined && macro.macroListingLineNumber < lineNumber;
+        return macro !== undefined && macro.macroListingLineNumber < this.assembledLine.listingLineNumber;
     }
 
     /**
@@ -2606,10 +2622,11 @@ class LineParser {
             symbolInfo.value = value;
         } else {
             symbolInfo = new SymbolInfo(name, originalSpelling, value);
-            if (symbolType !== SymbolType.UNKNOWN) {
-                symbolInfo.type = symbolType;
-            }
             scope.set(symbolInfo);
+        }
+        // Not only for a new symbol, since a reference above the definition already made it.
+        if (symbolType !== SymbolType.UNKNOWN) {
+            symbolInfo.type = symbolType;
         }
         if (this.pass.passNumber === 1) {
             symbolInfo.definitions.push(new SymbolAppearance(
