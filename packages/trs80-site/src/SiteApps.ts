@@ -33,7 +33,7 @@ export const SITE_APPS: readonly SiteApp[] = [
         id: "disk",
         name: "disk",
         path: "/disk/",
-        description: "Inspect and repair floppy images",
+        description: "Inspect and edit floppy and FreHD images",
     },
     {
         id: "commander",
