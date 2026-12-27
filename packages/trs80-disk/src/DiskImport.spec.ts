@@ -79,7 +79,7 @@ describe("importHostFile", () => {
     it("converts cassette-format BASIC to disk format", () => {
         const tokenized = parseBasicText(listing) as Uint8Array;
         const program = decodeBasicProgram(tokenized)!;
-        const result = importHostFile("hello.bas", program.asCassetteBinary(), DEFAULT_OPTIONS);
+        const result = importHostFile("hello.bas", program.asCassetteBinary("hello"), DEFAULT_OPTIONS);
         expect(result.contents).to.eql(tokenized);
         expect(result.messages).to.eql(["Converted hello.bas from cassette to disk format."]);
     });
@@ -150,7 +150,7 @@ describe("importHostFile", () => {
     it("converts a .cas BASIC program to tokenized BASIC with the BAS extension", () => {
         const tokenized = parseBasicText(listing) as Uint8Array;
         const program = decodeBasicProgram(tokenized)!;
-        const cas = binaryAsCasFile(program.asCassetteBinary(), CassetteSpeed.LOW);
+        const cas = binaryAsCasFile(program.asCassetteBinary("hello"), CassetteSpeed.LOW);
         const result = importHostFile("prog.cas", cas, DEFAULT_OPTIONS);
         expect(result.extension).to.equal("BAS");
         expect(result.contents).to.eql(tokenized);

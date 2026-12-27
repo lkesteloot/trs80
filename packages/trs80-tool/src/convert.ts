@@ -167,14 +167,14 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
 
                     case ".cas": {
                         // Encode in CAS file.
-                        outBinary = binaryAsCasFile(infile.trs80File.asCassetteBinary(), resolvedSpeed);
+                        outBinary = binaryAsCasFile(infile.trs80File.asCassetteBinary(inName), resolvedSpeed);
                         description = "Basic file in " + resolvedSpeed.name + " speed CAS file";
                         break;
                     }
 
                     case ".wav": {
                         // Encode in WAV file.
-                        const cas = binaryAsCasFile(infile.trs80File.asCassetteBinary(), resolvedSpeed);
+                        const cas = binaryAsCasFile(infile.trs80File.asCassetteBinary(inName), resolvedSpeed);
                         const audio = casAsAudio(cas, resolvedSpeed, DEFAULT_SAMPLE_RATE);
                         outBinary = writeWavFile(audio, DEFAULT_SAMPLE_RATE);
                         description = "Basic file in " + resolvedSpeed.nominalBaud + " baud WAV file";
@@ -392,7 +392,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                         description = inFile.trs80File.getDescription();
                         break;
                     case "BasicProgram":
-                        outBinary = inFile.trs80File.asCassetteBinary();
+                        outBinary = inFile.trs80File.asCassetteBinary(path.parse(inFile.filename).name);
                         description = inFile.trs80File.getDescription();
                         break;
                     case "Jv1FloppyDisk":

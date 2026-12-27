@@ -367,7 +367,9 @@
             <div><pre><code>% trs80-tool convert in1.bas in2.3bn in3.cmd out.wav</code></pre>
             </div>
             <p>This creates a cassette audio file containing the three files. Note that the
-            <code>.CMD</code> file will be converted to <code>.3BN</code> format.</p>
+            <code>.CMD</code> file will be converted to <code>.3BN</code> format. A Basic program from a file or a
+            disk is named after the first letter or digit of its filename, so <code>CLOAD "M"</code> loads
+            <code>menu.bas</code>; one from a cassette keeps its name.</p>
             <p>Floppies, hard disks, <code>.CAS</code> files, and cassette audio files are
             expanded into the files they contain, so they can be converted to other archive formats:</p>
             <div><pre><code>% trs80-tool convert in.dmk out.wav

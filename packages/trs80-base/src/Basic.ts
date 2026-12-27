@@ -616,8 +616,11 @@ export class BasicProgram extends AbstractTrs80File {
     /**
      * Get a version of the binary that's appropriate for cassette. This will
      * have the D3 header instead of the FF header.
+     *
+     * @param filename the program's filename, without its extension, which gives the program its one-letter tape
+     * name (see basicTapeNameFromFilename()). A program that's already in cassette format keeps the name it has.
      */
-    public asCassetteBinary(): Uint8Array {
+    public asCassetteBinary(filename: string): Uint8Array {
         if (this.binary.length >= 4 &&
             this.binary[0] === BASIC_TAPE_HEADER_BYTE &&
             this.binary[1] === BASIC_TAPE_HEADER_BYTE &&
@@ -636,13 +639,23 @@ export class BasicProgram extends AbstractTrs80File {
                     BASIC_TAPE_HEADER_BYTE,
                     BASIC_TAPE_HEADER_BYTE,
                     BASIC_TAPE_HEADER_BYTE,
-                    0x65]),
+                    basicTapeNameFromFilename(filename).charCodeAt(0)]),
                 this.binary.slice(1)]);
         }
 
         // Unknown format. Return as-is.
         return this.binary;
     }
+}
+
+/**
+ * The one-letter name to give a Basic program on a cassette, which CLOAD "M" looks for: the first letter (in
+ * upper case, which is what people type) or digit of its filename, or "A" if there isn't one.
+ *
+ * @param filename the program's filename, without directories or its extension.
+ */
+export function basicTapeNameFromFilename(filename: string): string {
+    return /[A-Z0-9]/.exec(filename.toUpperCase())?.[0] ?? "A";
 }
 
 /**

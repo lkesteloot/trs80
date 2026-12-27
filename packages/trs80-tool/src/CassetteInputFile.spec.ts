@@ -8,7 +8,7 @@ import {convert} from "./convert.js";
 import {dirListingLines} from "./dir.js";
 import {extract} from "./extract.js";
 import {info, infoJsonInfiles} from "./info.js";
-import {CasInputFile} from "./InputFile.js";
+import {CasInputFile, expandFile} from "./InputFile.js";
 import {fileToJson} from "./json.js";
 
 /**
@@ -145,5 +145,47 @@ describe("a system program with a bad checksum", () => {
         expect(await run(wavPathname, ".cmd")).to.include("Warning: T1-C1.3BN: " + WARNING);
         expect(await output(() => info([wavPathname], false, false, false))).to.include("(T1-C1: " + WARNING + ")");
         expect(infoJsonInfiles([wavPathname], false)[0].warnings).to.eql(["T1-C1: " + WARNING]);
+    });
+});
+
+describe("a BASIC program written to a cassette", () => {
+    let dir = "";
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "trs80-tool-name-"));
+        vi.spyOn(console, "log").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        fs.rmSync(dir, {recursive: true, force: true});
+    });
+
+    /**
+     * Convert the inputs to one tape, and return the names of the programs on it.
+     */
+    function convertedNames(inputs: string[], output: string): (string | undefined)[] {
+        const outPathname = path.join(dir, output);
+        convert(inputs, outPathname, undefined, undefined, false, false, false);
+        return expandFile(outPathname, false, false).map(inFile => inFile.trs80File.getTapeName());
+    }
+
+    it("is named after its file, alone or with others", () => {
+        const [menu, second, symbols] = ["menu.bas", "_2nd.bas", "--.bas"].map(name => {
+            const pathname = path.join(dir, name);
+            fs.writeFileSync(pathname, "10 PRINT\n");
+            return pathname;
+        });
+        expect(convertedNames([menu], "one.cas")).to.eql(["M"]);
+        expect(convertedNames([menu], "one.wav")).to.eql(["M"]);
+        expect(convertedNames([menu, second, symbols], "all.cas")).to.eql(["M", "2", "A"]);
+    });
+
+    it("keeps the name it had if it came from one", () => {
+        const program = [0xD3, 0xD3, 0xD3, 0x51, 0xF0, 0x42, 0x0A, 0x00, 0xB2, 0x00, 0x00, 0x00];
+        const pathname = path.join(dir, "menu.cas");
+        fs.writeFileSync(pathname, makeCas(program));
+        expect(convertedNames([pathname], "one.wav")).to.eql(["Q"]);
+        expect(convertedNames([pathname, pathname], "two.cas")).to.eql(["Q", "Q"]);
     });
 });
