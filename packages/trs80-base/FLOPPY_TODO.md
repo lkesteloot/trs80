@@ -327,10 +327,10 @@ None of these blocks anything; each disk's sidecar says more.
 
 - **The emulator has no hard disk controller**, so nothing can boot or run from one. "Emulating a
   hard disk" in `FLOPPY_FORMATS.md` has the ports, the boot paths, and an estimate.
-- **Writing partitions** works for LDOS 5 and LS-DOS 6. Not done: DOSPLUS 3 (the granules per
-  cylinder need a second disk or the manual), partitions over 203 cylinders, NEWDOS/80 (partial
-  last lump, a directory that isn't whole granules, no lockout table), MultiDOS (a GAT that can run
-  into 0xCB), and a per-sector undo instead of copying the whole image per step.
+- **Writing partitions** works for LDOS 5, LS-DOS 6, and DOSPLUS 3. Not done: partitions over 203
+  cylinders, NEWDOS/80 (partial last lump, a directory that isn't whole granules, no lockout table),
+  MultiDOS (a GAT that can run into 0xCB), and a per-sector undo instead of copying the whole image
+  per step.
 - **Formatted partitions are unchecked under a real DOS.** `HardDiskFormat.ts` matches real
   partitions sector by sector, but nothing has booted or listed one under LDOS, LS-DOS, or the
   FreHD driver. TRSDOS 6.2 and bootable system partitions aren't made.
@@ -352,9 +352,18 @@ None of these blocks anything; each disk's sidecar says more.
 - **DBLBIT** partitions (bit 5 of FLAG2 or GAT byte 0xCD) are skipped with a warning; no sample.
 - **Head partitions without a media data block** would make the first partition too tall; no
   sample.
-- **Unconfirmed:** "A DOSPLUS granule is a track" (one DOSPLUS 3.5 disk); media data block FLAG1
-  bits 3-2 and FLAG2 bit 4 (set on every sample); what the `DCT` driver's block in
-  `hxchard-ldos5-6part.hdv` means.
+- **Formatting DOSPLUS 3 partitions** isn't done. "Partitions" in `FLOPPY_FORMATS.md` has what its
+  FORMAT writes; the boot sector and its filler (0x4E) haven't been compared closely.
+- **DOSPLUS 3.5 file dates.** 39 of the 42 DOSPLUS 3.5 floppies in the suite have dated files, and so does
+  its hard disk, but the writer's DOSPLUS 3 rules write none and refuse to set one. 3.3 and 3.4 disks have
+  them too (16 of 45 and 18 of 66), perhaps only on files copied from other DOSes. Needs a rule by
+  version in `makeDateFields()`, `trsdosFileDateYears()`, and the date-changing code, and a check of
+  which versions write them.
+- **DOSPLUS 3.4 and 3.5 floppies' system slots.** Double-density system disks keep SYS6-SYS13 at DECs
+  0x08-0x0F and SYS14-SYS16 at 0x20-0x22, but the writer reserves 0x20-0x27 and not 0x08-0x0F, so on a
+  disk without those SYS files it could put a user file where the loader looks for one.
+- **Unconfirmed:** media data block FLAG1 bits 3-2 and FLAG2 bit 4 (set on every sample); what the
+  `DCT` driver's block in `hxchard-ldos5-6part.hdv` means.
 - **F48 and EMU images of other systems** are rejected: we read only Xenix and TRSDOS-II
   in them (see "F48 hard disks" and "EMU hard disks"), and HDV's other DOSes have 256-byte
   sectors.

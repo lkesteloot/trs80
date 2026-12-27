@@ -323,13 +323,16 @@ describe("disk on hard disk images", () => {
         expect(fs.readFileSync(imagePathname)[7] & 0x80).to.equal(0x80);
     });
 
-    it("refuses to write a DOSPLUS 3 partition and says it is read-only, but reads it", async () => {
-        makeImage([{version: 0x35, mediaData: false, granulesPerCylinder: 2}]);
-        await expect(runDisk("add", makeHostFile("X.DAT", 700), "--binary")).rejects.toThrow("DOSPLUS 3 hard disk partitions are read-only");
-        const lines = await runDisk("dir");
-        expect(lines.some(line => line.startsWith("HELLO.TXT"))).to.equal(true);
+    it("adds and removes files on a DOSPLUS 3 partition", async () => {
+        makeImage([{version: 0x35, mediaData: false}]);
         const partitions = await runDisk("partition");
-        expect(partitions[0]).to.contain("read-only");
+        expect(partitions[0]).to.contain("DOSPLUS 3.5");
+        expect(partitions[0]).to.contain("writable");
+
+        const hostPathname = makeHostFile("X.DAT", 700);
+        await runDisk("add", hostPathname, "--binary", ":", "kill", "HELLO/TXT");
+        expect(fileNames(imagePathname, "1")).to.eql(["X.DAT"]);
+        expect(fileBytes(imagePathname, "1", "X.DAT")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
     });
 
     it("reads a NEWDOS/80 hard disk's partitions, but refuses to write them or change its partitions", async () => {

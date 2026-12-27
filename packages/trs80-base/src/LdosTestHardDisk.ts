@@ -73,7 +73,9 @@ export interface LdosTestPartition {
     name?: string | undefined;
 
     /**
-     * The GAT's version byte (0xCB): 0x53 for LDOS 5.3, 0x63 for LS-DOS 6.3, 0x35 for DOSPLUS 3.5.
+     * The GAT's version byte (0xCB): 0x53 for LDOS 5.3, 0x63 for LS-DOS 6.3, 0x35 for DOSPLUS 3.5. DOSPLUS 3's
+     * versions also get its form of the directory: BOOT/SYS is a granule long, DIR/SYS is only as big as it needs to
+     * be, and the GAT doesn't give the granules per cylinder. They should have no media data block.
      */
     version?: number | undefined;
 
@@ -272,10 +274,14 @@ export function writeLdosTestPartition(binary: Uint8Array, diskHeads: number, sp
         gat[lump] = unusedBits;
     }
     gat[0] |= 0x01;
-    gat[spec.dirCylinder] = 0xFF;
+    // DOSPLUS leaves the granules after its 34 directory sectors free.
+    const isDosplus = spec.version >= 0x31 && spec.version <= 0x35;
+    const dirSectorCount = isDosplus ? Math.min(span, 34) : span;
+    const dirGranuleCount = Math.ceil(dirSectorCount/sectorsPerGranule);
+    gat[spec.dirCylinder] = unusedBits | ((1 << dirGranuleCount) - 1);
     gat[0xCB] = spec.version;
     gat[0xCC] = spec.cylinderCount - 35;
-    gat[0xCD] = (granulesPerCylinder - 1) | 0x80;
+    gat[0xCD] = isDosplus ? 0x00 : (granulesPerCylinder - 1) | 0x80;
     writePadded(gat, 0xD0, spec.name, 8);
     writePadded(gat, 0xD8, "01/01/90", 8);
     if (spec.mediaData) {
@@ -305,8 +311,8 @@ export function writeLdosTestPartition(binary: Uint8Array, diskHeads: number, sp
         writeDirEntry(entrySector(sectorIndex), entryIndex, flags, filename, sectorCount, lastSectorSize, extents);
         hit[entryIndex*32 + sectorIndex] = hashForFilename(filename);
     };
-    setEntry(0, 0, 0x58, "BOOT/SYS", 1, 0, [[0, 0]]);
-    setEntry(1, 0, 0x58, "DIR/SYS", span, 0, [[spec.dirCylinder, granulesPerCylinder - 1]]);
+    setEntry(0, 0, 0x58, "BOOT/SYS", isDosplus ? sectorsPerGranule : 1, 0, [[0, 0]]);
+    setEntry(1, 0, 0x58, "DIR/SYS", dirSectorCount, 0, [[spec.dirCylinder, dirGranuleCount - 1]]);
 
     // The files' granules follow the directory cylinder.
     let nextGranule = (spec.dirCylinder + 1)*granulesPerCylinder;

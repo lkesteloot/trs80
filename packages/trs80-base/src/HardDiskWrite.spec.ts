@@ -262,15 +262,26 @@ describe("the write gate on partitions", () => {
         expect(gate.blockers).to.eql([]);
     });
 
-    it("blocks a DOSPLUS 3 partition, which can't be forced", () => {
-        const found = firstPartition({version: 0x35, mediaData: false, granulesPerCylinder: 2});
+    it("lets a DOSPLUS 3 partition be written, by the DOSPLUS 3 rules", () => {
+        const found = firstPartition({version: 0x35, mediaData: false});
         expect(found.trsdos.nameAndVersion).to.equal("DOSPLUS 3.5");
-        expect(unsupportedLayoutMessage(found.trsdos, undefined)).to.contain("DOSPLUS 3");
+        const gate = evaluateTrsdosWriteGate(found.trsdos);
+        expect(gate.blockers).to.eql([]);
+        expect(gate.access).to.equal(TrsdosWriteAccess.WRITABLE);
+        expect(gate.ruleSet).to.equal(TrsdosRuleSet.DOSPLUS);
+    });
+
+    it("blocks a DOSPLUS 3 partition whose BOOT/SYS doesn't confirm the granule size, which can't be forced", () => {
+        const partition: LdosTestPartition = {version: 0x35, mediaData: false};
+        const binary = makeLdosTestHardDiskBinary([partition]);
+        // BOOT/SYS's sector count, in the first entry of the directory (cylinder 20 by default).
+        ldosTestSector(binary, 2, {cylinderOffset: 0, headOffset: 0}, 20, 2)[20] = 7;
+        const found = findLdosPartitions(decodeHdvHardDisk(binary)!)[0];
         const gate = evaluateTrsdosWriteGate(found.trsdos);
         expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
         const blocker = gate.blockers.find(b => b.kind === TrsdosWriteBlockerKind.UNSUPPORTED_LAYOUT);
         expect(blocker?.forceable).to.equal(false);
-        expect(blocker?.message).to.contain("read-only");
+        expect(blocker?.message).to.contain("BOOT/SYS");
     });
 
     it("blocks LDOS rules named as DOSPLUS on a partition", () => {
@@ -333,12 +344,12 @@ describe("TrsdosWriter on a hard disk partition", () => {
     }
 
     /**
-     * Start a writer on a partition, over an overlay.
+     * Start a writer on a partition, over an overlay, under a DOS's rules.
      */
-    function startWriter(found: DecodedPartition) {
+    function startWriter(found: DecodedPartition, ruleSet = TrsdosRuleSet.TRSDOS_6) {
         const overlay = new SectorOverlay(found.partition);
         const trsdos = decodeTrsdosOnOverlay(overlay, found.trsdos)!;
-        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.TRSDOS_6);
+        const writer = new TrsdosWriter(trsdos, ruleSet);
         return {overlay, writer};
     }
 
@@ -415,6 +426,29 @@ describe("TrsdosWriter on a hard disk partition", () => {
         for (const index of changedSectors(before, disk.binary)) {
             expect(dirSectorOffsets.has(index) || bigGranules.has(index), `sector ${index}`).to.equal(true);
         }
+    });
+
+    it("writes DOSPLUS 3 partitions, keeping clear of a system partition's first 19 slots", () => {
+        const text = new TextEncoder().encode("SOME TEXT");
+        // The second partition is a system one, since it has a SYS file.
+        const binary = makeLdosTestHardDiskBinary([
+            {version: 0x35, mediaData: false, cylinderCount: 40, files: [], name: "DATA"},
+            {version: 0x35, mediaData: false, cylinderOffset: 40, cylinderCount: 40, name: "SYSTEM",
+                files: [{name: "SYS1/SYS", contents: text}]},
+        ]);
+        const disk = decodeHdvHardDisk(binary)!;
+        const decs = findLdosPartitions(disk).map(partition => {
+            const {overlay, writer} = startWriter(partition, TrsdosRuleSet.DOSPLUS);
+            writer.addFile(name("NEW/TXT"), text);
+            writer.flush();
+            overlay.commit();
+            const again = findLdosPartitions(decodeHdvHardDisk(disk.binary)!)
+                .find(p => p.diskName === partition.diskName)!.trsdos;
+            expect(again.readFile(again.findFile("NEW/TXT")!)).to.eql(text);
+            expect(checkTrsdos(again).findings).to.eql([]);
+            return chainDecs(again, "NEW/TXT");
+        });
+        expect(decs).to.eql([[0x02], [0x13]]);
     });
 
     it("allocates a file past 32 granules in extents of up to 32, with granule offsets in a cylinder", () => {

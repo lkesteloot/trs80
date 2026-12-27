@@ -450,7 +450,7 @@ position rather than by name. The reservations differ:
 | LDOS 5.1 | the same 16, on data disks too (LDOS manual, page 209) |
 | TRSDOS 6, LS-DOS | the same 16 on system disks; only 0x00 and 0x01 on data disks (*Programmer's Guide*, page 53), as GAT byte 0xCD bit 7 says |
 | NEWDOS/80 | only 0x00 and 0x01 are kept free; everything else is used when the system files are absent |
-| DOSPLUS 3 | the same 16 on system disks; only 0x00 and 0x01 on data disks (no SYS files), whose other 14 it gives to user files |
+| DOSPLUS 3 | the same 16 on system disks; only 0x00 and 0x01 on data disks (no SYS files), whose other 14 it gives to user files; on a hard disk's system partition, 0x00-0x12 (see "Writing to partitions") |
 
 DOSPLUS 3's row is measured, not documented: of 141 DOSPLUS 3 data disks in Ira's collection, 107 have a user
 file in 0x02-0x07 or 0x20-0x27 (0x20 and 0x21 most of all), and Anitek's Le Script masters keep LESCRIPT/CMD
@@ -3822,8 +3822,8 @@ itself (December 2026):
 - **Entries and dates.** The directory is the LDOS layout on cylinder 20, GAT 0xCB = 0x60 (as TRSDOS 6.0 writes),
   and the entries carry LDOS's file dates in bytes 1 and 2: the distribution files have `01 2C` (January 5, 1984)
   and DIR shows them as "Updated 01/05/84". A file that DOSPLUS IV saves gets the same form with byte 1's bit 6
-  set (`4C 25` for December 4, 1985), which is what the LDOS writer produces. DOSPLUS 3 has no file dates, so its
-  rules don't fit. A file written with no date (`50 00`) shows as `--/--/--`, as DOSPLUS IV's own dateless
+  set (`4C 25` for December 4, 1985), which is what the LDOS writer produces. DOSPLUS 3's rules write no file dates, so
+  they don't fit. A file written with no date (`50 00`) shows as `--/--/--`, as DOSPLUS IV's own dateless
   entries do.
 - **System files** are at DEC 0x00 (BOOT/SYS), 0x01 (DIR/SYS), 0x02-0x0F (SYS0-SYS13, entry 0 of each of the
   first sixteen directory sectors) and 0x20-0x22 (SYS14-SYS16), on all 16 disks. LDOS keeps only entries 0 and 1
@@ -6226,26 +6226,30 @@ side, a lump is a cylinder, `granulesPerLump` is the granules per cylinder,
 - **DOSPLUS 3.5** (`m1-dosplus35-keil.hdv`, a Model I disk) uses the LDOS
   layout: six partitions by cylinder, at 0, 170, ..., 850, each with all 8 heads,
   170 cylinders (`GAT[0xCC] + 35`) and its directory on cylinder 85. Its GAT has
-  version 0x35 and no media data block, and **leaves 0xCD at 0**, so the
-  granules per cylinder aren't recorded. Its files show them: granule offsets
-  run 0-7, and files of up to 32 sectors (BOOT/SYS, BASIC/CMD) take one
-  granule, so a granule is a track of 32 sectors and a cylinder has one per
-  head. Read that way, 53 of the system partition's 66 files decode as CMD
-  programs, and every file on the disk reads cleanly except STARTREK/CMD in the
-  second partition, whose CMD records run past its 15 sectors into filler, so
-  the file itself is cut short. Read as one
-  granule per cylinder, which is what 0xCD = 0 would mean on LDOS, the
-  directories still pass the hash check but have impossible extents. Only one
-  DOSPLUS hard disk is known, so "a granule is a track" is measured on 3.5
-  alone; we apply it to DOSPLUS 3.1-3.5 (0x31-0x35). The first two partitions
-  are both named VOL-1.
+  version 0x35 and no media data block, and **leaves 0xCD at 0**, so it doesn't
+  give the granules per cylinder or the heads. Measured by booting it in trs80gp through
+  FreHD (December 2026), reading its drive table with its `SHOWDCT/CMD`, and formatting
+  partitions of 1 to 7 heads with its `WDFMT1/CMD` (the disk's own have 8):
+  - **A cylinder always has 8 granules,** whatever the number of heads, so a granule
+    is 4 sectors per head: 4, 8, 12, 16, 20, 24, 28 or 32 sectors. (With 8 heads
+    that's a track, which is what we used to take for the rule.)
+  - **BOOT/SYS is exactly one granule long,** so its sector count (entry bytes 20-21)
+    records the granule size, and so the number of heads. That's how we find the heads
+    of a partition that doesn't have all of the disk's.
+  - **The directory is 34 sectors** (32 with one head, whose cylinder has no more), and
+    DIR/SYS claims only the granules that those need: 8, 5, 3, 3, 2, 2, 2, 2 for 1 to
+    8 heads. The rest of the directory cylinder is free, and DOSPLUS puts files there.
+  - WDFMT1 takes 35 to 200 cylinders and puts the directory in the middle. GAT bytes past
+    the last cylinder, up to 0xCA, are 0xFF.
+  - We apply this to DOSPLUS 3.1-3.5 (0x31-0x35), though only 3.5 has been seen on a hard
+    disk. The first two partitions of the sample are both named VOL-1.
 - **DBLBIT:** bit 5 of FLAG2, and of GAT byte 0xCD, means each logical cylinder is
   two physical cylinders, for drives of 204 to 406 cylinders (guide, pages 33-34).
   No sample sets it. We skip such partitions.
 
 ### Writing to partitions
 
-What `TrsdosWriter` does on an LDOS 5 or LS-DOS 6 partition (through a
+What `TrsdosWriter` does on an LDOS 5, LS-DOS 6 or DOSPLUS 3 partition (through a
 `SectorOverlay` over the `HardDiskPartition`, so a change is all or nothing):
 
 - It writes only the file's granules, the GAT bytes for the partition's own
@@ -6257,8 +6261,24 @@ What `TrsdosWriter` does on an LDOS 5 or LS-DOS 6 partition (through a
   allocation of cylinders 96 and up.
 - A partition with more than 203 cylinders isn't written, since its GAT has no
   byte for the rest (the cylinder count 0xCC allows up to 290).
-- DOSPLUS 3 partitions are never written, because the granules per cylinder
-  aren't recorded and we know them from one disk only.
+- A DOSPLUS 3 partition is written only if its BOOT/SYS is as long as the granule that
+  the partition was read with, since nothing else on it records the granule size. Its
+  system files take the first 19 DECs in order: BOOT/SYS 0x00, DIR/SYS 0x01, and
+  SYS0-SYS16 0x02-0x12, all entry 0 of their sectors. So on a system partition the
+  writer reserves 0x00-0x12, and not 0x20-0x27, where DOSPLUS keeps files of its own
+  (BRUN/FIX at 0x25). On a data partition only 0x00 and 0x01 are reserved.
+- **DOSPLUS partitions, checked under DOSPLUS 3.5** (trs80gp with FreHD, December 2026). On
+  partitions of 1, 4 and 8 heads, after the writer adds files, DIRCHECK finds no errors, DIR's free
+  space agrees with ours, and COPY of an added 100,000-byte file is byte for byte the same. On
+  8 heads, DIRCHECK is also clean after it removes and renames files, LIST shows an added text
+  file, and BASIC loads and runs an added program.
+  The same file in 13 extents (a primary entry and three FXDEs) lists in DIR, copies
+  the same, and is removed by KILL with its granules and slots freed. DOSPLUS's own COPY
+  into fragmented space writes the same FXDEs as ours, in the primary's directory sector.
+- **DOSPLUS 3.5 dates its files** in bytes 1 and 2, as LDOS does but with no other bits set
+  in byte 1 (COPY on 26 December 2026 wrote `0C D6`, and DIR showed `12/26/86`), and its
+  KILL clears only the in-use bit. The writer adds files with no date (`00 00`),
+  which its DIR shows as `00/00/80`.
 - An HDV's write-protect flag (header byte 7, bit 7) blocks the write, and
   `--force` can override it; the saved image keeps its flag.
 - Extents work as on floppies: the granule offset is 3 bits and the count less

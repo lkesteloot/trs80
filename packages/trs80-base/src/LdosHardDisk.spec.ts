@@ -142,23 +142,48 @@ describe("findLdosPartitions", () => {
         expect(findLdosPartitions(decodeHdv(binary))).to.eql([]);
     });
 
-    it("reads DOSPLUS 3 partitions, with a granule per track", () => {
+    it("reads DOSPLUS 3 partitions, with eight granules per cylinder", () => {
         const binary = makeBlankHdv(80, 2);
-        const spec: PartitionSpec = {...DEFAULT_SPEC, mediaData: false, version: 0x35, granulesPerCylinder: 2};
+        const spec: PartitionSpec = {...DEFAULT_SPEC, mediaData: false, version: 0x35};
         writePartition(binary, 2, spec);
-        // DOSPLUS leaves the granules per cylinder at 0, and its system partition's boot sector
-        // starts F3 FE. Its directory cylinder can have the high bit set.
-        logicalSector(binary, 2, spec, spec.dirCylinder, 0)[0xCD] = 0x00;
+        // DOSPLUS's system partition's boot sector starts F3 FE. Its directory cylinder can have the high bit set.
         logicalSector(binary, 2, spec, 0, 0).set([0xF3, 0xFE, spec.dirCylinder | 0x80]);
 
         const partitions = findLdosPartitions(decodeHdv(binary));
         expect(partitions.length).to.equal(1);
         const {trsdos} = partitions[0];
         expect(trsdos.nameAndVersion).to.equal("DOSPLUS 3.5");
-        expect(trsdos.granulesPerLump).to.equal(2);
-        expect(trsdos.sectorsPerGranule).to.equal(32);
+        expect(trsdos.granulesPerLump).to.equal(8);
+        expect(trsdos.sectorsPerGranule).to.equal(8);
+        // The GAT, the HIT, and 32 entry sectors take five granules of eight sectors.
+        expect(trsdos.granulesPerDir).to.equal(5);
         const entries = trsdos.getDirEntries(false);
         expect(new TextDecoder().decode(trsdos.readFile(entries[0]))).to.equal("HELLO WORLD");
+    });
+
+    it("gets a DOSPLUS 3 partition's heads from the size of BOOT/SYS", () => {
+        // Two partitions beside each other on a 5-head disk, with one and three heads.
+        const binary = makeBlankHdv(40, 5);
+        const spec: PartitionSpec = {...DEFAULT_SPEC, mediaData: false, version: 0x35};
+        writePartition(binary, 5, {...spec, headCount: 1, name: "ONE"}, "FILE ONE");
+        writePartition(binary, 5, {...spec, headOffset: 1, headCount: 3, name: "THREE"}, "FILE THREE");
+
+        const partitions = findLdosPartitions(decodeHdv(binary));
+        expect(partitions.map(p => [p.diskName, p.partition.headOffset, p.partition.headCount,
+            p.trsdos.sectorsPerGranule, p.trsdos.granulesPerDir]))
+            .to.eql([["ONE", 0, 1, 4, 8], ["THREE", 1, 3, 12, 3]]);
+        expect(partitions.map(p =>
+            new TextDecoder().decode(p.trsdos.readFile(p.trsdos.getDirEntries(false)[0])))).to.eql(["FILE ONE", "FILE THREE"]);
+    });
+
+    it("gives a DOSPLUS 3 partition the rest of the disk's heads when BOOT/SYS has another size", () => {
+        const binary = makeBlankHdv(40, 2);
+        const spec: PartitionSpec = {...DEFAULT_SPEC, mediaData: false, version: 0x35};
+        writePartition(binary, 2, spec);
+        // BOOT/SYS's sector count.
+        logicalSector(binary, 2, spec, spec.dirCylinder, 2)[20] = 7;
+        const partitions = findLdosPartitions(decodeHdv(binary));
+        expect(partitions.map(p => [p.partition.headCount, p.trsdos.sectorsPerGranule])).to.eql([[2, 8]]);
     });
 
     it("skips a partition whose cylinders are doubled", () => {

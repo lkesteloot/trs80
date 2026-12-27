@@ -1,7 +1,9 @@
 import {TRS80_BASE_LOGGER} from "z80-logger";
 import {HARD_DISK_SECTORS_PER_TRACK, type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
-import {decodeTrsdosHardDiskPartition, type Trsdos} from "./Trsdos.js";
+import {
+    BOOT_SYS_RAW_FILENAME, compactDirGranules, decodeTrsdosHardDiskPartition, isActiveEntryNamed, type Trsdos,
+} from "./Trsdos.js";
 import {findNewdos80Partitions} from "./Newdos80HardDisk.js";
 import {findMultidosPartitions} from "./MultidosHardDisk.js";
 
@@ -97,11 +99,38 @@ const HARD_DISK_DOS_VERSIONS = [0x50, 0x51, 0x52, 0x53, 0x60, 0x61, 0x62, 0x63];
 
 /**
  * The version bytes of DOSPLUS 3.x (0x31-0x35). Its hard disk partitions have the LDOS layout, but
- * its GAT leaves the granules per cylinder (byte 0xCD) at 0. Its granules are a track (32 sectors),
- * so a cylinder has one per head. That was measured on DOSPLUS 3.5; see "Hard disk images" in
+ * its GAT leaves the granules per cylinder (byte 0xCD) at 0. See "DOSPLUS 3.5" under "Partitions" in
  * FLOPPY_FORMATS.md.
  */
 const DOSPLUS_3_VERSIONS = [0x31, 0x32, 0x33, 0x34, 0x35];
+
+/**
+ * The granules in each cylinder of a DOSPLUS 3 hard disk partition, however many heads it has.
+ */
+const DOSPLUS_GRANULES_PER_CYLINDER = 8;
+
+/**
+ * The most heads that a DOSPLUS 3 hard disk partition can have.
+ */
+const DOSPLUS_MAX_HEADS = 8;
+
+/**
+ * The number of heads in a DOSPLUS 3 hard disk partition. Its GAT doesn't say, but its FORMAT makes BOOT/SYS exactly
+ * one granule long, and a granule is an eighth of a cylinder. If BOOT/SYS doesn't give a usable size, the partition is
+ * taken to have the rest of the disk's heads (and the write gate refuses it).
+ *
+ * @param firstEntrySector the first sector of directory entries, whose first entry is BOOT/SYS.
+ * @param availableHeads the number of heads from the partition's first to the disk's last.
+ */
+function getDosplusHeadCount(firstEntrySector: Uint8Array | undefined, availableHeads: number): number {
+    const maxHeads = Math.min(availableHeads, DOSPLUS_MAX_HEADS);
+    if (firstEntrySector === undefined || !isActiveEntryNamed(firstEntrySector, 0, BOOT_SYS_RAW_FILENAME)) {
+        return maxHeads;
+    }
+    const sectorsPerGranule = firstEntrySector[20] | (firstEntrySector[21] << 8);
+    const headCount = sectorsPerGranule*DOSPLUS_GRANULES_PER_CYLINDER/HARD_DISK_SECTORS_PER_TRACK;
+    return Number.isInteger(headCount) && headCount >= 1 && headCount <= maxHeads ? headCount : maxHeads;
+}
 
 /**
  * The size and shape of a partition, as recorded in its GAT.
@@ -110,14 +139,16 @@ interface PartitionLayout {
     cylinderCount: number;
     headCount: number;
     granulesPerCylinder: number;
+    granulesPerDir: number;
 }
 
 /**
  * Work out a partition's layout from its GAT, or return undefined if the GAT doesn't describe a
  * partition that starts at the candidate position. If the GAT has a media data block, its fields
  * must agree with the candidate position and the boot sector. If it doesn't, the GAT must be from
- * a DOS that we know (see HARD_DISK_DOS_VERSIONS and DOSPLUS_3_VERSIONS), and the partition is
- * assumed to span the rest of the disk's heads, so partitions split by head must have the block.
+ * a DOS that we know (see HARD_DISK_DOS_VERSIONS and DOSPLUS_3_VERSIONS). DOSPLUS's partitions record
+ * their heads elsewhere (see getDosplusHeadCount()); the others are assumed to span the rest of the
+ * disk's heads, so LDOS partitions split by head must have the block.
  *
  * @param gat the sector that the boot sector points to.
  * @param disk the disk.
@@ -162,25 +193,29 @@ function getPartitionLayout(gat: Uint8Array, disk: HardDisk, cylinder: number, h
             return undefined;
         }
 
-        layout = {cylinderCount: maxcyl + 1, headCount, granulesPerCylinder};
+        layout = {cylinderCount: maxcyl + 1, headCount, granulesPerCylinder, granulesPerDir: granulesPerCylinder};
     } else {
         // Silently skip a GAT that has the bit or that isn't from one of these DOSes, because it's
         // probably not a GAT at all, or it's another DOS's.
         const version = gat[0xCB];
-        const headCount = diskGeometry.headCount - head;
+        let headCount = diskGeometry.headCount - head;
         let granulesPerCylinder: number;
+        let granulesPerDir: number;
         if (HARD_DISK_DOS_VERSIONS.includes(version)) {
             if ((gat[0xCD] & DOUBLE_CYLINDER_BIT) !== 0) {
                 return undefined;
             }
             granulesPerCylinder = (gat[0xCD] & 0x07) + 1;
+            granulesPerDir = granulesPerCylinder;
         } else if (DOSPLUS_3_VERSIONS.includes(version)) {
-            granulesPerCylinder = headCount;
+            headCount = getDosplusHeadCount(disk.readSector(cylinder + dirCylinder, head, 2), headCount);
+            granulesPerCylinder = DOSPLUS_GRANULES_PER_CYLINDER;
+            granulesPerDir = compactDirGranules(headCount*HARD_DISK_SECTORS_PER_TRACK, granulesPerCylinder);
         } else {
             return undefined;
         }
 
-        layout = {cylinderCount: gat[0xCC] + 35, headCount, granulesPerCylinder};
+        layout = {cylinderCount: gat[0xCC] + 35, headCount, granulesPerCylinder, granulesPerDir};
     }
 
     const fits = cylinder + layout.cylinderCount <= diskGeometry.cylinderCount &&
@@ -280,7 +315,8 @@ function findLdosPartitionFileSystems(disk: HardDisk): {partition: HardDiskParti
             }
 
             const partition = new HardDiskPartition(disk, cylinder, head, layout.cylinderCount, layout.headCount);
-            const trsdos = decodeTrsdosHardDiskPartition(partition, dirCylinder, layout.granulesPerCylinder);
+            const trsdos = decodeTrsdosHardDiskPartition(partition, dirCylinder, layout.granulesPerCylinder,
+                layout.granulesPerDir);
             if (trsdos === undefined) {
                 continue;
             }

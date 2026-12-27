@@ -1,5 +1,7 @@
 import {assertNever} from "z80-base";
 import {DosFamily} from "./DosName.js";
+import {HardDiskPartition} from "./HardDiskPartition.js";
+import {SectorOverlay} from "./SectorOverlay.js";
 import type {Trsdos} from "./Trsdos.js";
 import {multidos4ReservedDecs, multidosReservedDecs} from "./TrsdosMultidos.js";
 import {newdos80IsSystemDisk, newdos80IsVersion1} from "./TrsdosNewdos80.js";
@@ -71,6 +73,28 @@ function dosplusIvSystemFileDecs(trsdos: Trsdos): number[] {
 }
 
 /**
+ * The number of system files at the start of a DOSPLUS 3.5 hard disk's directory: BOOT/SYS, DIR/SYS and SYS0-SYS16.
+ */
+const DOSPLUS_PARTITION_SYSTEM_FILE_COUNT = 19;
+
+/**
+ * The DECs that DOSPLUS 3's system files occupy, or might, on a hard disk partition. DOSPLUS gives them the first
+ * DECs in order, which on a partition's 30 or 32 directory sectors are all entry 0. See "Writing to partitions" in
+ * FLOPPY_FORMATS.md.
+ */
+function dosplusPartitionSystemFileDecs(): number[] {
+    return Array.from({length: DOSPLUS_PARTITION_SYSTEM_FILE_COUNT}, (_, dec) => dec);
+}
+
+/**
+ * Whether the file system is on a hard disk partition, perhaps through a {@link SectorOverlay}.
+ */
+function isOnPartition(trsdos: Trsdos): boolean {
+    const volume = trsdos.disk instanceof SectorOverlay ? trsdos.disk.base : trsdos.disk;
+    return volume instanceof HardDiskPartition;
+}
+
+/**
  * Whether the disk is DOSPLUS 4.0's, the Model I and III hard disk release. It's written under DOSPLUS 3's
  * rules, but keeps SYS0-SYS13 in DECs 0x02-0x0F as DOSPLUS IV does, so it reserves DOSPLUS IV's slots. See
  * "Writing DOSPLUS 4.0" in FLOPPY_FORMATS.md.
@@ -132,7 +156,8 @@ function newdos80SystemFileDecs(trsdos: Trsdos): number[] {
  * - TRSDOS 2.x and LDOS 5: entries 0 and 1 of the first eight directory sectors (16).
  * - DOSPLUS 4.0, under DOSPLUS 3's rules: DOSPLUS IV's slots (see {@link isDosplus4}).
  * - DOSPLUS 3: those 16 on a system disk, but only DECs 0 and 1 on a data disk (one with no SYS files,
- *   {@link Trsdos.isSystemDisk}), where DOSPLUS itself puts user files in the others.
+ *   {@link Trsdos.isSystemDisk}), where DOSPLUS itself puts user files in the others. A hard disk partition with
+ *   the system on it keeps other slots (see {@link dosplusPartitionSystemFileDecs}).
  * - TRSDOS 6: those 16 on a system disk, but only DECs 0 and 1 (BOOT/SYS and DIR/SYS) on a data
  *   disk, which the GAT says with bit 7 of byte 0xCD.
  * - NEWDOS/80: DECs 0 and 1 on a data disk, and on a system disk the slots of the system files of the disk's
@@ -159,7 +184,10 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
             // DOSPLUS 3 gives a data disk's system file slots to user files. A disk without SYS files can't load
             // an overlay, so nothing can mistake such a file for one. See "System files sit at fixed DECs" in
             // FLOPPY_FORMATS.md.
-            return trsdos.isSystemDisk() ? new Set(systemFileDecs(trsdos)) : new Set([0, 1]);
+            if (!trsdos.isSystemDisk()) {
+                return new Set([0, 1]);
+            }
+            return new Set(isOnPartition(trsdos) ? dosplusPartitionSystemFileDecs() : systemFileDecs(trsdos));
 
         case TrsdosRuleSet.TRSDOS_6: {
             const dataDisk = isTrsdos6DataDisk(trsdos);

@@ -1,6 +1,6 @@
 import {assertNever} from "z80-base";
 import {DmkFloppyDisk} from "./DmkFloppyDisk.js";
-import {FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
+import {BYTES_PER_SECTOR, FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.js";
 import {type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
 import {HdvHardDisk} from "./HdvHardDisk.js";
@@ -374,9 +374,12 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
         if (trsdos.multidosPartition) {
             return MULTIDOS_PARTITION_MESSAGE;
         }
-        // Otherwise the layout is the LDOS one, which the writer handles. Only the DOSPLUS 3 partitions differ.
-        if (identifyTrsdosRuleSet(trsdos).ruleSet === TrsdosRuleSet.DOSPLUS) {
-            return dosplusPartitionMessage();
+        // Otherwise the layout is the LDOS one, which the writer handles. A DOSPLUS 3 partition has to show its
+        // granule size, which its GAT leaves out.
+        const isDosplus = identifyTrsdosRuleSet(trsdos).ruleSet === TrsdosRuleSet.DOSPLUS;
+        if (isDosplus && !dosplusGranuleSizeRecorded(trsdos)) {
+            return "This DOSPLUS hard disk partition's BOOT/SYS isn't one granule long, as DOSPLUS makes it, and " +
+                "nothing else on the disk records the size of a granule, so writing it isn't supported.";
         }
         // The GAT keeps one byte per cylinder up to 0xCA, and the version and geometry fields follow.
         if (trsdos.lumpCount > HARD_DISK_GAT_CYLINDER_BYTES) {
@@ -417,12 +420,12 @@ function volumeOf(trsdos: Trsdos): Trsdos["disk"] {
 }
 
 /**
- * Why DOSPLUS 3 hard disk partitions can't be written. Their GAT doesn't record the granules per
- * cylinder, which we only know from one disk ("Hard disk images" in FLOPPY_FORMATS.md).
+ * Whether a DOSPLUS 3 hard disk partition confirms the granule size it was decoded with. Its GAT doesn't record one,
+ * but its FORMAT makes BOOT/SYS exactly one granule long. See "Partitions" in FLOPPY_FORMATS.md.
  */
-function dosplusPartitionMessage(): string {
-    return "DOSPLUS 3 hard disk partitions are read-only: their GAT doesn't record how many granules " +
-        "each cylinder has, so writing one would be a guess.";
+function dosplusGranuleSizeRecorded(trsdos: Trsdos): boolean {
+    const bootSys = trsdos.getDirEntries(true).find(entry => entry.rawFilename === BOOT_SYS_RAW_FILENAME);
+    return bootSys !== undefined && bootSys.getSize() === trsdos.sectorsPerGranule*BYTES_PER_SECTOR;
 }
 
 /**
@@ -904,11 +907,13 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
             blockers.push({kind: TrsdosWriteBlockerKind.WRITE_PROTECTED, message: protectionMessage, forceable: true});
         }
 
-        // The DOSPLUS rules, named with --dos, don't make a partition's layout one that we know.
-        if (unsupported === undefined && ruleSet === TrsdosRuleSet.DOSPLUS) {
+        // The DOSPLUS rules, named with --dos, don't make another DOS's partition one of DOSPLUS's.
+        if (unsupported === undefined && ruleSet === TrsdosRuleSet.DOSPLUS &&
+            identifyTrsdosRuleSet(trsdos).ruleSet !== TrsdosRuleSet.DOSPLUS) {
+
             blockers.push({
                 kind: TrsdosWriteBlockerKind.UNSUPPORTED_LAYOUT,
-                message: dosplusPartitionMessage(),
+                message: "This hard disk partition isn't DOSPLUS's, so it can't be written under DOSPLUS's rules.",
                 forceable: false,
             });
         }
@@ -938,7 +943,7 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
             });
         }
 
-        // A partition's directory is always its whole cylinder: the partition decoder tries no other size.
+        // A partition's directory size follows from its DOS: the partition decoder tries no other size.
         const sizesTried = volume instanceof HardDiskPartition ? [trsdos.granulesPerDir] :
             directorySizesTried(trsdos.version, trsdos.allocationSides, trsdos.granulesPerLump,
                 trsdos.sectorsPerGranule, trsdos.geometry.cylinder0Differs);

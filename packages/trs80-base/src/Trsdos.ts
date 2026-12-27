@@ -5865,11 +5865,14 @@ function makeCandidateWithLayout(disk: DiskVolume, like: Trsdos): Trsdos {
  * @param volume the partition.
  * @param dirCylinder the directory's cylinder, relative to the partition.
  * @param granulesPerCylinder the number of granules in each cylinder.
+ * @param granulesPerDir the number of granules that the directory takes, from the start of its cylinder. LDOS keeps
+ * the whole cylinder for it; for the DOSes that don't, see {@link compactDirGranules}.
  * @param multidosPartition whether the partition is a MultiDOS hard disk's (see {@link Trsdos.multidosPartition}).
  * @return the decoded file system, or undefined if this doesn't look like one.
  */
 export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: number,
                                               granulesPerCylinder: number,
+                                              granulesPerDir = granulesPerCylinder,
                                               multidosPartition = false): Trsdos | undefined {
 
     const geometry = volume.getGeometry();
@@ -5883,11 +5886,6 @@ export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: n
     }
 
     const sectorsPerGranule = sectorsPerCylinder / granulesPerCylinder;
-    // LDOS keeps the whole directory cylinder for the directory. MultiDOS's directory is the granules that
-    // its GAT, HIT and 32 entry sectors need (DIR/SYS's extent, two granules on every disk we have), and
-    // it puts files in the rest of the cylinder: four of its system files on its 6-granule system partitions.
-    const granulesPerDir = multidosPartition ? Math.ceil(MAX_DIR_SECTOR_COUNT / sectorsPerGranule) :
-        granulesPerCylinder;
     const makeCandidate = (hitIgnored: boolean) => new Trsdos(volume, geometry, TrsdosVersion.V2_3, 1,
         granulesPerCylinder, sectorsPerGranule, dirCylinder, granulesPerDir, 0, hitIgnored, undefined,
         multidosPartition);
@@ -5904,6 +5902,32 @@ export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: n
         TRS80_BASE_LOGGER.warn("The HIT doesn't match the directory, so it was read without it");
     }
     return bestIgnoringHit;
+}
+
+/**
+ * Decode the file system in a partition of a hard disk that's been decoded before, such as after a change, with the
+ * same layout (see {@link decodeTrsdosHardDiskPartition}).
+ *
+ * @param volume the partition, or an overlay over it.
+ * @param like the file system as it was decoded before.
+ * @return the file system, or undefined if the volume doesn't decode as one.
+ */
+export function decodeTrsdosHardDiskPartitionLike(volume: DiskVolume, like: Trsdos): Trsdos | undefined {
+    return decodeTrsdosHardDiskPartition(volume, like.dirLumpNumber, like.granulesPerLump, like.granulesPerDir,
+        like.multidosPartition);
+}
+
+/**
+ * The number of granules in the directory of a hard disk partition whose DOS gives it only what it needs: the GAT,
+ * the HIT, and up to 32 entry sectors, or the whole cylinder if that's smaller. This is DIR/SYS's extent under
+ * MultiDOS and DOSPLUS 3, which put files in the rest of the cylinder. See "Partitions" in FLOPPY_FORMATS.md.
+ *
+ * @param sectorsPerCylinder the number of sectors in each of the partition's cylinders, across all its heads.
+ * @param granulesPerCylinder the number of granules in each cylinder.
+ */
+export function compactDirGranules(sectorsPerCylinder: number, granulesPerCylinder: number): number {
+    const dirSectorCount = Math.min(MAX_DIR_SECTOR_COUNT, sectorsPerCylinder);
+    return Math.ceil(dirSectorCount*granulesPerCylinder/sectorsPerCylinder);
 }
 
 /**

@@ -1,7 +1,7 @@
 import {TRS80_BASE_LOGGER} from "z80-logger";
-import type {HardDisk} from "./HardDisk.js";
+import {HARD_DISK_SECTORS_PER_TRACK, type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
-import {decodeTrsdosHardDiskPartition, type Trsdos} from "./Trsdos.js";
+import {compactDirGranules, decodeTrsdosHardDiskPartition, type Trsdos} from "./Trsdos.js";
 import {namesMultidos} from "./TrsdosMultidos.js";
 import {DosFamily, type DosName} from "./DosName.js";
 
@@ -64,7 +64,9 @@ export function findMultidosPartitions(disk: HardDisk): {partition: HardDiskPart
             }
 
             const partition = new HardDiskPartition(disk, cylinder, head, cylinderCount, headCount);
-            const trsdos = decodeTrsdosHardDiskPartition(partition, dirCylinder, granulesPerCylinder, true);
+            const granulesPerDir = compactDirGranules(headCount*HARD_DISK_SECTORS_PER_TRACK, granulesPerCylinder);
+            const trsdos = decodeTrsdosHardDiskPartition(partition, dirCylinder, granulesPerCylinder,
+                granulesPerDir, true);
             if (trsdos === undefined || !namesMultidosOrEsoteric(trsdos.dosName)) {
                 continue;
             }

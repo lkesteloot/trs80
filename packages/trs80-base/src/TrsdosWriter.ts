@@ -4,7 +4,7 @@ import type {SectorPosition} from "./FloppyDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {
-    decodeDirEntry, decodeTrsdos, decodeTrsdosHardDiskPartition, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
+    decodeDirEntry, decodeTrsdos, decodeTrsdosHardDiskPartitionLike, encodeTrsdos13DirEntry, encodeTrsdos23DirEntry, encodeTrsdos23ExtendedDirEntry,
     explainTrsdosWithLayoutFailure, hashForFilename, TRSDOS_13_EXTENTS_PER_ENTRY,
     TRSDOS_BLANK_PASSWORD_HASH, type Trsdos, type Trsdos23TimeStamp, trsdos23TimeStampToWord, TrsdosDateForm,
     trsdosCountsLastSector, type TrsdosDirEntry, type TrsdosDirectory, type TrsdosDirSlot, TrsdosProtectionLevel,
@@ -847,8 +847,7 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * Decode the file system on an overlay, as the file system that it was before the change was made
  * was decoded. A floppy is decoded afresh, which finds its layout again. A hard disk partition's
  * layout isn't found but given (by its boot sector and GAT), so it's decoded with the same
- * directory cylinder and granules per cylinder as the original. See "Hard disk images" in
- * FLOPPY_FORMATS.md.
+ * layout as the original. See "Hard disk images" in FLOPPY_FORMATS.md.
  *
  * @param overlay the overlay, over a floppy or a hard disk partition.
  * @param like the file system as it was decoded before the change.
@@ -856,7 +855,7 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  */
 export function decodeTrsdosOnOverlay(overlay: SectorOverlay, like: Trsdos): Trsdos | undefined {
     if (overlay.base instanceof HardDiskPartition) {
-        return decodeTrsdosHardDiskPartition(overlay, like.dirLumpNumber, like.granulesPerLump);
+        return decodeTrsdosHardDiskPartitionLike(overlay, like);
     }
     return decodeTrsdos(overlay);
 }

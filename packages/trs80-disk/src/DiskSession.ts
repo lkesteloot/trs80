@@ -1,6 +1,6 @@
 import {
     BasicDialect, bootLoaderNameToString, checkMnfs, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
-    CpmWriter, decodeCpmWithLayout, decodeFloppyFileSystem, decodeTrs80File, decodeTrsdosHardDiskPartition,
+    CpmWriter, decodeCpmWithLayout, decodeFloppyFileSystem, decodeTrs80File, decodeTrsdosHardDiskPartitionLike,
     decodeTrsdosWithLayout, describeCpmWithPreset, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
     describeMnfsSizeMismatch, evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
     compressForName, isFloppy, isHardDisk,
@@ -2595,7 +2595,7 @@ export class DiskSession {
             return undefined;
         }
         const old = this.partitions[index];
-        const trsdos = decodeTrsdosHardDiskPartition(old.partition, before.dirLumpNumber, before.granulesPerLump);
+        const trsdos = decodeTrsdosHardDiskPartitionLike(old.partition, before);
         if (trsdos !== undefined) {
             const gatInfo = trsdos.getGatInfo();
             this.partitions[index] = {
