@@ -26,8 +26,14 @@ function isValidProgramNameChar(n: number) {
     return (n >= 0x41 && n <= 0x5A) || (n >= 0x30 && n <= 0x39) || n === 0x20;
 }
 
-function isValidLineNumberChar(n: number) {
-    return n >= 0xB0 && n <= 0xB9;
+/**
+ * Whether a byte is a digit of a line number, which is an ASCII digit with bit 7 set.
+ *
+ * @param n the byte.
+ * @param allowAscii whether to also accept a digit with bit 7 clear.
+ */
+function isValidLineNumberChar(n: number, allowAscii: boolean): boolean {
+    return (n >= 0xB0 && n <= 0xB9) || (allowAscii && n >= 0x30 && n <= 0x39);
 }
 
 function isNewline(n: number): boolean {
@@ -48,17 +54,18 @@ export function isEdtasmProgram(binary: Uint8Array): boolean {
 }
 
 /**
- * Whether the bytes at pos are a line number (five digits with bit 7 set) and the space or tab after it.
+ * Whether the bytes at pos are a line number (five digits) and the space or tab after it.
  *
  * @param binary the file.
  * @param pos where the line would start.
+ * @param allowAscii whether the digits may have bit 7 clear.
  */
-function isLineStart(binary: Uint8Array, pos: number): boolean {
+function isLineStart(binary: Uint8Array, pos: number, allowAscii: boolean): boolean {
     if (pos + LINE_NUMBER_LENGTH >= binary.length) {
         return false;
     }
     for (let i = 0; i < LINE_NUMBER_LENGTH; i++) {
-        if (!isValidLineNumberChar(binary[pos + i])) {
+        if (!isValidLineNumberChar(binary[pos + i], allowAscii)) {
             return false;
         }
     }
@@ -94,7 +101,8 @@ interface EdtasmLayout {
  * Find which form the EDTASM file is in, or undefined if it isn't an EDTASM file. The header, if there is one,
  * is 0xD3 and a six-character name. The forms are:
  *
- * - The usual one: the header, then lines whose number is followed by a space or a tab.
+ * - The usual one: the header, then lines whose number is followed by a space or a tab. The number's digits
+ *   have bit 7 set, but in some files they're plain ASCII, which the header makes safe to accept.
  * - The header, then lines with no numbers, as EDAS can save them. The first line must be plain text, so that
  *   other data that starts like the header isn't taken for source.
  * - No header, then numbered lines, as the disk versions save them (a tab after the number from the Series I
@@ -113,12 +121,12 @@ function findEdtasmLayout(binary: Uint8Array | null | undefined): EdtasmLayout |
                 return undefined;
             }
         }
-        if (isLineStart(binary, HEADER_LENGTH)) {
+        if (isLineStart(binary, HEADER_LENGTH, true)) {
             return {headerLength: HEADER_LENGTH, numbered: true};
         }
         return isTextLine(binary, HEADER_LENGTH) ? {headerLength: HEADER_LENGTH, numbered: false} : undefined;
     }
-    if (!isLineStart(binary, 0)) {
+    if (!isLineStart(binary, 0, false)) {
         return undefined;
     }
 
@@ -135,7 +143,7 @@ function findEdtasmLayout(binary: Uint8Array | null | undefined): EdtasmLayout |
         return layout;
     }
     pos++;
-    const followedByLine = pos >= binary.length || binary[pos] === END_OF_PROGRAM || isLineStart(binary, pos);
+    const followedByLine = pos >= binary.length || binary[pos] === END_OF_PROGRAM || isLineStart(binary, pos, false);
     return followedByLine ? layout : undefined;
 }
 
@@ -255,10 +263,10 @@ export function decodeEdtasmFile(binary: Uint8Array): EdtasmFile | undefined {
         if (numbered) {
             lineNumber = 0;
             for (let i = 0; i < LINE_NUMBER_LENGTH; i++) {
-                if (error === undefined && !isValidLineNumberChar(binary[pos])) {
+                if (error === undefined && !isValidLineNumberChar(binary[pos], headerLength > 0)) {
                     error = "Invalid line number at position " + pos;
                 }
-                lineNumber = lineNumber*10 + (binary[pos] - 0xB0);
+                lineNumber = lineNumber*10 + (binary[pos] & 0x0F);
                 pos++;
             }
 

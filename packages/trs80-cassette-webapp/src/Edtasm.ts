@@ -88,7 +88,7 @@ export function decodeEdtasm(bytes: Uint8Array, out: HTMLElement): [string, High
 
         // Read line number, if the lines have them.
         for (let j = 0; lineNumber !== undefined && j < 5; j++) {
-            e = add(line, (bytes[i] - 0xB0).toString(), classes.lineNumber);
+            e = add(line, (bytes[i] & 0x0F).toString(), classes.lineNumber);
             elements.push(new Highlightable(i, i, e));
             i++;
         }

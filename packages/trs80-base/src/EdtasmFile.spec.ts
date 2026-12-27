@@ -96,6 +96,15 @@ describe("EDTASM files", () => {
         expect(file?.getMarkedLength()).to.equal(binary.length - 4);
     });
 
+    it("reads line numbers in plain ASCII, without bit 7, only after the header", () => {
+        const lines = bytes("00010 \tORG\t7000H\r00020 \tEND\r");
+        const file = decodeEdtasmFile(new Uint8Array([...HEADER, ...lines, 0x1A]));
+        expect(file?.error).to.be.undefined;
+        expect(file?.asAscii()).to.equal("00010         ORG     7000H\n00020         END\n");
+        // Without the header, nothing tells such a file from text.
+        expect(isEdtasmProgram(new Uint8Array([...lines, 0x1A]))).to.be.false;
+    });
+
     it("doesn't take the header for source when something other than text follows it", () => {
         expect(isEdtasmProgram(new Uint8Array([...HEADER, 0x3C, 0x00, 0x00, 0x52, 0xC3, 0x00]))).to.be.false;
         // Text that never ends.
