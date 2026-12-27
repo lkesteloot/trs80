@@ -1161,6 +1161,8 @@ export interface AddPlanItem {
     conversionMessages: string[];
     /** The same, worded for a preview before the file is added, such as "Tokenizes hello.bas.". */
     plannedConversionMessages: string[];
+    /** What may be wrong with the host file, though it was converted (see ImportResult.warnings). */
+    conversionWarnings: string[];
     /** The name (as the disk shows it) of the file already on the disk that this would replace, or undefined. */
     existingName: string | undefined;
 }
@@ -1250,6 +1252,7 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
             contents: undefined,
             conversionMessages: [],
             plannedConversionMessages: [],
+            conversionWarnings: [],
             existingName: undefined,
         };
         items.push(item);
@@ -1279,6 +1282,7 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
         item.contents = imported.contents;
         item.conversionMessages = imported.messages;
         item.plannedConversionMessages = imported.plannedMessages;
+        item.conversionWarnings = imported.warnings;
 
         if (options.as !== undefined) {
             const parsed = isCpm ? parseCpmFilename(options.as) : parseTrsdosFilename(options.as);
@@ -1340,6 +1344,7 @@ function planMicroDosAdd(microDos: MicroDos, sources: AddFileSource[], options: 
             contents: undefined,
             conversionMessages: [],
             plannedConversionMessages: [],
+            conversionWarnings: [],
             existingName: undefined,
         };
         items.push(item);
@@ -1364,6 +1369,7 @@ function planMicroDosAdd(microDos: MicroDos, sources: AddFileSource[], options: 
             item.contents = imported.contents;
             item.conversionMessages = imported.messages;
             item.plannedConversionMessages = imported.plannedMessages;
+            item.conversionWarnings = imported.warnings;
         } catch (e) {
             if (e instanceof DiskError) {
                 item.problem = e.message;
@@ -1506,6 +1512,7 @@ function planMnfsAdd(mnfs: Mnfs, sources: AddFileSource[], options: AddOptions):
             contents: undefined,
             conversionMessages: [],
             plannedConversionMessages: [],
+            conversionWarnings: [],
             existingName: undefined,
         };
         items.push(item);
@@ -1526,6 +1533,7 @@ function planMnfsAdd(mnfs: Mnfs, sources: AddFileSource[], options: AddOptions):
             item.contents = imported.contents;
             item.conversionMessages = imported.messages;
             item.plannedConversionMessages = imported.plannedMessages;
+            item.conversionWarnings = imported.warnings;
         } catch (e) {
             if (e instanceof DiskError) {
                 item.problem = e.message;
@@ -1594,7 +1602,7 @@ export interface AddedFile {
 export interface AddFilesResult {
     /** The files that were added or replaced, in order. */
     files: AddedFile[];
-    /** The writer's distinct warnings, in order, without a trailing period. */
+    /** The distinct warnings from converting the files and then from the writer, in order, without a trailing period. */
     warnings: string[];
 }
 
@@ -1625,16 +1633,18 @@ export function addFiles(session: DiskSession, plan: AddPlanItem[], options: Add
         }
     }
 
-    if (session.fileSystem instanceof Cpm) {
-        return addCpmFiles(session, plan, options);
-    }
-    if (session.fileSystem instanceof Mnfs) {
-        return addMnfsFiles(session, plan, options);
-    }
-    if (session.fileSystem instanceof MicroDos) {
-        return addMicroDosFiles(session, plan, options);
-    }
+    const addToFileSystem = session.fileSystem instanceof Cpm ? addCpmFiles :
+        session.fileSystem instanceof Mnfs ? addMnfsFiles :
+        session.fileSystem instanceof MicroDos ? addMicroDosFiles : addTrsdosFiles;
+    const {files, warnings} = addToFileSystem(session, plan, options);
+    return {files, warnings: [...new Set([...plan.flatMap(item => item.conversionWarnings), ...warnings])]};
+}
 
+/**
+ * The TRSDOS half of addFiles(): a new file gets the flags and date from the options or its source, and replacing
+ * one keeps the old file's attributes except for the flags that were given.
+ */
+function addTrsdosFiles(session: DiskSession, plan: AddPlanItem[], options: AddOptions): AddFilesResult {
     const files: AddedFile[] = [];
     const warnings = new Set<string>();
     session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {

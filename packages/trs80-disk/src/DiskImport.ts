@@ -78,6 +78,11 @@ export interface ImportResult {
     messages: string[];
     /** The same sentences worded for a preview, before the file is added, such as "Tokenizes hello.bas.". */
     plannedMessages: string[];
+    /**
+     * What may be wrong with the file, which the converted one no longer shows, such as "game.cas: bad checksum in
+     * 1 of 3 blocks" (without a period). Empty if nothing is.
+     */
+    warnings: string[];
 }
 
 /**
@@ -113,9 +118,17 @@ function tokenizedNote(what: string): ConversionNote {
  * @param contents the bytes to store.
  * @param extension the extension the file should have, or undefined to keep the host file's.
  * @param notes what the conversion did.
+ * @param warnings what may be wrong with the file (see {@link ImportResult.warnings}).
  */
-function makeImportResult(contents: Uint8Array, extension: string | undefined, notes: readonly ConversionNote[]): ImportResult {
-    return {contents, extension, messages: notes.map(note => note.done), plannedMessages: notes.map(note => note.planned)};
+function makeImportResult(contents: Uint8Array, extension: string | undefined, notes: readonly ConversionNote[],
+                          warnings: string[] = []): ImportResult {
+    return {
+        contents,
+        extension,
+        messages: notes.map(note => note.done),
+        plannedMessages: notes.map(note => note.planned),
+        warnings,
+    };
 }
 
 /**
@@ -552,7 +565,10 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "SystemProgram": {
             const baseName = stemOf(hostName).toUpperCase();
             const cmdProgram = trs80File.toCmdProgram(baseName);
-            return makeImportResult(cmdProgram.binary, "CMD", [convertedNote(hostName + " to a CMD program")]);
+            // A CMD program has no checksums, so this is the last chance to say that they were bad.
+            const warning = trs80File.getWarning();
+            return makeImportResult(cmdProgram.binary, "CMD", [convertedNote(hostName + " to a CMD program")],
+                warning === undefined ? [] : [hostName + ": " + warning]);
         }
 
         case "BasicProgram":

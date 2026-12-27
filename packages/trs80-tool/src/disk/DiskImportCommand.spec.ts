@@ -396,6 +396,21 @@ describe("disk import", () => {
         expect(fileNames(dstPathname).some(name => name === "T1.CMD")).to.equal(true);
     });
 
+    it("warns about a system program with a bad checksum, and copies it anyway", async () => {
+        const builder = new SystemProgramBuilder();
+        builder.addBytes(0x5000, [0x3E, 0x2A, 0xC9]);
+        const program = encodeSystemProgram("GAME", builder.getChunks(), 0x5000);
+        // The last block's checksum is before the three bytes of the entry point record.
+        program[program.length - 4] ^= 0xFF;
+        const cas = path.join(dir, "game.cas");
+        fs.writeFileSync(cas, binaryAsCasFile(program, CassetteSpeed.LOW));
+        await makeDestination();
+
+        const json = await runJson("import", cas);
+        expect(json.commands[0].warnings).to.eql(["T1.3BN: bad checksum in 1 of 1 block."]);
+        expect(fileNames(dstPathname)).to.include("T1.CMD");
+    });
+
     it("says that a file that isn't a container isn't one, and points to add", async () => {
         await makeDestination();
         const notes = path.join(dir, "notes.txt");

@@ -246,7 +246,8 @@
             it’s converted by way of its text (<code class="wrap">Converted old.bas from Model III to Model 4 BASIC
             tokens.</code>). A <code>.3bn</code> system program, or a <code>.cas</code> that holds one, becomes a
             CMD program that the DOS can run, named with the extension <code>CMD</code>
-            (<code>game.3bn</code> becomes <code>GAME/CMD</code>); a <code>.cas</code> that holds
+            (<code>game.3bn</code> becomes <code>GAME/CMD</code>), with a warning if it has bad checksums; a
+            <code>.cas</code> that holds
             a BASIC program becomes tokenized BASIC, and one with several programs is refused
             (use <code>extract</code> on it first). The LF and CRLF line endings of
             <code>.txt</code>, <code>.asm</code>, <code>.jcl</code>, <code>.doc</code>, <code>.hlp</code>,

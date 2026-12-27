@@ -465,6 +465,19 @@ describe("disk add", () => {
         expect(stored.className).to.equal("CmdProgram");
     });
 
+    it("warns about a system program with a bad checksum, and adds it anyway", async () => {
+        makeImage([HELLO]);
+        const hostPathname = path.join(dir, "game.3bn");
+        const bytes = makeSystemProgramBytes();
+        // The last block's checksum is before the three bytes of the entry point record.
+        bytes[bytes.length - 4] ^= 0xFF;
+        fs.writeFileSync(hostPathname, bytes);
+
+        const lines = await runDisk("add", hostPathname);
+        expect(lines).to.include("game.3bn: bad checksum in 1 of 1 block.");
+        expect(fileNames(imagePathname)).to.include("GAME.CMD");
+    });
+
     it("converts a .cas file with a system program, and --as overrides the extension", async () => {
         makeImage([HELLO]);
         const hostPathname = path.join(dir, "game.cas");

@@ -131,6 +131,20 @@ describe("importHostFile", () => {
         const result = importHostFile("game.cas", cas, DEFAULT_OPTIONS);
         expect(result.extension).to.equal("CMD");
         expect(decodeTrs80File(result.contents, {filename: "game.cmd"}).className).to.equal("CmdProgram");
+        expect(result.warnings).to.eql([]);
+    });
+
+    it("warns about a system program's bad checksums, unless it's copied as it is", () => {
+        const program = makeSystemProgram();
+        // The last block's checksum is before the three bytes of the entry point record.
+        program[program.length - 4] ^= 0xFF;
+        const cas = binaryAsCasFile(program, CassetteSpeed.LOW);
+        for (const [name, bytes] of [["game.3bn", program], ["game.cas", cas]] as const) {
+            const result = importHostFile(name, bytes, DEFAULT_OPTIONS);
+            expect(result.extension).to.equal("CMD");
+            expect(result.warnings).to.eql([name + ": bad checksum in 1 of 1 block"]);
+            expect(importHostFile(name, bytes, {...DEFAULT_OPTIONS, binary: true}).warnings).to.eql([]);
+        }
     });
 
     it("converts a .cas BASIC program to tokenized BASIC with the BAS extension", () => {
