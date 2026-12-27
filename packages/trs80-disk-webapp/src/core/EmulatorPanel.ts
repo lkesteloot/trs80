@@ -49,8 +49,10 @@ export interface ProgramRequest {
     choice: BootModelChoice;
     /** The program, which is put into memory and started, with no disks in the drives. */
     program: Trs80File;
-    /** The disks that run the program when the machine is a Model 4, instead of that, or undefined for none. */
-    lsdosDisks: AutoRunDisks | undefined;
+    /** For each model that needs a DOS to run the program, the disks that run it there instead. */
+    disks: ReadonlyMap<BootModel, AutoRunDisks>;
+    /** What to say about a machine with no DOS, on the models that have no disks above. */
+    noDosNote: string;
     /** Called when the user changes the model. */
     onModel(model: BootModel): void;
 }
@@ -348,23 +350,23 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
  * @returns a promise that resolves when the panel has closed.
  */
 export function runProgramInEmulator(request: ProgramRequest): Promise<void> {
-    /** The disks to run the program from on a model, or undefined to put it straight into memory. */
-    const disksFor = (model: BootModel): AutoRunDisks | undefined => model === 4 ? request.lsdosDisks : undefined;
-
     return openPanel({
         name: request.name,
         model: request.choice.model,
         controls: [],
         closeTitle: "Stop the program and go back to the disk.",
-        getNotes: model => [
-            ...(model === request.choice.model ? [request.choice.reason + "."] : []),
-            disksFor(model) === undefined ?
-                "No DOS is loaded, so a program that uses disk files or Disk BASIC won't work." :
-                "It runs from a copy on an LS-DOS disk, so it can't use the other files on this page's disk.",
-        ],
+        getNotes: model => {
+            const disks = request.disks.get(model);
+            return [
+                ...(model === request.choice.model ? [request.choice.reason + "."] : []),
+                disks === undefined ? request.noDosNote :
+                    "It runs from a copy on an " + disks.dosName +
+                    " disk, so it can't use the other files on this page's disk.",
+            ];
+        },
         start: theMachine => {
             const trs80 = theMachine.trs80;
-            const disks = disksFor(theMachine.getModel());
+            const disks = request.disks.get(theMachine.getModel());
             if (disks === undefined) {
                 // This ejects the disks.
                 trs80.runTrs80File(request.program);

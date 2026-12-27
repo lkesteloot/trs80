@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
 import {BasicDialect, decodeBasicProgram, TrsdosFormatDos, Trsdos, decodeFloppyFileSystem} from "trs80-base";
-import {createHardDisk, type CreateHardDiskRequest, DiskSession} from "trs80-disk";
+import {type BootModel, createHardDisk, type CreateHardDiskRequest, DiskSession} from "trs80-disk";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {addPlanned, kill, planAddFiles} from "./Actions.js";
 import type {ProgramRequest} from "./EmulatorPanel.js";
@@ -45,6 +45,16 @@ function cmdFileAt(name: string, address: number): File {
 async function addTo(session: DiskSession, files: File[]): Promise<void> {
     const options = {ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false};
     await addPlanned(session, await planAddFiles(session, files, options), options);
+}
+
+/**
+ * Load system disks from the engine's folder, so that the page's code doesn't fetch them.
+ */
+async function ensureTemplates(...names: string[]): Promise<void> {
+    for (const name of names) {
+        await ensureSystemDisk(name,
+            async name => new Uint8Array(fs.readFileSync(path.join(TEMPLATES_DIR, name + ".dmk.gz"))));
+    }
 }
 
 /**
@@ -119,7 +129,17 @@ describe("planRun", () => {
             const plan = planRun(disk.session, rowOf(disk, name));
             expect(plan.choice.model).to.equal(3);
             expect(plan.lsdosProgram).to.equal(undefined);
+            expect(plan.ldosProgram).to.equal(undefined);
         }
+    });
+
+    it("runs a BASIC program that needs Disk BASIC under LDOS", async () => {
+        const disk = await makeDiskWithFiles();
+        await addTo(disk.session, [textFile("disk.bas", "10 CMD\"T\"\n")]);
+        const plan = planRun(disk.session, rowOf(disk, "DISK/BAS"));
+        expect(plan.choice.model).to.equal(3);
+        expect(plan.lsdosProgram).to.equal(undefined);
+        expect(plan.ldosProgram).to.equal(plan.program);
     });
 
     it("runs a program that loads below 3C00h on a Model 4, whatever disk it's on", async () => {
@@ -174,19 +194,33 @@ describe("runProgram", () => {
         expect(requests).to.have.length(1);
         expect(requests[0].name).to.equal("PROG/CMD");
         expect(requests[0].program).to.equal(row.trs80File);
-        expect(requests[0].lsdosDisks).to.equal(undefined);
+        expect(requests[0].disks.size).to.equal(0);
         expect(disk.session.floppy.binary).to.eql(before);
         expect(disk.session.getHistory()).to.eql(history);
     });
 
+    it("gives a program that needs Disk BASIC an LDOS disk for each model", async () => {
+        await ensureTemplates("ldos-5.3.1-model1", "ldos-5.3.1-model3", "lsdos-6.3.1-model4");
+        const disk = await makeDiskWithFiles();
+        await addTo(disk.session, [textFile("disk.bas", "10 CMD\"T\"\n")]);
+        await runProgram(disk, rowOf(disk, "DISK/BAS"));
+        expect([1, 3, 4].map(model => requests[0].disks.get(model as BootModel)?.dosName)).to.eql(["LDOS", "LDOS", "LDOS"]);
+        expect(requests[0].disks.get(3)!.autoCommand).to.equal("BASIC RUN\"DISK/BAS:1\"");
+
+        // A Model 4 program runs under LS-DOS on a Model 4, and LDOS if the user switches to another model.
+        const model4Disk = await makeModel4Disk();
+        await addTo(model4Disk.session, [textFile("disk.bas", "10 PRINT &H10\n")]);
+        await runProgram(model4Disk, rowOf(model4Disk, "DISK/BAS"));
+        expect([1, 3, 4].map(model => requests[1].disks.get(model as BootModel)?.dosName)).to.eql(["LDOS", "LDOS", "LS-DOS"]);
+    });
+
     it("gives a Model 4 program an LS-DOS disk that runs it", async () => {
-        await ensureSystemDisk("lsdos-6.3.1-model4",
-            async name => new Uint8Array(fs.readFileSync(path.join(TEMPLATES_DIR, name + ".dmk.gz"))));
+        await ensureTemplates("lsdos-6.3.1-model4");
         const disk = await makeModel4Disk();
         await runProgram(disk, rowOf(disk, "PROG/CMD"));
         await runProgram(disk, rowOf(disk, "HELLO/BAS"));
-        expect(requests.map(request => request.lsdosDisks?.autoCommand)).to.eql(["PROG/CMD:1", "BASIC HELLO/BAS:1"]);
-        const programDisk = decodeFloppyFileSystem(requests[1].lsdosDisks!.programDisk) as Trsdos;
+        expect(requests.map(request => request.disks.get(4)?.autoCommand)).to.eql(["PROG/CMD:1", "BASIC HELLO/BAS:1"]);
+        const programDisk = decodeFloppyFileSystem(requests[1].disks.get(4)!.programDisk) as Trsdos;
         expect(programDisk.getDirEntries(false).map(entry => entry.getFilename("/"))).to.eql(["HELLO/BAS"]);
     });
 });

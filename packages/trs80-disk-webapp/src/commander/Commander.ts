@@ -109,8 +109,9 @@ const HELP_SECTIONS: HelpSection[] = [
         heading: "Running and booting",
         entries: [
             ["Alt-R", "Run the program under the cursor in the TRS-80 emulator, as [Run] does, without booting its disk. " +
-                "This works for hard disks too. A Model 4 program runs from an LS-DOS disk made for it, and " +
-                "others run with no DOS. Reset starts the program again."],
+                "This works for hard disks too. A Model 4 program runs from an LS-DOS disk made for it, a " +
+                "BASIC program that needs Disk BASIC from an LDOS one, and others with no DOS. Reset starts the " +
+                "program again."],
             ["Alt-B", "Boot the floppy in the active panel in the TRS-80 emulator, as [Boot] does, on the model that " +
                 "its DOS is for. The other panel's floppy goes in drive 1, write-protected. The DOS's writes stay in memory, as one change that Ctrl-Z undoes, until you " +
                 "save. The emulator's panel has the model, a write-protect switch, Reset, and Close."],

@@ -1,24 +1,22 @@
 import {
     BasicDialect, type BasicProgram, type CmdProgram, decodeBasicProgram, ElementType, guessBasicDialect,
-    isModel4CmdProgram, parseBasicText, type SystemProgram,
+    isModel4CmdProgram, parseBasicText, type SystemProgram, TrsdosFormatDos, usesDiskBasic,
 } from "trs80-base";
 import {
     type AutoRunDisks, type BootModel, type BootModelChoice, chooseProgramModel, DiskError, type DiskSession,
-    makeAutoRunDisks,
+    makeAutoRunDisks, makeDiskBasicAutoRunDisks,
 } from "trs80-disk";
 import {assertNever} from "z80-base";
 import {modelName} from "./Booting.js";
 import type {FileRow} from "./FileRows.js";
 import type {OpenDisk} from "./OpenDisk.js";
-import {ensureSystemDisk, TEMPLATES} from "./Templates.js";
+import {ensureSystemDiskFor, TEMPLATES} from "./Templates.js";
 
 // Running one of a disk's programs in the emulator, without booting the disk. This is how to run a program from a
 // hard disk, which we can't boot, or from a disk with no DOS on it. A Model I or III program is put straight into
-// memory and started, which is all that most games need. A Model 4 program can't do anything without TRSDOS 6, so it
-// goes on an LS-DOS disk that we make. Either way the open disk isn't in the machine, so nothing changes it.
-
-/** The system disk that Model 4 programs run from, which makeAutoRunDisks() copies. */
-const MODEL_4_SYSTEM_DISK = "lsdos-6.3.1-model4";
+// memory and started, which is all that most games need. The ones that need a DOS go on a disk that we make: a Model 4
+// program can't do anything without TRSDOS 6, so it goes on an LS-DOS one, and a BASIC program that needs Disk BASIC
+// goes on an LDOS one. Either way the open disk isn't in the machine, so nothing changes it.
 
 /**
  * A decoded file that can be run.
@@ -35,6 +33,11 @@ export interface RunPlan {
     program: RunnableProgram;
     /** The program to run from an LS-DOS disk when the machine is a Model 4, or undefined if it doesn't need one. */
     lsdosProgram: CmdProgram | BasicProgram | undefined;
+    /**
+     * The program to run from an LDOS disk, for its Disk BASIC, on the models that don't run {@link lsdosProgram}, or
+     * undefined if the BASIC in the ROM is enough.
+     */
+    ldosProgram: BasicProgram | undefined;
 }
 
 /**
@@ -99,6 +102,7 @@ function tokenizeForRom(program: BasicProgram): BasicProgram | undefined {
  * - A CMD program that loads where only a Model 4 has memory, and a BASIC program for the Model 4's BASIC, need a
  *   Model 4 and LS-DOS.
  * - Any other CMD program on a disk of a Model 4 DOS does too, since it's written for that DOS.
+ * - A BASIC program for the other models that needs Disk BASIC runs under LDOS, on the disk's model.
  * - Everything else runs without a DOS, on the disk's model.
  *
  * @param session the disk's session.
@@ -116,29 +120,58 @@ export function planRun(session: DiskSession, row: FileRow): RunPlan {
     const isModel4Disk = diskChoice.model === 4;
     switch (program.className) {
         case "SystemProgram":
-            return {choice: diskChoice, program, lsdosProgram: undefined};
+            return {choice: diskChoice, program, lsdosProgram: undefined, ldosProgram: undefined};
 
         case "CmdProgram": {
             const isModel4Program = isModel4CmdProgram(program);
             const choice: BootModelChoice = isModel4Program && !isModel4Disk ?
                 {model: 4, reason: "Only a Model 4 has memory where the program loads", guessed: false} : diskChoice;
-            return {choice, program, lsdosProgram: isModel4Program || isModel4Disk ? program : undefined};
+            return {choice, program, lsdosProgram: isModel4Program || isModel4Disk ? program : undefined,
+                ldosProgram: undefined};
         }
 
         case "BasicProgram": {
             // The same choice of BASIC that getFileRows() made to decode it.
             const dialect = guessBasicDialect(row.bytes) ?? session.getBasicDialect();
             if (dialect !== BasicDialect.MODEL_4) {
-                return {choice: diskChoice, program, lsdosProgram: undefined};
+                return {choice: diskChoice, program, lsdosProgram: undefined,
+                    ldosProgram: usesDiskBasic(program) ? program : undefined};
             }
             const choice: BootModelChoice = isModel4Disk ? diskChoice :
                 {model: 4, reason: "The program is in Model 4 BASIC", guessed: false};
-            return {choice, program: tokenizeForRom(program) ?? program, lsdosProgram: program};
+            const romProgram = tokenizeForRom(program);
+            return {choice, program: romProgram ?? program, lsdosProgram: program,
+                ldosProgram: romProgram !== undefined && usesDiskBasic(romProgram) ? romProgram : undefined};
         }
 
         default:
             assertNever(program);
     }
+}
+
+/**
+ * Make the disks that run a program under a DOS, for each model that needs them, fetching the DOS's system disk.
+ *
+ * @param plan how to run the program.
+ * @param name the program's host file name.
+ * @throws Error if a system disk can't be loaded, or a disk can't be made.
+ */
+async function makeDisksByModel(plan: RunPlan, name: string): Promise<ReadonlyMap<BootModel, AutoRunDisks>> {
+    const disks = new Map<BootModel, AutoRunDisks>();
+    if (plan.lsdosProgram !== undefined) {
+        await ensureSystemDiskFor(TrsdosFormatDos.LSDOS_6_3, 4);
+        disks.set(4, makeAutoRunDisks(TEMPLATES, plan.lsdosProgram, name));
+    }
+    if (plan.ldosProgram !== undefined) {
+        const models: BootModel[] = [1, 3, 4];
+        for (const model of models) {
+            if (!disks.has(model)) {
+                await ensureSystemDiskFor(TrsdosFormatDos.LDOS_5_3, model);
+                disks.set(model, makeDiskBasicAutoRunDisks(TEMPLATES, plan.ldosProgram, name, model));
+            }
+        }
+    }
+    return disks;
 }
 
 /**
@@ -154,20 +187,19 @@ export async function runProgram(disk: OpenDisk, row: FileRow): Promise<BootMode
     const plan = planRun(disk.session, row);
     const {runProgramInEmulator} = await import("./EmulatorPanel.js");
 
-    let lsdosDisks: AutoRunDisks | undefined = undefined;
-    if (plan.lsdosProgram !== undefined) {
-        await ensureSystemDisk(MODEL_4_SYSTEM_DISK);
-        // Only the file's own name, without the folders of an MNFS disk.
-        const name = row.hostName.substring(row.hostName.lastIndexOf("/") + 1);
-        lsdosDisks = makeAutoRunDisks(TEMPLATES, plan.lsdosProgram, name);
-    }
+    // Only the file's own name, without the folders of an MNFS disk.
+    const name = row.hostName.substring(row.hostName.lastIndexOf("/") + 1);
+    const disks = await makeDisksByModel(plan, name);
 
     let model = plan.choice.model;
     await runProgramInEmulator({
         name: row.fullName,
         choice: plan.choice,
         program: plan.program,
-        lsdosDisks,
+        disks,
+        noDosNote: plan.program.className === "BasicProgram" ?
+            "No DOS is loaded, since the program doesn't use Disk BASIC." :
+            "No DOS is loaded, so a program that uses disk files won't work.",
         onModel: newModel => {
             model = newModel;
         },
