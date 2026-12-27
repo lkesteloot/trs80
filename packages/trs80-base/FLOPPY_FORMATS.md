@@ -3035,8 +3035,9 @@ Where they differ:
   DOSPLUS 3 releases before it don't (see "DOSPLUS file dates"). LDOS 5.3 and LS-DOS
   6.3 extend the year in bytes 18-19 (see "Time stamps (LDOS 5.3 and LS-DOS 6.3)").
 - **DOSPLUS file dates.** Of the Model I and III releases only 3.5 dates its files. With the clock
-  set to 6 May 1985, COPY under 3.3, 3.4, 3.4a and 4.0 (and BASIC's SAVE under 3.3 and 3.4) left bytes
-  1 and 2 zero, and DIR has no date column there or in 3.1 and 3.2.1. The dated files on disks of
+  set to 6 May 1985, COPY under 3.3, 3.4, 3.4.1, 3.4a and 4.0 (and BASIC's SAVE under 3.3 and 3.4) left
+  bytes 1 and 2 zero, and DIR has no date column there or in 3.1 and 3.2.1. (3.4.1 is a cut-down "kernel
+  system" with no DATE command, so its clock was set in memory, at 0x421A-0x421C, where 3.4's DATE puts it.) The dated files on disks of
   those releases came from other DOSes. 3.5's COPY wrote `05 35`: the month with no other bits, and
   the LDOS line's byte 2. BASIC's SAVE also set bit 6 of byte 1 (`45 35`), and COPY cleared it on both
   the file it read and the one it wrote, so it's LDOS's "modified since the last backup". Every
