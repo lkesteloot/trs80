@@ -1,5 +1,5 @@
-import type {FloppyDisk} from "trs80-base";
-import type {BootModel, BootModelChoice} from "trs80-disk";
+import type {FloppyDisk, Trs80File} from "trs80-base";
+import type {AutoRunDisks, BootModel, BootModelChoice} from "trs80-disk";
 import {BasicLevel, CassettePlayer, Config, DisplayType, getDefaultRamSize, ModelType, RunningState, Trs80} from "trs80-emulator";
 import {
     Bezel, CanvasScreen, ControlPanel, DriveIndicators, FlipCard, loadTrs80Config, saveTrs80Config,
@@ -10,15 +10,16 @@ import {modelName} from "./Booting.js";
 import {el, makeButton, makeCheckbox} from "./Dom.js";
 import "./emulator.css";
 
-// The emulator's panel, which slides over the page while a disk is booted. This module pulls in the emulator and
-// its ROMs, so Booting.ts loads it only when a disk is booted. The machine is set up as my-trs-80's is: a photo of
-// the computer around the screen, and the settings on the screen's hover buttons, kept in local storage.
+// The emulator's panel, which slides over the page while a disk is booted or a program is run. This module pulls in
+// the emulator and its ROMs, so Booting.ts and Running.ts load it only when they need it. The machine is set up as
+// my-trs-80's is: a photo of the computer around the screen, and the settings on the screen's hover buttons, kept in
+// local storage.
 
 /** The local storage key of the emulator's settings, which both pages share. */
 const CONFIG_KEY = "trs80-disk-emulator-config";
 
 /**
- * What the panel runs.
+ * What the panel boots.
  */
 export interface EmulatorRequest {
     /** The booted disk's name, for the panel's title. */
@@ -36,6 +37,22 @@ export interface EmulatorRequest {
      * @param writeProtected whether the booted disk is now write-protected (by the panel's switch, or by its image).
      */
     onSettings(model: BootModel, writeProtected: boolean): void;
+}
+
+/**
+ * The program that the panel runs.
+ */
+export interface ProgramRequest {
+    /** The program's file name, for the panel's title. */
+    name: string;
+    /** The model that the machine starts as, and why. */
+    choice: BootModelChoice;
+    /** The program, which is put into memory and started, with no disks in the drives. */
+    program: Trs80File;
+    /** The disks that run the program when the machine is a Model 4, instead of that, or undefined for none. */
+    lsdosDisks: AutoRunDisks | undefined;
+    /** Called when the user changes the model. */
+    onModel(model: BootModel): void;
 }
 
 /**
@@ -71,7 +88,7 @@ function modelTypeToBootModel(modelType: ModelType): BootModel {
 }
 
 /**
- * The emulated machine, with its screen and keyboard. A page makes one, the first time it boots a disk, and keeps
+ * The emulated machine, with its screen and keyboard. A page makes one, the first time it needs it, and keeps
  * it: the keyboard listens on the page for good, so a second machine would get the keys too.
  */
 class Machine {
@@ -81,6 +98,8 @@ class Machine {
     public readonly trs80: Trs80;
     /** Whether the panel is open, which is when the keyboard sends keys to the machine. */
     public isOpen = false;
+    /** Reboots the machine into what the panel is running. The panel sets it, and the screen's reset button calls it. */
+    public restart: () => void = () => this.reboot();
 
     /**
      * Make the machine, stopped, with the settings that the user last chose.
@@ -106,7 +125,7 @@ class Machine {
         // The hover buttons on the screen. The settings drawer holds the model.
         const settingsPanel = new SettingsPanel(this.trs80, {machine: true, display: true, bezel: true});
         const controlPanel = new ControlPanel(screen.getNode());
-        controlPanel.addResetButton(() => this.reboot());
+        controlPanel.addResetButton(() => this.restart());
         controlPanel.addSettingsButton(settingsPanel);
         controlPanel.addMuteButton(soundPlayer);
         keyboard.addInterceptKeys(() => this.isOpen && !settingsPanel.hasKeyboardFocus());
@@ -134,7 +153,7 @@ class Machine {
     }
 
     /**
-     * Switch to a model and Level II Basic, keeping the user's other settings, and reboot.
+     * Switch to a model and Level II Basic, keeping the user's other settings. Restart it after.
      */
     public setModel(model: BootModel): void {
         const config = this.trs80.getConfig().edit()
@@ -143,10 +162,9 @@ class Machine {
             .withRamSize(getDefaultRamSize(bootModelToModelType(model)))
             .build();
         if (!config.isValid()) {
-            throw new Error("Can't make a Model " + modelName(model) + " to boot on");
+            throw new Error("Can't make a Model " + modelName(model) + " to run on");
         }
         this.trs80.setConfig(config);
-        this.reboot();
     }
 
     /**
@@ -158,7 +176,7 @@ class Machine {
     }
 }
 
-/** The page's machine, made on the first boot. */
+/** The page's machine, made when it's first needed. */
 let machine: Machine | undefined = undefined;
 
 /**
@@ -172,17 +190,111 @@ function blurFocus(): void {
 }
 
 /**
- * Open the emulator's panel over the page, boot the first floppy, and wait until the user closes the panel. While
- * it's open, the keys go to the machine, not to the page. When it closes, the machine is stopped and the floppies
- * are taken out.
+ * What's in the panel, which depends on whether it boots a disk or runs a program.
+ */
+interface PanelContents {
+    /** What is running, for the title. */
+    name: string;
+    /** The model to start as. */
+    model: BootModel;
+    /** The controls to put next to the Close button. */
+    controls: HTMLElement[];
+    /** The Close button's tooltip. */
+    closeTitle: string;
+    /** The lines under the title, for the model that the machine is. */
+    getNotes(model: BootModel): string[];
+    /** Start the machine from a reset, on the model that it is. */
+    start(theMachine: Machine): void;
+    /** Called when the user has changed the model. */
+    onModel(model: BootModel): void;
+}
+
+/**
+ * Open the emulator's panel over the page, start the machine, and wait until the user closes the panel. While it's
+ * open, the keys go to the machine, not to the page. When it closes, the machine is stopped and the floppies are
+ * taken out.
  *
- * @param request what to run.
+ * @param contents what to show and run.
  * @returns a promise that resolves when the panel has closed.
  */
-export function runEmulator(request: EmulatorRequest): Promise<void> {
+function openPanel(contents: PanelContents): Promise<void> {
     machine ??= new Machine();
     const theMachine = machine;
     const trs80 = theMachine.trs80;
+    let model = contents.model;
+
+    const title = el("h2", "");
+    const notes = el("div", "emu-notes");
+    const showModel = (): void => {
+        title.textContent = contents.name + " on a Model " + modelName(model);
+        notes.replaceChildren(...contents.getNotes(model).map(note => el("span", "", note)));
+    };
+
+    // Keys typed for the machine mustn't also reach the page's own shortcuts, which listen on the document. The
+    // keyboard listens on the body, before this, and this stops them there.
+    const stopKey = (event: Event): void => event.stopPropagation();
+    const overlay = el("div", "emu");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-label", "TRS-80 emulator");
+
+    trs80.ejectAllFloppyDisks();
+    theMachine.setModel(model);
+
+    // The user changes the model with the screen's hardware settings. That and some other settings reboot the machine,
+    // which loses what was running, so start it again.
+    const unsubscribeConfig = trs80.onConfig.subscribe(change => {
+        const newModel = theMachine.getModel();
+        if (newModel !== model) {
+            model = newModel;
+            showModel();
+            contents.onModel(model);
+        }
+        if (change.rebooted) {
+            contents.start(theMachine);
+        }
+    });
+
+    return new Promise<void>(resolve => {
+        const close = (): void => {
+            unsubscribeConfig();
+            trs80.setRunningState(RunningState.STOPPED);
+            // A program that's still waiting for the ROM to start must not run later.
+            trs80.reset();
+            trs80.ejectAllFloppyDisks();
+            theMachine.isOpen = false;
+            document.body.removeEventListener("keydown", stopKey);
+            document.body.removeEventListener("keyup", stopKey);
+            document.body.removeEventListener("paste", stopKey);
+            overlay.remove();
+            resolve();
+        };
+        const closeButton = makeButton("Close", close, "primary");
+        closeButton.title = contents.closeTitle;
+
+        showModel();
+        overlay.append(
+            el("div", "emu-head", title, el("span", "grow"), ...contents.controls, closeButton),
+            notes,
+            theMachine.node);
+        document.body.append(overlay);
+        document.body.addEventListener("keydown", stopKey);
+        document.body.addEventListener("keyup", stopKey);
+        document.body.addEventListener("paste", stopKey);
+        blurFocus();
+
+        theMachine.isOpen = true;
+        theMachine.restart = () => contents.start(theMachine);
+        theMachine.restart();
+    });
+}
+
+/**
+ * Open the emulator's panel over the page, boot the first floppy, and wait until the user closes the panel.
+ *
+ * @param request what to boot.
+ * @returns a promise that resolves when the panel has closed.
+ */
+export function runEmulator(request: EmulatorRequest): Promise<void> {
     const floppy = request.floppies[0];
 
     // Whether the image itself is write-protected, or can't be written, which the switch can't change.
@@ -192,11 +304,6 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
     let model = request.choice.model;
     let writeProtected = imageWriteProtected;
     const tellSettings = (): void => request.onSettings(model, writeProtected);
-
-    const title = el("h2", "");
-    const setTitle = (): void => {
-        title.textContent = request.name + " on a Model " + modelName(model);
-    };
 
     const protect = makeCheckbox("Write-protected", writeProtected, checked => {
         writeProtected = checked;
@@ -215,53 +322,59 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
             .join(", ") + " (write-protected).");
     }
 
-    // Keys typed for the machine mustn't also reach the page's own shortcuts, which listen on the document. The
-    // keyboard listens on the body, before this, and this stops them there.
-    const stopKey = (event: Event): void => event.stopPropagation();
-    const overlay = el("div", "emu");
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-label", "TRS-80 emulator");
-
-    // The user changes the model with the screen's hardware settings.
-    const unsubscribeConfig = trs80.onConfig.subscribe(() => {
-        const newModel = theMachine.getModel();
-        if (newModel !== model) {
+    tellSettings();
+    return openPanel({
+        name: request.name,
+        model,
+        controls: [protect.element],
+        closeTitle: "Stop the machine and go back to the disk.",
+        getNotes: () => notes,
+        start: theMachine => {
+            request.floppies.forEach((disk, drive) => theMachine.trs80.loadFloppyDisk(disk, drive));
+            theMachine.reboot();
+        },
+        onModel: newModel => {
             model = newModel;
-            setTitle();
             tellSettings();
-        }
+        },
     });
+}
 
-    return new Promise<void>(resolve => {
-        const close = (): void => {
-            unsubscribeConfig();
-            trs80.setRunningState(RunningState.STOPPED);
-            trs80.ejectAllFloppyDisks();
-            theMachine.isOpen = false;
-            document.body.removeEventListener("keydown", stopKey);
-            document.body.removeEventListener("keyup", stopKey);
-            document.body.removeEventListener("paste", stopKey);
-            overlay.remove();
-            resolve();
-        };
-        const closeButton = makeButton("Close", close, "primary");
-        closeButton.title = "Stop the machine and go back to the disk.";
+/**
+ * Open the emulator's panel over the page, run a program, and wait until the user closes the panel. The reset button
+ * and a change of the hardware start the program again, since without a disk to boot there's nothing else to go to.
+ *
+ * @param request the program to run.
+ * @returns a promise that resolves when the panel has closed.
+ */
+export function runProgramInEmulator(request: ProgramRequest): Promise<void> {
+    /** The disks to run the program from on a model, or undefined to put it straight into memory. */
+    const disksFor = (model: BootModel): AutoRunDisks | undefined => model === 4 ? request.lsdosDisks : undefined;
 
-        setTitle();
-        overlay.append(
-            el("div", "emu-head", title, el("span", "grow"), protect.element, closeButton),
-            el("div", "emu-notes", ...notes.map(note => el("span", "", note))),
-            theMachine.node);
-        document.body.append(overlay);
-        document.body.addEventListener("keydown", stopKey);
-        document.body.addEventListener("keyup", stopKey);
-        document.body.addEventListener("paste", stopKey);
-        blurFocus();
-
-        trs80.ejectAllFloppyDisks();
-        request.floppies.forEach((disk, drive) => trs80.loadFloppyDisk(disk, drive));
-        theMachine.isOpen = true;
-        theMachine.setModel(model);
-        tellSettings();
+    return openPanel({
+        name: request.name,
+        model: request.choice.model,
+        controls: [],
+        closeTitle: "Stop the program and go back to the disk.",
+        getNotes: model => [
+            ...(model === request.choice.model ? [request.choice.reason + "."] : []),
+            disksFor(model) === undefined ?
+                "No DOS is loaded, so a program that uses disk files or Disk BASIC won't work." :
+                "It runs from a copy on an LS-DOS disk, so it can't use the other files on this page's disk.",
+        ],
+        start: theMachine => {
+            const trs80 = theMachine.trs80;
+            const disks = disksFor(theMachine.getModel());
+            if (disks === undefined) {
+                // This ejects the disks.
+                trs80.runTrs80File(request.program);
+            } else {
+                trs80.loadFloppyDisk(disks.systemDisk, 0);
+                trs80.loadFloppyDisk(disks.programDisk, 1);
+                trs80.reset();
+            }
+            trs80.setRunningState(RunningState.STARTED);
+        },
+        onModel: model => request.onModel(model),
     });
 }

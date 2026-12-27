@@ -15,6 +15,7 @@ import {type FileRow, filterRows, getFileRows, omitHiddenRows} from "../core/Fil
 import {rewordForPage} from "../core/ErrorText.js";
 import {expandFolderRows, folderPathOf, folderPrefix, listFolder, resolveFolder, rowsToMove} from "../core/Folders.js";
 import {boot, describeBoot} from "../core/Booting.js";
+import {describeRun, runProgram} from "../core/Running.js";
 import {installUndoKeys} from "../core/Keys.js";
 import {DiskStore} from "../core/DiskStore.js";
 import {type OpenDisk, SaveKind} from "../core/OpenDisk.js";
@@ -183,6 +184,7 @@ export class Workbench implements FilesViewHost {
         this.inspector = new Inspector(document.getElementById("inspector") as HTMLElement, {
             getColor: (disk, fullName) => this.getColor(disk, fullName),
             openFullScreen: row => this.openFullScreen(row),
+            runProgram: row => void this.runProgram(row),
             extract: rows => void this.extract(rows),
             countFiles: disk => this.countFiles(disk),
             showFile: name => this.showFile(name),
@@ -916,6 +918,25 @@ export class Workbench implements FilesViewHost {
     private async bootDisk(disk: OpenDisk): Promise<void> {
         const others = this.store.list().filter(other => other !== disk);
         await this.run(disk, () => boot(disk, others), describeBoot);
+    }
+
+    /** @inheritDoc */
+    public async runProgram(row: FileRow): Promise<void> {
+        const disk = this.currentDisk();
+        if (disk === undefined) {
+            return;
+        }
+
+        // This isn't run(), since it equals no command and doesn't change the disk.
+        this.busy++;
+        try {
+            const model = await runProgram(disk, row);
+            this.messages.reportDone(disk.id, undefined, [describeRun(row, model)]);
+        } catch (e) {
+            this.reportFailure(disk, e);
+        } finally {
+            this.busy--;
+        }
     }
 
     // ------------------------------------------------------------------ The other views' actions.

@@ -4,6 +4,7 @@ import {assertNever} from "z80-base";
 import {type ActionResult, choosePartition, redo, undo, kill, unkill} from "../core/Actions.js";
 import {getDiskFacts, needsPartitionChoice} from "../core/DiskFacts.js";
 import {boot, describeBoot} from "../core/Booting.js";
+import {describeRun, runProgram} from "../core/Running.js";
 import {DiskStore} from "../core/DiskStore.js";
 import {countOf, el} from "../core/Dom.js";
 import {
@@ -105,8 +106,11 @@ const HELP_SECTIONS: HelpSection[] = [
         ],
     },
     {
-        heading: "Booting",
+        heading: "Running and booting",
         entries: [
+            ["Alt-R", "Run the program under the cursor in the TRS-80 emulator, as [Run] does, without booting its disk. " +
+                "This works for hard disks too. A Model 4 program runs from an LS-DOS disk made for it, and " +
+                "others run with no DOS. Reset starts the program again."],
             ["Alt-B", "Boot the floppy in the active panel in the TRS-80 emulator, as [Boot] does, on the model that " +
                 "its DOS is for. The other panel's floppy goes in drive 1, write-protected. The DOS's writes stay in memory, as one change that Ctrl-Z undoes, until you " +
                 "save. The emulator's panel has the model, a write-protect switch, Reset, and Close."],
@@ -1102,7 +1106,7 @@ export class Commander implements ActionHost {
     }
 
     /**
-     * The keys with Ctrl, Cmd or Alt: undo, redo, save, open, boot and the toggle for system files.
+     * The keys with Ctrl, Cmd or Alt: undo, redo, save, open, run, boot and the toggle for system files.
      *
      * @returns whether the key was one of them.
      */
@@ -1127,6 +1131,11 @@ export class Commander implements ActionHost {
         if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyO") {
             event.preventDefault();
             void this.chooseFolderOrFiles();
+            return true;
+        }
+        if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyR") {
+            event.preventDefault();
+            void this.runCurrent();
             return true;
         }
         if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyB") {
@@ -1181,12 +1190,40 @@ export class Commander implements ActionHost {
             case "folder":
                 await this.chooseFolderOrFiles();
                 break;
+            case "run":
+                await this.runCurrent();
+                break;
             case "boot":
                 await this.bootActive();
                 break;
             default:
                 console.error("Unknown title bar button: " + act);
                 break;
+        }
+    }
+
+    /**
+     * Alt-R and [Run]: run the program under the cursor in the emulator, and wait until the user closes it.
+     */
+    private async runCurrent(): Promise<void> {
+        const disk = this.active.disk;
+        const item = this.active.currentItem();
+        if (disk === undefined || item === undefined || item.kind !== ItemKind.DISK_FILE) {
+            this.log.error("Run works on a program on a disk. Move the cursor to one.");
+            return;
+        }
+
+        const row = item.row;
+        // This isn't run(), since it equals no command and doesn't change the disk.
+        this.busy++;
+        try {
+            const model = await runProgram(disk, row);
+            this.log.out(describeRun(row, model));
+        } catch (e) {
+            this.reportFailure(disk, e);
+        } finally {
+            this.busy--;
+            this.flushRefresh();
         }
     }
 

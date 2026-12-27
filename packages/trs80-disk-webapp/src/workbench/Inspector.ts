@@ -1,6 +1,7 @@
 import {DiskError, readDiskInfo} from "trs80-disk";
 import {type FileRow} from "../core/FileRows.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
+import {isProgram, runBlocker} from "../core/Running.js";
 import {countOf, el, formatKilobytes, formatNumber, makeButton} from "../core/Dom.js";
 import {getDiskFacts, getSpaceUse} from "../core/DiskFacts.js";
 import {describeRow, renderPreviewPanel} from "./PreviewPanel.js";
@@ -16,6 +17,8 @@ export interface InspectorHost {
     getColor(disk: OpenDisk, fullName: string): string | undefined;
     /** Open the file's preview full screen. */
     openFullScreen(row: FileRow): void;
+    /** Run a program in the emulator, without booting the disk. */
+    runProgram(row: FileRow): void;
     /** Download the files, or a ZIP of several. */
     extract(rows: FileRow[]): void;
     /** Show the file in the Files view, from a link in the sector panel. */
@@ -94,7 +97,19 @@ export class Inspector {
             el("div", "sub", describeRow(row)),
             ...(row.deleted === undefined ? [] : [el("div", "sub", row.deleted.description)]),
             preview,
-            el("div", "actions", this.makeExtractButton("Extract", [row])));
+            el("div", "actions", ...(isProgram(row) ? [this.makeRunButton(row)] : []),
+                this.makeExtractButton("Extract", [row])));
+    }
+
+    /**
+     * Make a button that runs a program in the emulator, which is disabled, with the reason, if it can't be run.
+     */
+    private makeRunButton(row: FileRow): HTMLButtonElement {
+        const button = makeButton("Run", () => this.host.runProgram(row));
+        const blocker = runBlocker(row);
+        button.disabled = blocker !== undefined;
+        button.title = blocker ?? "Run the program in the TRS-80 emulator, without booting the disk.";
+        return button;
     }
 
     /**

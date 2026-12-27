@@ -8,6 +8,7 @@ import {
 } from "../core/Folders.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {countOf, el, formatNumber, makeButton, makeCheckbox, makeSwitch} from "../core/Dom.js";
+import {runBlocker} from "../core/Running.js";
 import {canDragFilesOut, putFilesOnDrag, zipNameForDisk} from "../core/Extracting.js";
 import {lightFiles, ownerKey} from "./Highlight.js";
 import type {DiskViewState} from "./ViewState.js";
@@ -31,6 +32,8 @@ export interface FilesViewHost {
     selectionChanged(): void;
     /** Open the file's preview full screen. */
     openFullScreen(row: FileRow): void;
+    /** Run a program in the emulator, without booting the disk. */
+    runProgram(row: FileRow): void;
     /** Choose host files to add. */
     chooseFilesToAdd(): void;
     /** Add these host files, which were dropped on the list. */
@@ -140,6 +143,7 @@ export class FilesView {
             add("folder", "Extract to Folder…", () => this.withSelection(rows => host.extractToFolder(rows)));
         }
         add("view", "View", () => this.withSelection(rows => this.openRow(rows[0])));
+        add("run", "Run", () => this.withSelection(rows => host.runProgram(rows[0])));
         separator();
         add("rename", "Rename", () => this.withSelection(rows => this.startRename(rows[0])));
         add("attributes", "Attributes", () => this.withSelection(rows => host.attributes(rows)));
@@ -1047,6 +1051,7 @@ export class FilesView {
             ["extract", count === 0 ? needsFile : onlyFolders ? needsFiles : extractOk],
             ["folder", count === 0 ? needsFile : onlyFolders ? needsFiles : extractOk],
             ["view", count !== 1 ? needsOne : folderCount > 0 ? "A folder has nothing to view." : undefined],
+            ["run", count !== 1 ? "Select one program." : runBlocker(rows[0])],
             ["rename", readOnlyReason ?? (count !== 1 ? needsOne : deletedRows.length > 0 ?
                 "A deleted file can't be renamed. Undelete it first." : undefined)],
             ["attributes", readOnlyReason ?? (count === 0 ? needsFile : deletedRows.length > 0 ?
