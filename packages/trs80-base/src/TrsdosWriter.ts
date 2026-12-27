@@ -85,7 +85,8 @@ const PROTECTION_LEVEL_MASK = 0x07;
 /**
  * Byte 1 of an LDOS-line entry: the bits that {@link TrsdosWriter.setAttributes} keeps when it changes the
  * date, which are the bit that says the file was CREATEd (bit 7), the modified bit (bit 6), and the bit
- * that says the file is open (bit 5). The rest of the byte is the date-not-set bit and the month.
+ * that says the file is open (bit 5). The rest of the byte is the date-not-set bit and the month. DOSPLUS 3.5's
+ * entries have the modified bit too.
  */
 const BYTE1_KEPT_BITS = 0xE0;
 
@@ -164,21 +165,63 @@ export function multidos4DateWords(date: Date | undefined): {bytes16And17: numbe
 }
 
 /**
- * The years that a DOS's directory entries can hold as a file's date.
+ * Whether a disk written under DOSPLUS 3's rules is DOSPLUS 3.5's, the only release that dates its files: 3.1 to 3.4
+ * and 4.0 leave bytes 1 and 2 of an entry zero. A disk that could also be from another release doesn't count. See
+ * "DOSPLUS file dates" in FLOPPY_FORMATS.md.
+ */
+function isDosplus35(trsdos: Trsdos): boolean {
+    const name = trsdos.dosName;
+    return name.family === DosFamily.DOSPLUS && name.or === undefined && name.versions.length > 0 &&
+        name.versions.every(version => version.is("3.5"));
+}
+
+/**
+ * Why a disk that doesn't store file dates ({@link trsdosFileDateYears}) can't be given one, as a clause.
  *
- * @param ruleSet the DOS's rules.
- * @param hasTimeStamps whether the disk is an LDOS 5.3 or LS-DOS 6.3 disk, whose entries hold more years.
+ * @param ruleSet the rules the disk is written under.
+ */
+function noFileDatesReason(ruleSet: TrsdosRuleSet): string {
+    switch (ruleSet) {
+        case TrsdosRuleSet.DOSPLUS:
+            return "DOSPLUS disks from before version 3.5 don't store file dates";
+
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.TRSDOS_2_3B:
+        case TrsdosRuleSet.NEWDOS_80:
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.DOSPLUS_IV:
+        case TrsdosRuleSet.TRSDOS_6:
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.TRSDOS_2_7:
+        case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
+            return `${trsdosRuleSetToString(ruleSet)} disks don't store file dates`;
+
+        default:
+            assertNever(ruleSet);
+    }
+}
+
+/**
+ * The years that a disk's directory entries can hold as a file's date. LDOS 5.3 and LS-DOS 6.3 disks, which have time
+ * stamps, hold more years than the rest of their line, and only DOSPLUS 3.5 of the DOSPLUS 3 releases has dates.
+ *
+ * @param trsdos the file system.
+ * @param ruleSet the rules the disk is written under.
  * @returns the first and last years, or undefined if the DOS doesn't store file dates.
  */
-export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boolean):
+export function trsdosFileDateYears(trsdos: Trsdos, ruleSet: TrsdosRuleSet):
     {first: number, last: number} | undefined {
 
     switch (ruleSet) {
         case TrsdosRuleSet.TRSDOS_2:
         case TrsdosRuleSet.TRSDOS_2_3B:
-        case TrsdosRuleSet.DOSPLUS:
         case TrsdosRuleSet.NEWDOS_80:
             return undefined;
+
+        case TrsdosRuleSet.DOSPLUS:
+            return isDosplus35(trsdos) ? {first: FIRST_YEAR, last: LAST_YEAR_WITHOUT_TIME_STAMP} : undefined;
 
         case TrsdosRuleSet.MULTIDOS:
             return {first: FIRST_YEAR, last: LAST_YEAR_WITHOUT_TIME_STAMP};
@@ -193,7 +236,7 @@ export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boole
         case TrsdosRuleSet.LDOS_5:
         case TrsdosRuleSet.DOSPLUS_IV:
         case TrsdosRuleSet.TRSDOS_6:
-            return {first: FIRST_YEAR, last: hasTimeStamps ? LAST_YEAR_WITH_TIME_STAMP : LAST_YEAR_WITHOUT_TIME_STAMP};
+            return {first: FIRST_YEAR, last: trsdos.hasTimeStamps ? LAST_YEAR_WITH_TIME_STAMP : LAST_YEAR_WITHOUT_TIME_STAMP};
 
         case TrsdosRuleSet.TRSDOS_1_3:
         case TrsdosRuleSet.TRSDOS_2_7:
@@ -206,19 +249,19 @@ export function trsdosFileDateYears(ruleSet: TrsdosRuleSet, hasTimeStamps: boole
 
 /**
  * Whether a file's date, which came from somewhere other than the user (such as the file it was copied from),
- * can be recorded by a DOS, so that a caller can leave it off instead of getting the writer's warning (which
+ * can be recorded on a disk, so that a caller can leave it off instead of getting the writer's warning (which
  * reads as though the user asked for the date) or its error for a year that doesn't fit.
  *
- * @param ruleSet the DOS's rules.
- * @param hasTimeStamps whether the disk is an LDOS 5.3 or LS-DOS 6.3 disk, whose entries hold more years.
+ * @param trsdos the file system.
+ * @param ruleSet the rules the disk is written under.
  * @param date the date.
  * @param replacing whether the file replaces one that's already on the disk, which MultiDOS doesn't give a date
  * (see TrsdosWriter.replaceFile()).
  * @returns whether the DOS would record the date as it is.
  */
-export function trsdosCanStoreDate(ruleSet: TrsdosRuleSet, hasTimeStamps: boolean, date: Date,
+export function trsdosCanStoreDate(trsdos: Trsdos, ruleSet: TrsdosRuleSet, date: Date,
                                    replacing: boolean): boolean {
-    const years = trsdosFileDateYears(ruleSet, hasTimeStamps);
+    const years = trsdosFileDateYears(trsdos, ruleSet);
     if (years === undefined || (replacing && isMultidosRuleSet(ruleSet))) {
         return false;
     }
@@ -326,7 +369,7 @@ function trsdosAttributeRefusals(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Trsdos
             return {
                 updatePassword: undefined,
                 accessPassword,
-                date: `${trsdosRuleSetToString(ruleSet)} disks don't store file dates`,
+                date: trsdosFileDateYears(trsdos, ruleSet) === undefined ? noFileDatesReason(ruleSet) : undefined,
             };
 
         case TrsdosRuleSet.LDOS_5:
@@ -384,7 +427,7 @@ export function trsdosAttributeAbilities(trsdos: Trsdos, ruleSet: TrsdosRuleSet)
         updatePassword: refusals.updatePassword === undefined,
         accessPassword: refusals.accessPassword === undefined,
         date,
-        dateYears: date ? trsdosFileDateYears(ruleSet, trsdos.hasTimeStamps) : undefined,
+        dateYears: date ? trsdosFileDateYears(trsdos, ruleSet) : undefined,
     };
 }
 
@@ -1422,9 +1465,29 @@ export class TrsdosWriter {
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
             case TrsdosRuleSet.TRSDOS_2_3B:
-            case TrsdosRuleSet.DOSPLUS:
                 // No file dates: bytes 1 and 2 stay as they were, and a date is ignored, with a warning.
                 warning = this.makeDateFields(options.date).warning;
+                break;
+
+            case TrsdosRuleSet.DOSPLUS:
+                // As TRSDOS 2.x, except on DOSPLUS 3.5, which has dates. Without a date in the options, the old date
+                // stays, and either way so do the bits above the month.
+                if (options.date !== undefined) {
+                    const date = options.date;
+                    const datePart = this.makeDateFields(date);
+                    warning = datePart.warning;
+                    if (warning === undefined) {
+                        byte1 = (oldBytes[1] & BYTE1_KEPT_BITS) | datePart.byte1;
+                        byte2 = datePart.byte2;
+                        expected.date = {
+                            month: date.getMonth() + 1,
+                            day: date.getDate(),
+                            year: date.getFullYear(),
+                            hour: undefined,
+                            minute: undefined,
+                        };
+                    }
+                }
                 break;
 
             case TrsdosRuleSet.NEWDOS_80:
@@ -1738,19 +1801,34 @@ export class TrsdosWriter {
 
         switch (this.ruleSet) {
             case TrsdosRuleSet.TRSDOS_2:
-            case TrsdosRuleSet.TRSDOS_2_3B:
-            case TrsdosRuleSet.DOSPLUS: {
-                // Only the LDOS line has file dates, so bytes 1 and 2 stay zero.
+            case TrsdosRuleSet.TRSDOS_2_3B: {
+                // TRSDOS 2.x has no file dates, so bytes 1 and 2 stay zero.
                 const warning = date === undefined ? undefined :
-                    `${trsdosRuleSetToString(this.ruleSet)} disks don't store file dates, so the date was ignored`;
+                    `${noFileDatesReason(this.ruleSet)}, so the date was ignored`;
                 return {byte1: 0, byte2: 0, timeStamp: undefined, warning};
+            }
+
+            case TrsdosRuleSet.DOSPLUS: {
+                // DOSPLUS 3.5 keeps the month in byte 1, with no other bits set by its COPY, and the day and the year
+                // since 1980 in byte 2, as the LDOS line does. With no date both are zero, as they always are in the
+                // other releases, which have no dates. See "DOSPLUS file dates" in FLOPPY_FORMATS.md.
+                if (date === undefined) {
+                    return {byte1: 0, byte2: 0, timeStamp: undefined, warning: undefined};
+                }
+                if (trsdosFileDateYears(this.trsdos, this.ruleSet) === undefined) {
+                    const warning = `${noFileDatesReason(this.ruleSet)}, so the date was ignored`;
+                    return {byte1: 0, byte2: 0, timeStamp: undefined, warning};
+                }
+                const year = this.checkDateYear(date);
+                const byte2 = (date.getDate() << 3) | ((year - FIRST_YEAR) & 0x07);
+                return {byte1: date.getMonth() + 1, byte2, timeStamp: undefined, warning: undefined};
             }
 
             case TrsdosRuleSet.NEWDOS_80: {
                 // NEWDOS/80 has no file dates: byte 1 holds flags, and version 2 sets the written bit on a new
                 // file (version 1.0 leaves the byte 0). Byte 2 is reserved and zero.
                 const warning = date === undefined ? undefined :
-                    `${trsdosRuleSetToString(this.ruleSet)} disks don't store file dates, so the date was ignored`;
+                    `${noFileDatesReason(this.ruleSet)}, so the date was ignored`;
                 return {byte1: this.newdos80WrittenBit, byte2: 0, timeStamp: undefined, warning};
             }
 
@@ -1831,9 +1909,9 @@ export class TrsdosWriter {
      * @throws TrsdosWriteError if the year doesn't fit.
      */
     private checkDateYear(date: Date): number {
-        const years = trsdosFileDateYears(this.ruleSet, this.trsdos.hasTimeStamps);
+        const years = trsdosFileDateYears(this.trsdos, this.ruleSet);
         if (years === undefined) {
-            throw new Error(`${trsdosRuleSetToString(this.ruleSet)} disks don't store file dates`);
+            throw new Error(noFileDatesReason(this.ruleSet));
         }
         const year = date.getFullYear();
         if (Number.isNaN(year) || year < years.first || year > years.last) {

@@ -354,11 +354,6 @@ None of these blocks anything; each disk's sidecar says more.
   sample.
 - **Formatting DOSPLUS 3 partitions** isn't done. "Partitions" in `FLOPPY_FORMATS.md` has what its
   FORMAT writes; the boot sector and its filler (0x4E) haven't been compared closely.
-- **DOSPLUS 3.5 file dates.** 39 of the 42 DOSPLUS 3.5 floppies in the suite have dated files, and so does
-  its hard disk, but the writer's DOSPLUS 3 rules write none and refuse to set one. 3.3 and 3.4 disks have
-  them too (16 of 45 and 18 of 66), perhaps only on files copied from other DOSes. Needs a rule by
-  version in `makeDateFields()`, `trsdosFileDateYears()`, and the date-changing code, and a check of
-  which versions write them.
 - **Unconfirmed:** media data block FLAG1 bits 3-2 and FLAG2 bit 4 (set on every sample); what the
   `DCT` driver's block in `hxchard-ldos5-6part.hdv` means.
 - **F48 and EMU images of other systems** are rejected: we read only Xenix and TRSDOS-II

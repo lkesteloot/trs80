@@ -1696,7 +1696,7 @@ function storableSourceDate(session: DiskSession, item: AddPlanItem, replacing: 
     if (date === undefined || ruleSet === undefined || !(fileSystem instanceof Trsdos)) {
         return undefined;
     }
-    return trsdosCanStoreDate(ruleSet, fileSystem.hasTimeStamps, date, replacing) ? date : undefined;
+    return trsdosCanStoreDate(fileSystem, ruleSet, date, replacing) ? date : undefined;
 }
 
 /**

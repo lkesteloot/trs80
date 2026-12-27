@@ -3030,9 +3030,20 @@ Where they differ:
   bit 6 no excess space released at close, bit 5 written since last cleared,
   bits 4-0 undefined. TRSDOS 2.3 calls the byte "overflow".
 - **Byte 2.** LDOS line: bits 7-3 the day, bits 2-0 the year minus 1980. NEWDOS/80
-  and TRSDOS 2.3: reserved, 0. So only the LDOS line has file dates, and a
-  month in byte 1 of a NEWDOS/80 entry is really flag bits. LDOS 5.3 and LS-DOS
+  and TRSDOS 2.3: reserved, 0. So TRSDOS 2.3 and NEWDOS/80 have no file dates, and a
+  month in byte 1 of a NEWDOS/80 entry is really flag bits. DOSPLUS 3.5 has dates and the
+  DOSPLUS 3 releases before it don't (see "DOSPLUS file dates"). LDOS 5.3 and LS-DOS
   6.3 extend the year in bytes 18-19 (see "Time stamps (LDOS 5.3 and LS-DOS 6.3)").
+- **DOSPLUS file dates.** Of the Model I and III releases only 3.5 dates its files. With the clock
+  set to 6 May 1985, COPY under 3.3, 3.4, 3.4a and 4.0 (and BASIC's SAVE under 3.3 and 3.4) left bytes
+  1 and 2 zero, and DIR has no date column there or in 3.1 and 3.2.1. The dated files on disks of
+  those releases came from other DOSes. 3.5's COPY wrote `05 35`: the month with no other bits, and
+  the LDOS line's byte 2. BASIC's SAVE also set bit 6 of byte 1 (`45 35`), and COPY cleared it on both
+  the file it read and the one it wrote, so it's LDOS's "modified since the last backup". Every
+  write dates the file anew, and with no date set it writes zeros, even over an old date. KILL and
+  RENAME leave the date alone. DIR shows a file with no date as `00/00/80`. Measured by booting each
+  (trs80gp, December 2026). The writer dates files as COPY does, but like the rest of its
+  rules it keeps a replaced file's date unless it's given a new one.
 - **A month of 0 is no date**, whatever byte 2 holds. A blank entry's year bits
   read as 1980 (1900 on TRSDOS 1.3), which is how over 8,000 files in the
   collection were once listed as dated 1980. About 50 entries have a month of 0
@@ -3838,8 +3849,7 @@ itself (December 2026):
 - **Entries and dates.** The directory is the LDOS layout on cylinder 20, GAT 0xCB = 0x60 (as TRSDOS 6.0 writes),
   and the entries carry LDOS's file dates in bytes 1 and 2: the distribution files have `01 2C` (January 5, 1984)
   and DIR shows them as "Updated 01/05/84". A file that DOSPLUS IV saves gets the same form with byte 1's bit 6
-  set (`4C 25` for December 4, 1985), which is what the LDOS writer produces. DOSPLUS 3's rules write no file dates, so
-  they don't fit. A file written with no date (`50 00`) shows as `--/--/--`, as DOSPLUS IV's own dateless
+  set (`4C 25` for December 4, 1985), which is what the LDOS writer produces. A file written with no date (`50 00`) shows as `--/--/--`, as DOSPLUS IV's own dateless
   entries do.
 - **System files** are at DEC 0x00 (BOOT/SYS), 0x01 (DIR/SYS), 0x02-0x0F (SYS0-SYS13, entry 0 of each of the
   first sixteen directory sectors) and 0x20-0x22 (SYS14-SYS16), on all 16 disks. LDOS keeps only entries 0 and 1
@@ -6293,8 +6303,7 @@ What `TrsdosWriter` does on an LDOS 5, LS-DOS 6 or DOSPLUS 3 partition (through 
   into fragmented space writes the same FXDEs as ours, in the primary's directory sector.
 - **DOSPLUS 3.5 dates its files** in bytes 1 and 2, as LDOS does but with no other bits set
   in byte 1 (COPY on 26 December 2026 wrote `0C D6`, and DIR showed `12/26/86`), and its
-  KILL clears only the in-use bit. The writer adds files with no date (`00 00`),
-  which its DIR shows as `00/00/80`.
+  KILL clears only the in-use bit. The writer does the same (see "DOSPLUS file dates").
 - An HDV's write-protect flag (header byte 7, bit 7) blocks the write, and
   `--force` can override it; the saved image keeps its flag.
 - Extents work as on floppies: the granule offset is 3 bits and the count less

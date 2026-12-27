@@ -14,7 +14,7 @@ import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile, type TestGranule, testUserSlotDec} from "./TrsdosTestDisk.js";
 import {TrsdosRuleSet, trsdosRuleSetToString} from "./TrsdosRuleSet.js";
 import {
-    trsdosAccessPasswordHoldsTimeStamp, trsdosAttributeAbilities, trsdosHasCreatedAndModifiedBits, TrsdosWriteError,
+    trsdosAccessPasswordHoldsTimeStamp, trsdosAttributeAbilities, trsdosCanStoreDate, trsdosHasCreatedAndModifiedBits, TrsdosWriteError,
     TrsdosWriter,
 } from "./TrsdosWriter.js";
 
@@ -661,6 +661,35 @@ describe("TrsdosWriter.addFile", () => {
         expect(quiet.warning).to.be.undefined;
     });
 
+    it("stores a date on DOSPLUS 3.5, and on no earlier DOSPLUS", () => {
+        const date = new Date(1985, 4, 6);
+        const {overlay, trsdos, writer} = makeFixture([HELLO], {}, TrsdosRuleSet.DOSPLUS, 0x35);
+        expect(trsdosCanStoreDate(trsdos, TrsdosRuleSet.DOSPLUS, date, false)).to.eql(true);
+        expect(trsdosCanStoreDate(trsdos, TrsdosRuleSet.DOSPLUS, new Date(1988, 0, 1), false)).to.eql(false);
+        expect(() => writer.addFile(name("LATE"), makeContents(10), {date: new Date(1988, 0, 1)}))
+            .to.throw(TrsdosWriteError, "can't store the year 1988");
+        expect(writer.addFile(name("DATED"), makeContents(10), {date}).warning).to.eql(undefined);
+        writer.addFile(name("UNDATED"), makeContents(10));
+        const newTrsdos = writer.flush();
+        // What DOSPLUS 3.5's own COPY writes with the date set to this day, and with no date set.
+        expect([...entryBytes(overlay, newTrsdos, "DATED").slice(0, 3)]).to.eql([0x10, 0x05, 0x35]);
+        expect([...entryBytes(overlay, newTrsdos, "UNDATED").slice(0, 3)]).to.eql([0x10, 0, 0]);
+
+        // Replacing a file keeps its date unless there's a new one.
+        const replaceWriter = new TrsdosWriter(newTrsdos, TrsdosRuleSet.DOSPLUS);
+        replaceWriter.replaceFile(writerFile(replaceWriter, "DATED"), makeContents(20));
+        replaceWriter.replaceFile(writerFile(replaceWriter, "UNDATED"), makeContents(20), {date: new Date(1986, 6, 8)});
+        const replacedTrsdos = replaceWriter.flush();
+        expect([...entryBytes(overlay, replacedTrsdos, "DATED").slice(1, 3)]).to.eql([0x05, 0x35]);
+        expect([...entryBytes(overlay, replacedTrsdos, "UNDATED").slice(1, 3)]).to.eql([0x07, 0x46]);
+
+        const old = makeFixture([HELLO], {}, TrsdosRuleSet.DOSPLUS, 0x34);
+        expect(trsdosCanStoreDate(old.trsdos, TrsdosRuleSet.DOSPLUS, date, false)).to.eql(false);
+        expect(old.writer.addFile(name("DATED"), makeContents(10), {date}).warning)
+            .to.eql("DOSPLUS disks from before version 3.5 don't store file dates, so the date was ignored");
+        expect([...entryBytes(old.overlay, old.writer.flush(), "DATED").slice(1, 3)]).to.eql([0, 0]);
+    });
+
     it("stores a date on LDOS 5", () => {
         const {overlay, writer} = makeFixture([HELLO], {}, TrsdosRuleSet.LDOS_5);
 
@@ -1249,15 +1278,38 @@ describe("TrsdosWriter.setAttributes", () => {
         expect(entryBytes(overlay, clearedTrsdos, "HELLO/BAS")[1]).to.eql(0xE0 | 0x10);
     });
 
-    it("refuses a date on TRSDOS 2.x and DOSPLUS, even to clear it", () => {
-        for (const ruleSet of [TrsdosRuleSet.TRSDOS_2, TrsdosRuleSet.DOSPLUS]) {
-            const {writer} = makeHelloFixture(ruleSet);
+    it("refuses a date on TRSDOS 2.x and DOSPLUS before 3.5, even to clear it", () => {
+        const cases: [TrsdosRuleSet, number | undefined, string][] = [
+            [TrsdosRuleSet.TRSDOS_2, undefined, "TRSDOS 2.x disks don't store file dates"],
+            [TrsdosRuleSet.DOSPLUS, 0x34, "DOSPLUS disks from before version 3.5 don't store file dates"],
+        ];
+        for (const [ruleSet, osVersion, reason] of cases) {
+            const {writer} = makeHelloFixture(ruleSet, osVersion);
             const hello = writerFile(writer, "HELLO/BAS");
-            expect(() => writer.setAttributes(hello, {date: new Date(1983, 4, 1)}))
-                .to.throw(TrsdosWriteError, "disks don't store file dates");
-            expect(() => writer.setAttributes(hello, {date: null})).to.throw(TrsdosWriteError, "disks don't store file dates");
+            expect(() => writer.setAttributes(hello, {date: new Date(1983, 4, 1)})).to.throw(TrsdosWriteError, reason);
+            expect(() => writer.setAttributes(hello, {date: null})).to.throw(TrsdosWriteError, reason);
             expect(writer.hasChanges()).to.eql(false);
         }
+    });
+
+    it("sets and clears the date on DOSPLUS 3.5, keeping the modified bit", () => {
+        const {overlay, trsdos, writer} = makeHelloFixture(TrsdosRuleSet.DOSPLUS, 0x35);
+        expect(trsdosAttributeAbilities(trsdos, TrsdosRuleSet.DOSPLUS)).to.eql(
+            {updatePassword: true, accessPassword: true, date: true, dateYears: {first: 1980, last: 1987}});
+        writer.setAttributes(writerFile(writer, "HELLO/BAS"), {date: new Date(1985, 4, 6)});
+        const datedTrsdos = writer.flush();
+        // What DOSPLUS 3.5's own COPY writes on this day.
+        expect([...entryBytes(overlay, datedTrsdos, "HELLO/BAS").slice(1, 3)]).to.eql([0x05, 0x35]);
+
+        // Set the bit, as BASIC's SAVE does.
+        const position = datedTrsdos.getDirEntryLocation(
+            datedTrsdos.getDirectory().slots.find(slot => slot.dirEntry.getFilename("/") === "HELLO/BAS")!.hitIndex);
+        const sector = readBytes(overlay, position.sectorPosition).slice();
+        sector[position.offset + 1] |= 0x40;
+        overlay.writeSector(position.sectorPosition, sector);
+        const clearWriter = new TrsdosWriter(decodeTrsdos(overlay)!, TrsdosRuleSet.DOSPLUS);
+        clearWriter.setAttributes(writerFile(clearWriter, "HELLO/BAS"), {date: null});
+        expect([...entryBytes(overlay, clearWriter.flush(), "HELLO/BAS").slice(1, 3)]).to.eql([0x40, 0]);
     });
 
     it("clears the date on LDOS 5", () => {
