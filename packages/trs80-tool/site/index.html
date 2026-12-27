@@ -156,8 +156,8 @@
 
                 <dt><strong><code>.HDV</code></strong></dt>
                 <dd>A hard disk image, used by xtrs, sdltrs, and the FreHD hard drive emulator.
-                    LDOS 5, LS-DOS 6, DOSPLUS 3, NEWDOS/80, and MultiDOS partitions are read; LDOS 5, LS-DOS 6, and
-                    DOSPLUS 3 partitions can also be written; and LDOS 5 and LS-DOS 6 partitions can be created (see <a href="#limitations">Limitations</a>).</dd>
+                    LDOS 5, LS-DOS 6, DOSPLUS 3, NEWDOS/80, and MultiDOS partitions are read; LDOS 5, LS-DOS 6,
+                    DOSPLUS 3, and NEWDOS/80 partitions can also be written; and LDOS 5 and LS-DOS 6 partitions can be created (see <a href="#limitations">Limitations</a>).</dd>
 
                 <dt><strong><code>.DSK</code>, <code>.EMU</code>, and F48 (Xenix or TRSDOS-II hard disk)</strong></dt>
                 <dd>A Tandy Model II, 12, 16, or 6000 hard disk with Xenix or TRSDOS-II, dumped sector by sector (for
@@ -1020,7 +1020,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                     Model III floppies, if its <a href="disk.html#check"><code>check</code></a> says it’s clean
                     (see <a href="disk.html#mnfs">MNFS disks</a>);
                     Percom MicroDOS on Model I floppies with a directory (see <a href="disk.html#microdos">MicroDOS disks</a>);
-                    and on hard disks, LDOS 5, LS-DOS 6, and DOSPLUS 3 partitions. Disks that boot Kim Watt’s SuperMOVE or File Transfer
+                    and on hard disks, LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80 partitions. Disks that boot Kim Watt’s SuperMOVE or File Transfer
                     Utility, or ZIPCOPY, are written by LDOS 5’s rules, and Super Utility+ data disks by TRSDOS 2.x’s (use
                     <code>--basic 4</code> to add a BASIC program to one used on a Model 4). A disk that doesn’t say which DOS wrote it is
                     written only when you name its DOS with <a href="disk.html#options"><code>--dos</code></a>.</li>
@@ -1040,7 +1040,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                         <li>CP/M floppies in other layouts, from Digital Research, Montezuma Micro, Lifeboat, Aton,
                             Holmes Engineering, LNW Research, Pickles &amp; Trout, Lobo Systems (MAX-80), Genie III,
                             and Le Guepard, and the standard 8-inch format.</li>
-                        <li>On hard disks: NEWDOS/80 and MultiDOS partitions, and Tandy’s Xenix and
+                        <li>On hard disks: MultiDOS partitions, and Tandy’s Xenix and
                             TRSDOS-II hard disks.</li>
                     </ul>
                 </li>

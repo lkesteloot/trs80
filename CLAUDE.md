@@ -164,7 +164,8 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   `HardDiskPartition`, a `DiskVolume` that `Trsdos` reads like a floppy;
   `findHardDiskPartitions()` finds them all (`findLdosPartitions()` only the LDOS
   family's). A NEWDOS/80 partition is one head, laid out by its PDRIVE slot, and
-  its `Trsdos` has `newdos80Partition` set; it's read-only. `FLOPPY_FORMATS.md` ("Hard disk images") has the facts, and
+  its `Trsdos` has `newdos80Partition` set; its files can be written, but it
+  can't be formatted. `FLOPPY_FORMATS.md` ("Hard disk images") has the facts, and
   `FLOPPY_TODO.md` ("Hard disks") the gaps.
 - **CP/M** has its own decoder, `trs80-base/src/Cpm.ts`, with a table of known
   formats, because CP/M disks don't record their layout. `decodeFloppyFileSystem()`

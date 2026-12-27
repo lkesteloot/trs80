@@ -335,7 +335,7 @@ describe("disk on hard disk images", () => {
         expect(fileBytes(imagePathname, "1", "X.DAT")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
     });
 
-    it("reads a NEWDOS/80 hard disk's partitions, but refuses to write them or change its partitions", async () => {
+    it("reads and writes a NEWDOS/80 hard disk's partitions, but refuses to change its partitions", async () => {
         const binary = makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads());
         fs.writeFileSync(imagePathname, binary);
 
@@ -343,7 +343,7 @@ describe("disk on hard disk images", () => {
         expect(partitions.length).to.equal(2);
         expect(partitions[0]).to.contain("head 0  SYSTEM");
         expect(partitions[1]).to.contain("head 1  DATA");
-        expect(partitions.every(line => line.includes("read-only"))).to.equal(true);
+        expect(partitions.every(line => line.includes("writable"))).to.equal(true);
         expect(fileBytes(imagePathname, "DATA", "BIG.DAT")).to.eql(makeNewdos80TestContents(30*256 + 17));
 
         const info = (await runDisk("--partition", "2", "info")).join("\n");
@@ -351,15 +351,17 @@ describe("disk on hard disk images", () => {
         expect(info).to.contain("Granules per lump: 8");
         expect(info).to.contain("Sectors per granule: 22");
 
-        const refusal = "a partition of a NEWDOS/80 hard disk, and writing those isn't supported yet";
-        await expect(runDisk("--partition", "2", "add", makeHostFile("X.DAT", 700), "--binary"))
-            .rejects.toThrow(refusal);
-        await expect(runDisk("--partition", "2", "--force", "kill", "BIG/DAT")).rejects.toThrow(refusal);
         const partitionRefusal = "This is a NEWDOS/80 hard disk, and adding, deleting or formatting its " +
             "partitions isn't supported yet.";
         await expect(runDisk("partition", "--delete", "2", "--force")).rejects.toThrow(partitionRefusal);
         await expect(runDisk("--partition", "2", "format", "--force")).rejects.toThrow(partitionRefusal);
         expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(binary);
+
+        const hostPathname = makeHostFile("X.DAT", 700);
+        await runDisk("--partition", "2", "add", hostPathname, "--binary", ":", "kill", "BIG/DAT");
+        expect(fileNames(imagePathname, "2")).to.eql(["X.DAT"]);
+        expect(fileBytes(imagePathname, "2", "X.DAT")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
+        expect(fileNames(imagePathname, "1")).to.eql(["HELLO.TXT"]);
     });
 
     it("reads a MultiDOS hard disk's partitions, but refuses to write them or change its partitions", async () => {

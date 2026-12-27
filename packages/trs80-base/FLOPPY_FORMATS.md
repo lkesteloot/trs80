@@ -6543,9 +6543,42 @@ manual doesn't cover hard disks, but NEWDOS/80 2.5 itself, booted from
   and 246 free directory entries, exactly what we find, and `DIR 1,A` gives
   EOFs that match the sizes we extract. The ST251 disk is a floppy-boot image
   and wasn't booted.
-- Writing isn't supported: the write gate refuses these partitions
-  (`unsupportedLayoutMessage()`), and the disk session refuses to add, delete or
-  format partitions on such a disk (`DiskSession.checkPartitionsCanChange()`).
+- Files on these partitions can be changed (below), but the disk session refuses to add, delete or
+  format the partitions themselves (`DiskSession.checkPartitionsCanChange()`).
+
+#### Writing NEWDOS/80 hard disks
+
+The partitions are written under the rules in "Writing NEWDOS/80", with these differences
+(`newdos80PartitionProblem()` in `TrsdosNewdos80.ts` has the checks):
+
+- **The sizes come from the PDRIVE slot,** so more than 96 lumps needs no other proof, and the granule needn't be
+  5 sectors. The checks look for anything on the partition that disagrees with the slot: the GAT must be version 2's
+  and be 0xFF from the slot's lump count to 0xBF, with the partial last lump's missing granules marked used, and HIT
+  byte 0x1F must be a size that NEWDOS/80 makes (23 here).
+- **Each head has the slot it was formatted with,** as slot 0 of its own sector 2 (on head 0 that's the disk's table).
+  Its SPG, GPL, lump count, and cylinders must equal the disk's table's. Its DDSL needn't: only the boot sector has the
+  directory's real lump. On all 36 partitions of the six images those four agree, and DDSL differs on five. Were a
+  slot changed after the head was formatted, granules would be looked for in the wrong place.
+- **No granule past the end** of the partial last lump is ever allocated or freed, and only the 31 entry sectors that
+  exist are used, so an empty data head has room for 246 files.
+- **Placing entries:** NEWDOS/80 puts a new file's primary entry in the directory sector that its hash picks, and its
+  FXDEs in the next free slots of the same sector (seen on COPYs of files with 10 and 12 extents). The writer does the
+  same, on floppies too, and spills into the lowest free slots elsewhere when the sector is full. NEWDOS/80 reads
+  those as well, so LS-DOS's rule that they must share a sector ("Writing to partitions") isn't applied.
+
+Checked in December 2026 on copies of the six images: on each of the 36 partitions, adding 24 files, deleting half,
+adding a fragmented file, renaming, and hiding changed only the directory and the granules that were free, every file read
+back, and deleting it all gave back the original GAT. Then under NEWDOS/80 2.5 in trs80gp, on the Model I and
+Model III 8-head disks:
+
+- `FREE` gives our counts of free granules and entries on every drive, `DIR 1,A` our EOFs, and `LIST` our text file.
+- The Model I disk's `DIRCHECK` finds nothing wrong on heads 0, 1, and 2, nor on head 1 after NEWDOS/80's own COPY and KILL.
+  The Model III disk has a different `DIRCHECK/CMD`, which reports many errors on the untouched image, even on
+  an empty head, since it takes the GAT's bytes past 96 lumps for a table. It's no use on a hard disk.
+- With the Model III disk's head 1 (22-sector granules) and the ST251 disk's head 1 (18-sector) copied onto the Model I
+  disk, slot included, and each partition filled so that a file needed 10 to 12 extents, `DIRCHECK` finds nothing
+  wrong, NEWDOS/80 copies those files byte for byte, kills them, and copies them back into the same holes, and our
+  check then finds nothing wrong either.
 
 ### MultiDOS on hard disks
 

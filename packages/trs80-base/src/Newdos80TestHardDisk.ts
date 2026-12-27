@@ -55,7 +55,7 @@ export function newdos80TestSector(binary: Uint8Array, head: number, n: number):
 
 /**
  * Make an HDV laid out as NEWDOS/80 2.5 lays out a hard disk: a PDRIVE table on head 0 with a slot
- * per head, and on each formatted head a boot sector, a GAT, a HIT and a 33-sector directory, with
+ * per head, and on each formatted head a boot sector, its own slot, a GAT, a HIT and a 33-sector directory, with
  * BOOT/SYS, DIR/SYS and the head's file. See "NEWDOS/80 on hard disks" in FLOPPY_FORMATS.md.
  */
 export function makeNewdos80TestHardDiskBinary(heads: Newdos80TestHead[]): Uint8Array {
@@ -66,13 +66,15 @@ export function makeNewdos80TestHardDiskBinary(heads: Newdos80TestHead[]): Uint8
     const table = newdos80TestSector(binary, 0, 2);
     table.fill(0);
     table.set(FLOPPY_SLOT, 0);
-    heads.forEach((spec, index) => {
+    const makeSlot = (spec: Newdos80TestHead, slotDirLump: number): number[] => {
         const sectorsPerLump = spec.sectorsPerGranule*GRANULES_PER_LUMP;
         const lumpCount = Math.ceil(headSectorCount / sectorsPerLump);
-        const slotDirLump = spec.slotDirLump ?? spec.dirLump;
-        table.set([slotDirLump, lumpCount, 0x1C, spec.sectorsPerGranule, HARD_DISK_SECTORS_PER_TRACK,
+        return [slotDirLump, lumpCount, 0x1C, spec.sectorsPerGranule, HARD_DISK_SECTORS_PER_TRACK,
             GRANULES_PER_LUMP, spec.head << 3, 0, slotDirLump, 0x21, 0, NEWDOS80_TEST_CYLINDER_COUNT / 8, 0, 0x40,
-            NEWDOS80_TEST_CYLINDER_COUNT & 0xFF, NEWDOS80_TEST_CYLINDER_COUNT >> 8], (index + 1)*16);
+            NEWDOS80_TEST_CYLINDER_COUNT & 0xFF, NEWDOS80_TEST_CYLINDER_COUNT >> 8];
+    };
+    heads.forEach((spec, index) => {
+        table.set(makeSlot(spec, spec.slotDirLump ?? spec.dirLump), (index + 1)*16);
     });
     table.set(FLOPPY_SLOT, (heads.length + 1)*16);
 
@@ -86,6 +88,12 @@ export function makeNewdos80TestHardDiskBinary(heads: Newdos80TestHead[]): Uint8
         const sector = (n: number) => newdos80TestSector(binary, spec.head, n);
 
         sector(0).set([0x00, 0xFE, spec.dirLump]);
+        if (spec.head !== 0) {
+            // The slot that the head was formatted with, as the first of its own table.
+            const ownTable = sector(2);
+            ownTable.fill(0);
+            ownTable.set(makeSlot(spec, spec.dirLump));
+        }
 
         const gat = sector(dirStart);
         gat.fill(0xFF);

@@ -5906,13 +5906,16 @@ export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: n
 
 /**
  * Decode the file system in a partition of a hard disk that's been decoded before, such as after a change, with the
- * same layout (see {@link decodeTrsdosHardDiskPartition}).
+ * same layout (see {@link decodeTrsdosHardDiskPartition} and {@link decodeNewdos80HardDiskPartition}).
  *
  * @param volume the partition, or an overlay over it.
  * @param like the file system as it was decoded before.
  * @return the file system, or undefined if the volume doesn't decode as one.
  */
 export function decodeTrsdosHardDiskPartitionLike(volume: DiskVolume, like: Trsdos): Trsdos | undefined {
+    if (like.newdos80Partition !== undefined) {
+        return decodeNewdos80HardDiskPartition(volume, like.newdos80Partition.slot, like.dirLumpNumber);
+    }
     return decodeTrsdosHardDiskPartition(volume, like.dirLumpNumber, like.granulesPerLump, like.granulesPerDir,
         like.multidosPartition);
 }

@@ -8,7 +8,14 @@ import {
 import {readPdriveHardDiskSlots} from "./Pdrive.js";
 import {checkTrsdos} from "./TrsdosCheck.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
-import {evaluateTrsdosWriteGate, TrsdosWriteAccess} from "./TrsdosWriteGate.js";
+import {SectorOverlay} from "./SectorOverlay.js";
+import {hashForFilename, type Trsdos} from "./Trsdos.js";
+import {parseTrsdosFilename, type TrsdosFilename} from "./TrsdosFilename.js";
+import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
+import {
+    evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind, type TrsdosWriteGate,
+} from "./TrsdosWriteGate.js";
+import {decodeTrsdosOnOverlay, TrsdosWriter} from "./TrsdosWriter.js";
 
 /**
  * Decode the HDV, which the tests make well-formed.
@@ -100,15 +107,230 @@ describe("findNewdos80Partitions", () => {
         expect(map.getFreeGranuleCount()).to.equal(58 - 5);
         expect(checkTrsdos(data).findings.map(finding => finding.kind)).to.eql([]);
     });
+});
 
-    it("isn't writable", () => {
+describe("evaluateTrsdosWriteGate on a NEWDOS/80 hard disk partition", () => {
+    /**
+     * The write gate of the test disk's head 1, whose directory is in lump 1, after a change to the image.
+     *
+     * @param change changes the image, given a function that gets one of the head's sectors.
+     */
+    function gateAfter(change: (sector: (n: number) => Uint8Array) => void,
+                       ruleSet: TrsdosRuleSet | undefined = undefined): TrsdosWriteGate {
+
+        const binary = makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads());
+        change(n => newdos80TestSector(binary, 1, n));
+        return evaluateTrsdosWriteGate(findHardDiskPartitions(decodeHdv(binary))[1].trsdos, ruleSet);
+    }
+
+    /**
+     * Expect one blocker that can't be forced, whose message contains some text.
+     */
+    function expectRefusal(gate: TrsdosWriteGate, text: string): void {
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        const blockers = gate.blockers.filter(b => b.kind === TrsdosWriteBlockerKind.UNSUPPORTED_LAYOUT);
+        expect(blockers.map(b => b.forceable)).to.eql([false]);
+        expect(blockers[0].message).to.contain(text);
+    }
+
+    it("lets every partition be written, by NEWDOS/80's rules", () => {
         const disk = decodeHdv(makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads()));
         for (const {trsdos} of findHardDiskPartitions(disk)) {
-            const gate = evaluateTrsdosWriteGate(trsdos);
-            expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
-            expect(gate.blockers.map(blocker => blocker.message)).to.contain(
-                "This is a partition of a NEWDOS/80 hard disk, and writing those isn't supported yet. " +
-                "Files can be listed and extracted.");
+            const gate = evaluateTrsdosWriteGate(trsdos, TrsdosRuleSet.NEWDOS_80);
+            expect(gate.blockers).to.eql([]);
+            expect(gate.access).to.equal(TrsdosWriteAccess.WRITABLE);
         }
+    });
+
+    it("refuses another DOS's rules", () => {
+        expectRefusal(gateAfter(() => {}, TrsdosRuleSet.LDOS_5), "only under NEWDOS/80's rules");
+    });
+
+    it("refuses a GAT that isn't version 2's", () => {
+        expectRefusal(gateAfter(sector => { sector(176)[0xCB] = 0x80; }, TrsdosRuleSet.NEWDOS_80), "byte 0xCB is 0x80");
+    });
+
+    it("refuses a GAT that doesn't end where the partition does", () => {
+        // A lump past the last, and a granule past the end of the partial last lump.
+        const text = "GAT doesn't end where the PDRIVE table says";
+        expectRefusal(gateAfter(sector => { sector(176)[8] = 0x00; }, TrsdosRuleSet.NEWDOS_80), text);
+        expectRefusal(gateAfter(sector => { sector(176)[7] &= ~0x04; }, TrsdosRuleSet.NEWDOS_80), text);
+    });
+
+    it("refuses a partition that was formatted with other sizes than the table's", () => {
+        expectRefusal(gateAfter(sector => { sector(2)[3] = 18; }, TrsdosRuleSet.NEWDOS_80),
+            "formatted with 18 sectors per granule, but the disk's PDRIVE table says 22");
+        // Without a slot of its own there's nothing to compare.
+        expect(gateAfter(sector => { sector(2).fill(0); }, TrsdosRuleSet.NEWDOS_80).access)
+            .to.equal(TrsdosWriteAccess.WRITABLE);
+    });
+});
+
+describe("TrsdosWriter on a NEWDOS/80 hard disk partition", () => {
+    /**
+     * Change one partition of a disk, and decode the disk again.
+     *
+     * @param disk the disk, which is changed.
+     * @param index the partition's index.
+     * @param change makes the changes.
+     * @return the partition's file system, decoded from the changed disk's bytes.
+     */
+    function write(disk: HdvHardDisk, index: number, change: (writer: TrsdosWriter) => void): Trsdos {
+        const {partition, trsdos} = findHardDiskPartitions(disk)[index];
+        const overlay = new SectorOverlay(partition);
+        const writer = new TrsdosWriter(decodeTrsdosOnOverlay(overlay, trsdos)!, TrsdosRuleSet.NEWDOS_80);
+        change(writer);
+        writer.flush();
+        overlay.commit();
+        return findHardDiskPartitions(decodeHdv(disk.binary))[index].trsdos;
+    }
+
+    /**
+     * Parse a filename that the test knows is good.
+     */
+    function name(text: string): TrsdosFilename {
+        const filename = parseTrsdosFilename(text);
+        if (typeof filename === "string") {
+            throw new Error(filename);
+        }
+        return filename;
+    }
+
+    /**
+     * The number of free granules.
+     */
+    function freeGranules(trsdos: Trsdos): number {
+        const map = TrsdosGranuleMap.make(trsdos);
+        if (typeof map === "string") {
+            throw new Error(map);
+        }
+        return map.getFreeGranuleCount();
+    }
+
+    it("adds, renames, and deletes files, and touches only that head", () => {
+        const disk = decodeHdv(makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads()));
+        const before = new Uint8Array(disk.binary);
+        // Three granules of 22 sectors.
+        const contents = makeNewdos80TestContents(50*256 + 3);
+
+        const trsdos = write(disk, 1, writer => {
+            writer.addFile(name("NEW/DAT"), contents);
+            writer.renameFile(writer.findFile("BIG/DAT")!, name("LARGE/DAT"));
+        });
+        expect(trsdos.getDirEntries(false).map(entry => entry.getFilename("/")).sort()).to.eql(["LARGE/DAT", "NEW/DAT"]);
+        expect(trsdos.readFile(trsdos.findFile("NEW/DAT")!)).to.eql(contents);
+        expect(trsdos.readFile(trsdos.findFile("LARGE/DAT")!)).to.eql(makeNewdos80TestContents(30*256 + 17));
+        expect(checkTrsdos(trsdos).findings).to.eql([]);
+        expect(freeGranules(trsdos)).to.equal(58 - 5 - 3);
+
+        // The other heads' sectors are as they were, and so is this head's boot sector and slot.
+        const headSectorCount = 40*32;
+        for (const head of [0, 2]) {
+            for (let n = 0; n < headSectorCount; n++) {
+                expect(newdos80TestSector(disk.binary, head, n)).to.eql(newdos80TestSector(before, head, n));
+            }
+        }
+        for (const n of [0, 1, 2]) {
+            expect(newdos80TestSector(disk.binary, 1, n)).to.eql(newdos80TestSector(before, 1, n));
+        }
+
+        // Deleting it all leaves only the system files' granules, and the ones past the end marked used.
+        const empty = write(disk, 1, writer => {
+            writer.deleteFile(writer.findFile("NEW/DAT")!);
+            writer.deleteFile(writer.findFile("LARGE/DAT")!);
+        });
+        expect(freeGranules(empty)).to.equal(58 - 3);
+        expect(newdos80TestSector(disk.binary, 1, 176)[7]).to.equal(0xFC);
+        expect(checkTrsdos(empty).findings).to.eql([]);
+    });
+
+    it("puts a file's extended entries beside its primary entry, and in other sectors when that one is full", () => {
+        const disk = decodeHdv(makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads()));
+        const hashSector = hashForFilename("FRAG    DAT") & 0x1F;
+        // One-granule files, every other one then deleted, make a file of ten granules need ten extents.
+        const granuleSize = 5*256;
+        const contents = makeNewdos80TestContents(10*granuleSize - 9);
+        write(disk, 0, writer => {
+            for (let i = 0; i < 20; i++) {
+                writer.addFile(name("H" + i), makeNewdos80TestContents(granuleSize));
+            }
+        });
+        const free = freeGranules(findHardDiskPartitions(disk)[0].trsdos);
+        write(disk, 0, writer => {
+            for (let left = free, i = 0; left > 0; left -= 100, i++) {
+                writer.addFile(name("FILL" + i), new Uint8Array(Math.min(left, 100)*granuleSize));
+            }
+            for (let i = 0; i < 20; i += 2) {
+                writer.deleteFile(writer.findFile("H" + i)!);
+            }
+        });
+
+        /**
+         * The directory sectors of FRAG/DAT's entries, in the order of its chain, once it's checked.
+         */
+        const entrySectors = (trsdos: Trsdos): number[] => {
+            const file = trsdos.findFile("FRAG/DAT")!;
+            expect([...trsdos.getFileExtents(file)].length).to.equal(10);
+            expect(trsdos.readFile(file)).to.eql(contents);
+            expect(checkTrsdos(trsdos).findings).to.eql([]);
+            return trsdos.getDirectory().slots
+                .filter(slot => slot.dirEntry.isExtendedEntry() || slot.dirEntry === file ||
+                    slot.dirEntry.getFilename("/") === "FRAG/DAT")
+                .map(slot => slot.hitIndex & 0x1F);
+        };
+
+        expect(entrySectors(write(disk, 0, writer => writer.addFile(name("FRAG/DAT"), contents))))
+            .to.eql([hashSector, hashSector, hashSector]);
+
+        // Fill that sector but for one entry, with empty files whose hashes pick it.
+        const spilled = write(disk, 0, writer => {
+            writer.deleteFile(writer.findFile("FRAG/DAT")!);
+            const used = findHardDiskPartitions(disk)[0].trsdos.getDirEntries(true)
+                .filter(entry => (hashForFilename(entry.rawFilename) & 0x1F) === hashSector &&
+                    entry.getFilename("/") !== "FRAG/DAT").length;
+            for (let i = 0, added = used; added < 7; i++) {
+                if ((hashForFilename(("Z" + i).padEnd(11)) & 0x1F) === hashSector) {
+                    writer.addFile(name("Z" + i), new Uint8Array(0));
+                    added++;
+                }
+            }
+            writer.addFile(name("FRAG/DAT"), contents);
+        });
+        const sectors = entrySectors(spilled);
+        expect(sectors.length).to.equal(3);
+        expect(sectors.filter(sector => sector === hashSector).length).to.equal(1);
+    });
+
+    it("fills the partition to its last whole granule and no further", () => {
+        const disk = decodeHdv(makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads()));
+        const free = freeGranules(findHardDiskPartitions(disk)[1].trsdos);
+        const contents = makeNewdos80TestContents(free*22*256);
+
+        const overlay = new SectorOverlay(findHardDiskPartitions(disk)[1].partition);
+        const tooBig = new TrsdosWriter(decodeTrsdosOnOverlay(overlay, findHardDiskPartitions(disk)[1].trsdos)!,
+            TrsdosRuleSet.NEWDOS_80);
+        expect(() => tooBig.addFile(name("FULL/DAT"), makeNewdos80TestContents(free*22*256 + 1))).to.throw();
+
+        const trsdos = write(disk, 1, writer => writer.addFile(name("FULL/DAT"), contents));
+        expect(freeGranules(trsdos)).to.equal(0);
+        expect(trsdos.readFile(trsdos.findFile("FULL/DAT")!)).to.eql(contents);
+        expect(checkTrsdos(trsdos).findings).to.eql([]);
+    });
+
+    it("fills the directory without using the entries of a sector that isn't there", () => {
+        const disk = decodeHdv(makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads()));
+        const fileCount = 31*8 - 3;
+        const trsdos = write(disk, 1, writer => {
+            // Empty files, so that the directory fills before the disk does.
+            for (let i = 0; i < fileCount; i++) {
+                writer.addFile(name("F" + i), new Uint8Array(0));
+            }
+            expect(() => writer.addFile(name("ONEMORE"), new Uint8Array(0))).to.throw("full");
+        });
+        expect(trsdos.getDirEntries(false).length).to.equal(fileCount + 1);
+        const hit = newdos80TestSector(disk.binary, 1, 177);
+        // The directory's size, and the HIT bytes of entries that would be in a 32nd sector.
+        expect([0x1F, 0x3F, 0x5F, 0x7F, 0x9F, 0xBF, 0xDF, 0xFF].map(dec => hit[dec])).to.eql([23, 0, 0, 0, 0, 0, 0, 0]);
+        expect(checkTrsdos(trsdos).findings).to.eql([]);
     });
 });

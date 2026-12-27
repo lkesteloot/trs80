@@ -1,6 +1,6 @@
-import {Density} from "./FloppyDisk.js";
+import {Density, SectorPosition} from "./FloppyDisk.js";
 import {DosFamily} from "./DosName.js";
-import {readPdriveTable} from "./Pdrive.js";
+import {type PdriveHardDiskSlot, readPdriveHardDiskSlots, readPdriveTable} from "./Pdrive.js";
 import {trsdos23SystemFilename, type Trsdos, TrsdosVersion} from "./Trsdos.js";
 
 /**
@@ -53,9 +53,14 @@ const NEWDOS80_BASE_DIR_ENTRY_SECTORS = 8;
 /**
  * The number of lumps that the DOS may allocate on a disk: the layout's lump count, or the lump
  * count in the disk's PDRIVE table if there's one and it's smaller. Granules in lumps at or past
- * this are never allocated or freed. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
+ * this are never allocated or freed. A hard disk partition's lumps come from its PDRIVE slot to begin with. See
+ * "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  */
 export function newdos80DosLumpCount(trsdos: Trsdos): number {
+    if (trsdos.newdos80Partition !== undefined) {
+        // This is the table's count already.
+        return trsdos.lumpCount;
+    }
     const table = readPdriveTable(trsdos.disk);
     if (table?.lumpCount !== undefined && table.lumpCount < trsdos.lumpCount) {
         return table.lumpCount;
@@ -79,8 +84,8 @@ export function newdos80HasExistenceTable(trsdos: Trsdos, gatBytes: Uint8Array):
 
 /**
  * Whether the DOS must never allocate (or free) a granule: it's in a lump past what the DOS
- * allocates, or the GAT's existence table, if it has one ({@link newdos80HasExistenceTable}), says
- * it doesn't exist. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
+ * allocates, or past the end of the volume, or the GAT's existence table, if it has one
+ * ({@link newdos80HasExistenceTable}), says it doesn't exist. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  *
  * @param trsdos the file system.
  * @param gatBytes the raw bytes of the GAT sector.
@@ -93,6 +98,10 @@ export function newdos80GranuleNeverAllocated(trsdos: Trsdos, gatBytes: Uint8Arr
                                               lump: number, granule: number): boolean {
 
     if (lump >= dosLumpCount) {
+        return true;
+    }
+    if (lump*trsdos.granulesPerLump + granule >= trsdos.granuleCount) {
+        // Past the end of a hard disk partition, in its partial last lump.
         return true;
     }
     if (!newdos80HasExistenceTable(trsdos, gatBytes)) {
@@ -116,7 +125,7 @@ export function newdos80DirectorySizeRecorded(trsdos: Trsdos): boolean {
     if (extra === undefined) {
         return false;
     }
-    const entrySectors = trsdos.granulesPerDir*trsdos.sectorsPerGranule - 2;
+    const entrySectors = trsdos.dirSectorCount - 2;
     return entrySectors === NEWDOS80_BASE_DIR_ENTRY_SECTORS + extra;
 }
 
@@ -343,6 +352,84 @@ function unprovenExtendedGatMessage(trsdos: Trsdos, gatBytes: Uint8Array): strin
 }
 
 /**
+ * The most sectors that the directory of a hard disk partition can have, GAT and HIT included. One more, and the last
+ * directory sector's first entry would have its hash in the HIT byte that holds the directory's size.
+ */
+const NEWDOS80_MAX_PARTITION_DIR_SECTORS = 33;
+
+/**
+ * The slot that describes how a partition was formatted, which FORMAT leaves in the partition's own sector 2 as
+ * slot 0 of a table, or undefined if there isn't one there. On head 0 this is the disk's table, whose slot 0 is head
+ * 0's. See "Writing NEWDOS/80 hard disks" in FLOPPY_FORMATS.md.
+ */
+function readPartitionOwnSlot(trsdos: Trsdos, head: number): PdriveHardDiskSlot | undefined {
+    const slots = readPdriveHardDiskSlots((cylinder, _head, sector) =>
+        trsdos.disk.readSector(SectorPosition.make(cylinder, 0, sector))?.data);
+    return slots.find(slot => slot.slot === 0 && slot.head === head);
+}
+
+/**
+ * Why we won't write a partition of a NEWDOS/80 hard disk, or undefined if we will. The partition was decoded with
+ * the sizes in its PDRIVE slot, so this looks for anything else on it that disagrees with them: its GAT must be
+ * version 2's, end where the partition does (0xFF for the lumps past the last, and used bits for the granules that a
+ * partial last lump lacks), and the slot that FORMAT left on the partition itself must have the same sizes. See
+ * "Writing NEWDOS/80 hard disks" in FLOPPY_FORMATS.md.
+ *
+ * @param trsdos the file system, decoded as a partition.
+ * @param slot the partition's slot in the disk's PDRIVE table.
+ * @return one or two sentences for the user, ending in a period, or undefined.
+ */
+function newdos80PartitionProblem(trsdos: Trsdos, slot: PdriveHardDiskSlot): string | undefined {
+    const gat = trsdos.disk.readSector(trsdos.getGatPosition())?.data;
+    const marker = gat?.[GAT_VERSION_OFFSET];
+    if (gat === undefined || marker !== GAT_VERSION_NEWDOS80_V2) {
+        const markerText = marker === undefined ? "unreadable" : "0x" + marker.toString(16).toUpperCase().padStart(2, "0");
+        return `This partition's GAT wasn't written by NEWDOS/80 version 2 (byte 0xCB is ${markerText}), ` +
+            "so writing it isn't supported.";
+    }
+
+    if (trsdos.lumpCount > NEWDOS80_MAX_LUMPS) {
+        return `This partition has ${trsdos.lumpCount} lumps, but NEWDOS/80's GAT holds at most ` +
+            `${NEWDOS80_MAX_LUMPS}, so writing it isn't supported.`;
+    }
+
+    if (trsdos.dirSectorCount > NEWDOS80_MAX_PARTITION_DIR_SECTORS || !newdos80DirectorySizeRecorded(trsdos)) {
+        return "The directory size that this partition's HIT records (byte 0x1F) isn't one that NEWDOS/80 makes, " +
+            "so writing it isn't supported.";
+    }
+
+    const gatEnd = newdos80HasExistenceTable(trsdos, gat) ? GAT_EXISTENCE_OFFSET : NEWDOS80_MAX_LUMPS;
+    let gatEndsWithPartition = gat.subarray(trsdos.lumpCount, gatEnd).every(byte => byte === 0xFF);
+    for (let index = trsdos.granuleCount; index < trsdos.lumpCount*trsdos.granulesPerLump; index++) {
+        const used = ((gat[Math.floor(index/trsdos.granulesPerLump)] ?? 0) >> (index % trsdos.granulesPerLump)) & 1;
+        if (used === 0) {
+            gatEndsWithPartition = false;
+        }
+    }
+    if (!gatEndsWithPartition) {
+        return "This partition's GAT doesn't end where the PDRIVE table says that the partition does, so writing it " +
+            "isn't supported.";
+    }
+
+    const ownSlot = readPartitionOwnSlot(trsdos, slot.head);
+    if (ownSlot !== undefined) {
+        const checks: [string, number, number][] = [
+            ["sectors per granule", ownSlot.sectorsPerGranule, slot.sectorsPerGranule],
+            ["granules per lump", ownSlot.granulesPerLump, slot.granulesPerLump],
+            ["lumps", ownSlot.lumpCount, slot.lumpCount],
+            ["cylinders", ownSlot.cylinderCount, slot.cylinderCount],
+        ];
+        for (const [what, ownValue, tableValue] of checks) {
+            if (ownValue !== tableValue) {
+                return `This partition was formatted with ${ownValue} ${what}, but the disk's PDRIVE table says ` +
+                    `${tableValue}, so writing it isn't supported.`;
+            }
+        }
+    }
+    return undefined;
+}
+
+/**
  * Why we won't write a disk under NEWDOS/80's rules, or undefined if we will. The checks are in
  * order and the first failure is reported. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  *
@@ -351,6 +438,9 @@ function unprovenExtendedGatMessage(trsdos: Trsdos, gatBytes: Uint8Array): strin
 export function newdos80LayoutProblem(trsdos: Trsdos): string | undefined {
     if (trsdos.version !== TrsdosVersion.V2_3) {
         return "This disk isn't on the layout that NEWDOS/80 uses, so writing it isn't supported.";
+    }
+    if (trsdos.newdos80Partition !== undefined) {
+        return newdos80PartitionProblem(trsdos, trsdos.newdos80Partition.slot);
     }
 
     const gat = trsdos.disk.readSector(trsdos.getGatPosition());

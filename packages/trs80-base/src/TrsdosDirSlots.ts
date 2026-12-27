@@ -311,10 +311,10 @@ function placesFilesByHash(ruleSet: TrsdosRuleSet): boolean {
  * ("Writing to partitions" in FLOPPY_FORMATS.md).
  * @param primaryHash the name hash of a new file whose primary entry is the first of these, or undefined. Under
  * NEWDOS/80's rules ({@link placesFilesByHash}) the primary entry then goes in the lowest free slot of the directory
- * sector that the hash picks, as the DOS's own first choice does, and the rest (its FXDEs) in the lowest free slots
- * elsewhere. If that sector is full it falls back to the lowest free slot, as for the other DOSes: where the DOS
- * goes next isn't known. Ignored with sameSector.
- * @return the DECs in increasing order (apart from a primary entry placed by its hash, which comes first), or a
+ * sector that the hash picks, and the rest (its FXDEs) in the next free slots of that sector, as the DOS does. When
+ * that sector is full they go in the lowest free slots elsewhere, as for the other DOSes: where the DOS goes next
+ * isn't known. Ignored with sameSector.
+ * @return the DECs in increasing order (apart from those in the sector that the hash picks, which come first), or a
  * message saying that the directory is full or, with sameSector, that no sector has room.
  */
 export function chooseDirSlots(trsdos: Trsdos, ruleSet: TrsdosRuleSet, hit: Uint8Array,
@@ -363,9 +363,9 @@ export function chooseDirSlots(trsdos: Trsdos, ruleSet: TrsdosRuleSet, hit: Uint
 
     if (primaryHash !== undefined && placesFilesByHash(ruleSet)) {
         const hashSector = (primaryHash & NEWDOS80_HASH_SECTOR_MASK) % freeDecsBySector.length;
-        const primaryDec = freeDecsBySector[hashSector]?.reduce((a, b) => Math.min(a, b), Infinity);
-        if (primaryDec !== undefined && primaryDec !== Infinity) {
-            return [primaryDec, ...freeDecs.filter(dec => dec !== primaryDec).slice(0, count - 1)];
+        const inHashSector = [...freeDecsBySector[hashSector] ?? []].sort((a, b) => a - b);
+        if (inHashSector.length > 0) {
+            return [...inHashSector, ...freeDecs.filter(dec => !inHashSector.includes(dec))].slice(0, count);
         }
     }
     return freeDecs.slice(0, count);

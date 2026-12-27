@@ -89,7 +89,8 @@ export enum TrsdosWriteBlockerKind {
      * We have no writer for this layout: lumps that aren't cylinders (except under the NEWDOS/80 rules,
      * which also refuse a NEWDOS/80 disk that disagrees with itself or isn't version 2, and the MultiDOS
      * rules, for "P" density), a MultiDOS disk that disagrees with itself, isn't a release we write, or
-     * is written under another DOS's rules, a hard disk partition of a DOS other than LDOS 5 and TRSDOS 6,
+     * is written under another DOS's rules, a hard disk partition of a DOS other than LDOS 5, TRSDOS 6, DOSPLUS 3,
+     * and NEWDOS/80 (or one of NEWDOS/80's that disagrees with itself),
      * or a volume that is neither a floppy nor a hard disk partition.
      */
     UNSUPPORTED_LAYOUT,
@@ -339,12 +340,6 @@ function tailProblem(trsdos: Trsdos, floppy: FloppyDisk): string | undefined {
 }
 
 /**
- * Why NEWDOS/80 hard disk partitions can't be written.
- */
-const NEWDOS80_PARTITION_MESSAGE = "This is a partition of a NEWDOS/80 hard disk, and writing those isn't " +
-    "supported yet. Files can be listed and extracted.";
-
-/**
  * Why MultiDOS hard disk partitions can't be written.
  */
 const MULTIDOS_PARTITION_MESSAGE = "This is a partition of a MultiDOS hard disk, and writing those isn't " +
@@ -365,9 +360,13 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
     const volume = volumeOf(trsdos);
     if (volume instanceof HardDiskPartition) {
         // NEWDOS/80's partitions have their own layout (one head each, lumps that aren't cylinders, and
-        // a PDRIVE table that describes them), which the writer doesn't know.
+        // a PDRIVE table that describes them), which only its own rules go with.
         if (trsdos.newdos80Partition !== undefined) {
-            return NEWDOS80_PARTITION_MESSAGE;
+            if (ruleSet !== undefined && ruleSet !== TrsdosRuleSet.NEWDOS_80) {
+                return "This is a partition of a NEWDOS/80 hard disk, which is written only under NEWDOS/80's rules " +
+                    `(--dos newdos-80), not under --dos ${trsdosRuleSetCliName(ruleSet)}.`;
+            }
+            return newdos80LayoutProblem(trsdos);
         }
         // MultiDOS's partitions have the LDOS layout, but their GAT can run into 0xCB, and writing them
         // hasn't been tested under MultiDOS.

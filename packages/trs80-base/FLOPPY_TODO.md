@@ -327,10 +327,9 @@ None of these blocks anything; each disk's sidecar says more.
 
 - **The emulator has no hard disk controller**, so nothing can boot or run from one. "Emulating a
   hard disk" in `FLOPPY_FORMATS.md` has the ports, the boot paths, and an estimate.
-- **Writing partitions** works for LDOS 5, LS-DOS 6, and DOSPLUS 3. Not done: partitions over 203
-  cylinders, NEWDOS/80 (partial last lump, a directory that isn't whole granules, no lockout table),
-  MultiDOS (a GAT that can run into 0xCB), and a per-sector undo instead of copying the whole image
-  per step.
+- **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80. Not done: partitions
+  over 203 cylinders, MultiDOS (a GAT that can run into 0xCB), and a per-sector undo instead of
+  copying the whole image per step. NEWDOS/80 and DOSPLUS partitions can't be added or formatted.
 - **Formatted partitions are unchecked under a real DOS.** `HardDiskFormat.ts` matches real
   partitions sector by sector, but nothing has booted or listed one under LDOS, LS-DOS, or the
   FreHD driver. TRSDOS 6.2 and bootable system partitions aren't made.

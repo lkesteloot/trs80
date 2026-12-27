@@ -1697,8 +1697,9 @@ export class TrsdosWriter {
         // On a hard disk partition, a file's FXDEs must be in the same directory sector as its primary
         // entry: LS-DOS's DIR hangs otherwise, even on the entries that LS-DOS itself writes (see "Writing
         // to partitions" in FLOPPY_FORMATS.md). So all of a multi-entry file's slots are chosen together in
-        // one sector, with the replaced file's old slots counted as free.
-        const mustShareSector = this.overlay.base instanceof HardDiskPartition && extentGroups.length > 1;
+        // one sector, with the replaced file's old slots counted as free. NEWDOS/80 reads them anywhere.
+        const mustShareSector = this.overlay.base instanceof HardDiskPartition && extentGroups.length > 1 &&
+            this.ruleSet !== TrsdosRuleSet.NEWDOS_80;
         const reusedDecs = mustShareSector ? [] : oldSlots.slice(0, extentGroups.length).map(slot => slot.hitIndex);
         const decs = [...reusedDecs];
         const moreEntriesNeeded = extentGroups.length - reusedDecs.length;
