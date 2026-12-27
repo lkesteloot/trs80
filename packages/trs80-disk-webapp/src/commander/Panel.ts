@@ -507,7 +507,8 @@ export class Panel {
         const body = el("div", "pempty");
         body.append(el("p", "", "Nothing here yet. Fill this panel with:"));
         const list = el("ul");
-        list.append(el("li", "", "a disk image: drop it here, or press Ctrl-O (Cmd-O on a Mac) to choose one;"));
+        list.append(el("li", "", "a disk image, floppy, or FreHD hard disk: drop it here, or press Ctrl-O " +
+            "(Cmd-O on a Mac) to choose one;"));
         list.append(el("li", "", "a new disk: press F7;"));
         if (context.canPickFolder) {
             list.append(el("li", "", "a folder on your computer, to browse and save disk images in (Alt-O)."));
