@@ -162,10 +162,9 @@ function fileLines(inFiles: InputFile[]): string[] {
         // warning says nothing.
         const overwritten = inFile.deleted !== undefined && deletedFileIsOverwritten(inFile.deleted);
         if (!overwritten) {
-            for (const problem of [inFile.trs80File.error, inFile.trs80File.getWarning()]) {
-                if (problem !== undefined) {
-                    parts.push(colorError(problem));
-                }
+            const problems = [inFile.trs80File.error, inFile.getWarning()].filter(problem => problem !== undefined);
+            if (problems.length > 0) {
+                parts.push(colorError(problems.join(", ")));
             }
         }
         if (inFile.deleted !== undefined) {

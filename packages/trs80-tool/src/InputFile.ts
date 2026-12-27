@@ -413,6 +413,14 @@ export class InputFile {
     public matchesPattern(pattern: string): boolean {
         return fileNameMatchesPattern(this.filename, this.hasDirectories(), pattern);
     }
+
+    /**
+     * What may be wrong with the file even though it decoded, as a clause, or undefined if nothing is. This version
+     * goes by the contents alone (see Trs80File's getWarning()).
+     */
+    public getWarning(): string | undefined {
+        return this.trs80File.getWarning();
+    }
 }
 
 /**
@@ -457,6 +465,16 @@ export class WavInputFile extends InputFile {
         return cassetteDirExtras(this.program.speed, this.trs80File);
     }
 
+    /**
+     * Also warns about bits that couldn't be read from the audio.
+     */
+    public override getWarning(): string | undefined {
+        const badBits = this.program.countBitErrors();
+        const warnings = [super.getWarning(), badBits === 0 ? undefined : pluralizeWithCount(badBits, "bad bit")]
+            .filter(warning => warning !== undefined);
+        return warnings.length === 0 ? undefined : warnings.join(", ");
+    }
+
     public override getSpeed(): CassetteSpeed | undefined {
         return this.program.speed;
     }
@@ -470,6 +488,8 @@ export class WavInputFile extends InputFile {
                 baud: this.program.speed.nominalBaud,
                 track: this.program.trackNumber,
                 copy: this.program.copyNumber,
+                ...this.program.getRecordedFrames(),
+                badBits: this.program.countBitErrors(),
                 ...cassetteContentsJson(this.trs80File),
             },
         };

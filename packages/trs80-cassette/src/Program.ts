@@ -213,6 +213,23 @@ export class Program {
     }
 
     /**
+     * The frames of the audio that the program's recording covers, from its leader to its last bit. At high speed
+     * this isn't the same as startFrame and endFrame, which leave out the leader and include the silence that
+     * follows the program. The start may be late by a tenth of a second, since the low-speed decoder looks for the
+     * leader in steps, or early if there's noise just before the leader. A program that didn't come from audio has
+     * no bits, so it gets its startFrame and endFrame.
+     */
+    public getRecordedFrames(): {startFrame: number, endFrame: number} {
+        if (this.bitData.length === 0) {
+            return {startFrame: this.startFrame, endFrame: this.endFrame};
+        }
+        return {
+            startFrame: this.bitData[0].startFrame,
+            endFrame: this.bitData[this.bitData.length - 1].endFrame,
+        };
+    }
+
+    /**
      * Return the number of bit errors we've found. This is not super cheap, cache if you need it a lot.
      */
     public countBitErrors(): number {

@@ -1,7 +1,8 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {Cassette, decodeTrs80File} from "trs80-base";
+import {Cassette, CassetteSpeed, decodeTrs80File} from "trs80-base";
+import {binaryAsCasFile, casAsAudio, concatAudio, writeWavFile} from "trs80-cassette";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {setColorLevel} from "./colors.js";
 import {convert} from "./convert.js";
@@ -145,6 +146,73 @@ describe("a system program with a bad checksum", () => {
         expect(await run(wavPathname, ".cmd")).to.include("Warning: T1-C1.3BN: " + WARNING);
         expect(await output(() => info([wavPathname], false, false, false))).to.include("(T1-C1: " + WARNING + ")");
         expect(infoJsonInfiles([wavPathname], false)[0].warnings).to.eql(["T1-C1: " + WARNING]);
+    });
+});
+
+describe("a file on a WAV file", () => {
+    const RATE = 22050;
+    let dir = "";
+    let pathname = "";
+
+    beforeEach(() => {
+        setColorLevel("off");
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "trs80-tool-wav-"));
+        pathname = path.join(dir, "tape.wav");
+    });
+
+    afterEach(() => {
+        fs.rmSync(dir, {recursive: true, force: true});
+    });
+
+    /**
+     * The audio of a system program of 200 bytes, long enough not to be taken for noise at high speed.
+     */
+    function makeAudio(speed: CassetteSpeed): Int16Array {
+        const data = new Array<number>(200).fill(0x01);
+        const program = new Uint8Array([0x55, 0x50, 0x20, 0x20, 0x20, 0x20, 0x20,
+            0x3C, data.length, 0x00, 0x52, ...data, (0x52 + data.length) & 0xFF, 0x78, 0x00, 0x52]);
+        return casAsAudio(binaryAsCasFile(program, speed), speed, RATE);
+    }
+
+    for (const speed of [CassetteSpeed.LOW, CassetteSpeed.HIGH]) {
+        it("says where its recording is at " + speed.nominalBaud + " baud", () => {
+            const audio = makeAudio(speed);
+            const silence = new Int16Array(2*RATE);
+            fs.writeFileSync(pathname, writeWavFile(concatAudio([silence, audio, silence, audio, silence]), RATE));
+
+            const files = expandFile(pathname, false, false).map(inFile => fileToJson(inFile, undefined));
+            expect(files.length).to.equal(2);
+            files.forEach((file, index) => {
+                // The audio has half a second of silence of its own at each end. The low-speed decoder looks for
+                // the leader in steps of 50 bits, a tenth of a second.
+                const audioStart = silence.length + index*(audio.length + silence.length);
+                expect(file.cassette?.startFrame).to.be.closeTo(audioStart + RATE/2, RATE/10);
+                expect(file.cassette?.endFrame).to.be.closeTo(audioStart + audio.length - RATE/2, RATE/100);
+                expect(file.cassette?.badBits).to.equal(0);
+                expect(file.warning).to.be.undefined;
+            });
+            const [json] = infoJsonInfiles([pathname], false);
+            expect(json.cassette).to.eql({fileCount: 2, sampleRate: RATE});
+        });
+    }
+
+    it("warns about bits that couldn't be read", () => {
+        // Make the sound faint for ten bits near the end: too loud for silence, and too quiet for pulses.
+        const audio = makeAudio(CassetteSpeed.LOW);
+        const faintStart = Math.round(audio.length*0.9);
+        for (let i = faintStart; i < faintStart + RATE/50; i++) {
+            audio[i] *= 0.19;
+        }
+        const silence = new Int16Array(RATE);
+        fs.writeFileSync(pathname, writeWavFile(concatAudio([silence, audio, silence]), RATE));
+
+        const [inFile] = expandFile(pathname, false, false);
+        const json = fileToJson(inFile, undefined);
+        const badBits = json.cassette?.badBits;
+        expect(badBits).to.be.greaterThan(0);
+        expect(json.warning).to.include(badBits + " bad bit");
+        expect(dirListingLines([inFile])[0]).to.include(badBits + " bad bit");
+        expect(infoJsonInfiles([pathname], false)[0].warnings[0]).to.include("T1-C1: ").and.to.include(badBits + " bad bit");
     });
 });
 

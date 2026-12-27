@@ -101,7 +101,7 @@ function isPathClash(error: unknown): boolean {
  */
 function damageNotes(infile: InputFile): string {
     return (infile.damage !== undefined ? ", damaged: " + infile.damage.toString() : "") +
-        [infile.trs80File.error, infile.trs80File.getWarning()]
+        [infile.trs80File.error, infile.getWarning()]
             .map(problem => problem === undefined ? "" : ", " + problem).join("");
 }
 

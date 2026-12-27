@@ -287,6 +287,18 @@ export interface CassetteFileJson {
     /** WAV files only: which copy of the file this is within its track, from 1. */
     copy?: number;
     /**
+     * WAV files only: the audio frame (sample), from 0, where the file's recording starts, with its leader, to
+     * within about a tenth of a second. Divide by the sampleRate that "info" gives to get seconds.
+     */
+    startFrame?: number;
+    /** WAV files only: the audio frame (sample) where the file's recording ends. */
+    endFrame?: number;
+    /**
+     * WAV files only: how many bits couldn't be read, each of which is a guess in the file. At 1500 baud a bit that
+     * can't be read ends the file, so this only counts the bytes that didn't start as they should.
+     */
+    badBits?: number;
+    /**
      * The file's name on the tape, without padding: one character for a BASIC program, which CLOAD "A" looks for,
      * and up to six for a system program or EDTASM source. Missing if it has none.
      */
@@ -677,7 +689,8 @@ export interface FileJson extends ContainerJson {
     /** Missing if the contents decoded without an error. */
     error?: string;
     /**
-     * What may be wrong with the contents even though they decoded, such as bad checksums in a system program.
+     * What may be wrong with the contents even though they decoded, such as bad checksums in a system program, or
+     * bits that couldn't be read from a WAV file.
      * Missing if nothing is.
      */
     warning?: string;
@@ -753,7 +766,7 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
     if (inFile.trs80File.error !== undefined) {
         json.error = inFile.trs80File.error;
     }
-    const warning = inFile.trs80File.getWarning();
+    const warning = inFile.getWarning();
     if (warning !== undefined) {
         json.warning = warning;
     }

@@ -62,7 +62,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
 
     // The output may not show that the input was damaged: a CMD program has no checksums.
     for (const inFile of inFiles) {
-        const warning = inFile.trs80File.getWarning();
+        const warning = inFile.getWarning();
         if (warning !== undefined) {
             console.log(colors.warning("Warning: " + inFile.filename + ": " + warning));
         }

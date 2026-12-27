@@ -3,10 +3,10 @@ import * as path from "path";
 import {exceptionToString, hostFileError, jsonDate, pluralizeWithCount} from "./utils.js";
 import {infoJson} from "./report.js";
 import {pagerYield} from "./pager.js";
-import {decodeNamedCpmFormat} from "./InputFile.js";
+import {decodeNamedCpmFormat, WavInputFile} from "./InputFile.js";
 import {AudioFile, Decoder, readWavFile, Tape, WAV_INFO_TAGS} from "trs80-cassette";
 import {
-    bootLoaderNameToString, type BootPath, bootPathKindToString, bootPathModels, type BootPaths, findBootPaths, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, decodeTrs80CassetteFile, isFloppy,
+    bootLoaderNameToString, type BootPath, bootPathKindToString, bootPathModels, type BootPaths, findBootPaths, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
@@ -41,7 +41,7 @@ function getWavFileMetadataEntries(wavFile: AudioFile): [string, string][] {
  */
 function tapeWarnings(tape: Tape): string[] {
     return tape.programs.flatMap(program => {
-        const warning = decodeTrs80CassetteFile(program.binary, false).getWarning();
+        const warning = new WavInputFile(program).getWarning();
         return warning === undefined ? [] : [program.getPseudoFilename() + ": " + warning];
     });
 }
@@ -685,6 +685,8 @@ interface HardDiskInfoJson {
 interface CassetteInfoJson {
     /** Number of files on the tape. */
     fileCount: number;
+    /** WAV files only: audio frames (samples) per second, for the startFrame and endFrame that "dir" gives. */
+    sampleRate?: number;
     /** WAV files with "--verbose": the tags in the file's metadata, by name. */
     metadata?: { [tag: string]: string };
 }
@@ -1018,7 +1020,7 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
             decoder.decode();
             json.contentType = "audio";
             json.description = "Audio file with " + pluralizeWithCount(tape.programs.length, "file");
-            json.cassette = { fileCount: tape.programs.length };
+            json.cassette = { fileCount: tape.programs.length, sampleRate: tape.sampleRate };
             json.warnings.push(...tapeWarnings(tape));
             if (verbose) {
                 json.cassette.metadata = Object.fromEntries(getWavFileMetadataEntries(wavFile));
