@@ -11,7 +11,7 @@ const HELLO: TestFile = {name: "HELLO/BAS", extents: [{lump: 3, granuleOffset: 0
 const WORLD: TestFile = {name: "WORLD/BAS", extents: [{lump: 5, granuleOffset: 0, granuleCount: 1}], size: 300};
 
 const DEFAULT_OPTIONS: AddOptions = {
-    ascii: false, binary: false, text: false, basic: BasicDialect.MODEL_III, system: false, invisible: false, overwrite: false,
+    ascii: false, raw: false, text: false, basic: BasicDialect.MODEL_III, system: false, invisible: false, overwrite: false,
 };
 
 /**
@@ -86,11 +86,11 @@ describe("DiskFileOperations", () => {
     it("refuses an existing file without overwrite and replaces it with it", () => {
         const session = makeSession();
         const sources = [hostFile("hello.bas", "10 PRINT 1\n")];
-        const plan = planAdd(session, sources, {...DEFAULT_OPTIONS, binary: true});
-        expect(errorOf(() => addFiles(session, plan, {...DEFAULT_OPTIONS, binary: true})))
+        const plan = planAdd(session, sources, {...DEFAULT_OPTIONS, raw: true});
+        expect(errorOf(() => addFiles(session, plan, {...DEFAULT_OPTIONS, raw: true})))
             .to.equal("HELLO/BAS is already on the disk (use --overwrite to replace it)");
 
-        const options = {...DEFAULT_OPTIONS, binary: true, overwrite: true};
+        const options = {...DEFAULT_OPTIONS, raw: true, overwrite: true};
         const result = addFiles(session, planAdd(session, sources, options), options);
         expect(result.files.map(file => [file.name, file.replaced])).to.eql([["HELLO/BAS", true]]);
     });
@@ -102,7 +102,7 @@ describe("DiskFileOperations", () => {
             // Converted like the options say.
             {...hostFile("one.txt", "a\nb\n")},
             // Copied byte for byte, and made a system file with a date that TRSDOS 2.3 can't store.
-            {...hostFile("two.txt", "a\nb\n"), conversion: {binary: true, sourceBasic: undefined}, system: true,
+            {...hostFile("two.txt", "a\nb\n"), conversion: {raw: true, sourceBasic: undefined}, system: true,
                 date: new Date(1985, 2, 4)},
             {...hostFile("three.dat", "x"), invisible: true},
         ];

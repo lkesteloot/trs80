@@ -51,7 +51,7 @@ export async function makeBlankDisk(): Promise<OpenDisk> {
  */
 export async function makeDiskWithFiles(): Promise<OpenDisk> {
     const disk = await makeBlankDisk();
-    const options = {ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false,
+    const options = {ascii: false, raw: false, text: false, system: false, invisible: false, overwrite: false,
         date: new Date(2001, 5, 15)};
     const files = [textFile("hello.bas", "10 PRINT \"HELLO\"\n20 END\n"), cmdFile("prog.cmd")];
     const plan = await planAddFiles(disk.session, files, options);

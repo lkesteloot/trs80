@@ -45,7 +45,7 @@ export interface ImportOptions {
     /** Keep BASIC programs as text (with CR line endings) instead of tokenizing them. */
     ascii: boolean;
     /** Copy every file exactly as it is, with no conversion. */
-    binary: boolean;
+    raw: boolean;
     /** Treat every file as text, whatever its extension: convert its line endings to CR, and nothing else. */
     text: boolean;
     /**
@@ -146,7 +146,7 @@ function makeImportResult(contents: Uint8Array, extension: string | undefined, n
 export function importHostFile(hostName: string, bytes: Uint8Array, options: ImportOptions): ImportResult {
     checkImportOptions(options);
 
-    if (options.binary) {
+    if (options.raw) {
         return makeImportResult(bytes, undefined, []);
     }
     if (options.text) {
@@ -190,7 +190,7 @@ export function importCpmHostFile(hostName: string, bytes: Uint8Array, options: 
     }
 
     let isText: boolean;
-    if (options.binary) {
+    if (options.raw) {
         isText = false;
     } else if (options.text) {
         isText = true;
@@ -264,17 +264,17 @@ export function importMnfsHostFile(hostName: string, bytes: Uint8Array, options:
 }
 
 /**
- * Check that the conversion options don't contradict each other: --binary turns off every conversion, which
+ * Check that the conversion options don't contradict each other: --raw turns off every conversion, which
  * --ascii and --text ask for.
  *
  * @throws DiskError if they do.
  */
-export function checkImportOptions(options: Pick<ImportOptions, "ascii" | "binary" | "text">): void {
-    if (options.binary && options.ascii) {
-        throw new DiskError("Use either --ascii or --binary, not both");
+export function checkImportOptions(options: Pick<ImportOptions, "ascii" | "raw" | "text">): void {
+    if (options.raw && options.ascii) {
+        throw new DiskError("Use either --ascii or --raw, not both");
     }
-    if (options.binary && options.text) {
-        throw new DiskError("Use either --text or --binary, not both");
+    if (options.raw && options.text) {
+        throw new DiskError("Use either --text or --raw, not both");
     }
 }
 
@@ -374,7 +374,7 @@ function importBasicFile(hostName: string, bytes: Uint8Array, ascii: boolean, ba
     if (program !== undefined) {
         if (program.error !== undefined) {
             throw new DiskError("Can't add " + hostName + ": it looks like tokenized BASIC but is damaged (" +
-                program.error + "). Use --binary to copy it as it is.");
+                program.error + "). Use --raw to copy it as it is.");
         }
         return basicProgramResult(hostName, program, sourceBasic, ascii, basic, "");
     }
@@ -415,7 +415,7 @@ function basicProgramResult(hostName: string, program: BasicProgram, sourceBasic
         if (typeof tokenized === "string") {
             throw new DiskError("Can't convert " + hostName + " from " + basicDialectToString(sourceBasic) +
                 " to " + basicDialectToString(basic) + " BASIC (" + tokenized + "). Use --ascii to keep it as " +
-                "text, or --binary to copy it as it is.");
+                "text, or --raw to copy it as it is.");
         }
         contents = tokenized;
         notes.push(convertedNote(hostName + " from " + basicDialectToString(sourceBasic) + " to " +
@@ -475,7 +475,7 @@ function ensureFinalCr(bytes: Uint8Array): Uint8Array {
  * @param basic the BASIC that the text was being tokenized for.
  */
 function basicTextErrorMessage(hostName: string, bytes: Uint8Array, parseError: string, basic: BasicDialect): string {
-    const suffix = ". Use --ascii to keep it as text, or --binary to copy it as it is.";
+    const suffix = ". Use --ascii to keep it as text, or --raw to copy it as it is.";
     let text: string;
     try {
         text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
@@ -516,17 +516,17 @@ function importCassetteFile(hostName: string, bytes: Uint8Array, ascii: boolean,
     if (trs80File.className !== "Cassette" || trs80File.error !== undefined) {
         throw new DiskError("Can't add " + hostName + ": it isn't a CAS file that can be read" +
             (trs80File.error === undefined ? "" : " (" + trs80File.error + ")") +
-            ". Use --binary to copy it as it is.");
+            ". Use --raw to copy it as it is.");
     }
 
     if (trs80File.files.length === 0) {
         throw new DiskError("Can't add " + hostName + ": the cassette has no programs. " +
-            "Use --binary to copy it as it is.");
+            "Use --raw to copy it as it is.");
     }
     if (trs80File.files.length > 1) {
         throw new DiskError("Can't add " + hostName + ": the cassette has " +
             pluralizeWithCount(trs80File.files.length, "program") + ". Use \"trs80-tool extract\" to get the " +
-            "programs out of it first, or --binary to copy it as it is.");
+            "programs out of it first, or --raw to copy it as it is.");
     }
 
     return importProgram(hostName, trs80File.files[0].file, ascii, basic);
@@ -544,7 +544,7 @@ function importSystemProgramFile(hostName: string, bytes: Uint8Array): ImportRes
     if (trs80File.className !== "SystemProgram" || trs80File.error !== undefined) {
         throw new DiskError("Can't add " + hostName + ": it isn't a system program that can be read" +
             (trs80File.error === undefined ? "" : " (" + trs80File.error + ")") +
-            ". Use --binary to copy it as it is.");
+            ". Use --raw to copy it as it is.");
     }
 
     return importProgram(hostName, trs80File, false, BasicDialect.MODEL_III);
@@ -594,7 +594,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "XenixHardDisk":
         case "TrsdosIIHardDisk":
             throw new DiskError("Can't add " + hostName + ": it holds a " + trs80File.getDescription().toLowerCase() +
-                ", which can't be put on a disk. Use --binary to copy it as it is.");
+                ", which can't be put on a disk. Use --raw to copy it as it is.");
 
         default:
             assertNever(trs80File);

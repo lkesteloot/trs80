@@ -102,10 +102,11 @@ export function saveAndReport(session: DiskSession, announceNoChanges: boolean,
  * @param includeSystemFiles whether to include system files.
  * @param basic the BASIC that the user chose to read tokenized programs as, or undefined to use the DOS's
  * (see {@link DiskSession.getBasicDialect}), unless a program's bytes clearly say it's for the other.
+ * @param cpmWholeRecords whether CP/M files keep their whole 128-byte records instead of ending at a Ctrl-Z.
  * @throws ToolError if the session has no disk, or the disk has no file system we recognize.
  */
 export function sessionInputFiles(session: DiskSession, includeSystemFiles: boolean,
-                                  basic?: BasicDialect): InputFile[] {
+                                  basic?: BasicDialect, cpmWholeRecords = false): InputFile[] {
 
     session.requireDisk();
     const fileSystem = session.fileSystem;
@@ -114,5 +115,5 @@ export function sessionInputFiles(session: DiskSession, includeSystemFiles: bool
     }
 
     const basicChoice = {dialect: basic ?? session.getBasicDialect(), forced: basic !== undefined};
-    return floppyInputFiles(fileSystem, includeSystemFiles, basicChoice);
+    return floppyInputFiles(fileSystem, includeSystemFiles, basicChoice, false, cpmWholeRecords);
 }

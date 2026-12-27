@@ -90,7 +90,7 @@ export async function makeSampleDisk(now = new Date()): Promise<OpenDisk> {
     const files = SAMPLE_PROGRAMS.map(program =>
         new File([Uint8Array.from(program.text, c => c.charCodeAt(0))], program.fileName, {lastModified: now.getTime()}));
     const options: AddActionOptions = {
-        ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false, date: undefined,
+        ascii: false, raw: false, text: false, system: false, invisible: false, overwrite: false, date: undefined,
     };
     const plan = await planAddFiles(disk.session, files, options);
     await addPlanned(disk.session, plan, options);

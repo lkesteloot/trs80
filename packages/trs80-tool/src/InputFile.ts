@@ -759,9 +759,9 @@ export class CpmInputFile extends InputFile {
     // Whether to list the user number, which only matters if some files aren't user 0.
     private readonly showUser: boolean;
 
-    constructor(cpm: Cpm, cpmFile: CpmFile, showUser: boolean) {
+    constructor(cpm: Cpm, cpmFile: CpmFile, showUser: boolean, wholeRecords = false) {
         const filename = cpmFile.getFilename(".");
-        const {binary, damage} = cpm.readFileWithDamage(cpmFile);
+        const {binary, damage} = cpm.readFileWithDamage(cpmFile, wholeRecords);
         const trs80File = decodeTrs80File(binary, { filename });
         super(filename, binary, trs80File, damage);
         this.cpm = cpm;
@@ -1445,10 +1445,12 @@ function trsdosDeletedInputFiles(trsdos: Trsdos, includeSystemFiles: boolean, di
  * that the DOS runs.
  * @param includeDeleted whether to list deleted files after the live ones. Only TRSDOS-family file systems
  * can; the note says so for the others.
+ * @param cpmWholeRecords whether CP/M files keep their whole 128-byte records, however the file system was decoded.
  * @return the files, and the summary of the deleted files (undefined unless includeDeleted).
  */
 export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean,
-                                         basicChoice?: BasicChoice, includeDeleted = false):
+                                         basicChoice?: BasicChoice, includeDeleted = false,
+                                         cpmWholeRecords = false):
     { inFiles: InputFile[], deletedSummary: DeletedSummary | undefined } {
 
     const inFiles: InputFile[] = [];
@@ -1467,7 +1469,7 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
         const cpmFiles = fileSystem.getDirEntries(includeSystemFiles);
         const showUser = cpmFiles.some(cpmFile => cpmFile.user !== 0);
         for (const cpmFile of cpmFiles) {
-            inFiles.push(new CpmInputFile(fileSystem, cpmFile, showUser));
+            inFiles.push(new CpmInputFile(fileSystem, cpmFile, showUser, cpmWholeRecords));
         }
     } else if (fileSystem instanceof MicroDos) {
         for (const microDosFile of fileSystem.getDirEntries(includeSystemFiles)) {
@@ -1534,11 +1536,14 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
  * that the DOS runs.
  * @param includeDeleted whether to list deleted files after the live ones, on a TRSDOS-family disk. See
  * {@link floppyInputFilesWithNote} for the note about them.
+ * @param cpmWholeRecords whether CP/M files keep their whole 128-byte records, however the file system was decoded.
  */
 export function floppyInputFiles(fileSystem: KnownFloppyFileSystem, includeSystemFiles: boolean,
-                                 basicChoice?: BasicChoice, includeDeleted = false): InputFile[] {
+                                 basicChoice?: BasicChoice, includeDeleted = false,
+                                 cpmWholeRecords = false): InputFile[] {
 
-    return floppyInputFilesWithNote(fileSystem, includeSystemFiles, basicChoice, includeDeleted).inFiles;
+    return floppyInputFilesWithNote(fileSystem, includeSystemFiles, basicChoice, includeDeleted,
+        cpmWholeRecords).inFiles;
 }
 
 /**

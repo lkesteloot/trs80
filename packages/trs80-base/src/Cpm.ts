@@ -1402,11 +1402,14 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
 
     /**
      * The contents of the file, as with readFile(), and the sectors that were missing or had CRC errors.
+     *
+     * @param wholeRecords keep the file's whole records, however this layout was decoded.
      */
-    public readFileWithDamage(file: CpmFile): FloppyFileContents {
+    public readFileWithDamage(file: CpmFile, wholeRecords = false): FloppyFileContents {
         const damage = new FileDamage();
         const records = this.fileRecords(file.getBlocks(), file.getRecordSize());
-        const binary = this.readRecords(records, damage).subarray(0, file.getSize());
+        const size = wholeRecords ? file.getRecordSize() : file.getSize();
+        const binary = this.readRecords(records, damage).subarray(0, size);
         return {binary, damage};
     }
 }

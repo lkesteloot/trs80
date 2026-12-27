@@ -53,7 +53,9 @@ describe("makeHelpJson", () => {
         expect(dir.aliases).to.eql(["ls"]);
         expect(dir.arguments).to.eql([{name: "PATTERN", required: false, variadic: true}]);
         const add = disk.commands.find(c => c.name === "add")!;
-        expect(add.options.map(o => o.name)).to.include.members(["--binary", "--text"]);
+        expect(add.options.map(o => o.name)).to.include.members(["--raw", "--text"]);
+        // The old name of --raw still works, but isn't described.
+        expect(add.options.map(o => o.name)).to.not.include("--binary");
     });
 
     it("gives the DOSes, system disks, image formats and exit codes", () => {

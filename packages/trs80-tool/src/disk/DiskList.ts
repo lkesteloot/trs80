@@ -230,11 +230,13 @@ export function outputPagedLines(out: DiskOutput, lines: string[]): void {
  * @param session the open disk.
  * @param pattern the name or pattern the user gave. A name selects a system file, but a wildcard doesn't.
  * @param basic the BASIC the user chose to read tokenized programs as, or undefined for the disk's.
+ * @param raw whether the bytes will be written unchanged, so that CP/M files keep their whole records.
  * @throws ToolError if no file matches, saying so if only a system file would match the wildcard.
  */
-function selectListFiles(session: DiskSession, pattern: string, basic: BasicDialect | undefined): InputFile[] {
+function selectListFiles(session: DiskSession, pattern: string, basic: BasicDialect | undefined,
+                         raw: boolean): InputFile[] {
     const { selected, unmatchedPattern, unmatchedOnlySystem } =
-        selectInputFiles(sessionInputFiles(session, true, basic), [pattern], false);
+        selectInputFiles(sessionInputFiles(session, true, basic, raw), [pattern], false);
     if (unmatchedPattern === undefined) {
         return selected;
     }
@@ -297,7 +299,7 @@ export const LIST_COMMAND: DiskCommand = {
 
         const basicText = command.options.getString("--basic");
         const basic = basicText === undefined ? undefined : parseBasicName(basicText);
-        const inFiles = selectListFiles(session, command.args[0], basic);
+        const inFiles = selectListFiles(session, command.args[0], basic, raw);
         if (raw) {
             for (const inFile of inFiles) {
                 process.stdout.write(inFile.binary);

@@ -102,3 +102,71 @@ describe("disk extract --text", () => {
         expect(files[1].text).to.equal(undefined);
     });
 });
+
+describe("disk extract --raw", () => {
+    let dir = "";
+    let imagePathname = "";
+
+    // Text, a Ctrl-Z, and then something other than padding, to the end of the 128-byte record.
+    const contents = new Uint8Array(128).fill(0x55);
+    contents.set(new TextEncoder().encode("Hello.\r\n\x1A"));
+
+    beforeEach(async () => {
+        setColorLevel("off");
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "trs80-tool-extract-"));
+        imagePathname = path.join(dir, "test.dmk");
+        const hostPathname = path.join(dir, "NOTE.TXT");
+        fs.writeFileSync(hostPathname, contents);
+        await runDisk("create", "cpm", ":", "add", "--raw", hostPathname);
+    });
+
+    afterEach(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+        process.exitCode = undefined;
+    });
+
+    /**
+     * Run the disk command with these words on the image, and return what it printed.
+     */
+    async function runDisk(...words: string[]): Promise<string> {
+        const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+        try {
+            await disk([imagePathname, ...words]);
+            return spy.mock.calls.map(call => call.join(" ")).join("\n");
+        } finally {
+            spy.mockRestore();
+        }
+    }
+
+    it("keeps what follows a CP/M text file's Ctrl-Z, and only then", async () => {
+        const outPathname = path.join(dir, "out", "NOTE.TXT");
+        await runDisk("extract", "NOTE.TXT", "--out-dir", path.join(dir, "out"));
+        expect(fs.readFileSync(outPathname, "latin1")).to.equal("Hello.\r\n");
+        await runDisk("extract", "NOTE.TXT", "--raw", "--out-dir", path.join(dir, "out"));
+        expect(Array.from(fs.readFileSync(outPathname))).to.eql(Array.from(contents));
+    });
+
+    it("has dir show the size that extract writes", async () => {
+        expect(await runDisk("dir")).to.match(/^NOTE\.TXT +8 /);
+        expect(await runDisk("dir", "--raw")).to.match(/^NOTE\.TXT +128 /);
+    });
+
+    it("has list write the whole record too", async () => {
+        const chunks: Uint8Array[] = [];
+        const spy = vi.spyOn(process.stdout, "write").mockImplementation(chunk => {
+            chunks.push(chunk as Uint8Array);
+            return true;
+        });
+        try {
+            await runDisk("list", "NOTE.TXT", "--raw");
+        } finally {
+            spy.mockRestore();
+        }
+        expect(chunks.map(chunk => Array.from(chunk))).to.eql([Array.from(contents)]);
+    });
+
+    it("can't be used with --text", async () => {
+        await expect(runDisk("extract", "NOTE.TXT", "--raw", "--text", "--out-dir", path.join(dir, "out")))
+            .rejects.toThrow("Use either --text or --raw, not both");
+    });
+});

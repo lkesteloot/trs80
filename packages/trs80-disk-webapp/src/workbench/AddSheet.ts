@@ -68,7 +68,7 @@ export class AddSheet {
 
     // The switches.
     private ascii = false;
-    private binary: boolean;
+    private raw: boolean;
     private text = false;
     private basic: BasicChoice = "auto";
     private system = false;
@@ -96,7 +96,7 @@ export class AddSheet {
         this.options = options;
         this.files = [...options.files];
         this.included = this.files.map(() => true);
-        this.binary = options.copyMode;
+        this.raw = options.copyMode;
         // An MNFS disk records every file's date by itself (see planAddFiles()), so the switch isn't needed there.
         this.isMnfs = options.disk.session.getMnfsWriteGate() !== undefined;
         this.folderStart = this.isMnfs ? folderPrefix(options.folder) : "";
@@ -158,11 +158,11 @@ export class AddSheet {
         addSwitch("ascii", "Keep BASIC as text", "--ascii", this.ascii, checked => {
             this.ascii = checked;
             if (checked) {
-                this.binary = false;
+                this.raw = false;
             }
         });
-        addSwitch("binary", "No conversion", "--binary", this.binary, checked => {
-            this.binary = checked;
+        addSwitch("raw", "No conversion", "--raw", this.raw, checked => {
+            this.raw = checked;
             if (checked) {
                 this.ascii = false;
                 this.text = false;
@@ -171,7 +171,7 @@ export class AddSheet {
         addSwitch("text", "Treat as text", "--text", this.text, checked => {
             this.text = checked;
             if (checked) {
-                this.binary = false;
+                this.raw = false;
             }
         });
         addSwitch("system", "System files", "--system", this.system, checked => this.system = checked);
@@ -215,7 +215,7 @@ export class AddSheet {
      * Sync the switches that exclude each other after one changes, and plan again.
      */
     private optionsChanged(): void {
-        const states: [string, boolean][] = [["ascii", this.ascii], ["binary", this.binary], ["text", this.text]];
+        const states: [string, boolean][] = [["ascii", this.ascii], ["raw", this.raw], ["text", this.text]];
         for (const [key, value] of states) {
             const input = this.switches.get(key);
             if (input !== undefined) {
@@ -294,7 +294,7 @@ export class AddSheet {
             as: typedName === undefined ? undefined : this.folderStart + typedName.replace(/^\/+/, ""),
             into: typedName === undefined && this.folderStart !== "" ? this.options.folder : undefined,
             ascii: this.ascii,
-            binary: this.binary,
+            raw: this.raw,
             text: this.text,
             basic,
             system: this.system,

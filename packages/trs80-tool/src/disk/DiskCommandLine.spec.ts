@@ -33,7 +33,7 @@ function check(line: string, name: string, args: string[], options: string[]): v
     expect(commandLineText(command)).to.equal(line);
 }
 
-const NO_ADD = {ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false};
+const NO_ADD = {ascii: false, raw: false, text: false, system: false, invisible: false, overwrite: false};
 const NO_FORMAT = {
     dos: undefined, cylinders: undefined, sides: undefined, density: undefined, model: undefined, name: undefined,
     date: undefined,
@@ -96,8 +96,8 @@ describe("DiskCommandLine builders", () => {
                 invisible: true, date: new Date(1983, 4, 1), overwrite: true}),
             "add", ["my file.bas"],
             ["--as", "HELLO/BAS", "--ascii", "--basic", "4", "--invisible", "--date", "1983-05-01", "--overwrite"]);
-        check(addCommandLine(["a.bin", "b.bin"], {...NO_ADD, binary: true, system: true, basic: BasicDialect.MODEL_III}),
-            "add", ["a.bin", "b.bin"], ["--binary", "--basic", "3", "--system"]);
+        check(addCommandLine(["a.bin", "b.bin"], {...NO_ADD, raw: true, system: true, basic: BasicDialect.MODEL_III}),
+            "add", ["a.bin", "b.bin"], ["--raw", "--basic", "3", "--system"]);
         check(addCommandLine(["notes.txt"], {...NO_ADD, text: true}), "add", ["notes.txt"], ["--text"]);
         check(addCommandLine(["a.txt", "b.txt"], {...NO_ADD, into: "DOCS/MY LETTERS", overwrite: true}),
             "add", ["a.txt", "b.txt"], ["--into", "DOCS/MY LETTERS", "--overwrite"]);

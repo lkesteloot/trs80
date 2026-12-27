@@ -21,7 +21,7 @@ function names(session: DiskSession): string[] {
 }
 
 /** The add options with nothing special. */
-const PLAIN_ADD = {ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false};
+const PLAIN_ADD = {ascii: false, raw: false, text: false, system: false, invisible: false, overwrite: false};
 
 describe("Actions", () => {
     it("kills files, and undoes and redoes it", async () => {

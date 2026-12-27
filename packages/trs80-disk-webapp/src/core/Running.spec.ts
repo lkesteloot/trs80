@@ -43,7 +43,7 @@ function cmdFileAt(name: string, address: number): File {
  * Add host files to a disk as a page does.
  */
 async function addTo(session: DiskSession, files: File[]): Promise<void> {
-    const options = {ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false};
+    const options = {ascii: false, raw: false, text: false, system: false, invisible: false, overwrite: false};
     await addPlanned(session, await planAddFiles(session, files, options), options);
 }
 

@@ -150,6 +150,17 @@ export function textForHost(binary: Uint8Array, lineEnding: LineEnding): Uint8Ar
 }
 
 /**
+ * Check that "extract" wasn't given both --raw, which turns off every conversion, and --text, which asks for one.
+ *
+ * @throws ToolError if it was.
+ */
+export function checkRawOption(raw: boolean, text: boolean): void {
+    if (raw && text) {
+        throw new ToolError("Use either --text or --raw, not both");
+    }
+}
+
+/**
  * Work out what --text, --crlf, and --lf ask for.
  *
  * @param text whether --text was given.

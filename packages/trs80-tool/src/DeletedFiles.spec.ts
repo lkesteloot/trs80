@@ -59,7 +59,7 @@ describe("deleted files", () => {
     async function addFile(image: string, name: string, contents: Uint8Array): Promise<void> {
         const host = pathOf(name);
         fs.writeFileSync(host, contents);
-        await runDisk(image, "add", host, "--binary");
+        await runDisk(image, "add", host, "--raw");
         fs.rmSync(host);
     }
 

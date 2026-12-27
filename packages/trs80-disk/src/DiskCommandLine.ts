@@ -152,7 +152,7 @@ export function addCommandLine(hostNames: readonly string[], options: AddCommand
     words.value("--as", options.as);
     words.value("--into", options.into);
     words.flag("--ascii", options.ascii);
-    words.flag("--binary", options.binary);
+    words.flag("--raw", options.raw);
     words.flag("--text", options.text);
     words.value("--basic", options.basic === undefined ? undefined : basicDialectOptionValue(options.basic));
     words.flag("--system", options.system);

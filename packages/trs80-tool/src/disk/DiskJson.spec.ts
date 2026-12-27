@@ -279,7 +279,7 @@ describe("disk --json", () => {
         const afterPathname = path.join(dir, "after.dat");
         fs.writeFileSync(afterPathname, "after");
 
-        const run = await runJson("add", hostPathname, bigPathname, afterPathname, "--binary", "--keep-going");
+        const run = await runJson("add", hostPathname, bigPathname, afterPathname, "--raw", "--keep-going");
         const result = commandAt<AddResultJson>(run, 0, "add").result;
         expect(result.files.map(file => [file.host, file.name])).to.eql(
             [[hostPathname, "HELLO.BAS"], [afterPathname, "AFTER.DAT"]]);
@@ -511,7 +511,7 @@ describe("disk --json", () => {
 
     it("gives the files that extract wrote, and rename's names, and undo", async () => {
         const outDir = path.join(dir, "out");
-        const run = await runJson("create", "ldos-5.3", ":", "add", hostPathname, "--binary", ":", "rename",
+        const run = await runJson("create", "ldos-5.3", ":", "add", hostPathname, "--raw", ":", "rename",
             "hello.bas", "hi.bas", ":", "extract", "*", "--out-dir", outDir, ":", "undo", ":", "redo", ":", "undo",
             ":", "undo", ":", "undo", ":", "undo", ":", "revert");
 
@@ -525,7 +525,7 @@ describe("disk --json", () => {
         expect(commandAt<UndoResultJson>(run, 4, "undo").result).to.eql({command: "rename hello.bas hi.bas"});
         expect(commandAt<UndoResultJson>(run, 5, "redo").result).to.eql({command: "rename hello.bas hi.bas"});
         expect(commandAt<UndoResultJson>(run, 6, "undo").result.command).to.equal("rename hello.bas hi.bas");
-        expect(commandAt<UndoResultJson>(run, 7, "undo").result.command).to.equal("add " + hostPathname + " --binary");
+        expect(commandAt<UndoResultJson>(run, 7, "undo").result.command).to.equal("add " + hostPathname + " --raw");
         expect(commandAt<UndoResultJson>(run, 8, "undo").result.command).to.equal("create ldos-5.3");
         expect(commandAt<UndoResultJson>(run, 9, "undo").result.command).to.equal(null);
         expect(run.commands[10].name).to.equal("revert");

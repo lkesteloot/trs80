@@ -12,7 +12,7 @@ import {countFilesToErase, describeFilesToErase} from "./DiskCreate.js";
 import {readMnfsLabel} from "./DiskFileOperations.js";
 
 const DEFAULT_OPTIONS: AddOptions = {
-    ascii: false, binary: false, text: false, basic: BasicDialect.MODEL_III, system: false, invisible: false,
+    ascii: false, raw: false, text: false, basic: BasicDialect.MODEL_III, system: false, invisible: false,
     overwrite: false,
 };
 

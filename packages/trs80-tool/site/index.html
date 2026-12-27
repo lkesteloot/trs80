@@ -307,6 +307,11 @@
                         the Ctrl-Z.</td>
                 </tr>
                 <tr>
+                    <td><code>--raw</code></td>
+                    <td>Show the sizes that <a href="#extract"><code>extract --raw</code></a> writes. This is the same
+                        as <code>--cpm-records</code>.</td>
+                </tr>
+                <tr>
                     <td><code>--cpm-format NAME</code></td>
                     <td>Read CP/M floppies with this layout, whatever they would be detected as. The names are in
                         <a href="disk.html#cpm-formats">the table of CP/M formats</a>.</td>
@@ -609,6 +614,13 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                     <td><code>--ucsd-pascal-raw</code></td>
                     <td>Write UCSD Pascal text files as they are on the disk, rather than
                         converting them to plain text.</td>
+                </tr>
+                <tr>
+                    <td><code>--raw</code></td>
+                    <td>Write every file exactly as it is on the disk, with no conversion, whatever the disk:
+                        <code>--cpm-records</code> and <code>--ucsd-pascal-raw</code> together. The
+                        <a href="disk.html"><code>disk</code></a> commands that copy files have it too. Not with
+                        <code>--text</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--text</code></td>

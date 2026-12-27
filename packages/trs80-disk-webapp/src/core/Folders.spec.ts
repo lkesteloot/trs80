@@ -17,7 +17,7 @@ async function makeTree(): Promise<{session: DiskSession, rows: FileRow[]}> {
     const session = DiskSession.fromBinary("mnfs.dmk", new Uint8Array(zlib.gunzipSync(fs.readFileSync(url))));
     await makeFolders(session, ["A", "A/SUB", "B", "EMPTY"]);
     for (const path of ["A/ONE.BAS", "A/SUB/DEEP.BAS", "A/SUB/NOTE.TXT", "B/TWO.TXT", "TOP.TXT"]) {
-        const options = {ascii: false, binary: false, text: false, system: false, invisible: false, overwrite: false, as: path};
+        const options = {ascii: false, raw: false, text: false, system: false, invisible: false, overwrite: false, as: path};
         await addPlanned(session, await planAddFiles(session, [textFile("x.txt", "hi\n")], options), options);
     }
     return {session, rows: getFileRows(session, true, false, true)};

@@ -188,7 +188,7 @@ describe("disk list", () => {
         // A load block of one byte (RET) at 0x7000 and the transfer address, then zeros to a whole sector.
         const program = new Uint8Array(256);
         program.set([0x01, 0x03, 0x00, 0x70, 0xC9, 0x02, 0x02, 0x00, 0x70]);
-        await runDisk("add", makeHostFile("prog.cmd", program), "--binary");
+        await runDisk("add", makeHostFile("prog.cmd", program), "--raw");
         const text = (await runDisk("list", "PROG/CMD")).join("\n");
         expect(text).to.contain("Load address (0x7000)");
         expect(text).to.contain("Jump address (0x7000)");

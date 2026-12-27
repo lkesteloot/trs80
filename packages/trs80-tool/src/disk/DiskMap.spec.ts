@@ -227,7 +227,7 @@ describe("disk map", () => {
         fs.writeFileSync(imagePathname, blank.binary);
         const hostPathname = path.join(dir, "data.bin");
         fs.writeFileSync(hostPathname, new Uint8Array(9000).fill(0x41));
-        await runDisk("add", hostPathname, "--binary");
+        await runDisk("add", hostPathname, "--raw");
 
         // Granules are 6 sectors of 18 per track, three to a side. The file starts after the boot granule, runs
         // off the end of side 0 onto side 1 (no new name there), and on to the next cylinder (a new name).
@@ -253,7 +253,7 @@ describe("disk map", () => {
         fs.writeFileSync(imagePathname, blank.binary);
         const hostPathname = path.join(dir, "data.bin");
         fs.writeFileSync(hostPathname, new Uint8Array(9000).fill(0x41));
-        await runDisk("add", hostPathname, "--binary");
+        await runDisk("add", hostPathname, "--raw");
 
         // 11 columns of gutter and 18 sectors: 65 wide, so 60 columns forces two-character cells.
         setTerminalWidth(60);
@@ -278,8 +278,8 @@ describe("disk map", () => {
         fs.writeFileSync(bigPathname, new Uint8Array(3000).fill(0x41));
         const smallPathname = path.join(dir, "SMALLONE.TXT");
         fs.writeFileSync(smallPathname, new Uint8Array(600).fill(0x42));
-        await runDisk("add", bigPathname, "--binary");
-        await runDisk("add", smallPathname, "--binary");
+        await runDisk("add", bigPathname, "--raw");
+        await runDisk("add", smallPathname, "--raw");
 
         // Granules are 3 sectors, so 9 characters, and the 12-character names don't fit in one.
         expect((await runDisk("map")).slice(0, 2)).to.eql([

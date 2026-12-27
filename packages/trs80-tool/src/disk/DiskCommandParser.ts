@@ -9,6 +9,11 @@ import {commanderErrorToToolError, makeDiskCommand, makeDiskOptionParser} from "
 export interface DiskOptionSpec {
     /** The long form, including the dashes, such as "--out-dir". */
     name: string;
+    /**
+     * A former name of a flag, including the dashes, such as "--binary". It still works and means the same thing,
+     * but help doesn't show it.
+     */
+    oldName?: string | undefined;
     /** The short form, including the dash, such as "-o". */
     shortName?: string | undefined;
     /** Placeholder for the value shown in help, such as "DIR". Undefined for a boolean flag. */

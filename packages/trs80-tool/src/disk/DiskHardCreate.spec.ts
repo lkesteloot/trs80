@@ -250,7 +250,7 @@ describe("disk create, partition --add and --delete, and format on hard disks", 
             const lines = await runDisk("create", "--heads", "2", "--cylinders", "200", ":",
                 "partition", "--add", "lsdos-6.3", "--cylinders", "60", ":",
                 "partition", "--add", "lsdos-6.3", "--cylinders", "60", ":",
-                "add", hostPathname, "--binary", ":", "dir");
+                "add", hostPathname, "--raw", ":", "dir");
             expect(lines.some(line => line.startsWith("Added partition 2, HARDB"))).to.equal(true);
             expect(lines.some(line => line.startsWith("DATA.BIN") && line.includes("3,000"))).to.equal(true);
 
@@ -534,7 +534,7 @@ describe("disk create, partition --add and --delete, and format on hard disks", 
 
         it("needs --force for a partition with files", async () => {
             const hostPathname = makeHostFile("A.DAT", 1000);
-            await runDisk("create", "ldos-5.3", "--heads", "2", "--cylinders", "70", ":", "add", hostPathname, "--binary");
+            await runDisk("create", "ldos-5.3", "--heads", "2", "--cylinders", "70", ":", "add", hostPathname, "--raw");
             const error = await runDiskExpectingError("partition", "--delete", "1");
             expect(error.message).to.equal("The partition 1 (HARDA) has 1 file; use --force to delete it.");
             expect(partitionsOnDisk()).to.eql(["HARDA at 0/0 70x2"]);
@@ -548,7 +548,7 @@ describe("disk create, partition --add and --delete, and format on hard disks", 
         it("formats the chosen partition again in the same place, keeping its name", async () => {
             const hostPathname = makeHostFile("A.DAT", 4000);
             await runDisk("create", "lsdos-6.3", "--heads", "3", "--cylinders", "140", "--partitions", "2", ":",
-                "partition", "2", ":", "add", hostPathname, "--binary");
+                "partition", "2", ":", "add", hostPathname, "--raw");
             expect(sessionInputFiles(openDiskSession(imagePathname, {partition: "2"}), false).length).to.equal(1);
 
             const error = await runDiskExpectingError("partition", "2", ":", "format");
@@ -614,7 +614,7 @@ describe("disk create, partition --add and --delete, and format on hard disks", 
             await runDisk("create", "--heads", "2", "--cylinders", "200", ":",
                 "partition", "--add", "lsdos-6.3", "--cylinders", "100", ":",
                 "partition", "--add", "ldos-5.3", ":",
-                "partition", "1", ":", "add", hostPathname, "--binary");
+                "partition", "1", ":", "add", hostPathname, "--raw");
 
             expect(partitionsOnDisk()).to.eql(["HARDA at 0/0 100x2", "HARDB at 100/0 100x2"]);
             const reopened = openDiskSession(imagePathname, {partition: "HARDA"});

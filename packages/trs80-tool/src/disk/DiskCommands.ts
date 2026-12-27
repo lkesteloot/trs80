@@ -8,7 +8,7 @@ import {
 import {assertNever} from "z80-base";
 import {dirListingLines} from "../dir.js";
 import {type ExtractedFile, extractInputFiles, extractOneInputFile} from "../extract.js";
-import {parseTextOptions} from "../hostText.js";
+import {checkRawOption, parseTextOptions} from "../hostText.js";
 import {floppyDetailLines, floppyGeometryToJson, osToJson} from "../info.js";
 import {mnfsEmptyDirectories, selectInputFiles} from "../InputFile.js";
 import {fileToJson} from "../json.js";
@@ -155,6 +155,12 @@ const DIR_COMMAND: DiskCommand = {
                 valueName: undefined,
                 description: "let the listing and wildcards include system files (a system file's name always finds it)",
             },
+            {
+                name: "--raw",
+                valueName: undefined,
+                description: "show the sizes that \"extract --raw\" writes, which include all of a CP/M text file's " +
+                    "last 128-byte record",
+            },
         ],
     },
 
@@ -165,7 +171,7 @@ const DIR_COMMAND: DiskCommand = {
      * with --system, or when a pattern names one without wildcards.
      */
     run(session, command, globalOptions, out) {
-        const allFiles = sessionInputFiles(session, true);
+        const allFiles = sessionInputFiles(session, true, undefined, command.options.has("--raw"));
         const { selected, unmatchedPattern, unmatchedOnlySystem } =
             selectInputFiles(allFiles, command.args, command.options.has("--system"));
         if (unmatchedPattern !== undefined) {
@@ -212,6 +218,12 @@ const EXTRACT_COMMAND: DiskCommand = {
                 description: "write the files with lowercase names",
             },
             {
+                name: "--raw",
+                valueName: undefined,
+                description: "copy every file exactly as it is on the disk, with no conversion: CP/M files keep " +
+                    "their whole 128-byte records, and UCSD Pascal text stays as it is",
+            },
+            {
                 name: "--text",
                 valueName: undefined,
                 description: "write text files with this computer's line endings (CRLF on Windows, LF elsewhere), and " +
@@ -251,19 +263,21 @@ const EXTRACT_COMMAND: DiskCommand = {
             throw new ToolError("Use either --as or --out-dir, not both");
         }
 
+        const raw = command.options.has("--raw");
+        checkRawOption(raw, command.options.has("--text"));
         const textLineEnding = parseTextOptions(command.options.has("--text"), command.options.has("--crlf"),
             command.options.has("--lf"));
 
-        const allFiles = sessionInputFiles(session, true);
+        const allFiles = sessionInputFiles(session, true, undefined, raw);
         let written: ExtractedFile[];
         if (asPathname !== undefined) {
-            written = [extractOneInputFile(allFiles, session.name, asPathname, command.args, false, textLineEnding,
+            written = [extractOneInputFile(allFiles, session.name, asPathname, command.args, raw, textLineEnding,
                 false, text => out.line(text))];
         } else {
             // A wildcard never matches a system directory, as it never matches a system file.
             const fileSystem = session.fileSystem;
             const emptyDirectories = fileSystem === undefined ? [] : mnfsEmptyDirectories(fileSystem, false);
-            written = extractInputFiles(allFiles, session.name, outDir ?? ".", command.args, false, textLineEnding,
+            written = extractInputFiles(allFiles, session.name, outDir ?? ".", command.args, raw, textLineEnding,
                 command.options.has("--mark-damaged"), command.options.has("--lowercase"), false,
                 text => out.line(text), undefined, emptyDirectories);
         }
@@ -663,7 +677,8 @@ const ADD_COMMAND: DiskCommand = {
                 description: "keep BASIC programs as text with CR line endings, instead of tokenizing them",
             },
             {
-                name: "--binary",
+                name: "--raw",
+                oldName: "--binary",
                 valueName: undefined,
                 description: "copy every file exactly as it is, with no conversion (what an MNFS disk does anyway)",
             },
@@ -736,7 +751,7 @@ const ADD_COMMAND: DiskCommand = {
             as: asText,
             into: command.options.getString("--into"),
             ascii: command.options.has("--ascii"),
-            binary: command.options.has("--binary"),
+            raw: command.options.has("--raw"),
             text: command.options.has("--text"),
             basic: basicText === undefined ? session.getBasicDialect() : parseBasicName(basicText),
             system: command.options.has("--system"),
@@ -1319,7 +1334,7 @@ export const DISK_COMMANDS: DiskCommand[] = [
 ];
 
 /**
- * The text of a command as the user typed it, such as "add hello.bas --binary", for saying which
+ * The text of a command as the user typed it, such as "add hello.bas --raw", for saying which
  * command "undo" undid, and for --json. Words that need it are put in double quotes (see
  * {@link quoteCommandWord}), so that the text splits back into the same words.
  */

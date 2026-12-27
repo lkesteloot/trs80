@@ -49,10 +49,10 @@ function basicToConvertFrom(inFile: InputFile, targetBasic: BasicDialect): Basic
  *
  * @param inFile the file in the other image.
  * @param session the open disk.
- * @param binary whether the user asked for every file to be copied byte for byte.
+ * @param raw whether the user asked for every file to be copied byte for byte.
  * @param date the date that the user asked for, if any, so that the file's own date isn't wanted.
  */
-function makeSource(inFile: InputFile, session: DiskSession, binary: boolean, date: Date | undefined): AddFileSource {
+function makeSource(inFile: InputFile, session: DiskSession, raw: boolean, date: Date | undefined): AddFileSource {
     const source: AddFileSource = {
         label: inFile.filename,
         name: nameWithoutDirectories(inFile.filename),
@@ -72,7 +72,7 @@ function makeSource(inFile: InputFile, session: DiskSession, binary: boolean, da
     if (!fromCassette) {
         const targetIsCpm = session.fileSystem instanceof Cpm;
         const sourceBasic = targetIsCpm ? undefined : basicToConvertFrom(inFile, session.getBasicDialect());
-        source.conversion = {binary: binary || sourceBasic === undefined, sourceBasic};
+        source.conversion = {raw: raw || sourceBasic === undefined, sourceBasic};
     }
     return source;
 }
@@ -101,7 +101,8 @@ export const IMPORT_COMMAND: DiskCommand = {
                     "each named from its name in the image (default: the top level; not with --as)",
             },
             {
-                name: "--binary",
+                name: "--raw",
+                oldName: "--binary",
                 valueName: undefined,
                 description: "copy every file byte for byte, even BASIC between Model III and Model 4 BASIC, and " +
                     "what follows the Ctrl-Z in a CP/M text file",
@@ -158,14 +159,14 @@ export const IMPORT_COMMAND: DiskCommand = {
     run(session, command, globalOptions, out) {
         const [imageName, ...patterns] = command.args;
         const options = command.options;
-        const binary = options.has("--binary");
+        const raw = options.has("--raw");
         const keepGoing = options.has("--keep-going");
         const asText = options.getString("--as");
         const dateText = options.getString("--date");
         const date = dateText === undefined ? undefined : parseAddDate(dateText);
 
-        // With --binary, CP/M text files keep their whole records rather than ending at their Ctrl-Z.
-        const loaded = loadInputFile(imageName, true, binary);
+        // With --raw, CP/M text files keep their whole records rather than ending at their Ctrl-Z.
+        const loaded = loadInputFile(imageName, true, raw);
         if (!loaded.isContainer) {
             throw new ToolError("Can't import from \"" + imageName + "\": it's not a floppy image, hard disk " +
                 "image, CAS file, or WAV file (to copy a host file onto the disk, use \"add\")");
@@ -189,7 +190,7 @@ export const IMPORT_COMMAND: DiskCommand = {
             as: asText,
             into: options.getString("--into"),
             ascii: false,
-            binary,
+            raw,
             text: false,
             basic: session.getBasicDialect(),
             system: options.has("--system"),
@@ -207,7 +208,7 @@ export const IMPORT_COMMAND: DiskCommand = {
             item: undefined,
         }));
         const undamaged = entries.filter(entry => entry.problem === undefined);
-        const sources = undamaged.map(entry => makeSource(entry.inFile, session, binary, date));
+        const sources = undamaged.map(entry => makeSource(entry.inFile, session, raw, date));
         const plan = sources.length === 0 ? [] : planAdd(session, sources, addOptions);
         undamaged.forEach((entry, index) => {
             entry.item = plan[index];

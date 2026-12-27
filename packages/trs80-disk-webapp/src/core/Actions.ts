@@ -393,7 +393,7 @@ function engineAddOptions(session: DiskSession, options: AddActionOptions): AddO
         as: options.as,
         into: options.into,
         ascii: options.ascii,
-        binary: options.binary,
+        raw: options.raw,
         text: options.text,
         basic: options.basic ?? session.getBasicDialect(),
         sourceBasic: options.sourceBasic,

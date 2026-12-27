@@ -7,7 +7,7 @@ import {describe, expect, it} from "vitest";
 import {DiskError} from "./DiskError.js";
 import {importHostFile, type ImportOptions} from "./DiskImport.js";
 
-const DEFAULT_OPTIONS: ImportOptions = {ascii: false, binary: false, text: false, basic: BasicDialect.MODEL_III};
+const DEFAULT_OPTIONS: ImportOptions = {ascii: false, raw: false, text: false, basic: BasicDialect.MODEL_III};
 
 /**
  * Make the bytes of text.
@@ -86,14 +86,14 @@ describe("importHostFile", () => {
 
     it("keeps BASIC text as text with CR line endings with --ascii", () => {
         const result = importHostFile("hello.bas", bytesOf("10 PRINT 1\r\n20 GOTO 10"),
-            {ascii: true, binary: false, text: false, basic: BasicDialect.MODEL_III});
+            {ascii: true, raw: false, text: false, basic: BasicDialect.MODEL_III});
         expect(textOf(result.contents)).to.equal("10 PRINT 1\r20 GOTO 10\r");
         expect(result.messages).to.eql([]);
     });
 
     it("turns tokenized BASIC into text with --ascii", () => {
         const tokenized = parseBasicText(listing) as Uint8Array;
-        const result = importHostFile("hello.bas", tokenized, {ascii: true, binary: false, text: false, basic: BasicDialect.MODEL_III});
+        const result = importHostFile("hello.bas", tokenized, {ascii: true, raw: false, text: false, basic: BasicDialect.MODEL_III});
         expect(textOf(result.contents)).to.equal("10 PRINT \"HELLO\"\r20 GOTO 10\r");
         expect(result.messages).to.eql(["Converted hello.bas to text."]);
     });
@@ -110,7 +110,7 @@ describe("importHostFile", () => {
         expect(message).to.include("bad.bas");
         expect(message).to.include("line 3");
         expect(message).to.include("--ascii");
-        expect(message).to.include("--binary");
+        expect(message).to.include("--raw");
     });
 
     it("refuses a .bas file that is binary garbage", () => {
@@ -143,7 +143,7 @@ describe("importHostFile", () => {
             const result = importHostFile(name, bytes, DEFAULT_OPTIONS);
             expect(result.extension).to.equal("CMD");
             expect(result.warnings).to.eql([name + ": bad checksum in 1 of 1 block"]);
-            expect(importHostFile(name, bytes, {...DEFAULT_OPTIONS, binary: true}).warnings).to.eql([]);
+            expect(importHostFile(name, bytes, {...DEFAULT_OPTIONS, raw: true}).warnings).to.eql([]);
         }
     });
 
@@ -184,8 +184,8 @@ describe("importHostFile", () => {
         expect(result.messages).to.eql([]);
     });
 
-    it("copies every file exactly with --binary", () => {
-        const options = {ascii: false, binary: true, text: false, basic: BasicDialect.MODEL_III};
+    it("copies every file exactly with --raw", () => {
+        const options = {ascii: false, raw: true, text: false, basic: BasicDialect.MODEL_III};
         for (const [name, bytes] of [
             ["hello.bas", bytesOf(listing)], ["game.3bn", makeSystemProgram()], ["notes.txt", bytesOf("a\nb\n")],
         ] as [string, Uint8Array][]) {
@@ -218,12 +218,12 @@ describe("importHostFile", () => {
         expect(textOf(result.contents)).to.equal("10 PRINT\r");
     });
 
-    it("refuses --text together with --binary", () => {
-        expect(() => importHostFile("a.dat", bytesOf("x"), {...DEFAULT_OPTIONS, binary: true, text: true}))
+    it("refuses --text together with --raw", () => {
+        expect(() => importHostFile("a.dat", bytesOf("x"), {...DEFAULT_OPTIONS, raw: true, text: true}))
             .to.throw(DiskError, "not both");
     });
 
-    it("refuses --ascii together with --binary", () => {
-        expect(() => importHostFile("a.txt", bytesOf("x"), {ascii: true, binary: true, text: false, basic: BasicDialect.MODEL_III})).to.throw(DiskError, "not both");
+    it("refuses --ascii together with --raw", () => {
+        expect(() => importHostFile("a.txt", bytesOf("x"), {ascii: true, raw: true, text: false, basic: BasicDialect.MODEL_III})).to.throw(DiskError, "not both");
     });
 });

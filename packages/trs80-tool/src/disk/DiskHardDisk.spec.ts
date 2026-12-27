@@ -112,7 +112,7 @@ describe("disk on hard disk images", () => {
         makeImage([{name: "ONLY"}]);
         const hostPathname = makeHostFile("DATA.BIN", 5000);
 
-        const lines = await runDisk("add", hostPathname, "--binary", ":", "dir");
+        const lines = await runDisk("add", hostPathname, "--raw", ":", "dir");
         expect(lines[0]).to.equal("Added DATA/BIN (5,000 bytes).");
         expect(lines.some(line => line.startsWith("DATA.BIN") && line.includes("5,000"))).to.equal(true);
         expect(lines[lines.length - 1]).to.equal("Saved " + imagePathname + ".");
@@ -172,7 +172,7 @@ describe("disk on hard disk images", () => {
         expect(lines[1]).to.contain("Beta");
 
         const hostPathname = makeHostFile("NEW.DAT", 3000);
-        const chained = await runDisk("partition", "beta", ":", "add", hostPathname, "--binary", ":", "dir");
+        const chained = await runDisk("partition", "beta", ":", "add", hostPathname, "--raw", ":", "dir");
         expect(chained[0]).to.equal("Working on partition 2 (Beta).");
         expect(fileNames(imagePathname, "2")).to.eql(["TWO.TXT", "NEW.DAT"]);
         expect(fileNames(imagePathname, "1")).to.eql(["ONE.TXT"]);
@@ -181,7 +181,7 @@ describe("disk on hard disk images", () => {
     it("changes only the chosen partition's sectors on the host", async () => {
         makeImage(TWO_PARTITIONS);
         const before = new Uint8Array(fs.readFileSync(imagePathname));
-        await runDisk("--partition", "1", "add", makeHostFile("A.DAT", 9000), "--binary");
+        await runDisk("--partition", "1", "add", makeHostFile("A.DAT", 9000), "--raw");
         const after = new Uint8Array(fs.readFileSync(imagePathname));
 
         expect(after.length).to.equal(before.length);
@@ -195,7 +195,7 @@ describe("disk on hard disk images", () => {
         makeImage(TWO_PARTITIONS);
         const copyOf = (binary: Uint8Array) => new Uint8Array(ldosTestSector(binary, 2, {cylinderOffset: 0, headOffset: 0}, 0, 3));
         const before = copyOf(new Uint8Array(fs.readFileSync(imagePathname)));
-        await runDisk("--partition", "1", "add", makeHostFile("A.DAT", 9000), "--binary", ":", "kill", "one/txt");
+        await runDisk("--partition", "1", "add", makeHostFile("A.DAT", 9000), "--raw", ":", "kill", "one/txt");
         expect(copyOf(new Uint8Array(fs.readFileSync(imagePathname)))).to.eql(before);
     });
 
@@ -213,7 +213,7 @@ describe("disk on hard disk images", () => {
     it("saves and reopens, and a second session sees the same files", async () => {
         makeImage([{}]);
         const session = openDiskSession(imagePathname);
-        await runLine(session, "add " + JSON.stringify(makeHostFile("X.DAT", 700)) + " --binary");
+        await runLine(session, "add " + JSON.stringify(makeHostFile("X.DAT", 700)) + " --raw");
         expect(session.hasChanges()).to.equal(true);
         expect(saveDiskSession(session)).to.equal(imagePathname);
         expect(session.hasChanges()).to.equal(false);
@@ -227,11 +227,11 @@ describe("disk on hard disk images", () => {
         const original = new Uint8Array(fs.readFileSync(imagePathname));
         const session = openDiskSession(imagePathname, {partition: "2"});
 
-        await runLine(session, "add " + JSON.stringify(makeHostFile("X.DAT", 700)) + " --binary");
+        await runLine(session, "add " + JSON.stringify(makeHostFile("X.DAT", 700)) + " --raw");
         const changed = new Uint8Array(session.image.binary);
         expect(changed).not.to.eql(original);
 
-        expect(await runLine(session, "undo")).to.eql(["Undid \"add " + makeHostFile("X.DAT", 700) + " --binary\"."]);
+        expect(await runLine(session, "undo")).to.eql(["Undid \"add " + makeHostFile("X.DAT", 700) + " --raw\"."]);
         expect(new Uint8Array(session.image.binary)).to.eql(original);
         expect(session.hasChanges()).to.equal(false);
         expect(session.selectedPartitionNumber).to.equal(2);
@@ -250,9 +250,9 @@ describe("disk on hard disk images", () => {
         makeImage(TWO_PARTITIONS);
         const original = new Uint8Array(fs.readFileSync(imagePathname));
         const session = openDiskSession(imagePathname, {partition: "1"});
-        await runLine(session, "add " + JSON.stringify(makeHostFile("A.DAT", 700)) + " --binary");
+        await runLine(session, "add " + JSON.stringify(makeHostFile("A.DAT", 700)) + " --raw");
         await runLine(session, "partition 2");
-        await runLine(session, "add " + JSON.stringify(makeHostFile("B.DAT", 700)) + " --binary");
+        await runLine(session, "add " + JSON.stringify(makeHostFile("B.DAT", 700)) + " --raw");
         expect(sessionInputFiles(session, false).map(f => f.filename)).to.eql(["TWO.TXT", "B.DAT"]);
 
         // The undo takes back the second partition's file, and the selection stays on partition 2.
@@ -270,7 +270,7 @@ describe("disk on hard disk images", () => {
         const original = new Uint8Array(fs.readFileSync(imagePathname));
         const outputPathname = path.join(dir, "out.hdv");
 
-        const lines = await runDisk("-o", outputPathname, "add", makeHostFile("X.DAT", 700), "--binary");
+        const lines = await runDisk("-o", outputPathname, "add", makeHostFile("X.DAT", 700), "--raw");
         expect(lines[lines.length - 1]).to.equal("Saved " + outputPathname + ".");
         expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(original);
         expect(fileNames(outputPathname, "1")).to.eql(["HELLO.TXT", "X.DAT"]);
@@ -279,7 +279,7 @@ describe("disk on hard disk images", () => {
     it("writes nothing with --dry-run", async () => {
         makeImage([{}]);
         const original = new Uint8Array(fs.readFileSync(imagePathname));
-        const lines = await runDisk("--dry-run", "add", makeHostFile("X.DAT", 700), "--binary");
+        const lines = await runDisk("--dry-run", "add", makeHostFile("X.DAT", 700), "--raw");
         expect(lines[lines.length - 1]).to.contain("Not saved (--dry-run)");
         expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(original);
     });
@@ -314,10 +314,10 @@ describe("disk on hard disk images", () => {
 
     it("refuses to write a write-protected image, but writes it with --force and keeps its flag", async () => {
         makeImage([{}], {writeProtected: true});
-        await expect(runDisk("add", makeHostFile("X.DAT", 700), "--binary")).rejects.toThrow("write-protect flag");
+        await expect(runDisk("add", makeHostFile("X.DAT", 700), "--raw")).rejects.toThrow("write-protect flag");
         expect(fileNames(imagePathname, "1")).to.eql(["HELLO.TXT"]);
 
-        const lines = await runDisk("--force", "add", makeHostFile("X.DAT", 700), "--binary");
+        const lines = await runDisk("--force", "add", makeHostFile("X.DAT", 700), "--raw");
         expect(lines.some(line => line.includes("Writing anyway (--force)"))).to.equal(true);
         expect(fileNames(imagePathname, "1")).to.eql(["HELLO.TXT", "X.DAT"]);
         expect(fs.readFileSync(imagePathname)[7] & 0x80).to.equal(0x80);
@@ -330,7 +330,7 @@ describe("disk on hard disk images", () => {
         expect(partitions[0]).to.contain("writable");
 
         const hostPathname = makeHostFile("X.DAT", 700);
-        await runDisk("add", hostPathname, "--binary", ":", "kill", "HELLO/TXT");
+        await runDisk("add", hostPathname, "--raw", ":", "kill", "HELLO/TXT");
         expect(fileNames(imagePathname, "1")).to.eql(["X.DAT"]);
         expect(fileBytes(imagePathname, "1", "X.DAT")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
     });
@@ -358,7 +358,7 @@ describe("disk on hard disk images", () => {
         expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(binary);
 
         const hostPathname = makeHostFile("X.DAT", 700);
-        await runDisk("--partition", "2", "add", hostPathname, "--binary", ":", "kill", "BIG/DAT");
+        await runDisk("--partition", "2", "add", hostPathname, "--raw", ":", "kill", "BIG/DAT");
         expect(fileNames(imagePathname, "2")).to.eql(["X.DAT"]);
         expect(fileBytes(imagePathname, "2", "X.DAT")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
         expect(fileNames(imagePathname, "1")).to.eql(["HELLO.TXT"]);
@@ -380,7 +380,7 @@ describe("disk on hard disk images", () => {
         expect(info).to.contain("Granules per cylinder: 8");
 
         const refusal = "a partition of a MultiDOS hard disk, and writing those isn't supported yet";
-        await expect(runDisk("--partition", "2", "add", makeHostFile("X.DAT", 700), "--binary"))
+        await expect(runDisk("--partition", "2", "add", makeHostFile("X.DAT", 700), "--raw"))
             .rejects.toThrow(refusal);
         await expect(runDisk("--partition", "2", "--force", "kill", "BIG/DAT")).rejects.toThrow(refusal);
         const partitionRefusal = "This is a MultiDOS hard disk, and adding, deleting or formatting its " +

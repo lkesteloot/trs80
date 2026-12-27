@@ -1067,7 +1067,7 @@ export interface AddFileSource {
      * gets), such as to copy a file that came off another disk byte for byte but still convert its BASIC
      * when the disks' BASICs differ.
      */
-    conversion?: Pick<ImportOptions, "binary" | "sourceBasic"> | undefined;
+    conversion?: Pick<ImportOptions, "raw" | "sourceBasic"> | undefined;
     /**
      * The file's own date, recorded when options.date is undefined, and only if the DOS can store it as it is
      * (otherwise the file gets none, without a warning, since the user didn't ask for a date). On CP/M, only a CP/M 3
@@ -1108,8 +1108,8 @@ export interface AddOptions {
     into?: string | undefined;
     /** Keep BASIC programs as text instead of tokenizing them (--ascii). Not on CP/M, where .bas is text anyway. */
     ascii: boolean;
-    /** Copy every file exactly as it is (--binary). */
-    binary: boolean;
+    /** Copy every file exactly as it is (--raw). */
+    raw: boolean;
     /** Treat every file as text, converting only its line endings (--text). */
     text: boolean;
     /** The BASIC to tokenize for (--basic, or the disk's). */
@@ -1193,7 +1193,7 @@ function checkAddAsCount(as: string | undefined, fileCount: number): void {
  * @param sources the host files, in order.
  * @param options how to add them.
  * @throws DiskError for a problem with the whole request: --as with other than one file, --into with --as or
- * on a disk without directories, or --binary with --ascii or --text.
+ * on a disk without directories, or --raw with --ascii or --text.
  */
 export function planAdd(session: DiskSession, sources: AddFileSource[], options: AddOptions): AddPlanItem[] {
     checkAddAsCount(options.as, sources.length);
@@ -1218,7 +1218,7 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
     if (isCpm) {
         if (options.ascii) {
             throw new DiskError("--ascii doesn't apply to CP/M disks, where .bas files are text unless they're " +
-                "tokenized; use --binary to copy a file as it is");
+                "tokenized; use --raw to copy a file as it is");
         }
         if (options.date !== undefined && !fileSystem.recordsDates) {
             throw new DiskError("--date doesn't apply to this CP/M disk: CP/M 2.2 records no dates, and CP/M 3 " +
@@ -1267,7 +1267,7 @@ export function planAdd(session: DiskSession, sources: AddFileSource[], options:
             const conversion = source.conversion;
             imported = (isCpm ? importCpmHostFile : importHostFile)(source.name, source.bytes, {
                 ascii: options.ascii,
-                binary: conversion === undefined ? options.binary : conversion.binary,
+                raw: conversion === undefined ? options.raw : conversion.raw,
                 text: options.text,
                 basic: options.basic,
                 sourceBasic: conversion === undefined ? options.sourceBasic : conversion.sourceBasic,
@@ -1361,7 +1361,7 @@ function planMicroDosAdd(microDos: MicroDos, sources: AddFileSource[], options: 
             const conversion = source.conversion;
             const imported = importHostFile(source.name, source.bytes, {
                 ascii: options.ascii,
-                binary: conversion === undefined ? options.binary : conversion.binary,
+                raw: conversion === undefined ? options.raw : conversion.raw,
                 text: options.text,
                 basic: options.basic,
                 sourceBasic: conversion === undefined ? options.sourceBasic : conversion.sourceBasic,
@@ -1525,7 +1525,7 @@ function planMnfsAdd(mnfs: Mnfs, sources: AddFileSource[], options: AddOptions):
             const conversion = source.conversion;
             const imported = importMnfsHostFile(source.name, source.bytes, {
                 ascii: options.ascii,
-                binary: conversion === undefined ? options.binary : conversion.binary,
+                raw: conversion === undefined ? options.raw : conversion.raw,
                 text: options.text,
                 basic: options.basic,
                 sourceBasic: conversion === undefined ? options.sourceBasic : conversion.sourceBasic,

@@ -81,6 +81,7 @@ export function diskOptionTerm(spec: DiskOptionSpec): string {
  * Add options to a command, and record each one given in a parse in a {@link DiskOptionValues}. (Commander
  * keeps its own values too, but those are keyed by camel-cased names, lose the order the options came in,
  * and merge "--no-date" into "--date".) Each option has an event named for it, which is emitted when it's seen.
+ * An option's old name is recorded as the option.
  *
  * @param command the command to add the options to.
  * @param specs the options.
@@ -93,6 +94,13 @@ function addDiskOptions(command: Command, specs: DiskOptionSpec[], values: DiskO
         command.on("option:" + option.name(), (value: string | undefined) => {
             values.set(spec.name, spec.valueName === undefined ? true : value ?? "");
         });
+        if (spec.oldName !== undefined) {
+            const oldOption = new Option(spec.oldName).hideHelp();
+            command.addOption(oldOption);
+            command.on("option:" + oldOption.name(), () => {
+                values.set(spec.name, true);
+            });
+        }
     }
 }
 

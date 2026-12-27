@@ -137,7 +137,7 @@ describe("gzipped files", () => {
         const host = pathOf("hello.dat");
         fs.writeFileSync(host, new Uint8Array(300).fill(65));
 
-        await runDisk(image, "add", host, "--binary");
+        await runDisk(image, "add", host, "--raw");
         expect(() => gunzipBytes(readBytes(image))).to.not.throw();
         expect(fileNames(image)).to.eql(["HELLO.DAT"]);
 
@@ -159,7 +159,7 @@ describe("gzipped files", () => {
         const contents = new Uint8Array(400).map((_, i) => i & 0xFF);
         fs.writeFileSync(pathOf("hello.bas.gz"), gzipBytes(contents));
 
-        await runDisk(image, "add", pathOf("hello.bas.gz"), "--binary");
+        await runDisk(image, "add", pathOf("hello.bas.gz"), "--raw");
         expect(fileNames(image)).to.eql(["HELLO.BAS"]);
         const inFile = sessionInputFiles(openDiskSession(image), false)[0];
         expect(Array.from(inFile.binary.subarray(0, contents.length))).to.eql(Array.from(contents));
@@ -170,7 +170,7 @@ describe("gzipped files", () => {
         fs.writeFileSync(image, makeDmkBytes());
         fs.writeFileSync(pathOf("bad.bas.gz"), new Uint8Array(100).fill(1));
 
-        await expect(runDisk(image, "add", pathOf("bad.bas.gz"), "--binary")).rejects.toThrow(ToolError);
+        await expect(runDisk(image, "add", pathOf("bad.bas.gz"), "--raw")).rejects.toThrow(ToolError);
     });
 
     it("extract --as compresses for a .gz name", async () => {
@@ -178,7 +178,7 @@ describe("gzipped files", () => {
         fs.writeFileSync(image, makeDmkBytes());
         const host = pathOf("notes.txt");
         fs.writeFileSync(host, "Hello there.\r");
-        await runDisk(image, "add", host, "--binary");
+        await runDisk(image, "add", host, "--raw");
 
         const spy = vi.spyOn(console, "log").mockImplementation(() => {});
         try {

@@ -59,8 +59,8 @@ describe("disk repair", () => {
         makeImage([HELLO, {...WORLD, hitByte: 0x55}], {gatFree: [{lump: 3, granule: 1}]});
         const hostPathname = makeHostFile("extra.txt", 700);
 
-        await expect(runDisk("add", hostPathname, "--binary")).rejects.toThrow(/Can't write to this disk.*damaged/);
-        const lines = await runDisk("repair", ":", "add", hostPathname, "--binary");
+        await expect(runDisk("add", hostPathname, "--raw")).rejects.toThrow(/Can't write to this disk.*damaged/);
+        const lines = await runDisk("repair", ":", "add", hostPathname, "--raw");
         expect(lines).to.eql([
             "Marked 1 granule used in the GAT for HELLO/BAS.",
             "Fixed the HIT byte of WORLD/BAS.",

@@ -314,7 +314,7 @@ describe("disk import", () => {
     });
 
     describe("converting BASIC", () => {
-        it("converts a program between Model III and Model 4 BASIC, but not with --binary or a non-BASIC file", async () => {
+        it("converts a program between Model III and Model 4 BASIC, but not with --raw or a non-BASIC file", async () => {
             const src = await makeSource("src.dmk", "ldos-5.3", [
                 {name: "HELLO.BAS", contents: HELLO_TEXT}, {name: "DATA.DAT", contents: HELLO_TEXT},
             ]);
@@ -334,7 +334,7 @@ describe("disk import", () => {
             expect(fileBytes(dstPathname, "DATA.DAT")).to.eql(dataBinary);
 
             await runDisk("kill", "HELLO.BAS");
-            const binaryLines = await runDisk("import", src, "*.BAS", "--binary");
+            const binaryLines = await runDisk("import", src, "*.BAS", "--raw");
             expect(binaryLines.some(line => line.startsWith("Converted"))).to.equal(false);
             expect(fileBytes(dstPathname, "HELLO.BAS")).to.eql(helloBinary);
         });
@@ -349,14 +349,14 @@ describe("disk import", () => {
         });
     });
 
-    it("keeps what follows a CP/M text file's Ctrl-Z with --binary, and only then", async () => {
+    it("keeps what follows a CP/M text file's Ctrl-Z with --raw, and only then", async () => {
         // Text, a Ctrl-Z, and then something other than padding, to the end of the 128-byte record.
         const contents = new Uint8Array(128).fill(0x55);
         contents.set(new TextEncoder().encode("Hello.\r\n\x1A"));
         const hostPathname = path.join(dir, "NOTE.TXT");
         fs.writeFileSync(hostPathname, contents);
         const src = path.join(dir, "src.dmk");
-        await runDiskOn(src, "create", "cpm", ":", "add", "--binary", hostPathname);
+        await runDiskOn(src, "create", "cpm", ":", "add", "--raw", hostPathname);
 
         // The blank rest of the record is Ctrl-Z, so the tail reads back as 0x1A bytes if it was cut.
         const imported = async (...args: string[]): Promise<number[]> => {
@@ -366,6 +366,7 @@ describe("disk import", () => {
             const whole = loadInputFile(dstPathname, false, true).inFiles;
             return Array.from(whole.find(f => f.filename === "NOTE.TXT")!.binary);
         };
+        expect(await imported("--raw")).to.eql(Array.from(contents));
         expect(await imported("--binary")).to.eql(Array.from(contents));
         expect(await imported()).to.eql([...contents.subarray(0, 8), ...new Array<number>(120).fill(0x1A)]);
     });
@@ -384,7 +385,7 @@ describe("disk import", () => {
         expect(fileBytes(dstPathname, "T1.BAS")).to.eql(tokenized);
     });
 
-    it("converts a system program in a CAS file to a CMD program, and --binary doesn't", async () => {
+    it("converts a system program in a CAS file to a CMD program, and --raw doesn't", async () => {
         const builder = new SystemProgramBuilder();
         builder.addBytes(0x5000, [0x3E, 0x2A, 0xC9]);
         const cas = path.join(dir, "game.cas");

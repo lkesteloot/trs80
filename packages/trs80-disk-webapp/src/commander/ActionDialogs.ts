@@ -106,7 +106,7 @@ function couldBeBasic(name: string, bytes: Uint8Array): boolean {
 /**
  * How the add plan converts files: as the engine decides, or not at all for BASIC text, or not at all.
  */
-type Conversion = "auto" | "ascii" | "binary";
+type Conversion = "auto" | "ascii" | "raw";
 
 /**
  * What the Add dialog needs to start.
@@ -144,7 +144,7 @@ export interface AddDialogOptions {
 export function openAddPlanDialog(host: ActionHost, options: AddDialogOptions): void {
     const {disk, files, copyMode, sourceBasic} = options;
     const otherBasic = sourceBasic !== undefined && sourceBasic !== disk.session.getBasicDialect();
-    let conversion: Conversion = copyMode && !otherBasic ? "binary" : "auto";
+    let conversion: Conversion = copyMode && !otherBasic ? "raw" : "auto";
     let overwrite = false;
     let useFileDates = copyMode && files.every(file => file.lastModified > 0);
     let basic: BasicDialect | undefined = undefined;
@@ -163,8 +163,8 @@ export function openAddPlanDialog(host: ActionHost, options: AddDialogOptions): 
     const nameRow = el("div", "grid", ...formRow("Name on the disk", nameInput));
     nameRow.hidden = files.length !== 1;
 
-    const conversionChoices = (["auto", "ascii", "binary"] as Conversion[]).map(choice => makeRadio("conversion",
-        choice === "auto" ? "Auto" : choice === "ascii" ? "ASCII (--ascii)" : "Binary (--binary)", choice === conversion,
+    const conversionChoices = (["auto", "ascii", "raw"] as Conversion[]).map(choice => makeRadio("conversion",
+        choice === "auto" ? "Auto" : choice === "ascii" ? "ASCII (--ascii)" : "Raw (--raw)", choice === conversion,
         () => {
             conversion = choice;
             void replan();
@@ -216,7 +216,7 @@ export function openAddPlanDialog(host: ActionHost, options: AddDialogOptions): 
     function makeOptions(): AddActionOptions {
         return {
             as: files.length === 1 && asName.trim() !== "" ? asName.trim() : undefined,
-            ascii: conversion === "ascii", binary: conversion === "binary", text: false, basic, sourceBasic,
+            ascii: conversion === "ascii", raw: conversion === "raw", text: false, basic, sourceBasic,
             system: false, invisible: false, overwrite, date: undefined, useFileDates,
         };
     }

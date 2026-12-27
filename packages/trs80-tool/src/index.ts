@@ -8,7 +8,7 @@ import {BasicLevel, basicLevelFromString, Config, getDefaultRamSize, ModelType, 
 import {dir} from "./dir.js";
 import {info} from "./info.js";
 import {convert} from "./convert.js";
-import {parseLineEndingOptions, parseTextOptions} from "./hostText.js";
+import {checkRawOption, parseLineEndingOptions, parseTextOptions} from "./hostText.js";
 import {text} from "./text.js";
 import {extract, extractJson, makeExtractDeletedOptions} from "./extract.js";
 import {sectors, sectorsJson} from "./sectors.js";
@@ -188,11 +188,12 @@ async function main(): Promise<void> {
         .option("--cpm-records", "keep CP/M files' whole 128-byte records instead of ending text files at Ctrl-Z")
         .option("--cpm-format [name]", "read a CP/M floppy with this layout, whatever it would be detected as " +
             "(give it alone to list the names)")
+        .option("--raw", "show the sizes that \"extract --raw\" writes (--cpm-records)")
         .option("--deleted", "also list deleted files, with whether their data is still there")
         .option("--json", "output one JSON object for all the infiles instead of text")
         .action(paged(async (infiles, options) => {
-            await dir(expandInputPatterns(infiles), options.system ?? false, options.cpmRecords ?? false,
-                options.json ?? false, parseCpmFormatOption(options.cpmFormat), options.deleted ?? false);
+            await dir(expandInputPatterns(infiles), options.system ?? false,
+                (options.cpmRecords ?? false) || (options.raw ?? false), options.json ?? false, parseCpmFormatOption(options.cpmFormat), options.deleted ?? false);
         }));
     program
         .command("info <infiles...>")
@@ -255,6 +256,8 @@ async function main(): Promise<void> {
         .option("--system", "include system files from the floppy or hard disk")
         .option("--cpm-records", "keep CP/M files' whole 128-byte records instead of ending text files at Ctrl-Z")
         .option("--ucsd-pascal-raw", "keep UCSD Pascal text files as they are on the disk instead of converting them to host text")
+        .option("--raw", "copy every file exactly as it is on the disk, with no conversion (--cpm-records and " +
+            "--ucsd-pascal-raw together, on any disk)")
         .option("--text", "write text files with this computer's line endings (CRLF on Windows, LF elsewhere), and " +
             "drop their trailing Ctrl-Z and NUL padding; other files are written as they are")
         .option("--crlf", "with --text, end lines with CRLF")
@@ -273,6 +276,8 @@ async function main(): Promise<void> {
             const cpmFormat = parseCpmFormatOption(options.cpmFormat);
             const deletedOptions = makeExtractDeletedOptions(options.deleted ?? false, options.markDeleted ?? false,
                 options.includePartial ?? false);
+            const raw = options.raw ?? false;
+            checkRawOption(raw, options.text ?? false);
             const textLineEnding = parseTextOptions(options.text ?? false, options.crlf ?? false, options.lf ?? false);
             if (options.json) {
                 if (options.outDir !== undefined) {
@@ -281,11 +286,11 @@ async function main(): Promise<void> {
                 if (options.ucsdPascalRaw) {
                     throw new ToolError("--json can't be used with --ucsd-pascal-raw: the JSON has both versions of text files");
                 }
-                extractJson(expandedInfile, names, options.system ?? false, options.cpmRecords ?? false,
+                extractJson(expandedInfile, names, options.system ?? false, (options.cpmRecords ?? false) || raw,
                     textLineEnding, options.markDamaged ?? false, options.lowercase ?? false, cpmFormat, deletedOptions);
             } else {
                 extract(expandedInfile, options.outDir ?? ".", names, options.system ?? false,
-                    options.cpmRecords ?? false, options.ucsdPascalRaw ?? false, textLineEnding,
+                    (options.cpmRecords ?? false) || raw, (options.ucsdPascalRaw ?? false) || raw, textLineEnding,
                     options.markDamaged ?? false,
                     options.lowercase ?? false, cpmFormat, deletedOptions);
             }

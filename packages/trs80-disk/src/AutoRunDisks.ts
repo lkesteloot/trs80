@@ -101,7 +101,7 @@ function makeDisks(templates: DiskTemplateSource, setup: AutoRunSetup): AutoRunD
 
     const programSession = makeFloppySession(templates, dos, model, false);
     const options: AddOptions = {
-        ascii: false, binary: true, text: false, basic, system: false, invisible: false, overwrite: false,
+        ascii: false, raw: true, text: false, basic, system: false, invisible: false, overwrite: false,
         as: programName,
     };
     const plan = planAdd(programSession,

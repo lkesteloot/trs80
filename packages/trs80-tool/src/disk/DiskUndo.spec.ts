@@ -93,12 +93,12 @@ describe("disk undo, redo and revert", () => {
         const hostPathname = makeHostFile("PROG.BAS", 500);
         const session = openDiskSession(imagePathname);
 
-        await run(session, "add " + hostPathname + " --binary");
+        await run(session, "add " + hostPathname + " --raw");
         expect(fileNames(session)).to.eql(["HELLO.BAS", "PROG.BAS"]);
         expect(session.hasChanges()).to.equal(true);
 
         const lines = await run(session, "undo");
-        expect(lines).to.eql(["Undid \"add " + hostPathname + " --binary\"."]);
+        expect(lines).to.eql(["Undid \"add " + hostPathname + " --raw\"."]);
         expect(fileNames(session)).to.eql(["HELLO.BAS"]);
         expect(session.hasChanges()).to.equal(false);
         expect(saveDiskSession(session)).to.equal(undefined);

@@ -165,6 +165,11 @@
                     <td><code>--system</code></td>
                     <td>List system files too. A name without wildcards finds a system file either way.</td>
                 </tr>
+                <tr>
+                    <td><code>--raw</code></td>
+                    <td>Show the sizes that <code>extract --raw</code> writes, which include all of a CP/M text
+                        file’s last record.</td>
+                </tr>
             </table>
 
             <h3 id="extract"><code>extract</code></h3>
@@ -188,6 +193,11 @@
                 <tr>
                     <td><code>--lowercase</code></td>
                     <td>Write the files with lowercase names.</td>
+                </tr>
+                <tr>
+                    <td><code>--raw</code></td>
+                    <td>Write every file exactly as it is on the disk, with no conversion: CP/M text files keep their
+                        whole records, and UCSD Pascal text stays as it is. Not with <code>--text</code>.</td>
                 </tr>
                 <tr>
                     <td><code>--text</code>, <code>--crlf</code>, <code>--lf</code></td>
@@ -283,17 +293,18 @@
                     <td><code>--ascii</code></td>
                     <td>Keep a BASIC program as text with CR line endings (Disk BASIC loads those too), instead of tokenizing
                         it. A host file that’s already tokenized is turned back into text, reading its tokens as the
-                        disk’s BASIC when the bytes don’t say. This can’t be used with <code>--binary</code>.</td>
+                        disk’s BASIC when the bytes don’t say. This can’t be used with <code>--raw</code>.</td>
                 </tr>
                 <tr>
-                    <td><code>--binary</code></td>
-                    <td>Copy every file byte for byte, with no conversion at all.</td>
+                    <td><code>--raw</code></td>
+                    <td>Copy every file byte for byte, with no conversion at all. (A <code>.gz</code> file is still
+                        decompressed.) It used to be called <code>--binary</code>, which still works.</td>
                 </tr>
                 <tr>
                     <td><code>--text</code></td>
                     <td>Treat every file as text, whatever its extension (a <code>.dat</code> file, say): convert its
                         LF and CRLF line endings to CR, and do nothing else, so BASIC isn’t tokenized. It’s the
-                        opposite of <code>--binary</code>, and can’t be used with it.</td>
+                        opposite of <code>--raw</code>, and can’t be used with it.</td>
                 </tr>
                 <tr>
                     <td><code>--basic 3|4</code></td>
@@ -389,10 +400,10 @@
                         named from its name in the image. Not with <code>--as</code>.</td>
                 </tr>
                 <tr>
-                    <td><code>--binary</code></td>
+                    <td><code>--raw</code></td>
                     <td>Copy every file byte for byte, even BASIC between Model III and Model 4 BASIC, the programs
                         in a <code>.cas</code> or <code>.wav</code> file, and what follows the Ctrl-Z in a CP/M
-                        text file.</td>
+                        text file. It used to be called <code>--binary</code>, which still works.</td>
                 </tr>
                 <tr>
                     <td><code>--system</code></td>

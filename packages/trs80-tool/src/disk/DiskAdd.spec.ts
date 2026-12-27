@@ -96,7 +96,7 @@ describe("disk add", () => {
         const freeBefore = freeGranules(imagePathname);
         const worldBytes = fileBytes(imagePathname, "WORLD.BAS");
 
-        const lines = await runDisk("add", hostPathname, "--binary");
+        const lines = await runDisk("add", hostPathname, "--raw");
         expect(lines).to.eql(["Added PROG/BAS (1,234 bytes).", "Saved " + imagePathname + "."]);
 
         expect(fileNames(imagePathname)).to.have.members(["HELLO.BAS", "WORLD.BAS", "PROG.BAS"]);
@@ -160,7 +160,7 @@ describe("disk add", () => {
         makeImage([HELLO]);
         const hostPathname = makeHostFile("hello-world.bas", 50);
 
-        const lines = await runDisk("add", hostPathname, "--binary");
+        const lines = await runDisk("add", hostPathname, "--raw");
         expect(lines).to.eql([
             "hello-world.bas will be HELLOWOR/BAS.", "Added HELLOWOR/BAS (50 bytes).", "Saved " + imagePathname + "."]);
         expect(fileNames(imagePathname)).to.include("HELLOWOR.BAS");
@@ -209,7 +209,7 @@ describe("disk add", () => {
         const worldBytes = fileBytes(imagePathname, "WORLD.BAS");
         const hostPathname = makeHostFile("hello.bas", 3000);
 
-        const lines = await runDisk("add", hostPathname, "--binary", "--overwrite");
+        const lines = await runDisk("add", hostPathname, "--raw", "--overwrite");
         expect(lines).to.eql(["Replaced HELLO/BAS (3,000 bytes).", "Saved " + imagePathname + "."]);
         expect(fileNames(imagePathname)).to.have.members(["HELLO.BAS", "WORLD.BAS"]);
         expect(fileBytes(imagePathname, "HELLO.BAS")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
@@ -222,7 +222,7 @@ describe("disk add", () => {
         const fresh = makeHostFile("fresh.txt", 20, 2);
         const hostPathname = makeHostFile("world.bas", 40, 3);
 
-        const lines = await runDisk("add", fresh, hostPathname, "--binary", "--overwrite");
+        const lines = await runDisk("add", fresh, hostPathname, "--raw", "--overwrite");
         expect(lines).to.eql(["Added FRESH/TXT (20 bytes).", "Replaced WORLD/BAS (40 bytes).", "Saved " + imagePathname + "."]);
         expect(fileNames(imagePathname)).to.have.members(["HELLO.BAS", "WORLD.BAS", "FRESH.TXT"]);
         expect(fileBytes(imagePathname, "WORLD.BAS")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
@@ -232,7 +232,7 @@ describe("disk add", () => {
         makeImage([{...HELLO, invisible: true}, WORLD]);
         const hostPathname = makeHostFile("hello.bas", 10);
 
-        await runDisk("add", hostPathname, "--binary", "--overwrite", "--system");
+        await runDisk("add", hostPathname, "--raw", "--overwrite", "--system");
         expect(getEntry("HELLO/BAS").isSystemFile()).to.eql(true);
         expect(getEntry("HELLO/BAS").isHidden()).to.eql(true);
     });
@@ -244,7 +244,7 @@ describe("disk add", () => {
         makeImage([HELLO, kernel]);
         const hostPathname = makeHostFile("kernel.sys", 100);
 
-        const lines = await runDisk("add", hostPathname, "--binary", "--overwrite");
+        const lines = await runDisk("add", hostPathname, "--raw", "--overwrite");
         expect(lines[0]).to.equal("Replaced KERNEL/SYS (100 bytes).");
         expect(getEntry("KERNEL/SYS").isSystemFile()).to.eql(true);
     });
@@ -254,7 +254,7 @@ describe("disk add", () => {
         const before = fs.readFileSync(imagePathname);
         const hostPathname = makeHostFile("boot.sys", 100);
 
-        await expect(runDisk("add", hostPathname, "--as", "BOOT/SYS", "--binary", "--overwrite", "--system"))
+        await expect(runDisk("add", hostPathname, "--as", "BOOT/SYS", "--raw", "--overwrite", "--system"))
             .rejects.toThrow("BOOT/SYS can't be replaced");
         expect(fs.readFileSync(imagePathname)).to.eql(before);
     });
@@ -264,7 +264,7 @@ describe("disk add", () => {
         const granules = freeGranules(imagePathname) + 2;
         const hostPathname = makeHostFile("hello.bas", granules*1280);
 
-        const lines = await runDisk("add", hostPathname, "--binary", "--overwrite");
+        const lines = await runDisk("add", hostPathname, "--raw", "--overwrite");
         expect(lines.length).to.equal(3);
         expect(lines[0]).to.equal("Replaced HELLO/BAS (" + (granules*1280).toLocaleString() + " bytes).");
         expect(lines[1]).to.include("HELLO/BAS didn't fit beside its old copy");
@@ -277,7 +277,7 @@ describe("disk add", () => {
         const small = makeHostFile("small.txt", 10);
         const huge = makeHostFile("hello.bas", (freeGranules(imagePathname) + 3)*1280);
 
-        await expect(runDisk("add", small, huge, "--binary", "--overwrite")).rejects.toThrow(
+        await expect(runDisk("add", small, huge, "--raw", "--overwrite")).rejects.toThrow(
             /Can't replace HELLO\/BAS: not enough room/);
         expect(fs.readFileSync(imagePathname)).to.eql(before);
     });
@@ -296,7 +296,7 @@ describe("disk add", () => {
         makeImage([HELLO, WORLD]);
         const hostPathname = makeHostFile("hello.bas", 3000);
 
-        const lines = await runDisk("rm", "HELLO/BAS", ":", "add", hostPathname, "--binary");
+        const lines = await runDisk("rm", "HELLO/BAS", ":", "add", hostPathname, "--raw");
         expect(lines).to.eql(["Removed HELLO/BAS.", "Added HELLO/BAS (3,000 bytes).", "Saved " + imagePathname + "."]);
         expect(fileNames(imagePathname)).to.have.members(["HELLO.BAS", "WORLD.BAS"]);
         expect(fileBytes(imagePathname, "HELLO.BAS")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
@@ -449,7 +449,7 @@ describe("disk add", () => {
         const hostPathname = path.join(dir, "bad.bas");
         fs.writeFileSync(hostPathname, "10 PRINT 1\nHELLO\n");
 
-        await expect(runDisk("add", hostPathname)).rejects.toThrow(/bad\.bas at line 2.*--ascii.*--binary/);
+        await expect(runDisk("add", hostPathname)).rejects.toThrow(/bad\.bas at line 2.*--ascii.*--raw/);
         expect(fs.readFileSync(imagePathname)).to.eql(before);
     });
 
@@ -487,7 +487,7 @@ describe("disk add", () => {
         expect(fileNames(imagePathname)).to.include("PLAY.CMD");
     });
 
-    it("converts the line endings of a text file, and copies everything with --binary", async () => {
+    it("converts the line endings of a text file, and copies everything with --raw", async () => {
         makeImage([HELLO]);
         const notes = path.join(dir, "notes.txt");
         fs.writeFileSync(notes, "one\r\ntwo\nthree");
@@ -498,15 +498,24 @@ describe("disk add", () => {
 
         const other = path.join(dir, "other.txt");
         fs.writeFileSync(other, "a\nb\n");
-        await runDisk("add", other, "--binary");
+        await runDisk("add", other, "--raw");
         expect(new TextDecoder().decode(fileBytes(imagePathname, "OTHER.TXT"))).to.equal("a\nb\n");
     });
 
-    it("refuses --ascii together with --binary", async () => {
+    it("takes --raw by its old name, --binary", async () => {
+        makeImage([HELLO]);
+        const notes = path.join(dir, "notes.txt");
+        fs.writeFileSync(notes, "a\nb\n");
+        await runDisk("add", notes, "--binary");
+        expect(new TextDecoder().decode(fileBytes(imagePathname, "NOTES.TXT"))).to.equal("a\nb\n");
+        await expect(runDisk("add", notes, "--ascii", "--binary")).rejects.toThrow("--raw, not both");
+    });
+
+    it("refuses --ascii together with --raw", async () => {
         makeImage([HELLO]);
         const hostPathname = makeHostFile("a.dat", 5);
 
-        await expect(runDisk("add", hostPathname, "--ascii", "--binary")).rejects.toThrow("not both");
+        await expect(runDisk("add", hostPathname, "--ascii", "--raw")).rejects.toThrow("not both");
     });
 
     describe("with --keep-going", () => {
@@ -556,7 +565,7 @@ describe("disk add", () => {
             const other = makeHostFile("other.dat", 10);
             const helloBytes = fileBytes(imagePathname, "HELLO.BAS");
 
-            const lines = await runDisk("add", hello, other, "--binary", "--keep-going");
+            const lines = await runDisk("add", hello, other, "--raw", "--keep-going");
             expect(lines).to.include("HELLO/BAS is already on the disk (use --overwrite to replace it); skipped it.");
             expect(lines).to.include("Added OTHER/DAT (10 bytes).");
             expect(fileBytes(imagePathname, "HELLO.BAS")).to.eql(helloBytes);
@@ -568,7 +577,7 @@ describe("disk add", () => {
             const huge = makeHostFile("hello.bas", (freeGranules(imagePathname) + 3)*1280);
             const small = makeHostFile("small.txt", 10);
 
-            const lines = await runDisk("add", huge, small, "--binary", "--overwrite", "--keep-going");
+            const lines = await runDisk("add", huge, small, "--raw", "--overwrite", "--keep-going");
             expect(lines.some(line => line.startsWith("Can't replace HELLO/BAS: not enough room") &&
                 line.endsWith("; skipped it."))).to.equal(true);
             expect(lines).to.include("Added SMALL/TXT (10 bytes).");

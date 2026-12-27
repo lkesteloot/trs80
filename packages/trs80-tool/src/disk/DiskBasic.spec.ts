@@ -135,7 +135,7 @@ describe("disk commands and the two BASICs", () => {
         await runDisk("create", "lsdos-6.3");
         // Tokenized for Model III, as a program from a Model III disk or a cassette would be.
         const model3 = parseBasicText("10 FOR I=1 TO 10:PRINT I:NEXT I\n20 GOTO 10", BasicDialect.MODEL_III) as Uint8Array;
-        await runDisk("add", makeHostFile("old.bas", model3), "--binary");
+        await runDisk("add", makeHostFile("old.bas", model3), "--raw");
         expect(await runDisk("list", "OLD/BAS")).to.eql(["10 FOR I=1 TO 10:PRINT I:NEXT I", "20 GOTO 10"]);
     });
 
