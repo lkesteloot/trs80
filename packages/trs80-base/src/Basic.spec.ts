@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {BasicDialect, basicDialectToString, parseBasicDialect} from "./BasicDialect.js";
-import {decodeBasicProgram, getToken, guessBasicDialect, parseBasicText} from "./Basic.js";
+import {decodeBasicProgram, getToken, guessBasicDialect, parseBasicText, usesDiskBasic} from "./Basic.js";
 import {MODEL_4_BASIC_KEYWORDS} from "./Model4BasicTokens.js";
 import {decodeTrs80File} from "./Trs80FileDecoder.js";
 
@@ -326,6 +326,34 @@ describe("Model 4 Basic", () => {
         const tokenized = decodeTrs80File(text, {filename: "X.BAS", basicDialect: BasicDialect.MODEL_4});
         expect(tokenized.className).to.equal("BasicProgram");
         expect(Array.from(tokenized.binary).slice(5, 7)).to.eql([0x91, 0x20]);
+    });
+});
+
+describe("usesDiskBasic", () => {
+    /** Whether a program's text, tokenized for the Model III, needs Disk BASIC. */
+    const uses = (text: string): boolean =>
+        usesDiskBasic(decodeBasicProgram(tokenize(text, BasicDialect.MODEL_III), BasicDialect.MODEL_III)!);
+
+    it("finds what the ROM can't run", () => {
+        for (const statement of ["CMD\"T\"", "OPEN\"I\",1,\"X\"", "LINE INPUT A$", "DEF FNA(X)=X", "DEFUSR0=1",
+            "X=INSTR(A$,\"B\")", "PRINT TIME$", "A$=MKI$(1)", "POKE &H3C00,1", "IF A THEN PRINT &O17"]) {
+
+            expect(uses("10 CLS\n20 " + statement), statement).to.equal(true);
+        }
+    });
+
+    it("finds an assignment to MID$, but not its use in an expression", () => {
+        expect(uses("10 MID$(A$,1,1)=\"X\"")).to.equal(true);
+        expect(uses("10 A=1: MID$(A$,1,1)=\"X\"")).to.equal(true);
+        expect(uses("10 IF A THEN MID$(A$,1,1)=\"X\"")).to.equal(true);
+        expect(uses("10 IF A THEN B=1 ELSE MID$(A$,1,1)=\"X\"")).to.equal(true);
+        expect(uses("10 B$=MID$(A$,1,1)")).to.equal(false);
+        expect(uses("10 IF MID$(A$,1,1)=\"X\" THEN 10")).to.equal(false);
+    });
+
+    it("doesn't look in strings, comments, or DATA", () => {
+        expect(uses("10 PRINT \"OPEN & CLOSE\"\n20 REM OPEN &H10\n30 ' KILL\n40 DATA &H10,LOAD")).to.equal(false);
+        expect(uses("10 DEFINT A-Z:DEFSTR S:X=USR(0):A$=INKEY$:SET(1,1)")).to.equal(false);
     });
 });
 

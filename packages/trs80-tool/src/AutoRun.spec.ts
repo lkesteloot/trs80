@@ -3,11 +3,11 @@ import {
     decodeCmdProgram, encodeCmdProgram, parseBasicText,
 } from "trs80-base";
 import {CassettePlayer, Config, Keyboard, ModelType, SilentSoundPlayer, Trs80, Trs80Screen} from "trs80-emulator";
-import {makeAutoRunDisks} from "trs80-disk";
+import {type AutoRunDisks, makeAutoRunDisks, makeDiskBasicAutoRunDisks} from "trs80-disk";
 import {describe, expect, it} from "vitest";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 
-// End-to-end test of running a Model 4 program: the emulator boots LS-DOS from the disks that
+// End-to-end tests of running a program that needs a DOS: the emulator boots LS-DOS or LDOS from the disks that
 // trs80-disk makes, and the DOS's AUTO command runs the program.
 
 // Where the program loads, which is where TRSDOS 6 programs go.
@@ -32,26 +32,31 @@ function makeProgramBytes(): number[] {
 }
 
 /**
- * Boot a Model 4 from the disks that run a program, and wait up to 20 emulated seconds for the screen to show one
- * text and then, at that time or later, another.
+ * Make a machine with no disks in it.
+ */
+function makeMachine(modelType: ModelType): {trs80: Trs80, screen: Trs80Screen} {
+    const config = Config.makeDefault().edit().withModelType(modelType).build();
+    const screen = new Trs80Screen();
+    const trs80 = new Trs80(config, screen, new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
+    return {trs80, screen};
+}
+
+/**
+ * Put the disks that run a program in a machine's drives, and boot them.
+ */
+function bootDisks(trs80: Trs80, disks: AutoRunDisks): void {
+    trs80.loadFloppyDisk(disks.systemDisk, 0);
+    trs80.loadFloppyDisk(disks.programDisk, 1);
+    trs80.reset();
+}
+
+/**
+ * Run a machine for up to 20 emulated seconds, for the screen to show one text and then, at that time or later,
+ * another.
  *
  * @returns whether it showed both.
  */
-function runAndWait(program: CmdProgram | BasicProgram, name: string, first: string, second: string): boolean {
-    const config = Config.makeDefault().edit().withModelType(ModelType.MODEL4).build();
-    const screen = new Trs80Screen();
-    const trs80 = new Trs80(config, screen, new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
-    if (program.className === "CmdProgram") {
-        trs80.reset();
-        trs80.setAutoRunDiskMaker(p => makeAutoRunDisks(NODE_TEMPLATES, p, name));
-        trs80.runTrs80File(program);
-    } else {
-        const {systemDisk, programDisk} = makeAutoRunDisks(NODE_TEMPLATES, program, name);
-        trs80.loadFloppyDisk(systemDisk, 0);
-        trs80.loadFloppyDisk(programDisk, 1);
-        trs80.reset();
-    }
-
+function waitForScreen(trs80: Trs80, screen: Trs80Screen, first: string, second: string): boolean {
     const end = trs80.tStateCount + trs80.clockHz*20;
     let sawFirst = false;
     while (trs80.tStateCount < end) {
@@ -67,6 +72,22 @@ function runAndWait(program: CmdProgram | BasicProgram, name: string, first: str
         }
     }
     return false;
+}
+
+/**
+ * Boot a Model 4 from the LS-DOS disks that run a program, and wait for the screen to show two texts, as
+ * {@link waitForScreen} does.
+ */
+function runAndWait(program: CmdProgram | BasicProgram, name: string, first: string, second: string): boolean {
+    const {trs80, screen} = makeMachine(ModelType.MODEL4);
+    if (program.className === "CmdProgram") {
+        trs80.reset();
+        trs80.setAutoRunDiskMaker(p => makeAutoRunDisks(NODE_TEMPLATES, p, name));
+        trs80.runTrs80File(program);
+    } else {
+        bootDisks(trs80, makeAutoRunDisks(NODE_TEMPLATES, program, name));
+    }
+    return waitForScreen(trs80, screen, first, second);
 }
 
 describe("running a Model 4 program", () => {
@@ -86,4 +107,19 @@ describe("running a Model 4 program", () => {
         // BASIC's prompt comes after the program ends.
         expect(runAndWait(program, "count.bas", "COUNTED TO 3", "Ready")).to.equal(true);
     });
+});
+
+describe("running a program that needs Disk BASIC", () => {
+    // Writes a file and reads it back, on the disk that the program is on, with a few other Disk BASIC features.
+    const text = "10 DEF FNA(X)=X*&H10\n20 OPEN \"O\",1,\"DATA/TXT:1\":PRINT #1,\"FILE LINE\":CLOSE\n" +
+        "30 OPEN \"I\",1,\"DATA/TXT:1\":LINE INPUT #1,A$:CLOSE\n40 PRINT A$;FNA(2);INSTR(A$,\"L\")\n";
+    const program = decodeBasicProgram(parseBasicText(text, BasicDialect.MODEL_III) as Uint8Array)!;
+
+    for (const [model, modelType] of [[1, ModelType.MODEL1], [3, ModelType.MODEL3], [4, ModelType.MODEL4]] as const) {
+        it("boots LDOS and runs it with the DOS's BASIC on a Model " + model, () => {
+            const {trs80, screen} = makeMachine(modelType);
+            bootDisks(trs80, makeDiskBasicAutoRunDisks(NODE_TEMPLATES, program, "files.bas", model));
+            expect(waitForScreen(trs80, screen, "FILE LINE 32  3", "READY")).to.equal(true);
+        });
+    }
 });

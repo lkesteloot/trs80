@@ -18,6 +18,12 @@ REM and DATA text, and strings, are stored as typed. The header doesn't say whic
 The keyword table in `TOKENS` (0x80 up). Numbers are stored as typed (ASCII), and `'` is `:REM` and 0xFB.
 `BasicTokens.ts` has the ROM addresses.
 
+**Disk BASIC.** The ROM tokenizes Disk BASIC's keywords but can't run them. Measured by running a one-line program for
+each on our emulator's Model I (Level II) and Model III ROMs with no disk: CMD, OPEN, FIELD, GET, PUT, CLOSE, LOAD,
+MERGE, NAME, KILL, LSET, RSET, SAVE, LINE INPUT, DEF FN, FN, DEFUSR, INSTR, CVI, CVS, CVD, EOF, LOC, LOF, MKI$, MKS$,
+MKD$, `&H`, and `&O` all stop with ?L3 ERROR. So does TIME$ on the Model I, but the Model III's ROM has it. Assigning
+to MID$ is a ?SN ERROR, and `RUN"NAME"` a ?UL ERROR. `usesDiskBasic()` looks for these (but not `RUN"NAME"`).
+
 ## Model 4 BASIC (BASIC/CMD of TRSDOS 6 and LS-DOS 6)
 
 **Keyword table.** BASIC.CMD (TRSDOS 6.2.1 and LS-DOS 6.3.1 have identical ones; the CMD loads at 0x3000)

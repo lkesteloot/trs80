@@ -423,7 +423,7 @@ function basicProgramResult(hostName: string, program: BasicProgram, sourceBasic
  * @param binary the tokenized program, in either form.
  * @returns the same array if it was already in disk form, or a new array.
  */
-function diskFormatBasic(binary: Uint8Array): Uint8Array {
+export function diskFormatBasic(binary: Uint8Array): Uint8Array {
     if (binary.length >= 4 && binary[0] === BASIC_TAPE_HEADER_BYTE) {
         return concatByteArrays([new Uint8Array([BASIC_HEADER_BYTE]), binary.slice(4)]);
     }

@@ -896,6 +896,65 @@ export function guessBasicDialect(binary: Uint8Array): BasicDialect | undefined 
 }
 
 /**
+ * The keywords that the BASIC in the Model I and III's ROMs only knows the names of: running one without a DOS's Disk
+ * BASIC is an error. TIME$ is one on the Model I, though the Model III's ROM has it. See BASIC_FORMATS.md.
+ */
+const DISK_BASIC_KEYWORDS: ReadonlySet<string> = new Set([
+    "CMD", "OPEN", "FIELD", "GET", "PUT", "CLOSE", "LOAD", "MERGE", "NAME", "KILL", "LSET", "RSET", "SAVE",
+    "LINE", "DEF", "FN", "INSTR", "TIME$", "CVI", "CVS", "CVD", "EOF", "LOC", "LOF", "MKI$", "MKS$", "MKD$",
+]);
+
+/**
+ * Whether a Model I or III program uses anything that needs a DOS's Disk BASIC, and so stops with an error if it gets
+ * there with only the BASIC in the ROM: one of Disk BASIC's keywords, a hex or octal constant, or an assignment to
+ * MID$. It may still run without them, such as when they're in a part that's never reached.
+ *
+ * @param program the program, decoded for {@link BasicDialect.MODEL_III}.
+ */
+export function usesDiskBasic(program: BasicProgram): boolean {
+    let atStatementStart = false;
+    for (const element of program.elements) {
+        const text = element.text;
+        switch (element.elementType) {
+            case ElementType.LINE_NUMBER:
+                atStatementStart = true;
+                break;
+
+            case ElementType.KEYWORD:
+                if (DISK_BASIC_KEYWORDS.has(text) || (text === "MID$" && atStatementStart)) {
+                    return true;
+                }
+                atStatementStart = text === "THEN" || text === "ELSE";
+                break;
+
+            case ElementType.PUNCTUATION:
+                atStatementStart = text === ":";
+                break;
+
+            case ElementType.REGULAR:
+                // The start of a constant such as &H3C00 or &O17.
+                if (text === "&") {
+                    return true;
+                }
+                if (text !== " ") {
+                    atStatementStart = false;
+                }
+                break;
+
+            case ElementType.STRING:
+            case ElementType.COMMENT:
+            case ElementType.ERROR:
+                atStatementStart = false;
+                break;
+
+            default:
+                assertNever(element.elementType);
+        }
+    }
+    return false;
+}
+
+/**
  * Whether the tokenizer expects a line number next. Model 4 BASIC stores the line numbers that statements refer to as
  * a constant of three bytes (see decodeModel4Token()), and its interpreter doesn't accept them as text.
  */

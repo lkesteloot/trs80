@@ -7,7 +7,7 @@ import {
     decodeFloppyFileSystem, encodeCmdProgram, parseBasicText, Trsdos,
 } from "trs80-base";
 import {describe, expect, it} from "vitest";
-import {autoRunFileName, makeAutoRunDisks} from "./AutoRunDisks.js";
+import {autoRunFileName, makeAutoRunDisks, makeDiskBasicAutoRunDisks} from "./AutoRunDisks.js";
 import {DiskError} from "./DiskError.js";
 import {DiskSession} from "./DiskSession.js";
 import {readDiskInfo} from "./DiskFileOperations.js";
@@ -94,5 +94,31 @@ describe("makeAutoRunDisks", () => {
 
     it("throws a DiskError without a system disk template", () => {
         expect(() => makeAutoRunDisks(NO_TEMPLATES, makeProgram(), "hello.cmd")).to.throw(DiskError);
+    });
+});
+
+describe("makeDiskBasicAutoRunDisks", () => {
+    /** A BASIC program in the Model III's tokens. */
+    const binary = parseBasicText("10 CMD\"T\"\n", BasicDialect.MODEL_III) as Uint8Array;
+
+    it("runs a BASIC program with LDOS's BASIC on each model", () => {
+        const program = decodeBasicProgram(binary, BasicDialect.MODEL_III)!;
+        for (const model of [1, 3, 4] as const) {
+            const disks = makeDiskBasicAutoRunDisks(TEMPLATES, program, "longname.bas", model);
+            expect(disks.dosName).to.equal("LDOS");
+            const systemSession = DiskSession.fromBinary("system.dmk", disks.systemDisk.binary, {templates: TEMPLATES});
+            expect(readDiskInfo(systemSession).autoCommand).to.equal("BASIC RUN\"LONGNAME/BAS:1\"");
+            const programFs = decodeFloppyFileSystem(disks.programDisk) as Trsdos;
+            const dirEntry = programFs.getDirEntries(true).find(entry => entry.getFilename("/") === "LONGNAME/BAS")!;
+            expect(Array.from(programFs.readFile(dirEntry))).to.eql(Array.from(binary));
+        }
+    });
+
+    it("gives a program with a cassette header a disk one", () => {
+        const program = decodeBasicProgram(new Uint8Array([0xD3, 0xD3, 0xD3, 0x41, ...binary.slice(1)]))!;
+        const disks = makeDiskBasicAutoRunDisks(TEMPLATES, program, "tape.bas", 3);
+        const programFs = decodeFloppyFileSystem(disks.programDisk) as Trsdos;
+        const dirEntry = programFs.getDirEntries(true).find(entry => entry.getFilename("/") === "TAPE/BAS")!;
+        expect(Array.from(programFs.readFile(dirEntry))).to.eql(Array.from(binary));
     });
 });

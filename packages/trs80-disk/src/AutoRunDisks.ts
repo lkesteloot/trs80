@@ -1,17 +1,20 @@
 import {BasicDialect, type BasicProgram, type CmdProgram, type FloppyDisk, TrsdosFormatDos} from "trs80-base";
 import {createFloppy, type CreateFloppyRequest} from "./DiskCreate.js";
 import {changeDiskInfo, addFiles, planAdd, type AddOptions} from "./DiskFileOperations.js";
+import {diskFormatBasic} from "./DiskImport.js";
 import {DiskSession} from "./DiskSession.js";
 import type {DiskTemplateSource} from "./DiskTemplates.js";
 
 /**
- * The two disks that run a TRSDOS 6 program: boot the first in drive 0, with the second in drive 1.
+ * The two disks that run a program under a DOS: boot the first in drive 0, with the second in drive 1.
  */
 export interface AutoRunDisks {
-    /** LS-DOS 6.3.1's system disk, for drive 0, whose AUTO command runs the program. */
+    /** The DOS's system disk, for drive 0, whose AUTO command runs the program. */
     systemDisk: FloppyDisk;
     /** A data disk with the program on it, for drive 1. */
     programDisk: FloppyDisk;
+    /** The DOS's name, "LS-DOS" or "LDOS", for the user. */
+    dosName: string;
     /** The AUTO command, such as "ZORK/CMD:1" or "BASIC HELLO/BAS:1". */
     autoCommand: string;
 }
@@ -34,21 +37,25 @@ export function autoRunFileName(name: string | undefined): string {
 }
 
 /**
- * Make an empty session and create a floppy in it for the LS-DOS 6.3 Model 4.
+ * Make an empty session and create a floppy in it.
  *
  * @param templates where the system disk template comes from.
+ * @param dos the DOS to format it for.
+ * @param model the model to format it for.
  * @param system whether to copy the system disk (true) or make a blank data disk (false).
  * @throws DiskError if the system disk template isn't in the source.
  */
-function makeLsdosSession(templates: DiskTemplateSource, system: boolean): DiskSession {
+function makeFloppySession(templates: DiskTemplateSource, dos: TrsdosFormatDos, model: 1 | 3 | 4,
+                           system: boolean): DiskSession {
+
     const session = DiskSession.fromBinary(system ? "system.dmk" : "program.dmk", undefined, {templates});
     const request: CreateFloppyRequest = {
         format: {
-            dos: TrsdosFormatDos.LSDOS_6_3,
+            dos,
             cylinders: undefined,
             sides: undefined,
             density: undefined,
-            model: 4,
+            model,
             name: undefined,
             date: undefined,
         },
@@ -61,10 +68,58 @@ function makeLsdosSession(templates: DiskTemplateSource, system: boolean): DiskS
 }
 
 /**
+ * What {@link makeDisks} puts on the disks.
+ */
+interface AutoRunSetup {
+    /** The DOS to boot. */
+    dos: TrsdosFormatDos;
+    /** The DOS's name, for the user. */
+    dosName: string;
+    /** The model that the DOS's disk is for. */
+    model: 1 | 3 | 4;
+    /** The program's name on its disk, such as "ZORK/CMD". */
+    programName: string;
+    /** The program's bytes. */
+    bytes: Uint8Array;
+    /** Which BASIC the program is tokenized for, if it's a BASIC one. */
+    basic: BasicDialect;
+    /** The command that runs the program. */
+    autoCommand: string;
+}
+
+/**
+ * Make a copy of a DOS's system disk whose AUTO command (which the DOS runs at the end of the boot, as if typed)
+ * runs a program, and a blank data disk with the program on it for drive 1, since a system disk has almost no room.
+ *
+ * @throws DiskError if the source doesn't have the system disk, or a disk can't be written.
+ */
+function makeDisks(templates: DiskTemplateSource, setup: AutoRunSetup): AutoRunDisks {
+    const {dos, dosName, model, programName, bytes, basic, autoCommand} = setup;
+
+    const systemSession = makeFloppySession(templates, dos, model, true);
+    changeDiskInfo(systemSession, {autoCommand});
+
+    const programSession = makeFloppySession(templates, dos, model, false);
+    const options: AddOptions = {
+        ascii: false, binary: true, text: false, basic, system: false, invisible: false, overwrite: false,
+        as: programName,
+    };
+    const plan = planAdd(programSession,
+        [{label: programName, name: programName.toLowerCase().replace("/", "."), bytes}], options);
+    addFiles(programSession, plan, options);
+
+    return {
+        systemDisk: systemSession.floppy,
+        programDisk: programSession.floppy,
+        dosName,
+        autoCommand,
+    };
+}
+
+/**
  * Make the disks that run a Model 4 program, CMD or BASIC. TRSDOS 6 programs need the DOS loaded, so we boot
- * LS-DOS 6.3.1 from a copy of its system disk whose AUTO command (which the DOS runs at the end of the
- * boot, as if typed) runs the program, with the DOS's own BASIC/CMD if it's a BASIC one. The system disk has almost no room, so the program goes on a
- * second, blank LS-DOS data disk for drive 1. When the program exits, the DOS is at "LS-DOS Ready".
+ * LS-DOS 6.3.1, whose AUTO command runs the program, with the DOS's own BASIC/CMD if it's a BASIC one. When a CMD
+ * program exits, the DOS is at "LS-DOS Ready".
  *
  * @param templates where the LS-DOS system disk template comes from.
  * @param program the program to run. A BASIC one must be tokenized for the Model 4.
@@ -76,23 +131,40 @@ export function makeAutoRunDisks(templates: DiskTemplateSource, program: CmdProg
                                  name: string | undefined): AutoRunDisks {
 
     const isBasic = program.className === "BasicProgram";
-    const dosName = autoRunFileName(name) + (isBasic ? "/BAS" : "/CMD");
-    const autoCommand = (isBasic ? "BASIC " : "") + dosName + ":1";
+    const programName = autoRunFileName(name) + (isBasic ? "/BAS" : "/CMD");
+    return makeDisks(templates, {
+        dos: TrsdosFormatDos.LSDOS_6_3,
+        dosName: "LS-DOS",
+        model: 4,
+        programName,
+        bytes: program.binary,
+        basic: BasicDialect.MODEL_4,
+        autoCommand: (isBasic ? "BASIC " : "") + programName + ":1",
+    });
+}
 
-    const systemSession = makeLsdosSession(templates, true);
-    changeDiskInfo(systemSession, {autoCommand});
+/**
+ * Make the disks that run a Model I or III BASIC program that needs Disk BASIC (see usesDiskBasic()), by booting
+ * LDOS 5.3.1, whose AUTO command starts its BASIC with the program.
+ *
+ * @param templates where the LDOS system disk template comes from.
+ * @param program the program to run, tokenized for the Model III.
+ * @param name the host file's name, such as "hello.bas", as for {@link makeAutoRunDisks}.
+ * @param model the machine that will boot it. A Model 4 boots the Model III's disk, as a Model III.
+ * @throws DiskError if the source has no LDOS 5.3.1 system disk for the model, or a disk can't be written.
+ */
+export function makeDiskBasicAutoRunDisks(templates: DiskTemplateSource, program: BasicProgram,
+                                          name: string | undefined, model: 1 | 3 | 4): AutoRunDisks {
 
-    const programSession = makeLsdosSession(templates, false);
-    const options: AddOptions = {
-        ascii: false, binary: true, text: false, basic: BasicDialect.MODEL_4, system: false, invisible: false,
-        overwrite: false, as: dosName,
-    };
-    const plan = planAdd(programSession, [{label: dosName, name: dosName.toLowerCase().replace("/", "."), bytes: program.binary}], options);
-    addFiles(programSession, plan, options);
-
-    return {
-        systemDisk: systemSession.floppy,
-        programDisk: programSession.floppy,
-        autoCommand,
-    };
+    const programName = autoRunFileName(name) + "/BAS";
+    return makeDisks(templates, {
+        dos: TrsdosFormatDos.LDOS_5_3,
+        dosName: "LDOS",
+        model: model === 1 ? 1 : 3,
+        programName,
+        // With the header that Disk BASIC saves, even if the program came from a cassette.
+        bytes: diskFormatBasic(program.binary),
+        basic: BasicDialect.MODEL_III,
+        autoCommand: "BASIC RUN\"" + programName + ":1\"",
+    });
 }
