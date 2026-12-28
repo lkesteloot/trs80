@@ -22,6 +22,12 @@ const SYNC_BYTE = 0xA5;
 // The longest pause between two bytes that we wait out, in bit periods.
 const MAX_PAUSE_PERIODS = 1000;
 
+// A peak that's this much smaller than the last clock pulse is not a pulse, it's what's left of one after filtering.
+const RIPPLE_FRACTION = 0.4;
+
+// The number of clock pulses that we want to see after the one that we take instead of a ripple.
+const RIPPLE_PROOF_BIT_COUNT = 8;
+
 // The number of evenly spaced clock pulses that we want to see after a pause.
 const PAUSE_PROOF_BIT_COUNT = 64;
 
@@ -303,6 +309,8 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
             if (clockPulse.resultType === PulseResultType.SILENCE && foundSyncByte && bitCount === 0) {
                 // The tape may only have paused between two bytes, which the ROM waits out however long it is.
                 [bit, clockPulse, dataPulse] = this.readBitAfterPause(frame) ?? [bit, clockPulse, dataPulse];
+            } else if (clockPulse.resultType === PulseResultType.PULSE && foundSyncByte && bitCount === 0) {
+                [bit, clockPulse, dataPulse] = this.readBitAfterRipple(frame, clockPulse) ?? [bit, clockPulse, dataPulse];
             }
             if (clockPulse.resultType === PulseResultType.PULSE) {
                 const distance = clockPulse.frame - frame;
@@ -481,6 +489,49 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
             }
             return programGoesOn(bits) ? [firstBit, clockPulse, dataPulse] : undefined;
         }
+        return undefined;
+    }
+
+    /**
+     * The ROM takes a while between two bytes, most of all after the sync byte, where the next clock pulse is
+     * about half a period late. The search window is then between pulses, with only some ripple in it, but the
+     * edge of the window can be on the slope of a pulse, which makes the range large enough for the ripple to
+     * pass for a pulse. If "clockPulse" is one of those, find the real one that's right after it.
+     *
+     * @param frame the position of the last clock pulse.
+     * @param clockPulse what was found where the next clock pulse was expected.
+     * @return the bit at the real clock pulse, as returned by readBit(), or undefined if "clockPulse" is fine.
+     */
+    private readBitAfterRipple(frame: number, clockPulse: Pulse): [boolean, Pulse, Pulse] | undefined {
+        const lastValue = this.samples[frame];
+        const minValue = Math.abs(lastValue) * RIPPLE_FRACTION;
+        if (Math.abs(clockPulse.value) >= minValue) {
+            return undefined;
+        }
+
+        // Stop short of the clock pulse after that, in case this one is only faint.
+        for (let i = this.quarterPeriod; i <= this.period * 0.6; i += this.quarterPeriod) {
+            const pulse = this.isPulseAt(frame + this.period + i, this.peakThreshold, false, false, lastValue > 0);
+            if (pulse.resultType === PulseResultType.PULSE && (pulse.value > 0) === (lastValue > 0) &&
+                pulse.frame > clockPulse.frame && Math.abs(pulse.value) >= minValue) {
+
+                // Where the tape is damaged, "clockPulse" could be a faint clock pulse, and this its data pulse. Make
+                // sure that the clock goes on from here.
+                let nextFrame = pulse.frame;
+                for (let j = 0; j < RIPPLE_PROOF_BIT_COUNT; j++) {
+                    const nextPulse = this.isPulseAt(nextFrame + this.period, this.peakThreshold, false, false, lastValue > 0);
+                    if (nextPulse.resultType !== PulseResultType.PULSE || (nextPulse.value > 0) !== (lastValue > 0) ||
+                        Math.abs(nextPulse.value) < minValue) {
+                        return undefined;
+                    }
+                    nextFrame = nextPulse.frame;
+                }
+
+                const dataPulse = this.isPulseAt(pulse.frame + this.halfPeriod, this.peakThreshold, true, false);
+                return [dataPulse.resultType === PulseResultType.PULSE, pulse, dataPulse];
+            }
+        }
+
         return undefined;
     }
 

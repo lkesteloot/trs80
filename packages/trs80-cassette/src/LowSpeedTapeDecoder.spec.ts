@@ -291,3 +291,33 @@ describe("LowSpeedTapeDecoder with programs close together", () => {
         expect(programs[0].binary).to.eql(binary);
     });
 });
+
+describe("late clock pulse", () => {
+    /**
+     * Insert a bit less than half a period before a byte, with a ripple in it.
+     */
+    function insertRipple(samples: Int16Array, byteIndex: number): Int16Array {
+        const start = bitStart(byteIndex, 0);
+        const length = Math.round(PERIOD*0.4);
+        const ripple = Array.from({length}, (_, i) => 3000*Math.sin(2*Math.PI*i/length));
+        return Int16Array.from([...samples.subarray(0, start), ...ripple, ...samples.subarray(start)]);
+    }
+
+    for (const byteIndex of [0, 1, BYTE_INDEX]) {
+        for (const upsideDown of [false, true]) {
+            it(`isn't mistaken for the ripple before it, at byte ${byteIndex}${upsideDown ? ", upside down" : ""}`, () => {
+                const samples = insertRipple(makeSamples(), byteIndex);
+                const program = decode(upsideDown ? samples.map(sample => -sample) : samples);
+                expect(program.binary).to.eql(BINARY);
+                expect(badBitCount(program)).to.equal(0);
+            });
+        }
+    }
+
+    it("isn't assumed when a clock pulse is only faint", () => {
+        // The first bit of this byte is a one, so its data pulse is where a late clock pulse would be.
+        const start = bitStart(BYTE_INDEX, 0);
+        const samples = makeSamples().map((sample, i) => i >= start && i < start + PERIOD/2 ? sample*0.35 : sample);
+        expect(decode(samples).binary).to.eql(BINARY);
+    });
+});
