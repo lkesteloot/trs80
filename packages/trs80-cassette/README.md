@@ -61,10 +61,10 @@ half-cycle). A 0 bit is encoded with a 1320 Hz cycle, while a 1 bit is encoded
 with a 2680 Hz cycle. These correspond to 768 and 1536 Z80 T-cycles at
 2,027,520 Hz, the Model III's clock frequency.
 Some recordings are upside down, with the negative half-cycle first, so the
-decoder tries both. It also reads each tape twice, the second time through a
-sharper high-pass filter, which rescues recordings whose signal drifts but harms
-some others. Where both readings find a program, the more readable one is kept.
-The second reading also waits out pauses of up to half a second between two
+decoder tries both. It also reads each tape two more times, through sharper
+high-pass filters, which rescue recordings whose signal drifts but harm some
+others. Where several readings find a program, the most readable one is kept.
+The extra readings also wait out pauses of up to half a second between two
 bytes, which some software makes before a block's checksum.
 
 More precisely, the timing of the square waves are:

@@ -1,7 +1,7 @@
 
 // Uses tape decoders to work through the tape, finding programs and decoding them.
 
-import {HighSpeedTapeDecoder, sharpenHighSpeedSamples} from "./HighSpeedTapeDecoder.js";
+import {HighSpeedTapeDecoder, SHARP_FILTER_TIMES, sharpenHighSpeedSamples} from "./HighSpeedTapeDecoder.js";
 import {Program} from "./Program.js";
 import {Tape} from "./Tape.js";
 import {TapeDecoder} from "./TapeDecoder.js";
@@ -24,12 +24,12 @@ class Transition {
 }
 
 /**
- * Add the programs from a second reading of the tape to those of the first one, where they're new or were read better.
- * Where neither reading is better, the first one stays.
+ * Add the programs from another reading of the tape to those we have so far, where they're new or were read better.
+ * Where neither reading is better, the earlier one stays.
  *
- * @param candidates programs of the first reading, modified in place.
- * @param newCandidates programs of the second reading.
- * @return the programs that the first reading had missed.
+ * @param candidates programs of the readings so far, modified in place.
+ * @param newCandidates programs of the new reading.
+ * @return the programs that the readings so far had missed.
  */
 function addBetterCandidates(candidates: Program[], newCandidates: Program[]): Program[] {
     const missedPrograms: Program[] = [];
@@ -76,17 +76,19 @@ export class Decoder {
             () => new HighSpeedTapeDecoder(this.tape, true),
         ], (_, annotations) => this.tape.waveformAnnotations.push(...annotations));
 
-        // Read the tape again with a sharper filter, which reads some high-speed recordings better and others worse. It
-        // also lets us read across pauses in a program.
-        // Only programs that the first reading missed get their waveform annotations, or most would be there twice.
-        const sharpAnnotations = new Map<Program, WaveformAnnotation[]>();
-        const sharpSamples = sharpenHighSpeedSamples(this.tape);
-        const sharpCandidates = this.findCandidates([
-            () => new HighSpeedTapeDecoder(this.tape, false, sharpSamples, true),
-            () => new HighSpeedTapeDecoder(this.tape, true, sharpSamples, true),
-        ], (program, annotations) => sharpAnnotations.set(program, annotations));
-        for (const program of addBetterCandidates(candidates, sharpCandidates)) {
-            this.tape.waveformAnnotations.push(...sharpAnnotations.get(program) ?? []);
+        // Read the tape again with sharper filters, which read some high-speed recordings better and others worse. They
+        // also let us read across pauses in a program.
+        for (const filterTime of SHARP_FILTER_TIMES) {
+            // Only programs that we'd missed so far get their waveform annotations, or most would be there repeatedly.
+            const sharpAnnotations = new Map<Program, WaveformAnnotation[]>();
+            const sharpSamples = sharpenHighSpeedSamples(this.tape, filterTime);
+            const sharpCandidates = this.findCandidates([
+                () => new HighSpeedTapeDecoder(this.tape, false, sharpSamples, true),
+                () => new HighSpeedTapeDecoder(this.tape, true, sharpSamples, true),
+            ], (program, annotations) => sharpAnnotations.set(program, annotations));
+            for (const program of addBetterCandidates(candidates, sharpCandidates)) {
+                this.tape.waveformAnnotations.push(...sharpAnnotations.get(program) ?? []);
+            }
         }
 
         // Sort programs by tape order.

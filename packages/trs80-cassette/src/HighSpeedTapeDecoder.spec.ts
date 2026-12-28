@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {LabelAnnotation} from "./Annotations.js";
 import {AudioFile} from "./AudioUtils.js";
 import {Decoder} from "./Decoder.js";
-import {HighSpeedTapeDecoder} from "./HighSpeedTapeDecoder.js";
+import {HighSpeedTapeDecoder, SHARP_FILTER_TIMES, sharpenHighSpeedSamples} from "./HighSpeedTapeDecoder.js";
 import {encodeHighSpeed, wrapHighSpeed} from "./HighSpeedTapeEncoder.js";
 import {Program} from "./Program.js";
 import {Tape} from "./Tape.js";
@@ -21,11 +21,14 @@ function makeSamples(sampleRate: number, inverted: boolean): Int16Array {
 /**
  * Push part of the audio away from the axis, as a drifting recording does, so that long cycles in it don't reach the
  * axis. The drift comes and goes several times.
+ *
+ * @param height how far the drift goes, as a sample value.
+ * @param frequency how many times a second it comes and goes.
  */
-function addDrift(samples: Int16Array, rate: number): Int16Array {
+function addDrift(samples: Int16Array, rate: number, height: number = 20000, frequency: number = 60): Int16Array {
     const start = Math.round(samples.length*0.6);
     return samples.map((sample, i) => i < start ? sample
-        : Math.max(-32768, Math.min(32767, sample/2 + 20000*Math.sin((i - start)/rate*2*Math.PI*60))));
+        : Math.max(-32768, Math.min(32767, sample/2 + height*Math.sin((i - start)/rate*2*Math.PI*frequency))));
 }
 
 /**
@@ -80,7 +83,22 @@ describe("high speed tape decoder", () => {
         });
     }
 
-    it("annotates a program that both filters read once", () => {
+    for (const [frequency, onlyFilterTime] of [[250, 0.0015], [400, 0.001]]) {
+        it(`reads a recording that drifts at ${frequency} Hz, which only one of the sharper filters can`, () => {
+            const tape = new Tape("test", new AudioFile(44100, addDrift(makeSamples(44100, false), 44100, 16000, frequency)));
+            for (const filterTime of SHARP_FILTER_TIMES) {
+                const decoder = new HighSpeedTapeDecoder(tape, false, sharpenHighSpeedSamples(tape, filterTime), true);
+                const binary = decoder.findNextProgram(0, [])!.binary.slice(0, BINARY.length);
+                expect(Buffer.from(binary).equals(BINARY)).toBe(filterTime === onlyFilterTime);
+            }
+
+            new Decoder(tape).decode();
+            expect(tape.programs.length).toBe(1);
+            expect(Array.from(tape.programs[0].binary.slice(0, BINARY.length))).toEqual(Array.from(BINARY));
+        });
+    }
+
+    it("annotates a program that all the filters read once", () => {
         const tape = new Tape("test", new AudioFile(44100, makeSamples(44100, false)));
         new Decoder(tape).decode();
         const labels = tape.waveformAnnotations.filter(annotation => annotation instanceof LabelAnnotation);

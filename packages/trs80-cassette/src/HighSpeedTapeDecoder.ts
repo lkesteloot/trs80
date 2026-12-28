@@ -29,17 +29,22 @@ const PAUSE_THRESHOLD_FRACTION = 1/8;
 // How many bits at the end of the header we use to tell which way up the recording is.
 const POLARITY_BIT_COUNT = 24;
 
-// How much audio to average for the sharper filter, in seconds. It must be longer than the longest cycle (0.75 ms), or
-// the filter would flatten the signal itself.
-const SHARP_FILTER_TIME = 0.0015;
+/**
+ * How much audio to average for the sharper filters, in seconds. The shorter it is, the faster the drift that the filter
+ * can follow, but the more it distorts the signal itself, whose longest cycle is 0.75 ms. Neither of these is best for
+ * every recording.
+ */
+export const SHARP_FILTER_TIMES = [0.0015, 0.001];
 
 /**
  * Filter the tape's samples to remove more of the drift than the tape's own filter does. When the signal drifts so
  * fast that a cycle doesn't reach the axis, the decoder takes two bits for one, and everything after them is garbage.
  * This filter brings the cycle back to the axis, but on some other recordings it does harm.
+ *
+ * @param time how much audio to average, in seconds, from SHARP_FILTER_TIMES.
  */
-export function sharpenHighSpeedSamples(tape: Tape): Int16Array {
-    return centeredHighPassFilter(tape.filteredSamples.samplesList[0], tape.sampleRate*SHARP_FILTER_TIME);
+export function sharpenHighSpeedSamples(tape: Tape, time: number): Int16Array {
+    return centeredHighPassFilter(tape.filteredSamples.samplesList[0], tape.sampleRate*time);
 }
 
 /**
