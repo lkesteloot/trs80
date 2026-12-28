@@ -102,6 +102,10 @@ export class Decoder {
             }
         }
 
+        // Delete what one decoder made of a program that another one read better.
+        const goodCandidates = candidates.filter(candidate => !candidates.some(other => candidate.isMisreadOf(other)));
+        candidates.splice(0, candidates.length, ...goodCandidates);
+
         // Sort programs by tape order.
         candidates.sort((a, b) => a.startFrame - b.startFrame);
 

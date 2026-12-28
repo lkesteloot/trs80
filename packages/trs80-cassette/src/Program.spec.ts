@@ -72,3 +72,33 @@ describe("a program's bit errors", () => {
         ]);
     });
 });
+
+describe("a program found on the same part of the tape as another", () => {
+    /**
+     * Move a made-up program to where we want it.
+     */
+    function at(program: Program, startFrame: number, endFrame: number): Program {
+        program.startFrame = startFrame;
+        program.endFrame = endFrame;
+        return program;
+    }
+    const real = at(makeProgram(CassetteSpeed.LOW, 16, 4, []), 1000, 9000);
+
+    it("is a misreading if it has more bad bits, even if it starts a little early or ends a little late", () => {
+        const phantom = makeProgram(CassetteSpeed.HIGH, 16, 4, [20, 21, 30]);
+        for (const [startFrame, endFrame] of [[6000, 9000], [6000, 9300], [900, 2000], [950, 9050]]) {
+            expect(at(phantom, startFrame, endFrame).isMisreadOf(real)).to.equal(true);
+        }
+    });
+
+    it("is not a misreading if it reads as well, runs on, or comes before or after", () => {
+        const clean = makeProgram(CassetteSpeed.HIGH, 16, 4, []);
+        expect(at(clean, 6000, 9000).isMisreadOf(real)).to.equal(false);
+
+        const bad = makeProgram(CassetteSpeed.HIGH, 16, 4, [20]);
+        for (const [startFrame, endFrame] of [[6000, 9600], [500, 2000], [100, 900], [9100, 9400]]) {
+            expect(at(bad, startFrame, endFrame).isMisreadOf(real)).to.equal(false);
+        }
+        expect(real.isMisreadOf(at(bad, 6000, 9000))).to.equal(false);
+    });
+});

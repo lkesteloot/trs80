@@ -212,6 +212,17 @@ export class Program {
     }
 
     /**
+     * Whether this program is another decoder's misreading of the other program: nearly all of it is on the same
+     * part of the tape, and it has more bits that couldn't be read. The high-speed decoder sometimes finds such a
+     * "program" in a low-speed one, starting a little before it or running a little past its end.
+     */
+    public isMisreadOf(other: Program): boolean {
+        const overlap = Math.min(this.endFrame, other.endFrame) - Math.max(this.startFrame, other.startFrame);
+        return overlap > (this.endFrame - this.startFrame)*0.9 &&
+            this.countBitErrors() > other.countBitErrors();
+    }
+
+    /**
      * Whether this program is strictly nested in the other program, with margin to spare.
      */
     public isNestedIn(candidate: Program, marginFrames: number): boolean {
