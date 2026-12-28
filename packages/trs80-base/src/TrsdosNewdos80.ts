@@ -233,12 +233,18 @@ function isDoubleZapLayout(trsdos: Trsdos): boolean {
  * - A disk with a PDRIVE table, which version 1.0 doesn't write: the disks named version 1.0 that have one are
  *   NEWDOS/86 disks formatted by it.
  *
+ * A version 1.0 system disk that another DOS formatted (see {@link isNewdos80SystemOnForeignFormat}) is held to
+ * the same layout.
+ *
  * See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  *
  * @param markerText GAT byte 0xCB, as hex for the user.
+ * @param formattedByNewdos80 whether GAT byte 0xCB is version 1.0's own, for the message.
  */
-function version1LayoutProblem(trsdos: Trsdos, markerText: string): string | undefined {
-    const prefix = `This disk was formatted by NEWDOS/80 version 1.0 (GAT byte 0xCB is ${markerText})`;
+function version1LayoutProblem(trsdos: Trsdos, markerText: string, formattedByNewdos80: boolean): string | undefined {
+    const prefix = formattedByNewdos80 ?
+        `This disk was formatted by NEWDOS/80 version 1.0 (GAT byte 0xCB is ${markerText})` :
+        `This is a NEWDOS/80 version 1.0 system disk that another DOS formatted (GAT byte 0xCB is ${markerText})`;
     const singleDensity = trsdos.geometry.modalDataDensity === Density.SINGLE && !trsdos.geometry.cylinder0Differs;
     if (!singleDensity) {
         if (isDoubleZapLayout(trsdos)) {
@@ -430,6 +436,21 @@ function newdos80PartitionProblem(trsdos: Trsdos, slot: PdriveHardDiskSlot): str
 }
 
 /**
+ * Whether the disk is a NEWDOS/80 system disk whatever its GAT's byte 0xCB says: its system files name NEWDOS/80
+ * (version 1.0 or 2), and one of them is in its slot. Such a disk was formatted by another DOS or a utility,
+ * or had the byte changed since. NEWDOS/80 doesn't go by the byte: it takes the layout from PDRIVE, and its
+ * own files are on these disks with its own marks. The rest of {@link newdos80LayoutProblem} still has to pass.
+ * A disk that names no NEWDOS/80 (a data disk, or one written with --dos newdos-80) has only the byte to
+ * say that the GAT is NEWDOS/80's, so it isn't covered. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
+ */
+function isNewdos80SystemOnForeignFormat(trsdos: Trsdos): boolean {
+    const name = trsdos.dosName;
+    return name.family === DosFamily.NEWDOS_80 && name.versions.length > 0 &&
+        name.versions.every(version => version.major() === 1 || version.major() === 2) &&
+        newdos80IsSystemDisk(trsdos);
+}
+
+/**
  * Why we won't write a disk under NEWDOS/80's rules, or undefined if we will. The checks are in
  * order and the first failure is reported. See "Writing NEWDOS/80" in FLOPPY_FORMATS.md.
  *
@@ -447,13 +468,16 @@ export function newdos80LayoutProblem(trsdos: Trsdos): string | undefined {
     const marker = gat?.data[GAT_VERSION_OFFSET];
     const markerText = marker === undefined ? "unreadable" : "0x" + marker.toString(16).toUpperCase().padStart(2, "0");
     const isDoubleZapSingleDensity = marker === GAT_VERSION_TRSDOS_2 && trsdos.hasNewdos80Version1BootSector();
-    const isVersion1 = marker === GAT_VERSION_NEWDOS80_V1 || isDoubleZapSingleDensity;
-    if (gat === undefined || (marker !== GAT_VERSION_NEWDOS80_V2 && !isVersion1)) {
+    const formattedByVersion1 = marker === GAT_VERSION_NEWDOS80_V1 || isDoubleZapSingleDensity;
+    const formattedByNewdos80 = marker === GAT_VERSION_NEWDOS80_V2 || formattedByVersion1;
+    if (gat === undefined || (!formattedByNewdos80 && !isNewdos80SystemOnForeignFormat(trsdos))) {
         return `This disk's GAT wasn't written by NEWDOS/80 version 1.0 or 2 (byte 0xCB is ${markerText}), ` +
-            "so writing it isn't supported.";
+            "and it isn't a NEWDOS/80 system disk, so writing it isn't supported.";
     }
+    // On another DOS's format, the system on the disk says which version writes it.
+    const isVersion1 = formattedByNewdos80 ? formattedByVersion1 : newdos80IsVersion1(trsdos);
     if (isVersion1) {
-        const version1Message = version1LayoutProblem(trsdos, markerText);
+        const version1Message = version1LayoutProblem(trsdos, markerText, formattedByNewdos80);
         if (version1Message !== undefined) {
             return version1Message;
         }

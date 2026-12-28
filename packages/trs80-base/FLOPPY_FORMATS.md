@@ -4204,6 +4204,27 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
   don't matter to the DOS: the writer zeros the end of a file's last sector, where the DOS leaves whatever its
   buffer held, and writes zeros to the unused sectors of a file's last granule, which the DOS doesn't touch.
   Ira's data disks also have side 1 in the ID of every sector on side 0 (see "Sector IDs that name another side").
+- **Another DOS's byte at 0xCB.** A NEWDOS/80 system disk needn't have 0x82 or 0x80 there. Of the NEWDOS/80
+  system disks among Ira's raw reads of other people's disks (December 2026, 12,405 different images), 32 have
+  another value: 0x50 (ten), 0x53 (eight), 0x20 (four), 0x55 (three), 0x81 (two), and 0x00, 0x21, 0x33, 0x34 and
+  0xFF (one each). They come from 13 collections. The values read as other DOSes' version bytes (0x20 and 0x21 as
+  TRSDOS 2.x's, 0x33 and 0x34 as DOSPLUS's or Super Utility+'s, 0x50 and 0x53 as LDOS's), but what wrote each isn't
+  known: 21 of the disks also have the cylinder count (0x28 or 0x23) at 0xC0, which NEWDOS/80's FORMAT leaves
+  0xFF, and a Model III pair named "ANDY-DOS" has 0x81. In the archive, Better Text (`betrtext.zip`) is one more,
+  with 0x53. NEWDOS/80 doesn't go by the byte: it takes a disk's layout from PDRIVE, and its own files are on
+  these disks with its own marks (on the version 2 ones, 357 of 426 user files have 0x20 in byte 1; the rest
+  have 0, as files copied from a version 1.0 or TRSDOS disk do). So a disk is written under these rules
+  whatever 0xCB says when it is a NEWDOS/80 system disk: its system files name NEWDOS/80 version 1.0 or 2, and
+  one of them is in its slot (`isNewdos80SystemOnForeignFormat()`). The disk's system then says which version
+  writes it (byte 1 of a new entry), and a version 1.0 one is held to version 1.0's layouts, as above. Every
+  other check here still applies: 5-sector granules, the directory size in the HIT, the PDRIVE table, and the
+  existence table. Of the 32, 27 become writable and five stay refused (four are damaged, and on one the
+  existence table and the allocation table disagree); on each of the 27, a kill plus a new file reads back
+  byte for byte with every other file unchanged. 19 of the 32 are single density, one side, two granules to a
+  cylinder, where TRSDOS 2.x's, LDOS's and NEWDOS/80's GATs are laid out alike; the other 13 are double density
+  with 10-sector lumps, a layout that no other DOS line but MultiDOS's "P" density has. 0xCB is left as it was. A
+  disk that names no NEWDOS/80 (a data disk, or any disk written with `--dos newdos-80`) still needs the byte:
+  nothing else says that its GAT is NEWDOS/80's.
 - **Not written:** create and format (there's no NEWDOS/80 boot sector to write), version 1.0 disks in any other
   layout, and the other NEWDOSes. Version 3.0 is written; see "Writing NEWDOS/80 3.0".
 

@@ -1056,3 +1056,95 @@ describe("NEWDOS/80 version 1.0", () => {
         expect(newdos80LayoutProblem(trsdos)).to.contain("PDRIVE table");
     });
 });
+
+describe("NEWDOS/80 system disks that another DOS formatted", () => {
+    /** What SYS0/SYS says on a version 2 system disk and on a version 1.0 one, as far as naming the DOS needs. */
+    const VERSION_2_BANNER = "APPARAT, INC. VERSION 2.0";
+    const VERSION_1_BANNER = "NEWDOS80 VERSION 1.0";
+
+    /**
+     * A single-density system disk whose SYS0/SYS, in its slot, names NEWDOS/80, and whose GAT byte 0xCB is
+     * another DOS's.
+     */
+    function foreignSystemDisk(banner: string, dosVersion: number) {
+        const contents = new Uint8Array([...banner].map(c => c.charCodeAt(0)));
+        const disk = makeTrsdos23TestDisk([
+            {name: "SYS0/SYS", dec: 2, extents: [{lump: 2, granuleOffset: 0, granuleCount: 1}], system: true,
+                invisible: true, size: 256, data: 0x20, contents},
+            {name: "HELLO/BAS", extents: [{lump: 5, granuleOffset: 0, granuleCount: 2}], size: 2000},
+        ], {dosVersion});
+        const overlay = new SectorOverlay(disk);
+        const trsdos = decodeTrsdos(overlay)!;
+        return {overlay, trsdos};
+    }
+
+    for (const marker of [0x20, 0x21, 0x33, 0x50, 0x53, 0x55, 0x81, 0xFF]) {
+        it(`writes a version 2 system disk whose GAT byte 0xCB is 0x${marker.toString(16)}, and leaves the byte`, () => {
+            const {trsdos} = foreignSystemDisk(VERSION_2_BANNER, marker);
+            expect(trsdos.nameAndVersion).to.equal("NEWDOS/80 v2.0");
+            expect(newdos80IsSystemDisk(trsdos)).to.be.true;
+            expect(newdos80LayoutProblem(trsdos)).to.be.undefined;
+            const gate = evaluateTrsdosWriteGate(trsdos);
+            expect(gate.ruleSet).to.equal(TrsdosRuleSet.NEWDOS_80);
+            expect(gate.access).to.equal(TrsdosWriteAccess.WRITABLE);
+
+            const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80);
+            writer.deleteFile(getFile(writer, "HELLO/BAS"));
+            const contents = makeContents(3333);
+            writer.addFile(name("NEW/DAT"), contents);
+            const newTrsdos = writer.flush();
+            // Version 2 marks a new entry 0x20.
+            expect(entryOf(newTrsdos, "NEW/DAT").bytes[1]).to.equal(0x20);
+            expect(newTrsdos.readFile(getFile(newTrsdos, "NEW/DAT"))).to.eql(contents);
+            expect(readBytes(newTrsdos.disk, newTrsdos.getGatPosition())[0xCB]).to.equal(marker);
+            expect(problems(newTrsdos)).to.eql([]);
+        });
+    }
+
+    it("writes a version 1.0 system disk on another DOS's format with version 1.0's entries", () => {
+        const {trsdos} = foreignSystemDisk(VERSION_1_BANNER, 0x53);
+        expect(trsdos.nameAndVersion).to.equal("NEWDOS/80 v1.0");
+        expect(newdos80IsVersion1(trsdos)).to.be.true;
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.WRITABLE);
+        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80);
+        writer.addFile(name("NEW/DAT"), makeContents(888));
+        expect(entryOf(writer.flush(), "NEW/DAT").bytes[1]).to.equal(0);
+    });
+
+    it("holds a version 1.0 system disk on another DOS's format to version 1.0's layout", () => {
+        // A PDRIVE table, which version 1.0 doesn't write: TI=A, TD=A, TC=35, SPT=10, TSR=3, GPL=2, DDSL=17, DDGA=2.
+        const table = [0x11, 35, 0x07, 35, 10, 2, 0xFE, 0x01, 0x11, 2, 0, 0, 3, 1, 0, 0];
+        const {overlay} = foreignSystemDisk(VERSION_1_BANNER, 0x53);
+        const sector = new Uint8Array(256);
+        sector.set(table);
+        overlay.writeSector(SectorPosition.make(0, 0, 2), sector);
+        const trsdos = decodeTrsdos(overlay)!;
+        expect(newdos80LayoutProblem(trsdos)).to.contain("another DOS formatted");
+        expect(newdos80LayoutProblem(trsdos)).to.contain("PDRIVE table");
+    });
+
+    it("still refuses a disk with another DOS's byte that isn't a NEWDOS/80 system disk", () => {
+        // A data disk that TRSDOS 2.x formatted, written with --dos newdos-80.
+        const {trsdos} = makeSdFixture([], {dosVersion: 0x21});
+        expect(layoutBlockers(trsdos, TrsdosRuleSet.NEWDOS_80).join(" ")).to.contain("isn't a NEWDOS/80 system disk");
+        // And one that names NEWDOS/80 in a file that isn't in a system file's slot.
+        const contents = new Uint8Array([...VERSION_2_BANNER].map(c => c.charCodeAt(0)));
+        const disk = makeTrsdos23TestDisk([
+            {name: "NOTES/SYS", extents: [{lump: 2, granuleOffset: 0, granuleCount: 1}], system: true, size: 256,
+                data: 0x20, contents},
+        ], {dosVersion: 0x50});
+        const other = decodeTrsdos(new SectorOverlay(disk))!;
+        expect(layoutBlockers(other, TrsdosRuleSet.NEWDOS_80).join(" ")).to.contain("isn't a NEWDOS/80 system disk");
+    });
+
+    it("still checks the rest of the layout on such a disk", () => {
+        // The existence table marks a granule that the allocation table has free.
+        const {overlay} = foreignSystemDisk(VERSION_2_BANNER, 0x50);
+        const probe = decodeTrsdos(overlay)!;
+        const gat = readBytes(overlay, probe.getGatPosition()).slice();
+        gat[0x60 + 20] |= 0x02;
+        overlay.writeSector(probe.getGatPosition(), gat);
+        const trsdos = decodeTrsdos(overlay)!;
+        expect(newdos80LayoutProblem(trsdos)).to.contain("existence table");
+    });
+});
