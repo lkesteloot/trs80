@@ -62,6 +62,8 @@ Some recordings are upside down, with the negative half-cycle first, so the
 decoder tries both. It also reads each tape twice, the second time through a
 sharper high-pass filter, which rescues recordings whose signal drifts but harms
 some others. Where both readings find a program, the more readable one is kept.
+The second reading also waits out pauses of up to half a second between two
+bytes, which some software makes before a block's checksum.
 
 More precisely, the timing of the square waves are:
 

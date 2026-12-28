@@ -92,4 +92,66 @@ describe("high speed tape decoder", () => {
         expect(new HighSpeedTapeDecoder(tape).findNextProgram(0, [])).toBeUndefined();
         expect(new HighSpeedTapeDecoder(tape, true).findNextProgram(0, [])).toBeDefined();
     });
+
+    describe("pause between two bytes", () => {
+        const rate = 44100;
+
+        /**
+         * The first sample of a byte's start bit.
+         */
+        function byteStart(byteIndex: number): number {
+            const bitLength = (bit: number) => Math.round((bit ? 0.00034 : 0.00072)*rate);
+            const wrapped = wrapHighSpeed(BINARY);
+            let frame = rate/2;
+            for (let i = 0; i < 257*8 + byteIndex*9; i++) {
+                frame += bitLength((wrapped[i >> 3] >> (7 - i % 8)) & 1);
+            }
+            return frame;
+        }
+
+        /**
+         * Insert a pause into the start bit of a byte. That holds the level of the bit's first half, which drifts
+         * past zero on the recording, and the baseline takes a while to come back after it.
+         */
+        function pause(samples: Int16Array, byteIndex: number, seconds: number): Int16Array {
+            const start = byteStart(byteIndex);
+            const crest = start + Math.round(0.00018*rate);
+            const middle = start + Math.round(0.00036*rate);
+            const length = Math.round(seconds*rate);
+            const drift = Array.from({length}, (_, i) => 16000 - 24000*Math.min(1, i/170));
+            const rest = Array.from(samples.subarray(middle), (sample, i) => sample - 8000*Math.exp(-i/200));
+            return Int16Array.from([...samples.subarray(0, crest), ...drift, ...rest]);
+        }
+
+        for (const inverted of [false, true]) {
+            for (const seconds of [0.004, 0.02, 0.2]) {
+                it(`of ${seconds} s doesn't end ${inverted ? "an upside down" : "a"} program`, () => {
+                    // Two of them. The later one first, since that moves everything after it.
+                    let samples = pause(pause(makeSamples(rate, false), 180, seconds), 40, seconds);
+                    if (inverted) {
+                        samples = samples.map(sample => -sample);
+                    }
+                    const programs = decode(samples, rate);
+                    expect(programs.length).toBe(1);
+                    expect(Array.from(programs[0].binary.slice(0, BINARY.length))).toEqual(Array.from(BINARY));
+                    expect(programs[0].countBitErrors()).toBe(0);
+                });
+            }
+        }
+
+        it("doesn't join a program to the next one", () => {
+            const first = makeSamples(rate, false);
+            // Leave out the encoder's silence between them.
+            const samples = Int16Array.from([
+                ...first.subarray(0, first.length - rate/2),
+                ...new Array(rate/20).fill(0),
+                ...first.subarray(rate/2)]);
+            const programs = decode(samples, rate);
+            expect(programs.length).toBe(2);
+            for (const program of programs) {
+                expect(Array.from(program.binary.slice(0, BINARY.length))).toEqual(Array.from(BINARY));
+                expect(program.binary.length).toBeLessThan(BINARY.length + 4);
+            }
+        });
+    });
 });

@@ -12,6 +12,20 @@ import {centeredHighPassFilter} from "./AudioUtils.js";
 // What distance away from 0 counts as "positive" (or, when negative, "negative").
 const THRESHOLD = 500;
 
+// The shortest and longest cycles that can be a bit, in frames at 44100 Hz.
+const MIN_CYCLE_SIZE = 7;
+const MAX_CYCLE_SIZE = 100;
+
+// The longest pause between two bytes that we wait out, in seconds.
+const MAX_PAUSE_TIME = 0.5;
+
+// How many whole bytes we want to see after a pause, counting the one whose start bit has the pause in it.
+const PAUSE_PROOF_BYTE_COUNT = 4;
+
+// When looking for the end of a pause, what counts as positive or negative as a fraction of the height of the program's
+// waveform. Ripples and noise in the pause are less than this.
+const PAUSE_THRESHOLD_FRACTION = 1/8;
+
 // How many bits at the end of the header we use to tell which way up the recording is.
 const POLARITY_BIT_COUNT = 24;
 
@@ -53,6 +67,10 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
     private readonly lengthMultiplier: number;
     // 1 if cycles start with a rising crossing, -1 if they start with a falling one.
     private readonly direction: 1 | -1;
+    // Whether to read across pauses between bytes.
+    private readonly acrossPauses: boolean;
+    // The recent height of the waveform, or 0 if we don't know it yet.
+    private level = 0;
     private state: TapeDecoderState = TapeDecoderState.UNDECIDED;
     private readonly programBytes: number[] = [];
     private readonly bits: BitData[] = [];
@@ -61,9 +79,15 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
     /**
      * @param inverted whether to look for programs that were recorded upside down.
      * @param samples the tape's samples to read, if not its usual filtered ones.
+     * @param acrossPauses whether a program can have pauses between its bytes. The signal drifts during a pause, and
+     * the tape's usual filter takes so long to bring it back that we'd miss the first bits after it, so this needs
+     * samples from sharpenHighSpeedSamples().
      */
-    constructor(tape: Tape, inverted: boolean = false, samples: Int16Array = tape.filteredSamples.samplesList[0]) {
+    constructor(tape: Tape, inverted: boolean = false, samples: Int16Array = tape.filteredSamples.samplesList[0],
+                acrossPauses: boolean = false) {
+
         this.samples = samples;
+        this.acrossPauses = acrossPauses;
         this.direction = inverted ? -1 : 1;
 
         // Our "number of samples" comparisons assume 44100 Hz, so adjust for that.
@@ -85,7 +109,12 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
         let recentBits = 0;
 
         while (this.state !== TapeDecoderState.FINISHED) {
-            const bitInfo = this.findBit(samples, startFrame);
+            const betweenBytes = this.state === TapeDecoderState.DETECTED && bitCount === 0;
+            const endOfPause = this.acrossPauses && betweenBytes ? this.findEndOfPause(samples, startFrame) : undefined;
+            // A pause makes the start bit longer, and we know its value.
+            const bitInfo = endOfPause === undefined
+                ? this.findBit(samples, startFrame)
+                : [endOfPause, false] as const;
             if (bitInfo === undefined) {
                 // Ran off the end of the cassette.
                 this.state = TapeDecoderState.FINISHED;
@@ -110,6 +139,9 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
                         bitType = bit ? BitType.ONE : BitType.ZERO;
                     }
                     this.bits.push(new BitData(startFrame, crossing, bitType));
+                    if (this.acrossPauses && endOfPause === undefined) {
+                        this.followLevel(samples, startFrame, crossing);
+                    }
 
                     // If we're in the program, add the bit to our stream.
                     if (this.state === TapeDecoderState.DETECTED) {
@@ -152,6 +184,57 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
     }
 
     /**
+     * If the program pauses between the byte that ends at startFrame and the next one, find the end of the pause. Some
+     * software takes its time between two blocks, for instance to compute a checksum.
+     *
+     * Only believe it if whole bytes follow, each with its start bit. The header of another program has none.
+     *
+     * @return the crossing at the end of the next byte's start bit, or undefined if there's no pause.
+     */
+    private findEndOfPause(samples: Int16Array, startFrame: number): number | undefined {
+        const threshold = Math.max(THRESHOLD, this.level*PAUSE_THRESHOLD_FRACTION);
+        const endOfPause = this.findCrossing(samples, startFrame, this.direction, threshold);
+        if (endOfPause === undefined) {
+            return undefined;
+        }
+
+        const cycleSize = endOfPause - startFrame;
+        if (cycleSize < MAX_CYCLE_SIZE*this.lengthMultiplier ||
+            cycleSize > MAX_PAUSE_TIME*44100*this.lengthMultiplier) {
+
+            return undefined;
+        }
+
+        // The first byte's start bit is the pause itself.
+        let frame = endOfPause;
+        for (let i = 1; i < PAUSE_PROOF_BYTE_COUNT*9; i++) {
+            const bitInfo = this.findBit(samples, frame);
+            if (bitInfo === undefined) {
+                return undefined;
+            }
+            const [crossing, bit] = bitInfo;
+            const isStartBit = i % 9 === 0;
+            if (bit === undefined || (isStartBit && bit)) {
+                return undefined;
+            }
+            frame = crossing;
+        }
+
+        return endOfPause;
+    }
+
+    /**
+     * Follow the height of the waveform, given the start and end of a bit.
+     */
+    private followLevel(samples: Int16Array, startFrame: number, endFrame: number): void {
+        let peak = 0;
+        for (let frame = startFrame; frame < endFrame; frame++) {
+            peak = Math.max(peak, Math.abs(samples[frame]));
+        }
+        this.level = this.level === 0 ? peak : this.level + (peak - this.level)/8;
+    }
+
+    /**
      * Whether the header that we've just read (up to and including the sync byte) is the right way up for us.
      *
      * The header is alternating zeros and ones. Measured from the right crossings, long and short cycles
@@ -191,7 +274,7 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
         }
 
         const cycleSize = crossing - startFrame;
-        if (cycleSize > 7*this.lengthMultiplier && cycleSize < 100*this.lengthMultiplier) {
+        if (cycleSize > MIN_CYCLE_SIZE*this.lengthMultiplier && cycleSize < MAX_CYCLE_SIZE*this.lengthMultiplier) {
             // Long cycle is "0", short cycle is "1".
             const bit = cycleSize < 22*this.lengthMultiplier;
 
@@ -205,13 +288,16 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
      * Find the next crossing, starting at startFrame. If none is found, returns undefined.
      *
      * @param direction 1 for a rising crossing, -1 for a falling one.
+     * @param threshold what distance away from 0 counts as positive or negative.
      */
-    private findCrossing(samples: Int16Array, startFrame: number, direction: number): number | undefined {
+    private findCrossing(samples: Int16Array, startFrame: number, direction: number,
+                         threshold: number = THRESHOLD): number | undefined {
+
         let oldSign = 0;
 
         for (let frame = startFrame; frame < samples.length; frame++) {
             const sample = samples[frame];
-            const newSign = sample > THRESHOLD ? 1 : sample < -THRESHOLD ? -1 : 0;
+            const newSign = sample > threshold ? 1 : sample < -threshold ? -1 : 0;
 
             if (oldSign === -direction && newSign === direction) {
                 return frame;
