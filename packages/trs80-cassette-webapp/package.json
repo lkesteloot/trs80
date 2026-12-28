@@ -7,6 +7,7 @@
     "prestart": "npm run generateRoms -w trs80-emulator",
     "start": "vite",
     "updateBuildInfo": "../../printBuildInfo > src/build.ts",
+    "test": "vitest run",
     "build": "npm run generateRoms -w trs80-emulator && npm run updateBuildInfo && vite build --base=/cassette/",
     "clean": "rm -rf dist"
   },

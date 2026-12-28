@@ -3,20 +3,15 @@ import {Uploader} from "./Uploader";
 import Split from "split.js";
 import {clearElement, flashNode} from "./Utils";
 import {CanvasScreen} from "trs80-emulator-web";
-import {TestFile, TestType} from "./Test";
+import {runTest, TestFile} from "./Test";
 import {SelectionMode, WaveformDisplay} from "./WaveformDisplay";
 import {
     AudioFile,
     Decoder,
-    HighSpeedTapeDecoder,
-    LowSpeedTapeDecoder,
-    PulseResultType,
     readWavFile,
-    Tape,
-    WaveformAnnotation
+    Tape
 } from "trs80-cassette";
 import {BUILD_DATE, BUILD_GIT_HASH} from "./build.js";
-import { CassetteSpeed } from "trs80-base";
 import {createSiteSwitcher} from "trs80-site";
 
 function nameFromPathname(pathname: string): string {
@@ -316,107 +311,22 @@ function runTests(parent: HTMLElement, testFile: TestFile): void {
                     waveformDisplay.addWaveformAndChrome("Low speed filter", tape.lowSpeedSamples, panel);
                 }
 
-                let pass: boolean;
-                switch (test.type) {
-                    case TestType.LOW_SPEED_PULSE:
-                    case TestType.LOW_SPEED_NO_PULSE: {
-                        const decoder = new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW);
-                        const pulse = decoder.isPulseAt(Math.round(wavFile.samples.length / 2), LowSpeedTapeDecoder.DEFAULT_THRESHOLD, false, true);
-                        waveformDisplay.addWaveformAnnotations(pulse.waveformAnnotations);
-                        if (pulse.explanation !== "") {
-                            explanation.innerText = pulse.explanation;
-                        } else {
-                            explanation.remove();
-                        }
-                        pass = (pulse.resultType === PulseResultType.PULSE) === (test.type === TestType.LOW_SPEED_PULSE);
-                        break;
-                    }
-
-                    case TestType.LOW_SPEED_PROOF: {
-                        const decoder = new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW);
-                        const pulse = decoder.findPulse(0, LowSpeedTapeDecoder.DEFAULT_THRESHOLD);
-                        if (pulse === undefined) {
-                            // Ran off the end of the tape.
-                            pass = false;
-                            explanation.innerText = "Ran off the end of the tape";
-                        } else {
-                            const waveformAnnotations: WaveformAnnotation[] = [];
-                            const success = decoder.proofPulseDistance(pulse.frame, waveformAnnotations);
-                            waveformDisplay.addWaveformAnnotations(waveformAnnotations);
-                            if (success) {
-                                explanation.remove();
-                            } else {
-                                explanation.innerText = "Proof failed";
-                            }
-                            pass = success;
-                        }
-                        break;
-                    }
-
-                    case TestType.LOW_SPEED_SYNC: {
-                        const decoder = new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW);
-                        const pulse = decoder.findPulse(0, LowSpeedTapeDecoder.DEFAULT_THRESHOLD);
-                        if (pulse === undefined) {
-                            // Ran off the end of the tape.
-                            pass = false;
-                            explanation.innerText = "Ran off the end of the tape";
-                        } else {
-                            if (test.bin === undefined) {
-                                // We don't yet support binUrl.
-                                throw new Error("must define bin for bits test");
-                            }
-
-                            // Don't bother proofing.
-                            const waveformAnnotations: WaveformAnnotation[] = [];
-                            const program = decoder.loadData(pulse.frame, waveformAnnotations);
-                            console.log(program.binary.length, program.binary);
-                            waveformDisplay.addWaveformAnnotations(waveformAnnotations);
-                            waveformDisplay.addProgram(program);
-                            const actualBits = Array.from(program.binary).map(b => b.toString(2).padStart(8, "0")).join("");
-                            const expectBits = test.bin.replace(/ /g, "");
-                            pass = actualBits === expectBits;
-                            if (pass) {
-                                explanation.remove();
-                            } else {
-                                explanation.innerHTML = getDiffHtml(expectBits, actualBits);
-                            }
-                        }
-                        break;
-                    }
-
-                    case TestType.LOW_SPEED_BITS:
-                    case TestType.HIGH_SPEED_BITS: {
-                        const decoder = test.type === TestType.LOW_SPEED_BITS
-                            ? new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW)
-                            : new HighSpeedTapeDecoder(tape);
-                        const [actualBits, waveformAnnotations, explanations] = decoder.readBits(0);
-                        if (test.bin === undefined) {
-                            // We don't yet support binUrl.
-                            throw new Error("must define bin for bits test");
-                        }
-                        const expectBits = test.bin.replace(/ /g, "");
-                        waveformDisplay.addWaveformAnnotations(waveformAnnotations);
-                        pass = actualBits === expectBits;
-                        if (explanations.length === 0 && pass) {
-                            explanation.remove();
-                        } else {
-                            let html = "";
-                            for (const e of explanations) {
-                                if (html !== "") {
-                                    html += "<br>";
-                                }
-                                html += escapeHtml(e);
-                            }
-                            if (!pass) {
-                                html += "<br>" + getDiffHtml(expectBits, actualBits);
-                            }
-                            explanation.innerHTML = html;
-                        }
-                        break;
-                    }
+                const result = runTest(test, tape);
+                waveformDisplay.addWaveformAnnotations(result.waveformAnnotations);
+                if (result.program !== undefined) {
+                    waveformDisplay.addProgram(result.program);
+                }
+                const explanationLines = result.explanations.map(escapeHtml);
+                if (result.wrongBits !== undefined) {
+                    explanationLines.push(getDiffHtml(result.wrongBits.expected, result.wrongBits.actual));
+                }
+                if (explanationLines.length === 0) {
+                    explanation.remove();
+                } else {
+                    explanation.innerHTML = explanationLines.join("<br>");
                 }
 
-                header.appendChild(makePassFailLabel(pass));
+                header.appendChild(makePassFailLabel(result.pass));
             })
             .catch(reason => {
                 const title = document.createElement("span");

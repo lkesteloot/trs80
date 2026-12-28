@@ -1,3 +1,14 @@
+import {assertNever} from "z80-base";
+import {CassetteSpeed} from "trs80-base";
+import {
+    HighSpeedTapeDecoder,
+    LowSpeedTapeDecoder,
+    Program,
+    PulseResultType,
+    Tape,
+    WaveformAnnotation,
+} from "trs80-cassette";
+
 
 export enum TestType {
     // Expect a pulse half-way through the WAV file.
@@ -75,4 +86,93 @@ export class TestFile {
             }
         }
     }
+}
+
+/**
+ * What came of running a test, with what's needed to show it on the page.
+ */
+export interface TestResult {
+    readonly pass: boolean;
+    /** What the decoder says about its decisions, or why the test failed. */
+    readonly explanations: string[];
+    /** If the test failed because of the wrong bits, the bits. */
+    readonly wrongBits?: {readonly expected: string, readonly actual: string};
+    readonly waveformAnnotations: WaveformAnnotation[];
+    /** The program that was decoded, if the test decodes one. */
+    readonly program?: Program;
+}
+
+/**
+ * Run a test on the tape made from its WAV file. This doesn't use the page, so that the tests can also run
+ * from the command line (see Test.spec.ts).
+ */
+export function runTest(test: Test, tape: Tape): TestResult {
+    switch (test.type) {
+        case TestType.LOW_SPEED_PULSE:
+        case TestType.LOW_SPEED_NO_PULSE: {
+            const decoder = new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW);
+            const middleFrame = Math.round(tape.originalSamples.samplesList[0].length / 2);
+            const pulse = decoder.isPulseAt(middleFrame, LowSpeedTapeDecoder.DEFAULT_THRESHOLD, false, true);
+            return {
+                pass: (pulse.resultType === PulseResultType.PULSE) === (test.type === TestType.LOW_SPEED_PULSE),
+                explanations: pulse.explanation === "" ? [] : [pulse.explanation],
+                waveformAnnotations: pulse.waveformAnnotations,
+            };
+        }
+
+        case TestType.LOW_SPEED_PROOF: {
+            const decoder = new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW);
+            const pulse = decoder.findPulse(0, LowSpeedTapeDecoder.DEFAULT_THRESHOLD);
+            if (pulse === undefined) {
+                return makeEndOfTapeResult();
+            }
+            const waveformAnnotations: WaveformAnnotation[] = [];
+            const pass = decoder.proofPulseDistance(pulse.frame, waveformAnnotations);
+            return {pass, explanations: pass ? [] : ["Proof failed"], waveformAnnotations};
+        }
+
+        case TestType.LOW_SPEED_SYNC: {
+            const decoder = new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW);
+            const pulse = decoder.findPulse(0, LowSpeedTapeDecoder.DEFAULT_THRESHOLD);
+            if (pulse === undefined) {
+                return makeEndOfTapeResult();
+            }
+            // Don't bother proofing.
+            const waveformAnnotations: WaveformAnnotation[] = [];
+            const program = decoder.loadData(pulse.frame, waveformAnnotations);
+            const actualBits = Array.from(program.binary).map(b => b.toString(2).padStart(8, "0")).join("");
+            return {...compareBits(test, actualBits), explanations: [], waveformAnnotations, program};
+        }
+
+        case TestType.LOW_SPEED_BITS:
+        case TestType.HIGH_SPEED_BITS: {
+            const decoder = test.type === TestType.LOW_SPEED_BITS
+                ? new LowSpeedTapeDecoder(tape, CassetteSpeed.LOW)
+                : new HighSpeedTapeDecoder(tape);
+            const [actualBits, waveformAnnotations, explanations] = decoder.readBits(0);
+            return {...compareBits(test, actualBits), explanations, waveformAnnotations};
+        }
+
+        default:
+            return assertNever(test.type);
+    }
+}
+
+/**
+ * The result of a test whose tape has no pulse to start from.
+ */
+function makeEndOfTapeResult(): TestResult {
+    return {pass: false, explanations: ["Ran off the end of the tape"], waveformAnnotations: []};
+}
+
+/**
+ * Compare the bits that were read to those that the test expects.
+ */
+function compareBits(test: Test, actual: string): Pick<TestResult, "pass" | "wrongBits"> {
+    if (test.bin === undefined) {
+        // We don't yet support binUrl.
+        throw new Error("must define bin for bits test");
+    }
+    const expected = test.bin.replace(/ /g, "");
+    return actual === expected ? {pass: true} : {pass: false, wrongBits: {expected, actual}};
 }
