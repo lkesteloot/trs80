@@ -685,9 +685,13 @@ with 233 granules free.
 
 `evaluate()` lets the boot sector vouch instead, as it does for an empty TRSDOS 2.7 directory: when
 the directory has no entries, the GAT passes the strict check, and the boot sector is RAPIDOS_3's and
-names this directory cylinder in its byte 1. Only RAPIDOS's boot sector does this. Tandy's FORMAT
-writes the filler, so an empty 1.3 directory with Tandy's boot sector and no filler is still not
-taken, and neither is one whose boot sector names another cylinder.
+names this directory cylinder in its byte 1. An empty directory whose boot sector names another cylinder is still
+not taken.
+
+Tandy's boot sector vouches too, but only if the directory still has the entry of a killed file. Tandy's FORMAT
+writes the filler, but the last 16 bytes of every entry sector are zeros on six disks from one collection (raw reads,
+December 2026) that have Tandy's boot sector and no file in use. Byte 0 of the entries is zero, and the names, dates, and
+extents of 2 to 20 files are still there, so what killed them wasn't TRSDOS 1.3's KILL, which zeroes the whole entry.
 
 ## Tandy's protection track
 

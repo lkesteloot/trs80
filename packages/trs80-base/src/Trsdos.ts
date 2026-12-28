@@ -3531,7 +3531,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
 
             case TrsdosVersion.V1_3:
                 if (!hasTandyFiller && !hashesVouch &&
-                    !this.isEmptyRapidos3Directory(hashHits, hashMisses, badExtentEntries)) {
+                    !this.isEmptyTrsdos13Directory(hashHits, hashMisses, badExtentEntries)) {
                     return { score: -1, reason: `No "${EXPECTED_TANDY}" filler, and hashes don't vouch for the layout` };
                 }
                 if (!hasTandyFiller) {
@@ -5277,19 +5277,45 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
-     * Whether this 1.3 layout candidate is a blank data disk from the Model III RAPIDOS's FORMAT, which
-     * vouches for the layout in place of Tandy's filler and the hashes: the directory has no entries
-     * (FORMAT puts no hashes in the HIT and fills every entry sector with E5), the GAT passes the strict check,
-     * and the boot sector is RAPIDOS_3's and names this directory cylinder in its byte 1. See "Reading a
-     * blank RAPIDOS Model III disk" in FLOPPY_FORMATS.md.
+     * Whether this 1.3 layout candidate is an empty disk whose boot sector vouches for the layout, in place of
+     * Tandy's filler and the hashes: the directory has no entries in use, the GAT passes the strict check, and
+     * the boot sector names this directory cylinder in its byte 1. The boot sector must be RAPIDOS_3's, whose
+     * FORMAT leaves a disk like that, or TRSDOS 1.x's, if the directory still has entries of killed files. See
+     * "Reading a blank RAPIDOS Model III disk" in FLOPPY_FORMATS.md.
      */
-    private isEmptyRapidos3Directory(hashHits: number, hashMisses: number, badExtentEntries: number): boolean {
+    private isEmptyTrsdos13Directory(hashHits: number, hashMisses: number, badExtentEntries: number): boolean {
         if (hashHits !== 0 || hashMisses !== 0 || badExtentEntries !== 0 || !this.gatPassesStrictCheck) {
             return false;
         }
         const bootSector = this.getBootSector();
-        return bootSector !== undefined && isRapidos3BootSectorDos(bootSector.dos) &&
-            bootSector.data[1] === this.dirLumpNumber;
+        return bootSector !== undefined && bootSector.data[1] === this.dirLumpNumber &&
+            (isRapidos3BootSectorDos(bootSector.dos) ||
+                (bootSector.dos === BootSectorDos.TRSDOS_1 && this.hasKilledTrsdos13Entry()));
+    }
+
+    /**
+     * Whether the directory, read in the 1.3 layout, has the entry of a killed file: its first byte is zero, but its
+     * name and first extent are still there. TRSDOS 1.3's own KILL zeroes the whole entry, but SuperDOS's and patched
+     * versions of 1.3 don't.
+     */
+    private hasKilledTrsdos13Entry(): boolean {
+        for (const { dirPosition } of this.getDirSectors()) {
+            const dirSector = this.disk.readSector(dirPosition);
+            if (dirSector === undefined) {
+                continue;
+            }
+            for (let i = 0; i < this.dirEntriesPerSector; i++) {
+                const entry = dirSector.data.subarray(i*this.dirEntryLength, (i + 1)*this.dirEntryLength);
+                const filename = decodeAscii(entry.subarray(5, 16));
+                const firstExtentCylinder = entry[22];
+                if (entry[0] === 0 && filename !== undefined && /^[A-Z][A-Z0-9 ]*$/.test(filename) &&
+                    firstExtentCylinder < this.geometry.cylinderCount) {
+
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

@@ -1081,6 +1081,18 @@ describe("Trsdos DOS name of Model III TRSDOS data disks", () => {
         expect(decodeTrsdos(blankRapidos3Disk(rapidos3Boot(0x12)))?.nameAndVersion).to.equal(undefined);
     });
 
+    it("reads an emptied TRSDOS disk without Tandy's filler, if the entry of a killed file is left", () => {
+        const disk = blankRapidos3Disk(TRSDOS_1_BOOT);
+        // MET001, with the first extent on cylinder 0.
+        const entry = [0x00, 0x00, 0x00, 0x63, 0x00, 0x4D, 0x45, 0x54, 0x30, 0x30, 0x31, 0x20, 0x20, 0x20, 0x20, 0x20,
+            0xEF, 0x5C, 0xEF, 0x5C, 0x06, 0x00, 0x00, 0x23, 0xFF, 0xFF];
+        patchSector(disk, SectorPosition.make(17, 0, 3), 0, entry);
+        const trsdos = decodeTrsdos(disk);
+        expect(trsdos?.version).to.equal(TrsdosVersion.V1_3);
+        expect(trsdos?.dirLumpNumber).to.equal(17);
+        expect(trsdos?.getDirEntries(true)).to.eql([]);
+    });
+
     it("names GRL's 1.5 by its FORMAT's master password hash", () => {
         expect(nameOf(0x13, (disk, trsdos) => patchSector(disk, trsdos.getGatPosition(), 0xCE, [0xF2, 0x92])))
             .to.eql("TRSDOS 1.5");
