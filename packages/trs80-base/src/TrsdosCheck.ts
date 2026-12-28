@@ -361,7 +361,8 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
             granules: [],
         });
     }
-    if (trsdos.gatTextIgnored) {
+    // A GAT that can't be read at all has its own finding, above.
+    if (trsdos.gatTextIgnored && typeof granuleMap !== "string") {
         layoutFindings.push({
             kind: TrsdosFindingKind.GAT_TEXT_IGNORED,
             message: "The GAT's disk name or date is garbage, so its record of which granules are free can't be trusted.",

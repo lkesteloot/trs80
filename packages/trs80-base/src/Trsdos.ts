@@ -3060,9 +3060,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     public readonly hitIgnored: boolean;
     /**
-     * Whether this candidate accepts a GAT whose name and date are garbage, because the end of the GAT
-     * sector is damaged or the sector holds something else (see decodeTrsdos()). The HIT must then vouch for
-     * the directory, along with DIR/SYS if there is one.
+     * Whether this candidate accepts a GAT that can't be read at all, or whose name and date are garbage, because
+     * the GAT sector is damaged or holds something else (see decodeTrsdos()). The HIT must then vouch for the
+     * directory, along with DIR/SYS if there is one.
      */
     public readonly gatTextIgnored: boolean;
     /**
@@ -3335,7 +3335,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      * @param gatInfo what {@link getGatInfo} returned, which the constructor has already decoded.
      */
     private evaluate(gatInfo: TrsdosGatInfo | string): Evaluation {
-        if (typeof gatInfo === "string") {
+        if (typeof gatInfo === "string" && !this.gatTextIgnored) {
             return { score: -1, reason: gatInfo };
         }
 
@@ -3912,6 +3912,15 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             return "Can't read HIT sector";
         }
         return decodeHitInfo(hitSector.data, this.version, this.sectorsPerGranule);
+    }
+
+    /**
+     * What's wrong with the GAT of a disk that was read without its name and date (see {@link gatTextIgnored}), as
+     * the start of a sentence.
+     */
+    public describeGatProblem(): string {
+        return typeof this.getGatInfo() === "string" ? "The directory's GAT can't be read" :
+            "The GAT's disk name or date is garbage";
     }
 
     /**
@@ -5814,9 +5823,9 @@ function generateNewdos80Candidates(disk: DiskVolume, hitIgnored: boolean): Trsd
  * no hash matches. Such a reading needs DIR/SYS to name its directory lump, and a GAT that passes the
  * strict check, since entries that merely decode are weak evidence.
  *
- * If that fails too, try every layout once more accepting a GAT whose disk name and date are garbage, as when
- * its sector is damaged or was written over. The HIT must then clearly vouch for the directory, more so on a
- * disk without DIR/SYS, such as every TRSDOS 1.3 disk.
+ * If that fails too, try every layout once more accepting a GAT that can't be read, or whose disk name and date
+ * are garbage, as when its sector is damaged or was written over. The HIT must then clearly vouch for the
+ * directory, more so on a disk without DIR/SYS, such as every TRSDOS 1.3 disk.
  */
 export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
     // Every DOS of these families uses 256-byte sectors. Other sizes are other systems (TRSDOS-II,
@@ -5848,7 +5857,7 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
         return makeCandidateWithLayout(disk, bestIgnoringHit);
     }
 
-    // The GAT sector, whose end holds the disk's name and date, can be damaged or written over while the HIT
+    // The GAT sector, whose end holds the disk's name and date, can be lost, damaged or written over while the HIT
     // and the directory's entries are fine.
     const gatTextIgnoredCandidates = [
         ... generateTrsdos23Candidates(cached, false),
@@ -5861,7 +5870,7 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
             undefined, false, true));
     const bestIgnoringGatText = findBestCandidate(gatTextIgnoredCandidates);
     if (bestIgnoringGatText !== undefined) {
-        TRS80_BASE_LOGGER.warn("The GAT's name and date are garbage, so it was read without them");
+        TRS80_BASE_LOGGER.warn(bestIgnoringGatText.describeGatProblem() + ", so the disk was read without it");
         return makeCandidateWithLayout(disk, bestIgnoringGatText);
     }
     return undefined;

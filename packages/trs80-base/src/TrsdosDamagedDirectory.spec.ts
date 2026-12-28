@@ -10,8 +10,8 @@ import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind} from "./TrsdosWriteGate.js";
 import {TrsdosWriter} from "./TrsdosWriter.js";
 
-// Tests of a directory whose HIT sector is lost, or whose GAT sector has a garbled name and date, while its
-// entries are fine. Raw reads of old disks have both.
+// Tests of a directory whose HIT or GAT sector is lost, or whose GAT sector has a garbled name and date, while its
+// entries are fine. Raw reads of old disks have all three.
 
 const FILENAMES = ["A/DAT", "B/DAT", "C/DAT", "D/DAT"];
 
@@ -119,6 +119,22 @@ describe("a damaged directory", () => {
         const gate = evaluateTrsdosWriteGate(trsdos);
         expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
         expect(gate.blockers[0].message).to.equal("The directory's HIT can't be read, so files were found without it.");
+    });
+
+    it("is read when the GAT sector is lost", () => {
+        const disk = makeDisk();
+        const trsdos = decode(removeDmkId(disk, decode(disk).getGatPosition()));
+        expect(trsdos.gatTextIgnored).to.equal(true);
+        expect(filenames(trsdos)).to.eql(FILENAMES);
+        const gate = evaluateTrsdosWriteGate(trsdos);
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        expect(gate.blockers.map(blocker => blocker.message)).to.include(
+            "The GAT can't be read (Can't read GAT sector), so the granules can't be checked.");
+    });
+
+    it("isn't guessed at when the GAT sector is lost and too few entries vouch for it", () => {
+        const disk = makeDisk(1);
+        expect(decodeTrsdos(removeDmkId(disk, decode(disk).getGatPosition()))).to.equal(undefined);
     });
 
     it("is read when the GAT's name and date are garbage", () => {

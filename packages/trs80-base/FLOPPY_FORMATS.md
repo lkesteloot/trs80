@@ -403,6 +403,9 @@ has it) it takes eight of each: three TRSDOS 1.3 disks among 13,061 raw reads ha
 29, and 36 hits with no misses, and one MultiDOS disk without DIR/SYS has 40 hits and one miss. The disk is
 read-only even if its CRCs are good, since a GAT that's partly garbage can't say which granules are free.
 
+A GAT sector that can't be read at all is the same case, and the same rule decides. Two more of those reads have lost
+it: a NEWDOS/80 disk with 37 hash hits and no misses, and a double-density disk of the 2.3 family with 20 and one.
+
 **A name with a lower-case letter can't be reached through the DOS, so its HIT byte
 doesn't matter.** Forty DOSPLUS 3.3 disks in Ira's archive carry one or two entries
 that are labels, not files: attribute byte 0x57 (system, visible, no access), no
