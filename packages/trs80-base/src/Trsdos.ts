@@ -3061,7 +3061,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     public readonly hitIgnored: boolean;
     /**
      * Whether this candidate accepts a GAT whose name and date are garbage, because the end of the GAT
-     * sector is damaged (see decodeTrsdos()). The HIT and DIR/SYS must then vouch for the directory.
+     * sector is damaged or the sector holds something else (see decodeTrsdos()). The HIT must then vouch for
+     * the directory, along with DIR/SYS if there is one.
      */
     public readonly gatTextIgnored: boolean;
     /**
@@ -3586,11 +3587,13 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         }
 
         // Without the GAT's name and date there's less to say that this is a directory at all, so ask for more
-        // from the rest of it.
-        if (this.gatTextIgnored && !(dirSysConfirmsDir && hashHits >= 4 &&
-            hashHits >= 4*(hashMisses + badExtentEntries))) {
-
-            return { score: -1, reason: "Without the GAT's name and date, the HIT and DIR/SYS must vouch for the directory" };
+        // from the rest of it. TRSDOS 1.3 and 2.7 write no DIR/SYS, and some disks of the 2.3 family list none.
+        // There the hashes are all there is, so ask for twice as many, and for twice as few that disagree.
+        if (this.gatTextIgnored) {
+            const hitsNeeded = dirSysConfirmsDir ? 4 : 8;
+            if (hashHits < hitsNeeded || hashHits < hitsNeeded*(hashMisses + badExtentEntries)) {
+                return { score: -1, reason: "Without the GAT's name and date, the HIT must clearly vouch for the directory" };
+            }
         }
 
         const score = hashHits - hashMisses - badExtentEntries - shortFiles;
@@ -5811,8 +5814,9 @@ function generateNewdos80Candidates(disk: DiskVolume, hitIgnored: boolean): Trsd
  * no hash matches. Such a reading needs DIR/SYS to name its directory lump, and a GAT that passes the
  * strict check, since entries that merely decode are weak evidence.
  *
- * If that fails too, try them once more accepting a GAT whose disk name and date are garbage, as when the
- * end of its sector is damaged. The HIT and DIR/SYS must then clearly vouch for the directory.
+ * If that fails too, try every layout once more accepting a GAT whose disk name and date are garbage, as when
+ * its sector is damaged or was written over. The HIT must then clearly vouch for the directory, more so on a
+ * disk without DIR/SYS, such as every TRSDOS 1.3 disk.
  */
 export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
     // Every DOS of these families uses 256-byte sectors. Other sizes are other systems (TRSDOS-II,
@@ -5844,10 +5848,12 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
         return makeCandidateWithLayout(disk, bestIgnoringHit);
     }
 
-    // The end of the GAT sector, which holds the disk's name and date, can be damaged while the HIT and the
-    // directory's entries are fine.
+    // The GAT sector, whose end holds the disk's name and date, can be damaged or written over while the HIT
+    // and the directory's entries are fine.
     const gatTextIgnoredCandidates = [
         ... generateTrsdos23Candidates(cached, false),
+        ... generateTrsdos13Candidates(cached),
+        ... generateTrsdos27Candidates(cached),
         ... generateNewdos80Candidates(cached, false),
     ].filter(candidate => typeof candidate.getGatInfo() === "string")
         .map(like => new Trsdos(cached, like.geometry, like.version, like.allocationSides, like.granulesPerLump,

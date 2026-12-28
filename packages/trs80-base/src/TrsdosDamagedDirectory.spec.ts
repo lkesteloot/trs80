@@ -3,7 +3,7 @@ import {removeDmkId} from "./DmkTestArtifacts.js";
 import {decodeDmkFloppyDisk, type DmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {SectorData, SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import {decodeTrsdos, type Trsdos} from "./Trsdos.js";
+import {decodeTrsdos, type Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {parseTrsdosFilename} from "./TrsdosFilename.js";
 import {formatTrsdosDataDisk, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
@@ -35,31 +35,58 @@ function makeDisk(fileCount = FILENAMES.length): DmkFloppyDisk {
     if (typeof disk === "string") {
         throw new Error(disk);
     }
+    addFiles(disk, TrsdosRuleSet.TRSDOS_2, FILENAMES.slice(0, fileCount));
+    return disk;
+}
+
+/**
+ * The names of this many files, sorted.
+ */
+function makeFilenames(fileCount: number): string[] {
+    return Array.from({length: fileCount}, (_, i) => `FILE${String.fromCharCode(0x41 + i)}/DAT`);
+}
+
+/**
+ * A TRSDOS 1.3 data disk with this many files. Its directory has no DIR/SYS.
+ */
+function makeTrsdos13Disk(fileCount: number): DmkFloppyDisk {
+    const disk = formatTrsdosDataDisk({dos: TrsdosFormatDos.TRSDOS_1_3, cylinders: 40, sides: 1,
+        date: new Date(1983, 4, 17)});
+    if (typeof disk === "string") {
+        throw new Error(disk);
+    }
+    addFiles(disk, TrsdosRuleSet.TRSDOS_1_3, makeFilenames(fileCount));
+    return disk;
+}
+
+/**
+ * Add files to a disk. Their data is no text, so that it can't pass for the name and date of a GAT.
+ */
+function addFiles(disk: DmkFloppyDisk, ruleSet: TrsdosRuleSet, filenames: string[]): void {
     const overlay = new SectorOverlay(disk);
     const trsdos = decodeTrsdos(overlay);
     if (trsdos === undefined) {
         throw new Error("The test disk doesn't decode");
     }
-    const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.TRSDOS_2);
-    for (const text of FILENAMES.slice(0, fileCount)) {
+    const writer = new TrsdosWriter(trsdos, ruleSet);
+    for (const text of filenames) {
         const filename = parseTrsdosFilename(text);
         if (typeof filename === "string") {
             throw new Error(filename);
         }
-        writer.addFile(filename, new Uint8Array(300).fill(0x41));
+        writer.addFile(filename, new Uint8Array(300).fill(0xC9));
     }
     writer.flush();
     overlay.commit();
-    return disk;
 }
 
 /**
  * The disk with garbage where the GAT has the disk's name and date, and the CRC it had before.
  */
 function garbleGatText(disk: DmkFloppyDisk): DmkFloppyDisk {
-    const position = SectorPosition.make(decode(disk).dirLumpNumber, 0, 0);
+    const position = decode(disk).getGatPosition();
     const track = disk.tracks.find(track => track.trackPosition.equals(position.trackPosition));
-    const sector = track?.sectors.find(sector => sector.getSectorNumber() === 0);
+    const sector = track?.sectors.find(sector => sector.getSectorNumber() === position.sectorNumber);
     if (track === undefined || sector?.dataIndex === undefined) {
         throw new Error("No GAT sector");
     }
@@ -118,6 +145,18 @@ describe("a damaged directory", () => {
 
     it("isn't guessed at when too few entries vouch for it", () => {
         expect(decodeTrsdos(garbleGatText(makeDisk(1)))).to.equal(undefined);
+    });
+
+    it("is read when a TRSDOS 1.3 GAT is garbage, though there's no DIR/SYS to vouch for it", () => {
+        const trsdos = decode(garbleGatText(makeTrsdos13Disk(8)));
+        expect(trsdos.version).to.equal(TrsdosVersion.V1_3);
+        expect(trsdos.gatTextIgnored).to.equal(true);
+        expect(filenames(trsdos)).to.eql(makeFilenames(8));
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);
+    });
+
+    it("isn't guessed at when there's no DIR/SYS and too few entries vouch for it", () => {
+        expect(decodeTrsdos(garbleGatText(makeTrsdos13Disk(7)))).to.equal(undefined);
     });
 
     it("needs neither on an undamaged disk", () => {

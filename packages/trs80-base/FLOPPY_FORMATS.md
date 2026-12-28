@@ -398,8 +398,10 @@ disks, seven NEWDOS/80 v2 and one TRSDOS 2.x (issue #256). Those disks aren't in
 12,870 reads are like that: NEWDOS 2.1, DOSPLUS 3.x, LDOS 5.1.3, LDOS 5.3.1, and MultiDOS 2.10 (issue #257).
 On some only the end of the sector is garbled, and on others the whole GAT sector holds something else.
 `decodeTrsdos()` tries this last, and asks more of the rest: DIR/SYS must name the directory's lump, and
-there must be at least four hash hits, and four for each miss or bad extent. The disk is read-only even if its
-CRCs are good, since a GAT that's partly garbage can't say which granules are free.
+there must be at least four hash hits, and four for each miss or bad extent. Without DIR/SYS (TRSDOS 1.3 never
+has it) it takes eight of each: three TRSDOS 1.3 disks among 13,061 raw reads have a GAT that's garbage and 28,
+29, and 36 hits with no misses, and one MultiDOS disk without DIR/SYS has 40 hits and one miss. The disk is
+read-only even if its CRCs are good, since a GAT that's partly garbage can't say which granules are free.
 
 **A name with a lower-case letter can't be reached through the DOS, so its HIT byte
 doesn't matter.** Forty DOSPLUS 3.3 disks in Ira's archive carry one or two entries
