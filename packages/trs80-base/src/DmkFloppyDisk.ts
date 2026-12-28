@@ -6,6 +6,7 @@
  * http://www.classiccmp.org/cpmarchives/trs80/mirrors/www.discover-net.net/~dmkeil/trs80/trstech.htm
  */
 
+import {concatByteArrays} from "teamten-ts-utils";
 import {hi, lo, toHexByte, toHexWord, word} from "z80-base";
 import {CRC_16_CCITT} from "./Crc16.js";
 import {
@@ -1082,11 +1083,55 @@ function annotateDmkTrack(track: DmkTrack, annotations: ProgramAnnotation[]): vo
 }
 
 /**
+ * The length of the header that cw2dmk wrote before version 4.6.0 when it was built for a 64-bit computer: the
+ * compiler made the header's last field 8 bytes long, and aligned it on 8 bytes, so 8 bytes too many come before
+ * the first track. They're all zero. See "DMK files can have a 24-byte header" in FLOPPY_FORMATS.md.
+ */
+const LONG_FILE_HEADER_SIZE = 24;
+
+/**
  * Decode a DMK floppy disk file.
+ *
+ * A file with a 24-byte header (see {@link LONG_FILE_HEADER_SIZE}) is decoded without the 8 extra bytes, so the
+ * disk's binary is an ordinary DMK file, and so is what's saved if the disk is changed.
  *
  * @param options how strict to be; see FloppyDecodeOptions.
  */
 export function decodeDmkFloppyDisk(binary: Uint8Array, options: FloppyDecodeOptions): DmkFloppyDisk | undefined {
+    return decodeDmkWithStandardHeader(binary, options) ?? decodeDmkWithLongHeader(binary, options);
+}
+
+/**
+ * Decode a DMK file with a 24-byte header, or return undefined if this isn't one. Only for a file that doesn't decode
+ * with the standard header, which one with a long header never does: every pointer then misses its ID address mark by
+ * 8 bytes, so there are no sectors.
+ */
+function decodeDmkWithLongHeader(binary: Uint8Array, options: FloppyDecodeOptions): DmkFloppyDisk | undefined {
+    const extraBytes = binary.subarray(FILE_HEADER_SIZE, LONG_FILE_HEADER_SIZE);
+    if (binary.length <= LONG_FILE_HEADER_SIZE || extraBytes.some(b => b !== 0)) {
+        return undefined;
+    }
+
+    const standardBinary = concatByteArrays([
+        binary.subarray(0, FILE_HEADER_SIZE),
+        binary.subarray(LONG_FILE_HEADER_SIZE),
+    ]);
+    const floppyDisk = decodeDmkWithStandardHeader(standardBinary, options);
+
+    // The pointers have only 14 bits, so on another file one can land on an 0xFE by chance, but not on a whole ID.
+    const hasValidId = floppyDisk?.tracks.some(track => track.sectors.some(sector => sector.hasValidIdCrc()));
+    if (floppyDisk === undefined || !hasValidId) {
+        return undefined;
+    }
+    TRS80_FLOPPY_LOGGER.warn("The DMK file has a 24-byte header, as old 64-bit versions of cw2dmk wrote, " +
+        "so it was read without the 8 extra bytes");
+    return floppyDisk;
+}
+
+/**
+ * Decode a DMK file whose header is the standard 16 bytes. See {@link decodeDmkFloppyDisk}.
+ */
+function decodeDmkWithStandardHeader(binary: Uint8Array, options: FloppyDecodeOptions): DmkFloppyDisk | undefined {
     const error: string | undefined = undefined;
     const annotations: ProgramAnnotation[] = [];
 

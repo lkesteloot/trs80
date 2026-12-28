@@ -5657,6 +5657,14 @@ Two disks of ours gained a cylinder this way (December 2026, #49): SmartNet's
 84-11 Drive 1 got back cylinder 42 side 0 of its NEWDOS/80 files, and a Small C
 disk (2 of 4) got a blank formatted cylinder 35.
 
+**DMK files can have a 24-byte header.** cw2dmk declared the header's last field as an `unsigned long`, so built for a
+64-bit computer it wrote 24 bytes instead of 16: the usual 12, four of padding, and the zero field in 8. All
+of the tracks then start 8 bytes late. Quentin Barnes fixed it in January 2020 (commit d78b191 in his cw2dmk, first in
+version 4.6.0). The file is 8 bytes longer than its header says, bytes 16 to 23 are zero, and with a 16-byte header no
+pointer reaches an ID address mark, so it used to have no sectors. `decodeDmkFloppyDisk()` drops the 8 bytes from a file
+like that, so saving a change writes an ordinary DMK. Ira has 28 such images, reads of one collection made in
+December 2019 and January 2020.
+
 **Track lengths can exceed the spec's 0x2940.** Eric Smith's dmklib (and its
 `rfloppy` imager) stores an 8" double-density track as 0x2900 bytes plus the
 header, so 0x2980, and sizes other tracks as `rate × 7500 / rpm` plus the header,
