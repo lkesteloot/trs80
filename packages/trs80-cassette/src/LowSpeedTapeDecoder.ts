@@ -19,6 +19,9 @@ import { CassetteSpeed } from "trs80-base";
 
 const SYNC_BYTE = 0xA5;
 
+// The fewest zero bits before a sync byte that we'll take for a program's header. Expect 255 bytes, but be sloppy.
+const MIN_HEADER_BIT_COUNT = 250*8;
+
 // When not finding a pulse, what kind of audio we found.
 export enum PulseResultType {
     // Pulse found.
@@ -45,6 +48,20 @@ export class Pulse {
         this.range = range;
         this.explanation = explanation;
     }
+}
+
+/**
+ * A run of zero bits after the sync byte, which might be the header of the next program.
+ */
+interface ZeroRun {
+    // The number of zero bits so far.
+    length: number;
+    // The number of bytes before the run, including the one it started in the middle of, if any.
+    readonly byteCount: number;
+    // The number of entries in the "bitData" array up to the end of those bytes.
+    readonly bitCount: number;
+    // The position of the bit before the run.
+    readonly frame: number;
 }
 
 /**
@@ -197,20 +214,18 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
         // Sometimes there's a gap so short between programs that we "recover" and continue reading.
         // This ends up looking like the end of the previous program, followed by 255 zeros, followed
         // by the sync byte. So keep track of when we see the beginning of such a sequence. If we find it,
-        // rewind and end the program there. It's unlikely that someone would have embedded that sequence
+        // rewind and end the program there. Count bits, not bytes, since whatever we read in the gap
+        // needn't be a whole number of bytes. It's unlikely that someone would have embedded that sequence
         // on purpose (waiting all that space). This assumes that the previous program's data
         // doesn't have trailing zeros we care about. If this is ever a problem, we can clip off at most
         // 255 zero bytes. Or we can include all zeros in the previous program, it shouldn't hurt.
 
-        // The number of zero bytes we've seen in a row.
-        let headerZeroCount = 0;
-        // The number of entries in the "binary" (or, equivalently, "byteData") array before the start
-        // of the sequence of zeros.
-        let headerByteCount = 0;
-        // The number of entries in the "bitData" array before the start of the sequence of zeros.
-        let headerBitCount = 0;
-        // The value of "frame" before seeing the sequence of zeros.
-        let headerFrame = 0;
+        // The run of zeros we're in, if any.
+        let zeroRun: ZeroRun | undefined = undefined;
+        // The last run long enough to be a header.
+        let header: ZeroRun | undefined = undefined;
+        // The number of entries in the "bitData" array at the end of the sync byte that would follow "header".
+        let headerSyncEnd = 0;
 
         while (true) {
             const [bit, clockPulse, dataPulse] = this.readBit(frame);
@@ -232,30 +247,39 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
             bitData.push(new BitData(nextFrame - this.quarterPeriod, nextFrame + this.period - this.quarterPeriod, bitType));
             recentBits = (recentBits << 1) | (bit ? 1 : 0);
             if (foundSyncByte) {
+                // See if this might be the header of the next program.
+                if (bit) {
+                    if (zeroRun !== undefined && zeroRun.length >= MIN_HEADER_BIT_COUNT) {
+                        // This would be the first bit of the sync byte.
+                        header = zeroRun;
+                        headerSyncEnd = bitData.length + 7;
+                    }
+                    zeroRun = undefined;
+                } else {
+                    if (zeroRun === undefined) {
+                        // Keep track of where we are so we can later rewind.
+                        const bitsToByteEnd = bitCount === 0 ? 0 : 8 - bitCount;
+                        zeroRun = {
+                            length: 0,
+                            byteCount: binary.length + (bitCount === 0 ? 0 : 1),
+                            bitCount: bitData.length - 1 + bitsToByteEnd,
+                            frame: frame,
+                        };
+                    }
+                    zeroRun.length += 1;
+                }
+                if (header !== undefined && bitData.length === headerSyncEnd && (recentBits & 0xFF) === SYNC_BYTE) {
+                    // Rewind and stop reading.
+                    binary.splice(header.byteCount);
+                    byteData.splice(header.byteCount);
+                    bitData.splice(header.bitCount);
+                    frame = header.frame;
+                    break;
+                }
+
                 bitCount += 1;
                 if (bitCount === 8) {
                     const byteValue = recentBits & 0xFF;
-
-                    // See if this might be the header of the next program.
-                    if (byteValue === 0x00) {
-                        if (headerZeroCount === 0) {
-                            // Start of header. Keep track of where we are so we can later rewind.
-                            headerByteCount = binary.length;
-                            headerBitCount = bitData.length;
-                            headerFrame = frame;
-                        }
-                        headerZeroCount += 1;
-                    } else if (byteValue === SYNC_BYTE && headerZeroCount >= 250) { // Expect 255, but be sloppy.
-                        // Rewind and stop reading.
-                        binary.splice(headerByteCount);
-                        byteData.splice(headerByteCount);
-                        bitData.splice(headerBitCount);
-                        frame = headerFrame;
-                        break;
-                    } else {
-                        // Not seeing a zero, reset this.
-                        headerZeroCount = 0;
-                    }
                     binary.push(byteValue);
                     byteData.push(new ByteData(byteValue, bitData[bitData.length - 8].startFrame, bitData[bitData.length - 1].endFrame));
                     bitCount = 0;
