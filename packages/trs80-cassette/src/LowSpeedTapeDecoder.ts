@@ -19,6 +19,20 @@ import { CassetteSpeed } from "trs80-base";
 
 const SYNC_BYTE = 0xA5;
 
+// The longest pause between two bytes that we wait out, in bit periods.
+const MAX_PAUSE_PERIODS = 1000;
+
+// The number of evenly spaced clock pulses that we want to see after a pause.
+const PAUSE_PROOF_BIT_COUNT = 64;
+
+// How many bits at the start of a header can be misread, while the recorder adjusts to the level.
+const HEADER_JUNK_BIT_COUNT = 32;
+
+// The first byte of a SYSTEM program's data block, and of the block with its entry point address, which is its last.
+const SYSTEM_DATA_BLOCK = 0x3C;
+const SYSTEM_ENTRY_BLOCK = 0x78;
+const SYSTEM_ENTRY_BLOCK_BIT_COUNT = 3*8;
+
 // The fewest zero bits before a sync byte that we'll take for a program's header. Expect 255 bytes, but be sloppy.
 const MIN_HEADER_BIT_COUNT = 250*8;
 
@@ -64,6 +78,55 @@ interface ZeroRun {
     readonly bitCount: number;
     // The position of the bit before the run.
     readonly frame: number;
+}
+
+/**
+ * How many of the bits are zeros before the first one.
+ */
+function countLeadingZeros(bits: boolean[]): number {
+    const firstOne = bits.indexOf(true);
+    return firstOne === -1 ? bits.length : firstOne;
+}
+
+/**
+ * The value of the eight bits at "start", most significant first. Bits past the end count as zeros.
+ */
+function getByte(bits: boolean[], start: number): number {
+    let value = 0;
+    for (let i = start; i < start + 8; i++) {
+        value = (value << 1) | (bits[i] === true ? 1 : 0);
+    }
+    return value;
+}
+
+/**
+ * Whether a program goes on after a silence, rather than something else following it: a click, or the header of
+ * another program or data record.
+ *
+ * @param bits the bits after the silence, up to the first one that isn't where it should be.
+ */
+function programGoesOn(bits: boolean[]): boolean {
+    const firstByte = getByte(bits, 0);
+    if (firstByte === SYSTEM_ENTRY_BLOCK && bits.length >= SYSTEM_ENTRY_BLOCK_BIT_COUNT) {
+        // This may be all that's left of the program.
+        return true;
+    }
+    if (bits.length < PAUSE_PROOF_BIT_COUNT) {
+        // Only a click.
+        return false;
+    }
+
+    // Data records can have a short header.
+    const leadingZeroCount = countLeadingZeros(bits);
+    if (leadingZeroCount >= 16 && getByte(bits, leadingZeroCount) === SYNC_BYTE) {
+        return false;
+    }
+
+    // The start of a header, whose first bits may have been misread, is nearly all zeros. So can a SYSTEM program's
+    // block be, but its first byte says what it is.
+    const laterBits = bits.slice(HEADER_JUNK_BIT_COUNT, HEADER_JUNK_BIT_COUNT + PAUSE_PROOF_BIT_COUNT);
+    const zeroCount = laterBits.filter(bit => !bit).length;
+    return firstByte === SYSTEM_DATA_BLOCK || zeroCount < laterBits.length*7/8;
 }
 
 /**
@@ -237,6 +300,10 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
         while (true) {
             let [bit, clockPulse, dataPulse] = missedBits.shift() ?? this.readBit(frame);
             let isSuspect = false;
+            if (clockPulse.resultType === PulseResultType.SILENCE && foundSyncByte && bitCount === 0) {
+                // The tape may only have paused between two bytes, which the ROM waits out however long it is.
+                [bit, clockPulse, dataPulse] = this.readBitAfterPause(frame) ?? [bit, clockPulse, dataPulse];
+            }
             if (clockPulse.resultType === PulseResultType.PULSE) {
                 const distance = clockPulse.frame - frame;
                 if (Math.abs(distance - this.period) < this.period * 0.1) {
@@ -378,6 +445,43 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
         }
 
         return missedBits;
+    }
+
+    /**
+     * The tape went silent after the clock pulse at "frame", between two bytes. See if the program goes on
+     * after a pause, as the ROM would: it waits for the next pulse however long that takes. Some software
+     * writes the name of a SYSTEM program, or one of its blocks, then takes its time before writing the next.
+     *
+     * @return the first bit after the pause, as returned by readBit(), or undefined if the program doesn't go on.
+     */
+    private readBitAfterPause(frame: number): [boolean, Pulse, Pulse] | undefined {
+        const positive = this.samples[frame] > 0;
+        const end = Math.min(frame + this.period * MAX_PAUSE_PERIODS, this.samples.length);
+        for (let i = frame + this.period; i < end; i += this.clockPulseSearchRadius) {
+            const clockPulse = this.isPulseAt(i, this.peakThreshold, false, false, positive);
+            if (clockPulse.resultType !== PulseResultType.PULSE || (clockPulse.value > 0) !== positive) {
+                continue;
+            }
+            const dataPulse = this.isPulseAt(clockPulse.frame + this.halfPeriod, this.peakThreshold, true, false);
+            const firstBit = dataPulse.resultType === PulseResultType.PULSE;
+
+            // Look ahead, past what can be misread at the start of a header, and to the end of a whole one's zeros.
+            const bits = [firstBit];
+            let nextFrame = clockPulse.frame;
+            while (bits.length < HEADER_JUNK_BIT_COUNT + PAUSE_PROOF_BIT_COUNT ||
+                bits.length < countLeadingZeros(bits) + 8) {
+
+                const [bit, nextClockPulse] = this.readBit(nextFrame);
+                if (nextClockPulse.resultType !== PulseResultType.PULSE ||
+                    Math.abs(nextClockPulse.frame - nextFrame - this.period) > this.clockPulseSearchRadius) {
+                    break;
+                }
+                bits.push(bit);
+                nextFrame = nextClockPulse.frame;
+            }
+            return programGoesOn(bits) ? [firstBit, clockPulse, dataPulse] : undefined;
+        }
+        return undefined;
     }
 
     /**

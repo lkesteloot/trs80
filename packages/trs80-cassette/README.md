@@ -42,7 +42,8 @@ throughout, and reading code should be permissive with the timing of the
 clock pulse.
 
 These pauses are between bytes, while the software that writes the tape fetches the
-next one. Within a byte, a clock pulse that's one or more periods late means
+next one. Some software pauses for as long as a second after a SYSTEM program's name or
+between its blocks. The decoder waits out these pauses, unless what follows is another header. Within a byte, a clock pulse that's one or more periods late means
 that the tape had a dropout and that bits were lost. The decoder marks these as bad
 bits, so that the bytes after them stay aligned.
 

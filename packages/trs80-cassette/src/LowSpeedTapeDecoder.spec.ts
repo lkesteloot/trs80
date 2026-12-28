@@ -144,6 +144,51 @@ describe("LowSpeedTapeDecoder", () => {
         }
     });
 
+    it("waits out a long silent pause between two bytes, as the ROM does", () => {
+        for (const periods of [8, 25, 100, 480]) {
+            const program = decode(pause(makeSamples(), 0, periods));
+            expect(program.binary).to.eql(BINARY);
+            expect(badBitCount(program)).to.equal(0);
+        }
+    });
+
+    it("waits out the pauses in a SYSTEM program, even before a block of zeros and the entry point address", () => {
+        const parts = [
+            // The name.
+            [0x55, 0x5A, 0x45, 0x52, 0x4F, 0x53, 0x20],
+            // 256 zeros at 0x7000, then three bytes at 0x7100.
+            [0x3C, 0x00, 0x00, 0x70, ...new Array<number>(256).fill(0), 0x70],
+            [0x3C, 0x03, 0x00, 0x71, 0x01, 0x02, 0x03, 0x77],
+            // The entry point address.
+            [0x78, 0x00, 0x71],
+        ];
+        const binary = new Uint8Array(parts.flat());
+        const samples = encodeLowSpeed(wrapLowSpeed(binary), SAMPLE_RATE, SPEED);
+        const audio: Int16Array[] = [];
+        let start = 0;
+        let byteCount = 0;
+        for (const part of parts) {
+            byteCount += part.length;
+            const end = bitStart(byteCount, 0);
+            audio.push(samples.subarray(start, end), new Int16Array(25*PERIOD));
+            start = end;
+        }
+        audio.push(samples.subarray(start));
+
+        const program = decode(concatAudio(audio));
+        expect(program.binary).to.eql(binary);
+        expect(badBitCount(program)).to.equal(0);
+    });
+
+    it("ends the program at a silence that only a click follows", () => {
+        // Keep two bytes' worth of pulses after the silence, and nothing after those.
+        const samples = pause(makeSamples(), 0, 100);
+        const clickEnd = bitStart(BYTE_INDEX, 0) + (100 + 16)*PERIOD;
+        const program = decode(samples.map((sample, i) => i < clickEnd ? sample : 0));
+        expect(program.binary).to.eql(BINARY.subarray(0, BYTE_INDEX));
+        expect(badBitCount(program)).to.equal(0);
+    });
+
     it("flags a late pulse within a byte, but leaves the bits alone, if it can't tell what's missing", () => {
         for (const periods of [0.75, 1.3, 2.25]) {
             const program = decode(pause(makeSamples(), 3, periods));
@@ -186,6 +231,43 @@ describe("LowSpeedTapeDecoder with programs close together", () => {
             expect(programs[0].binary.length).to.equal(BINARY.length + Math.ceil(junkBitCount/8));
             expect(programs[0].binary.subarray(0, BINARY.length)).to.eql(BINARY);
             expect(programs[1].binary).to.eql(second);
+        }
+    });
+
+    it("finds the second one after a short silence too, and doesn't add it to the first", () => {
+        const second = new Uint8Array(BINARY).reverse();
+        // A whole header after the silence, and a short one as some data tapes have.
+        for (const headerLength of [255, 8]) {
+            const wrapped = wrapLowSpeed(second);
+            const audio = concatAudio([
+                new Int16Array(SILENCE_LENGTH),
+                encodeBits(wrapLowSpeed(BINARY), (256 + BINARY.length)*8),
+                new Int16Array(100*PERIOD),
+                encodeBits(wrapped.subarray(255 - headerLength), (headerLength + 1 + second.length)*8),
+                new Int16Array(SILENCE_LENGTH),
+            ]);
+            const program = new LowSpeedTapeDecoder(new Tape("test", new AudioFile(SAMPLE_RATE, audio)), SPEED)
+                .findNextProgram(0, []);
+            expect(program?.binary).to.eql(BINARY);
+        }
+    });
+
+    it("finds the second one after a short silence if the start of its header is misread", () => {
+        const second = new Uint8Array(BINARY).reverse();
+        for (const junkBitCount of [13, 19, 32]) {
+            // The recorder turns the first zeros into ones.
+            const wrapped = wrapLowSpeed(second);
+            for (let i = 0; i < junkBitCount; i++) {
+                wrapped[i >> 3] |= 0x80 >> (i & 7);
+            }
+            const programs = decodeAll(concatAudio([
+                new Int16Array(SILENCE_LENGTH),
+                encodeBits(wrapLowSpeed(BINARY), (256 + BINARY.length)*8),
+                new Int16Array(100*PERIOD),
+                encodeBits(wrapped, (256 + second.length)*8),
+                new Int16Array(SILENCE_LENGTH),
+            ]));
+            expect(programs.map(program => program.binary)).to.eql([BINARY, second]);
         }
     });
 
