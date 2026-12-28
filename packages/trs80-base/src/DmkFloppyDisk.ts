@@ -1310,3 +1310,29 @@ function decodeDmkWithStandardHeader(binary: Uint8Array, options: FloppyDecodeOp
 
     return floppyDisk;
 }
+
+/**
+ * Why a file named as a DMK that {@link decodeDmkFloppyDisk} rejects has no disk in it, if its header is a DMK's: it
+ * was cut off before the first track ended, or none of its tracks has a sector, as a read of a blank disk leaves it.
+ * Undefined if the header isn't a DMK's, so that the file is something else.
+ */
+export function explainEmptyDmk(binary: Uint8Array): string | undefined {
+    if (binary.length < FILE_HEADER_SIZE) {
+        return undefined;
+    }
+    const writeProtect = binary[0];
+    const trackCount = binary[1];
+    const trackLength = word(binary[3], binary[2]);
+    const isHeader = (writeProtect === 0x00 || writeProtect === 0xFF) &&
+        trackCount > 0 && trackCount <= DMK_MAX_CYLINDERS &&
+        trackLength >= TRACK_HEADER_SIZE && trackLength <= MAX_TRACK_LENGTH &&
+        binary.subarray(5, FILE_HEADER_SIZE).every(b => b === 0);
+    if (!isHeader) {
+        return undefined;
+    }
+
+    if (binary.length < FILE_HEADER_SIZE + trackLength) {
+        return "the DMK file ends before its first track does";
+    }
+    return "the DMK file has no sectors, so the disk was blank or nothing on it could be read";
+}

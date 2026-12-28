@@ -5,7 +5,7 @@ import {CmdProgram, decodeCmdProgram} from "./CmdProgram.js";
 import {RawBinaryFile} from "./RawBinaryFile.js";
 import {decodeJv1FloppyDisk, Jv1FloppyDisk} from "./Jv1FloppyDisk.js";
 import {decodeJv3FloppyDisk, Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
-import {decodeDmkFloppyDisk, DmkFloppyDisk} from "./DmkFloppyDisk.js";
+import {decodeDmkFloppyDisk, DmkFloppyDisk, explainEmptyDmk} from "./DmkFloppyDisk.js";
 import {decodeSystemProgram, SystemProgram} from "./SystemProgram.js";
 import {decodeScpFloppyDisk, ScpFloppyDisk} from "./ScpFloppyDisk.js";
 import {decodeHfeFloppyDisk, HFE_V1_MAGIC, HfeFloppyDisk} from "./HfeFloppyDisk.js";
@@ -302,7 +302,7 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
         return decodeDmkFloppyDisk(binary, GUESSED_FORMAT_OPTIONS) ??
             decodeJv3FloppyDisk(binary, GUESSED_FORMAT_OPTIONS) ??
             decodeDmkFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ??
-            new RawBinaryFile(binary);
+            new RawBinaryFile(binary, explainEmptyDmk(binary));
     }
 
     if (extension === ".SCP") {
