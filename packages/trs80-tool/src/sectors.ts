@@ -68,26 +68,87 @@ function isBadSector(sector: SectorData | undefined): boolean {
 }
 
 /**
+ * Find the tracks that have no sectors at all but should, as when the imager couldn't read them: a file
+ * uses them, or a later cylinder of the same side has sectors. An empty track past the last one with
+ * sectors, that no file uses, is only where the formatting ended.
+ *
+ * @param geometry the floppy's geometry.
+ * @param fileSystem the floppy's file system, or undefined if it has none.
+ * @return the keys of the tracks' positions (see TrackPosition.key()).
+ */
+function findLostTracks(geometry: FloppyDiskGeometry, fileSystem: FloppyFileSystem | undefined): Set<string> {
+    const tracksWithFiles = new Set<string>();
+    if (fileSystem !== undefined) {
+        for (const dirEntry of fileSystem.getDirEntries(true)) {
+            for (const position of fileSystem.getFileSectorPositions(dirEntry)) {
+                tracksWithFiles.add(position.trackPosition.key());
+            }
+        }
+    }
+
+    const lostTracks = new Set<string>();
+    for (let side = 0; side < geometry.sideCount; side++) {
+        let laterCylinderHasSectors = false;
+        for (let cylinder = geometry.cylinderCount - 1; cylinder >= 0; cylinder--) {
+            const trackPosition = new TrackPosition(cylinder, side);
+            if (geometry.getTrack(trackPosition) !== undefined) {
+                laterCylinderHasSectors = true;
+            } else if (laterCylinderHasSectors || tracksWithFiles.has(trackPosition.key())) {
+                lostTracks.add(trackPosition.key());
+            }
+        }
+    }
+    return lostTracks;
+}
+
+/**
+ * The sector numbers that a track with no sectors probably had: those of the nearest track that has some.
+ * Prefers tracks on the same side, and those past cylinder 0, which often has its own layout.
+ */
+function guessSectorRange(geometry: FloppyDiskGeometry, trackPosition: TrackPosition): SectorNumberRange | undefined {
+    /**
+     * How unlike the lost track another one may be. Side matters most, then cylinder 0, then distance.
+     */
+    const unlikeness = (other: TrackPosition): number =>
+        (other.side === trackPosition.side ? 0 : 1_000_000) +
+        (other.cylinderNumber === 0 ? 1_000 : 0) +
+        Math.abs(other.cylinderNumber - trackPosition.cylinderNumber);
+
+    let nearest: TrackPosition | undefined = undefined;
+    for (const track of geometry.trackMap.values()) {
+        if (nearest === undefined || unlikeness(track.trackPosition) < unlikeness(nearest)) {
+            nearest = track.trackPosition;
+        }
+    }
+    return nearest === undefined ? undefined : geometry.getExpectedSectorRange(nearest);
+}
+
+/**
  * Read every sector that the "sectors" command lists, in cylinder, side, and sector order: all of
  * the sector numbers that each track is expected to have (so that missing ones are reported) and
- * any stray ones that exist.
+ * any stray ones that exist. A track that lost all its sectors is expected to have those of its neighbors.
  *
  * @param file the floppy.
+ * @param fileSystem the floppy's file system, or undefined if it has none.
  * @param artifacts the floppy's imaging artifacts, which label the sectors they explain.
  */
-function visitSectors(file: Trs80Floppy, artifacts: readonly ImagingArtifact[]): SectorVisit[] {
+function visitSectors(file: Trs80Floppy, fileSystem: FloppyFileSystem | undefined,
+                      artifacts: readonly ImagingArtifact[]): SectorVisit[] {
+
     const visits: SectorVisit[] = [];
     const geometry = file.getGeometry();
+    const lostTracks = findLostTracks(geometry, fileSystem);
 
     for (let cylinder = 0; cylinder < geometry.cylinderCount; cylinder++) {
         for (let side = 0; side < geometry.sideCount; side++) {
             const trackPosition = new TrackPosition(cylinder, side);
             const trackGeometry = geometry.getTrack(trackPosition);
-            if (trackGeometry === undefined) {
-                // No sectors at all on this track.
+            if (trackGeometry === undefined && !lostTracks.has(trackPosition.key())) {
+                // This track was never formatted.
                 continue;
             }
-            const expected = geometry.getExpectedSectorRange(trackPosition);
+            const expected = trackGeometry === undefined ? guessSectorRange(geometry, trackPosition) :
+                geometry.getExpectedSectorRange(trackPosition);
             for (const sectorNumber of sectorNumbersToVisit(trackGeometry, expected)) {
                 const position = new SectorPosition(trackPosition, sectorNumber);
                 visits.push({
@@ -185,7 +246,7 @@ export function sectors(filename: string, showContents: boolean, onlyShowBad: bo
     let visits: SectorVisit[] = [];
     const artifacts = findImagingArtifacts(file);
     if (showContents || onlyShowBad) {
-        visits = visitSectors(file, artifacts);
+        visits = visitSectors(file, fileSystem, artifacts);
         if (onlyShowBad) {
             visits = visits.filter(visit => isBadSector(visit.sector));
 
@@ -395,7 +456,7 @@ function sectorsFileJson(filename: string, showContents: boolean, onlyShowBad: b
 
     const fileSystem = decodeFloppyFileSystem(file);
     const artifacts = findImagingArtifacts(file);
-    let visits = visitSectors(file, artifacts);
+    let visits = visitSectors(file, fileSystem, artifacts);
     if (onlyShowBad) {
         visits = visits.filter(visit => isBadSector(visit.sector));
         if (visits.length === 0) {
@@ -455,9 +516,14 @@ export function sectorsJsonInfiles(filenames: string[], showContents: boolean,
  * The sector numbers to look at on a track, in ascending order without duplicates: every number in
  * the track's expected range (so that missing ones are reported), plus every number that has a
  * sector with a good ID field (including stray ones outside the expected range).
+ *
+ * @param trackGeometry the track, or undefined if it has no sectors.
+ * @param expected the track's expected range, if it has one.
  */
-function sectorNumbersToVisit(trackGeometry: TrackGeometry, expected: SectorNumberRange | undefined): number[] {
-    const sectorNumbers = new Set<number>(trackGeometry.sectorNumbers);
+function sectorNumbersToVisit(trackGeometry: TrackGeometry | undefined,
+                              expected: SectorNumberRange | undefined): number[] {
+
+    const sectorNumbers = new Set<number>(trackGeometry?.sectorNumbers ?? []);
     if (expected !== undefined) {
         for (let sectorNumber = expected.firstSectorNumber; sectorNumber <= expected.lastSectorNumber; sectorNumber++) {
             sectorNumbers.add(sectorNumber);

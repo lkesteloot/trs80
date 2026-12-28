@@ -726,7 +726,11 @@ C CRC error (ID or data).
                     <td><code>--bad</code></td>
                     <td>Instead of the table, list the sectors that are missing or that have
                         a CRC error, and which file (if any) is on each one. Floppies without
-                        bad sectors are left out. Bad sectors that an imaging artifact explains
+                        bad sectors are left out. If a whole cylinder has no sectors, they’re listed
+                        as missing when a file uses the cylinder or a later one has sectors;
+                        otherwise it was probably never formatted. This looks at the image, whatever is
+                        on it; to find out whether the file system is sound and safe to write, use
+                        <a href="disk.html#check"><code>disk check</code></a>. Bad sectors that an imaging artifact explains
                         are labeled as one: a DMK read that began late, after the track’s first
                         sector had gone by (as cw2dmk did before version 4.6.0), a DMK read that
                         stopped after one revolution and cut off each track’s last sector, and a
