@@ -371,3 +371,87 @@ describe("guessBasicDialect", () => {
         expect(guessBasicDialect(new Uint8Array([1, 2, 3]))).to.equal(undefined);
     });
 });
+
+describe("the line links of a Basic program from a tape", () => {
+    /**
+     * A program of "count" lines as CSAVE writes it, with its first line at "address" in memory.
+     */
+    function tapeProgram(count: number, address: number): Uint8Array {
+        const bytes = [0xD3, 0xD3, 0xD3, 0x41];
+        for (let i = 1; i <= count; i++) {
+            // PRINT, then a line's worth of letters, more on some lines than others.
+            const text = [0xB2, ...new Array(1 + i % 4).fill(0x41), 0x00];
+            address += 4 + text.length;
+            bytes.push(address & 0xFF, address >> 8, (i*10) & 0xFF, (i*10) >> 8, ...text);
+        }
+        bytes.push(0x00, 0x00);
+        return new Uint8Array(bytes);
+    }
+
+    it("reach the end of a program that was read well, wherever it was in memory", () => {
+        for (const address of [0x42E9, 0x43E9, 0x6EBB, 0x7226, 0x5123]) {
+            const program = decodeBasicProgram(tapeProgram(20, address))!;
+            expect(program.getLineLinks()).to.eql({lines: 20, complete: true});
+            expect(program.getWarning()).to.be.undefined;
+        }
+    });
+
+    it("stop where a next-line address was misread", () => {
+        const badAddress = tapeProgram(20, 0x42E9);
+        // The low byte of the eighth line's next-line address.
+        let pos = 4;
+        for (let i = 1; i <= 7; i++) {
+            pos += 4 + 1 + (1 + i % 4) + 1;
+        }
+        badAddress[pos] ^= 0x40;
+        // The line before it is the last whose address is borne out by the next.
+        const program = decodeBasicProgram(badAddress)!;
+        expect(program.getLineLinks()).to.eql({lines: 7, complete: false});
+        expect(program.getWarning()).to.equal("lines stop linking up after 7 lines");
+
+        // A line number out of order isn't a misread by itself: tapes were sold that way.
+        const oddNumber = tapeProgram(20, 0x42E9);
+        oddNumber[pos + 2] = 0x01;
+        expect(decodeBasicProgram(oddNumber)!.getLineLinks()).to.eql({lines: 20, complete: true});
+    });
+
+    it("stop at once where the misread is in the first three lines", () => {
+        for (let line = 1; line <= 3; line++) {
+            const binary = tapeProgram(20, 0x42E9);
+            let pos = 4;
+            for (let i = 1; i < line; i++) {
+                pos += 4 + 1 + (1 + i % 4) + 1;
+            }
+            binary[pos] ^= 0x40;
+            const links = decodeBasicProgram(binary)!.getLineLinks()!;
+            expect(links.complete).to.equal(false);
+            expect(links.lines).to.be.lessThanOrEqual(line);
+        }
+    });
+
+    it("reach the end if only the last byte of the end marker is missing", () => {
+        const whole = tapeProgram(20, 0x42E9);
+        const program = decodeBasicProgram(whole.subarray(0, whole.length - 1))!;
+        expect(program.getLineLinks()).to.eql({lines: 20, complete: true});
+        expect(program.getWarning()).to.be.undefined;
+        // Without the whole marker, there's no telling whether another line followed.
+        const cut = decodeBasicProgram(whole.subarray(0, whole.length - 2))!;
+        expect(cut.getLineLinks()?.complete).to.equal(false);
+    });
+
+    it("stop where the tape was cut short", () => {
+        const whole = tapeProgram(20, 0x42E9);
+        const program = decodeBasicProgram(whole.subarray(0, 60))!;
+        expect(program.getLineLinks()?.complete).to.equal(false);
+        // The error already says so.
+        expect(program.error).to.not.be.undefined;
+        expect(program.getWarning()).to.be.undefined;
+    });
+
+    it("aren't judged on a program from a disk, or one with no lines", () => {
+        const fromDisk = tapeProgram(20, 0x42E9).subarray(3);
+        fromDisk[0] = 0xFF;
+        expect(decodeBasicProgram(fromDisk)!.getLineLinks()).to.be.undefined;
+        expect(decodeBasicProgram(new Uint8Array([0xD3, 0xD3, 0xD3, 0x41, 0x00, 0x00]))!.getLineLinks()).to.be.undefined;
+    });
+});

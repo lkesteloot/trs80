@@ -56,7 +56,7 @@ describe("a file on a cassette", () => {
     it("is listed with a BASIC program's one-character name", () => {
         const inFile = basicInputFile(0x41);
         expect(inFile.getDirExtras()).to.eql(["500 baud", "name A"]);
-        expect(inFile.getJsonContainer()).to.eql({cassette: {baud: 500, name: "A"}});
+        expect(inFile.getJsonContainer()).to.eql({cassette: {baud: 500, name: "A", linkedLines: 1, linksComplete: true}});
     });
 
     it("is listed with a system program's name, without its padding", () => {
@@ -66,9 +66,11 @@ describe("a file on a cassette", () => {
     });
 
     it("is listed without a name if it has none, or one that can't be printed", () => {
-        for (const inFile of [casInputFile([1, 2, 3, 4, 5, 6, 7, 8]), basicInputFile(0x00), basicInputFile(0x20)]) {
+        expect(casInputFile([1, 2, 3, 4, 5, 6, 7, 8]).getDirExtras()).to.eql(["500 baud"]);
+        expect(casInputFile([1, 2, 3, 4, 5, 6, 7, 8]).getJsonContainer()).to.eql({cassette: {baud: 500}});
+        for (const inFile of [basicInputFile(0x00), basicInputFile(0x20)]) {
             expect(inFile.getDirExtras()).to.eql(["500 baud"]);
-            expect(inFile.getJsonContainer()).to.eql({cassette: {baud: 500}});
+            expect(inFile.getJsonContainer()).to.eql({cassette: {baud: 500, linkedLines: 1, linksComplete: true}});
         }
     });
 });

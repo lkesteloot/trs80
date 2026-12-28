@@ -437,14 +437,18 @@ function cassetteDirExtras(speed: CassetteSpeed, trs80File: Trs80File): string[]
 
 /**
  * The part of the JSON of a file from a cassette that comes from its contents: its name on the tape if it has
- * one, and a system program's blocks.
+ * one, a system program's blocks, and how far a Basic program's lines link up.
  */
-function cassetteContentsJson(trs80File: Trs80File): Pick<CassetteFileJson, "name" | "blocks" | "badChecksums"> {
+function cassetteContentsJson(trs80File: Trs80File):
+    Pick<CassetteFileJson, "name" | "blocks" | "badChecksums" | "linkedLines" | "linksComplete"> {
+
     const name = trs80File.getTapeName();
+    const links = trs80File.className === "BasicProgram" ? trs80File.getLineLinks() : undefined;
     return {
         ...(name === undefined ? {} : {name}),
         ...(trs80File.className !== "SystemProgram" ? {} :
             {blocks: trs80File.chunks.length, badChecksums: trs80File.getBadChecksumCount()}),
+        ...(links === undefined ? {} : {linkedLines: links.lines, linksComplete: links.complete}),
     };
 }
 

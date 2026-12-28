@@ -554,6 +554,16 @@ export class BasicElement {
 }
 
 /**
+ * How far the lines of a Basic program from a tape link up (see BasicProgram.getLineLinks()).
+ */
+export interface BasicLineLinks {
+    /** How many lines, from the first, point at the line after them. */
+    lines: number;
+    /** Whether those lines reach the end-of-program marker. */
+    complete: boolean;
+}
+
+/**
  * Class representing a Basic program. If the "error" field is set, then something
  * went wrong with the program and the data may be partially loaded.
  */
@@ -592,6 +602,75 @@ export class BasicProgram extends AbstractTrs80File {
     public getDescription(): string {
         // Don't include the tape name, it's often arbitrary.
         return "Basic program";
+    }
+
+    /**
+     * Whether the lines of a program that came off a tape link up. A Basic tape has no checksum, so this is
+     * the only test of how it was read: CSAVE writes each line with the address that the next line had in
+     * memory. Line numbers aren't tested: real tapes have programs with numbers out of order or repeated, as
+     * made.
+     *
+     * @return the links, or undefined if the program didn't come off a tape (a disk's or a converter's addresses
+     * needn't be real ones, since Basic rebuilds them when it loads), or has no lines.
+     */
+    public getLineLinks(): BasicLineLinks | undefined {
+        const b = this.binary;
+        if (b.length < 6 || b[0] !== BASIC_TAPE_HEADER_BYTE || b[1] !== BASIC_TAPE_HEADER_BYTE ||
+            b[2] !== BASIC_TAPE_HEADER_BYTE) {
+
+            return undefined;
+        }
+        let pos = 4;
+        const first = b[pos] | (b[pos + 1] << 8);
+        if (first === 0 || first === 0xFFFF) {
+            return undefined;
+        }
+
+        // A line ends at its first zero byte, which is how Basic itself finds the lines when it rebuilds the
+        // addresses after CLOAD. The address that the first line had in memory isn't on the tape, so the first
+        // line's own address sets it, and every later line must agree.
+        let lines = 0;
+        let base: number | undefined = undefined;
+        while (pos + 1 < b.length) {
+            const address = b[pos] | (b[pos + 1] << 8);
+            if (address === 0) {
+                return {lines, complete: true};
+            }
+            if (pos + 4 >= b.length) {
+                break;
+            }
+            const end = b.indexOf(0, pos + 4);
+            if (end === -1) {
+                // The end of the line is missing.
+                break;
+            }
+            const next = end + 1;
+            if (base === undefined) {
+                base = address - next;
+            } else if (address - base !== next) {
+                break;
+            }
+            lines++;
+            pos = next;
+        }
+        if (pos === b.length - 1 && b[pos] === 0) {
+            // Only the last byte of the end-of-program marker is missing, which is common in recordings.
+            return {lines, complete: true};
+        }
+        return {lines, complete: false};
+    }
+
+    /**
+     * Says so if the lines of a program from a tape don't link up to its end (see getLineLinks()), unless we already
+     * know that something's wrong with it.
+     */
+    public override getWarning(): string | undefined {
+        if (this.error !== undefined) {
+            return undefined;
+        }
+        const links = this.getLineLinks();
+        return links === undefined || links.complete ? undefined
+            : "lines stop linking up after " + links.lines + (links.lines === 1 ? " line" : " lines");
     }
 
     /**

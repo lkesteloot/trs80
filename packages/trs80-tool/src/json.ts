@@ -324,6 +324,13 @@ export interface CassetteFileJson {
     blocks?: number;
     /** System programs only: how many of the blocks have a bad checksum. */
     badChecksums?: number;
+    /**
+     * Basic programs only: how many lines, from the first, link to the next by the address that each was saved
+     * with. A Basic tape has no checksum, so this is the test of how it was read. Missing if the program has no lines.
+     */
+    linkedLines?: number;
+    /** Basic programs only: whether the linked lines reach the end of the program, so that none is in doubt. */
+    linksComplete?: boolean;
 }
 
 /**
