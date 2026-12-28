@@ -43,6 +43,29 @@ function withSlip(): DmkFloppyDisk {
     return decode(binary);
 }
 
+/**
+ * A disk where the imager left a pointer from another track's table after one track's own pointers. It points
+ * into the first sector's data, where there's no ID address mark.
+ */
+function withStalePointer(): DmkFloppyDisk {
+    const blank = makeBlankFloppy(TRSDOS_23_TRACK_LAYOUT, 10, 1);
+    if (blank === undefined) {
+        throw new Error("Can't make the blank disk");
+    }
+    const binary = new Uint8Array(blank.binary);
+    const track = decode(binary).tracks[CYLINDER];
+    const first = track.sectors[0];
+    if (first.dataIndex === undefined) {
+        throw new Error("The first sector has no data");
+    }
+    // The 100th byte of the first sector's data, as a double-density pointer.
+    const value = (first.offset + (first.dataIndex + 100)*first.getByteStride()) | 0x8000;
+    const pointer = track.offset + track.sectors.length*2;
+    binary[pointer] = value & 0xFF;
+    binary[pointer + 1] = value >> 8;
+    return decode(binary);
+}
+
 describe("a DMK sector whose data runs into the next sector", () => {
     it("reads, with a CRC error, but says why it can't be written, and the next one can be", () => {
         const floppy = withSlip();
@@ -66,6 +89,26 @@ describe("a DMK sector whose data runs into the next sector", () => {
         expect(() => floppy.writeSector(position, data)).to.throw(/its data runs into sector/);
         const secondPosition = SectorPosition.make(CYLINDER, 0, second.getSectorNumber());
         expect(decode(floppy.binary).readSector(secondPosition)?.crcError).to.equal(false);
+    });
+
+    it("isn't a sector with a stale pointer into its data, which is written like any other", () => {
+        const blank = decode(makeBlankFloppy(TRSDOS_23_TRACK_LAYOUT, 10, 1)!.binary);
+        const floppy = withStalePointer();
+        const sectors = floppy.tracks[CYLINDER].sectors;
+        const first = sectors[0];
+        const position = SectorPosition.make(CYLINDER, 0, first.getSectorNumber());
+
+        // The pointer is still in the track's list, as before.
+        expect(sectors.length).to.equal(blank.tracks[CYLINDER].sectors.length + 1);
+        expect(sectors[sectors.length - 1].isAtIdAddressMark()).to.equal(false);
+        expect(first.isAtIdAddressMark()).to.equal(true);
+        expect(floppy.sectorWriteProblem(position)).to.equal(undefined);
+
+        const bytes = new Uint8Array(first.getSectorSize()).fill(0x5A);
+        floppy.writeSector(position, new SectorData(bytes, position, first.density));
+        const readBack = decode(floppy.binary).readSector(position);
+        expect(readBack?.crcError).to.equal(false);
+        expect(Array.from(readBack!.data)).to.deep.equal(Array.from(bytes));
     });
 
     it("isn't any sector of an ordinary disk", () => {

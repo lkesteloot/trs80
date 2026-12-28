@@ -27,6 +27,7 @@ import {ProgramAnnotation} from "./ProgramAnnotation.js";
 import {
     CRC_PRESET,
     FM_GAP,
+    ID_ADDRESS_MARK,
     isDataAddressMark,
     isDeletedDataAddressMark,
     MFM_GAP,
@@ -240,6 +241,15 @@ class DmkSector {
 
         this.idamCrc = crc;
         return crc;
+    }
+
+    /**
+     * Whether the track's pointer to this sector is at an ID address mark. Some imagers leave the end of an
+     * earlier, longer table of pointers after the track's own, and those point into the data of the real
+     * sectors (see "Stale IDAM pointers" in FLOPPY_FORMATS.md). There's no sector there to protect.
+     */
+    public isAtIdAddressMark(): boolean {
+        return this.getByte(0) === ID_ADDRESS_MARK;
     }
 
     /**
@@ -727,7 +737,7 @@ export class DmkFloppyDisk extends FloppyDisk {
         const begin = sector.offset + (sector.dataIndex - 1)*byteStride;
         const end = begin + (1 + sector.getSectorSize() + 2)*byteStride;
         return sector.track.sectors.find(other =>
-            other !== sector && other.offset >= begin && other.offset < end);
+            other !== sector && other.offset >= begin && other.offset < end && other.isAtIdAddressMark());
     }
 
     /**

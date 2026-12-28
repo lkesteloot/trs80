@@ -1069,6 +1069,14 @@ The rest of `ira/odderrors-420/`:
   cylinder 40, and it matches track 40 except for one byte before the first
   gap. `FloppyDiskGeometry` takes it as cylinder 42.
 
+**Stale IDAM pointers.** `Modem-80 v3.0 [Set 1]` and `[Set 3]` and `Variable Finder` (Kim Watt's file
+transfer disks) have, on 22 tracks each, eight double-density pointers (0x0E0B to 0x1765) after the ten
+single-density ones, like `LOAD-80 Issue 023` above. None is at an 0xFE byte: they point into the data of the
+real sectors. The reader still lists them (their ID CRCs fail, so nothing reads them), but the test for a data
+field that runs into the next sector's ID (`sectorOverlappedByData`) doesn't count a pointer that isn't at an
+ID address mark. Counting them made the directory track unwritable and took every free granule on those
+tracks out of use.
+
 ## Imaging artifacts that look like damage
 
 (A track that holds two good copies of a sector number, with valid CRCs and a data field that fits, is

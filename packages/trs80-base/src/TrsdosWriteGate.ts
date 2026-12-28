@@ -123,9 +123,10 @@ export enum TrsdosWriteBlockerKind {
     WRITE_PROTECTED,
 
     /**
-     * The image format can't store the directory as the DOS needs it: a JV1 image keeps no data
-     * address marks, and reads only cylinder 17's sectors as deleted, so a directory elsewhere
-     * would lose its deleted marks when saved.
+     * The image can't store the directory. A JV1 image keeps no data address marks, and reads only
+     * cylinder 17's sectors as deleted, so a directory elsewhere would lose its deleted marks when
+     * saved. In any format, the GAT's or the HIT's sector may be one that can't be written without
+     * losing data (see {@link DiskVolume.sectorWriteProblem}).
      */
     IMAGE_CANT_HOLD_DIRECTORY,
 
@@ -477,7 +478,8 @@ export function writeProtectionMessage(disk: FloppyDisk): string | undefined {
  * Why the image can't store the disk's directory as the DOS needs it, or undefined if it can.
  * (Exported for tests.) A JV1 image keeps no data address marks, and reads cylinder 17's sectors as
  * deleted and all others as normal, so a directory on any other cylinder would lose its deleted
- * marks when saved, and the DOS would no longer find it.
+ * marks when saved, and the DOS would no longer find it. In any format, adding, killing, and renaming
+ * files change the GAT or the HIT, so they'd all fail if either one's sector can't be written.
  *
  * @param trsdos the decoded file system.
  */
@@ -486,6 +488,14 @@ export function imageCantHoldDirectoryMessage(trsdos: Trsdos): string | undefine
     if (trsdos.disk instanceof Jv1FloppyDisk && !directoryOnJv1Cylinder) {
         return `JV1 images can't store the deleted marks of a directory on ${trsdos.lumpTerm} ` +
             `${trsdos.dirLumpNumber}. Convert the disk to DMK to write to it.`;
+    }
+
+    for (const [name, position] of [["GAT", trsdos.getGatPosition()], ["HIT", trsdos.getHitPosition()]] as const) {
+        const problem = trsdos.disk.sectorWriteProblem?.(position);
+        if (problem !== undefined) {
+            return `The ${name} (cylinder ${position.cylinderNumber}, side ${position.side}, sector ` +
+                `${position.sectorNumber}) can't be written: ${problem}.`;
+        }
     }
 
     return undefined;

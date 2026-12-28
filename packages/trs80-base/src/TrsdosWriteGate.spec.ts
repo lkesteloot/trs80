@@ -703,6 +703,29 @@ describe("imageCantHoldDirectoryMessage", () => {
         const elsewhere = new Trsdos(trsdos.disk, trsdos.geometry, TrsdosVersion.V2_3, 1, 2, 5, 20, 2, 0);
         expect(imageCantHoldDirectoryMessage(elsewhere)).to.contain("cylinder 20");
     });
+
+    it("refuses an image whose GAT or HIT sector can't be written, but not over an entry sector", () => {
+        /**
+         * A disk where writing one of the directory's sectors would lose data.
+         */
+        const withProblemAt = (sectorNumber: number): Trsdos => {
+            const trsdos = decode();
+            Object.defineProperty(trsdos.disk, "sectorWriteProblem", {
+                value: (position: SectorPosition) => position.cylinderNumber === trsdos.dirLumpNumber &&
+                    position.sectorNumber === sectorNumber ? "it would destroy another" : undefined,
+            });
+            return trsdos;
+        };
+
+        expect(imageCantHoldDirectoryMessage(withProblemAt(0))).to.equal(
+            "The GAT (cylinder 17, side 0, sector 0) can't be written: it would destroy another.");
+        expect(imageCantHoldDirectoryMessage(withProblemAt(1))).to.contain("The HIT (cylinder 17, side 0, sector 1)");
+        expect(imageCantHoldDirectoryMessage(withProblemAt(2))).to.equal(undefined);
+
+        const gate = evaluateTrsdosWriteGate(withProblemAt(0));
+        expect(kinds(gate.blockers)).to.eql([TrsdosWriteBlockerKind.IMAGE_CANT_HOLD_DIRECTORY]);
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+    });
 });
 
 describe("secondSideShowsOneSidedUse", () => {
