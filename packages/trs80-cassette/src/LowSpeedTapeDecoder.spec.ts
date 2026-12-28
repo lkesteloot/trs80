@@ -271,6 +271,30 @@ describe("LowSpeedTapeDecoder with programs close together", () => {
         }
     });
 
+    it("doesn't take the hiss between them for pulses", () => {
+        const second = new Uint8Array(BINARY).reverse();
+        // Hiss 50 dB below the pulses, repeatable. It starts with one that's too faint to be a pulse, as when the
+        // recorder is stopped.
+        let seed = 1;
+        const hiss = Int16Array.from({length: 400*PERIOD}, () => {
+            seed = (seed*16807) % 0x7FFFFFFF;
+            return seed % 201 - 100;
+        });
+        const audio = concatAudio([
+            new Int16Array(SILENCE_LENGTH),
+            encodeBits(wrapLowSpeed(BINARY), (256 + BINARY.length)*8),
+            encodeBits(new Uint8Array([0x00]), 1).map(sample => sample*0.19),
+            hiss,
+            encodeBits(wrapLowSpeed(second), (256 + second.length)*8),
+            new Int16Array(SILENCE_LENGTH),
+        ]);
+        const programs = decodeAll(audio);
+        expect(programs.length).to.equal(2);
+        expect(programs[0].binary).to.eql(BINARY);
+        expect(badBitCount(programs[0])).to.equal(0);
+        expect(programs[1].binary).to.eql(second);
+    });
+
     it("keeps the first one's last byte if it ends in zero bits", () => {
         const first = new Uint8Array([0x12, 0x34, 0x80]);
         const programs = decodeAll(encodeTwo(first, 0, BINARY));
@@ -319,5 +343,23 @@ describe("late clock pulse", () => {
         const start = bitStart(BYTE_INDEX, 0);
         const samples = makeSamples().map((sample, i) => i >= start && i < start + PERIOD/2 ? sample*0.35 : sample);
         expect(decode(samples).binary).to.eql(BINARY);
+    });
+});
+
+describe("dropout in the middle of a byte", () => {
+    /**
+     * A program with a dropout that starts with a pulse that's too faint, then has next to nothing.
+     */
+    function makeDropout(periods: number): Int16Array {
+        const start = bitStart(BYTE_INDEX, 3) - PERIOD/4;
+        return makeSamples().map((sample, i) => i < start || i >= start + periods*PERIOD ? sample
+            : i < start + PERIOD ? sample*0.19 : sample*0.01);
+    }
+
+    it("doesn't end the program if the signal is back soon", () => {
+        const program = decode(makeDropout(14));
+        expect(program.binary.length).to.equal(BINARY.length);
+        expect(program.binary.slice(BYTE_INDEX + 3)).to.eql(BINARY.slice(BYTE_INDEX + 3));
+        expect(badBitCount(program)).to.be.greaterThan(0);
     });
 });

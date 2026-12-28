@@ -16,6 +16,7 @@ import {
 import {clampToInt16, highPassFilter} from "./AudioUtils.js";
 import {withCommas} from "teamten-ts-utils";
 import { CassetteSpeed } from "trs80-base";
+import {assertNever} from "z80-base";
 
 const SYNC_BYTE = 0xA5;
 
@@ -38,6 +39,10 @@ const HEADER_JUNK_BIT_COUNT = 32;
 const SYSTEM_DATA_BLOCK = 0x3C;
 const SYSTEM_ENTRY_BLOCK = 0x78;
 const SYSTEM_ENTRY_BLOCK_BIT_COUNT = 3*8;
+
+// The longest dropout that we read on through, in bit periods, and how many periods of steady signal we want to see then.
+const MAX_DROPOUT_PERIODS = 50;
+const DROPOUT_PROOF_PERIODS = 8;
 
 // The fewest zero bits before a sync byte that we'll take for a program's header. Expect 255 bytes, but be sloppy.
 const MIN_HEADER_BIT_COUNT = 250*8;
@@ -267,6 +272,30 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
     }
 
     /**
+     * Whether there's a steady signal, as strong as the program's, once the longest dropout would be over. A click
+     * isn't steady, and hiss isn't strong.
+     *
+     * @param frame where the signal became too faint.
+     */
+    private isSignalBackSoon(frame: number): boolean {
+        for (let i = 0; i < DROPOUT_PROOF_PERIODS; i++) {
+            // Every period has a clock pulse in it.
+            const start = Math.round(frame + (MAX_DROPOUT_PERIODS + i)*this.period);
+            const end = Math.min(start + this.period, this.samples.length);
+            let minValue = 0;
+            let maxValue = 0;
+            for (let j = start; j < end; j++) {
+                minValue = Math.min(minValue, this.samples[j]);
+                maxValue = Math.max(maxValue, this.samples[j]);
+            }
+            if (maxValue - minValue <= this.peakThreshold) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Load the program starting at the start frame.
      */
     public loadData(startFrame: number, waveformAnnotations: WaveformAnnotation[]): Program {
@@ -392,9 +421,24 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
             }
 
             frame = nextFrame;
-            if (clockPulse.resultType !== PulseResultType.MISSED) {
-                // Don't adapt to the level in a dropout, the tape is back to normal after it.
-                this.peakThreshold = Math.round(clockPulse.range / 4);
+            switch (clockPulse.resultType) {
+                case PulseResultType.PULSE:
+                    this.peakThreshold = Math.round(clockPulse.range / 4);
+                    break;
+
+                case PulseResultType.NOISE:
+                    // There was something here, but too faint. If the program goes on after a dropout, then take
+                    // anything for a pulse until it does. Otherwise listen more closely in case the level dropped, but
+                    // not so closely that we'd take the hiss after the end of the program for pulses.
+                    this.peakThreshold = this.isSignalBackSoon(frame) ? 0 : Math.round(this.peakThreshold / 2);
+                    break;
+
+                case PulseResultType.MISSED:
+                    // Don't adapt to the level in a dropout, the tape is back to normal after it.
+                    break;
+
+                default:
+                    assertNever(clockPulse.resultType);
             }
         }
 
