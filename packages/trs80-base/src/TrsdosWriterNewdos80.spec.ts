@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {makeBlankFloppy} from "./DmkBuilder.js";
+import {decodeDmkFloppyDisk} from "./DmkFloppyDisk.js";
 import {SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {LDOS_DD_TRACK_LAYOUT} from "./TrackLayout.js";
@@ -36,6 +37,12 @@ const DD_SECTORS_PER_TRACK = 18;
 const DD_SECTORS_PER_LUMP = 10;
 const DD_DIR_LUMP = 17;
 const DD_DIR_FIRST_SECTOR = DD_DIR_LUMP*DD_SECTORS_PER_LUMP;
+
+/**
+ * The length of a DMK image's header, and of the table of sector pointers that starts each of its tracks.
+ */
+const DMK_HEADER_LENGTH = 16;
+const DMK_POINTER_TABLE_LENGTH = 128;
 
 /**
  * Slot 0 of a PDRIVE table that agrees with the double-density test disk of 40 cylinders (72 lumps), as
@@ -103,6 +110,10 @@ interface DdOptions {
     usedGranules?: [number, number][];
     /** A change to the GAT and the HIT before they're written. */
     patch?: (gat: Uint8Array, hit: Uint8Array) => void;
+    /** The cylinder that lump 0 starts on, default 0. A Model I disk's is 1, after its single-density cylinder 0. */
+    firstCylinder?: number;
+    /** Whether to take every sector of cylinder 0 off the image, as when that track didn't read. */
+    loseCylinder0?: boolean;
 }
 
 /**
@@ -136,8 +147,10 @@ function makeEntry(file: DdFile): Uint8Array {
  */
 function makeDdFixture(options: DdOptions = {}) {
     const cylinders = options.cylinders ?? 40;
+    const firstCylinder = options.firstCylinder ?? 0;
+    const at = (linearSector: number) => ddPosition(linearSector + firstCylinder*DD_SECTORS_PER_TRACK);
     const lumpCount = Math.floor(cylinders*DD_SECTORS_PER_TRACK/DD_SECTORS_PER_LUMP);
-    const disk = makeBlankFloppy(LDOS_DD_TRACK_LAYOUT, cylinders, 1);
+    const disk = makeBlankFloppy(LDOS_DD_TRACK_LAYOUT, cylinders + firstCylinder, 1);
     if (disk === undefined) {
         throw new Error("Can't make the test disk");
     }
@@ -192,34 +205,46 @@ function makeDdFixture(options: DdOptions = {}) {
     const setup = new SectorOverlay(disk);
     const boot = new Uint8Array(256);
     boot.set(BOOT_PREFIX);
-    setup.writeSector(ddPosition(0), boot);
+    setup.writeSector(at(0), boot);
     // BOOT/SYS's other sectors, which hold no table unless we say so.
     for (let s = 1; s < 5; s++) {
-        setup.writeSector(ddPosition(s), new Uint8Array(256));
+        setup.writeSector(at(s), new Uint8Array(256));
     }
     if (options.pdrive !== undefined) {
         const table = new Uint8Array(256);
         table.set(options.pdrive);
-        setup.writeSector(ddPosition(2), table);
+        setup.writeSector(at(2), table);
     }
-    setup.writeSector(ddPosition(DD_DIR_FIRST_SECTOR), gat);
-    setup.writeSector(ddPosition(DD_DIR_FIRST_SECTOR + 1), hit);
+    setup.writeSector(at(DD_DIR_FIRST_SECTOR), gat);
+    setup.writeSector(at(DD_DIR_FIRST_SECTOR + 1), hit);
     const dirSectors = Array.from({length: 8}, () => new Uint8Array(256));
     for (const [dec, entry] of entries) {
         dirSectors[dec & 0x1F].set(entry, (dec >> 5)*32);
     }
-    dirSectors.forEach((bytes, i) => setup.writeSector(ddPosition(DD_DIR_FIRST_SECTOR + 2 + i), bytes));
+    dirSectors.forEach((bytes, i) => setup.writeSector(at(DD_DIR_FIRST_SECTOR + 2 + i), bytes));
     for (const [linear, bytes] of sectorData) {
-        setup.writeSector(ddPosition(linear), bytes);
+        setup.writeSector(at(linear), bytes);
     }
     setup.commit();
 
-    const overlay = new SectorOverlay(disk);
+    // A DMK track starts with its table of sector pointers, so clearing it takes the sectors off the image.
+    let image = disk;
+    if (options.loseCylinder0 === true) {
+        const binary = disk.binary.slice();
+        binary.fill(0, DMK_HEADER_LENGTH, DMK_HEADER_LENGTH + DMK_POINTER_TABLE_LENGTH);
+        const decoded = decodeDmkFloppyDisk(binary, {requireBootTrack: false});
+        if (decoded === undefined) {
+            throw new Error("The test disk without cylinder 0 didn't decode");
+        }
+        image = decoded;
+    }
+
+    const overlay = new SectorOverlay(image);
     const trsdos = decodeTrsdos(overlay);
     if (trsdos === undefined) {
         throw new Error("The double-density test disk didn't decode");
     }
-    return {disk, overlay, trsdos, makeWriter: () => new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80)};
+    return {disk: image, overlay, trsdos, makeWriter: () => new TrsdosWriter(trsdos, TrsdosRuleSet.NEWDOS_80)};
 }
 
 /**
@@ -393,6 +418,33 @@ describe("NEWDOS/80 test disks", () => {
         marked[0x60 + 3] |= 0x02;
         expect(newdos80GranuleNeverAllocated(trsdos, marked, 72, 3, 1)).to.be.true;
         expect(newdos80GranuleNeverAllocated(trsdos, marked, 72, 3, 0)).to.be.false;
+    });
+});
+
+describe("NEWDOS/80 double-density disks whose cylinder 0 isn't on the image", () => {
+    it("reads a disk whose lumps start at cylinder 1 when cylinder 0 has no sectors", () => {
+        const {trsdos} = makeDdFixture({firstCylinder: 1, loseCylinder0: true});
+        expect(trsdos.geometry.bootTrack).to.be.undefined;
+        expect(trsdos.firstDataCylinder).to.equal(1);
+        expect(trsdos.lumpCount).to.equal(72);
+        expect(trsdos.dirLumpNumber).to.equal(DD_DIR_LUMP);
+        expect(trsdos.lumpsAreCylinders).to.be.false;
+        expect(trsdos.readFile(getFile(trsdos, "HELLO/BAS"))).to.eql(new Uint8Array(2000).fill(0x48));
+    });
+
+    it("doesn't write it, since the image isn't the whole disk", () => {
+        const {trsdos} = makeDdFixture({firstCylinder: 1, loseCylinder0: true});
+        expect(newdos80LayoutProblem(trsdos)).to.contain("no cylinder 0");
+        expect(layoutBlockers(trsdos).join(" ")).to.contain("no cylinder 0");
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.not.equal(TrsdosWriteAccess.WRITABLE);
+    });
+
+    it("still reads a disk whose lumps start at cylinder 0 when cylinder 0 has no sectors", () => {
+        const {trsdos} = makeDdFixture({loseCylinder0: true});
+        expect(trsdos.firstDataCylinder).to.equal(0);
+        expect(trsdos.lumpCount).to.equal(72);
+        expect(trsdos.readFile(getFile(trsdos, "HELLO/BAS"))).to.eql(new Uint8Array(2000).fill(0x48));
+        expect(newdos80LayoutProblem(trsdos) ?? "").to.not.contain("no cylinder 0");
     });
 });
 

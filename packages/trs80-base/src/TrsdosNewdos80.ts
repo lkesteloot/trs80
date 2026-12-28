@@ -464,6 +464,14 @@ export function newdos80LayoutProblem(trsdos: Trsdos): string | undefined {
         return newdos80PartitionProblem(trsdos, trsdos.newdos80Partition.slot);
     }
 
+    // The decoder reads a double-density disk whose cylinder 0 isn't on the image as one that counts its
+    // lumps from cylinder 1 (see generateNewdos80Candidates()). That reads its files, but the image isn't
+    // the whole disk, and nothing on it says what cylinder 0 was.
+    if (trsdos.firstDataCylinder === 1 && !trsdos.geometry.cylinder0Differs) {
+        return "The image has no cylinder 0, and the disk was read as one whose lumps start at cylinder 1, " +
+            "so writing it isn't supported.";
+    }
+
     const gat = trsdos.disk.readSector(trsdos.getGatPosition());
     const marker = gat?.data[GAT_VERSION_OFFSET];
     const markerText = marker === undefined ? "unreadable" : "0x" + marker.toString(16).toUpperCase().padStart(2, "0");

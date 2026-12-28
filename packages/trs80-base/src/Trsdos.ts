@@ -5755,35 +5755,44 @@ function generateNewdos80Candidates(disk: DiskVolume, hitIgnored: boolean): Trsd
     const version = TrsdosVersion.V2_3;
     const geometry = disk.getGeometry();
     const sectorsPerGranule = 5;
-    const firstDataCylinder = geometry.cylinder0Differs ? 1 : 0;
+
+    // A Model I double-density disk keeps cylinder 0 in single density and counts its lumps from cylinder 1.
+    // When the image has no sector of cylinder 0 on side 0 (the single-density track didn't read, which is
+    // common), nothing says whether there was one, so try both. A directory lines up with only one of them, since
+    // a cylinder (18 or 36 sectors) is never a whole number of 5-sector granules. See "NEWDOS/80 lumps" in
+    // FLOPPY_FORMATS.md.
+    const cylinder0IsLost = geometry.bootTrack === undefined && geometry.modalDataDensity === Density.DOUBLE;
+    const firstDataCylinders = geometry.cylinder0Differs ? [1] : cylinder0IsLost ? [0, 1] : [0];
 
     // As with the 2.3 family, allocation sides are the DOS's, so try both, and don't clamp
     // to geometry.sideCount (see generateTrsdos23Candidates()).
-    for (const allocationSides of [1, 2]) {
-        for (let granulesPerLump = 2; granulesPerLump <= 8; granulesPerLump++) {
-            const sectorsPerLump = granulesPerLump * sectorsPerGranule;
-            const sectorsPerCylinder = geometry.modalDataSectorSpan*allocationSides;
-            const lumpCount = computeLumpCount(geometry, firstDataCylinder, sectorsPerCylinder, sectorsPerLump);
+    for (const firstDataCylinder of firstDataCylinders) {
+        for (const allocationSides of [1, 2]) {
+            for (let granulesPerLump = 2; granulesPerLump <= 8; granulesPerLump++) {
+                const sectorsPerLump = granulesPerLump * sectorsPerGranule;
+                const sectorsPerCylinder = geometry.modalDataSectorSpan*allocationSides;
+                const lumpCount = computeLumpCount(geometry, firstDataCylinder, sectorsPerCylinder, sectorsPerLump);
 
-            // The directory needn't fill its lump (with GPL=6 it can be 3 granules), and reading
-            // the rest of the lump as entries hits file data and rejects the candidate.
-            // NEWDOS/80 records the size in HIT byte 0x1F, but trying every size is simpler, and
-            // compareTo() prefers a directory that doesn't fill its lump. If you change the sizes
-            // tried, update directorySizesTried() in TrsdosWriteGate.ts.
-            for (let granulesPerDir = 2; granulesPerDir <= granulesPerLump; granulesPerDir++) {
-                for (let dirLumpNumber = 0; dirLumpNumber < lumpCount; dirLumpNumber++) {
-                    const candidate = new Trsdos(disk, geometry, version, allocationSides, granulesPerLump, sectorsPerGranule,
-                        dirLumpNumber, granulesPerDir, firstDataCylinder, hitIgnored);
-                    candidates.push(candidate);
+                // The directory needn't fill its lump (with GPL=6 it can be 3 granules), and reading
+                // the rest of the lump as entries hits file data and rejects the candidate.
+                // NEWDOS/80 records the size in HIT byte 0x1F, but trying every size is simpler, and
+                // compareTo() prefers a directory that doesn't fill its lump. If you change the sizes
+                // tried, update directorySizesTried() in TrsdosWriteGate.ts.
+                for (let granulesPerDir = 2; granulesPerDir <= granulesPerLump; granulesPerDir++) {
+                    for (let dirLumpNumber = 0; dirLumpNumber < lumpCount; dirLumpNumber++) {
+                        const candidate = new Trsdos(disk, geometry, version, allocationSides, granulesPerLump, sectorsPerGranule,
+                            dirLumpNumber, granulesPerDir, firstDataCylinder, hitIgnored);
+                        candidates.push(candidate);
 
-                    // The directory can also run past its lump, since its size (DDGA, 2 to 6 granules)
-                    // doesn't depend on GPL. Try that size only when the HIT asks for it, rather than
-                    // every size, which would read many more sectors that aren't there.
-                    if (granulesPerDir === 2 && !hitIgnored) {
-                        const largerGranulesPerDir = getNewdos80GranulesPerDir(candidate);
-                        if (largerGranulesPerDir !== undefined && largerGranulesPerDir > granulesPerLump) {
-                            candidates.push(new Trsdos(disk, geometry, version, allocationSides, granulesPerLump,
-                                sectorsPerGranule, dirLumpNumber, largerGranulesPerDir, firstDataCylinder));
+                        // The directory can also run past its lump, since its size (DDGA, 2 to 6 granules)
+                        // doesn't depend on GPL. Try that size only when the HIT asks for it, rather than
+                        // every size, which would read many more sectors that aren't there.
+                        if (granulesPerDir === 2 && !hitIgnored) {
+                            const largerGranulesPerDir = getNewdos80GranulesPerDir(candidate);
+                            if (largerGranulesPerDir !== undefined && largerGranulesPerDir > granulesPerLump) {
+                                candidates.push(new Trsdos(disk, geometry, version, allocationSides, granulesPerLump,
+                                    sectorsPerGranule, dirLumpNumber, largerGranulesPerDir, firstDataCylinder));
+                            }
                         }
                     }
                 }

@@ -3613,6 +3613,17 @@ then keeps new files out of.
   a data disk doesn't describe itself. But a **system** disk carries the table at
   drive-relative sector 2, i.e. cylinder 0 sector 2, and that copy is readable
   (see below).
+- **A double-density disk whose cylinder 0 isn't on the image.** A Model I double-density disk keeps
+  cylinder 0 in single density and counts its lumps from cylinder 1 (the `K` flag). The decoder learns
+  that from cylinder 0 being different, so when no sector of cylinder 0 on side 0 was read (a
+  single-density track on a double-density disk is the one that most often fails), it used to count the
+  lumps from cylinder 0, find nothing 18 sectors early, and report no directory. `generateNewdos80Candidates()`
+  now tries both starts on such an image. Only one can line up, since a cylinder (18 or 36 sectors) is
+  never a whole number of 5-sector granules. Among Ira's raw reads (December 2026) that reads five disks
+  that weren't read before, with 219 files, and changes no other image of 13,061: of their 205 files
+  that aren't empty, BOOT/SYS or DIR/SYS, 189 are byte for byte a file of the same name that was
+  extracted from some other disk. Such a disk is never written
+  (`newdos80LayoutProblem()`): the image isn't the whole disk.
 - Model I NEWDOS/80 and TRSDOS disks are interchangeable only when the directory
   is 2 granules and the drive is 10 sectors/track, 2 granules/lump, 5
   sectors/granule. That is why some NEWDOS/80 disks in the collection decode with
