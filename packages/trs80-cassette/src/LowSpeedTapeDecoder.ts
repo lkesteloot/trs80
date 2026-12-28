@@ -494,7 +494,7 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
      */
     public findNextClosePulse(frame: number, threshold: number, positive: boolean, includeExplanation: boolean): Pulse | undefined {
         for (let i = 0; i < this.period * 6; i += this.clockPulseSearchRadius) {
-            const pulse = this.isPulseAt(frame + i, threshold, false, includeExplanation);
+            const pulse = this.isPulseAt(frame + i, threshold, false, includeExplanation, positive);
             if (pulse.resultType === PulseResultType.PULSE && (positive ? (pulse.value > 0) : (pulse.value < 0))) {
                 return pulse;
             }
@@ -505,8 +505,14 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
 
     /**
      * Look for a pulse around frame.
+     *
+     * A pulse on the tape shows up here as a positive peak with a negative one right beside it, and both can
+     * be in the search window. We then return the larger of the two, unless the caller wants a specific one.
+     *
+     * @param positive if specified, the polarity to return when the window has a peak of each polarity.
      */
-    public isPulseAt(frame: number, peakThreshold: number, isDataPulse: boolean, includeExplanation: boolean): Pulse {
+    public isPulseAt(frame: number, peakThreshold: number, isDataPulse: boolean, includeExplanation: boolean,
+                     positive?: boolean): Pulse {
         const searchRadius = isDataPulse ? this.dataPulseSearchRadius : this.clockPulseSearchRadius;
         const searchStart = Math.max(frame - searchRadius, 0);
         const searchEnd = Math.min(frame + searchRadius, this.samples.length - 1);
@@ -549,7 +555,7 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
 
             // If we found both, prefer the one that has the highest peak.
             if (foundPosPulse && foundNegPulse) {
-                if (maxValue > -minValue) {
+                if (positive ?? maxValue > -minValue) {
                     foundNegPulse = false;
                 } else {
                     foundPosPulse = false;

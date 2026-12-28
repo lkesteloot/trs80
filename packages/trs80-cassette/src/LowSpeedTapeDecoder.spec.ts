@@ -129,6 +129,21 @@ describe("LowSpeedTapeDecoder", () => {
         }
     });
 
+    it("finds a late pulse by the smaller of its two peaks", () => {
+        // A pulse on the tape reaches the decoder as a positive peak with a negative one right beside it, and
+        // the encoder's positive peak is the taller. Bit 3 of this byte is a clock pulse with no data pulse
+        // on either side of it.
+        const tape = new Tape("test", new AudioFile(SAMPLE_RATE, makeSamples()));
+        const decoder = new LowSpeedTapeDecoder(tape, SPEED);
+        const positivePeak = decoder.isPulseAt(bitStart(0x00 ^ 0x5A, 3) + PERIOD/4, 3000, false, false);
+        expect(positivePeak.value).to.be.greaterThan(0);
+        for (let distance = Math.round(PERIOD*0.3); distance < PERIOD*0.5; distance++) {
+            const pulse = decoder.findNextClosePulse(positivePeak.frame - distance, 3000, false, false);
+            expect(pulse?.value).to.be.lessThan(0);
+            expect(Math.abs(pulse!.frame - positivePeak.frame)).to.be.lessThan(PERIOD/4);
+        }
+    });
+
     it("flags a late pulse within a byte, but leaves the bits alone, if it can't tell what's missing", () => {
         for (const periods of [0.75, 1.3, 2.25]) {
             const program = decode(pause(makeSamples(), 3, periods));
