@@ -834,6 +834,31 @@ Sector 4 is left unformatted, though BOOT/SYS's one granule (sectors 0-4) covers
 damage: reading leaves it out of BOOT/SYS's damage when the disk names VTOS 3.0 and cylinder 0 has IDs
 124-127.
 
+### Short sectors in free space
+
+`Digital Talker (1981)(R Boice-Apparat)[M1][Original][Serial 1086]` (issue #248), a NEWDOS/80 1.0 data disk,
+has four sectors with 16 bytes of data instead of 256: 24/9, 25/6, 26/7, and 31/5. Peter Phillips noticed
+that they're good if read in the WD1771's non-IBM form. We first took them for places where the read of the
+disk had slipped, but they were formatted that way:
+
+- Their IDs are good and give length byte 1, like the disk's other 346 sectors. The data CRC is good at 16
+  bytes, and at no other length up to 1,100.
+- The next ID comes 16-18 bytes after the short sector's CRC, a gap like the other sectors', and the filler
+  after the track's last sector is about 240 bytes (256 - 16) longer than on the other tracks. So no bytes
+  were lost in the read.
+- The unused tracks' other sectors are all 0xEC. The short ones start with another byte, 0xD9 on cylinders
+  24 and 26 and 0xFF on 25 and 31, followed by fifteen 0xEC.
+
+All four are in free space, on four different cylinders. That looks deliberate, perhaps to stop full-disk
+backups (which would get CRC errors, where copying the files wouldn't), but nothing proves it. We found
+nothing that checks for them: BOICE/CMD and BOICEAB/CMD don't refer to the controller's command register at
+0x37EC, and BOICE/CMD's BASIC part has no disk commands (BOICEAB/CMD's wasn't listed). RSM2D/CMD, a monitor,
+does refer to the register, but the read command found there is an ordinary 0x88.
+
+Besides VTOS 3.0's, the suite has one other sector that's good only at 16 bytes: 12/2 of `Talking Adventure I
+Forbidden Planet ... [Set 1]`. It's the last sector on its track, which lacks sector 7, and the disk's other
+four sets have an ordinary track there. We don't know whether it's deliberate.
+
 ### Big Five's Read Track check
 
 Big Five's 1980-81 loaders check that each of several tracks is as long as on the
@@ -1180,9 +1205,11 @@ before and after the labels, with no finding changed on any disk.
 A lost sector in free space damages nothing, but a write there fails: the writer writes every sector
 of a file's granules, and `SectorOverlay.writeSector()` refuses a sector with no ID, no data field, or
 the wrong size (a CRC error doesn't matter, since the write replaces it). Nor can a DMK sector be written
-if its data field runs into another sector's ID. That happens where the read of the original disk slipped
-and lost bytes partway through a sector: the sector is left short, with a CRC error, and writing all
-its bytes would destroy the next sector (issue #248). An HFE can't have that problem, because its reader
+if its data field runs into another sector's ID, since writing all its bytes would destroy the next
+sector (issue #248). Such a sector reads with a CRC error. Some were formatted short, for the WD1771's
+non-IBM reads (see "Short sectors in free space" and "VTOS 3.0's mini-sectors"). A few disks have one that
+isn't good at the non-IBM length either, such as `50VFRED` (68/1); there the read of the original disk may
+have slipped and lost bytes partway through. An HFE can't have that problem, because its reader
 ignores an ID inside a sector's data, so the second sector counts as missing. So the allocator skips any
 free granule with such a sector (`findUnwritableGranuleSectors()`, the same test), and `check` notes
 them (`free-but-missing`, a note, so writability doesn't change). The GAT keeps them free: the disk
@@ -5696,8 +5723,8 @@ the index needs a track longer than a turn.
 
 **Size codes use only their low two bits**, as on the WD179x, so a code above 3
 means `128 << (code & 3)`, which is also what the emulator's FDC does. (The
-FD1771's non-IBM mode instead reads 16 × N bytes, but the Model I DOSes don't use
-it.) No ID with a good CRC in the collection has a code above 3.
+FD1771's non-IBM mode instead reads 16 × N bytes, but of the Model I DOSes only
+VTOS 3.0 is known to use it.) No ID with a good CRC in the collection has a code above 3.
 
 **Double-density CRCs cover A1 A1 A1, whatever the image stores before the
 mark.** The controller finds an MFM address mark by its sync bytes, so they're

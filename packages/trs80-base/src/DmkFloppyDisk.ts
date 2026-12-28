@@ -726,9 +726,10 @@ export class DmkFloppyDisk extends FloppyDisk {
 
     /**
      * The sector whose ID field starts inside the bytes that writing this sector's data field would fill (its
-     * data address mark, data, and CRC), or undefined if there's none. Some images have this where the read of the
-     * original disk slipped: the sector has a CRC error and is short, and the next one starts before its 256th
-     * byte. The sector still "reads", as a CRC error, but writing it would destroy the next sector.
+     * data address mark, data, and CRC), or undefined if there's none. The sector is shorter than its ID says, either
+     * because it was formatted that way, for the WD1771's non-IBM reads, or because the read of the original disk
+     * slipped (see "Free space the image lacks" in FLOPPY_FORMATS.md). It still "reads", as a CRC error, but
+     * writing it would destroy the next sector.
      */
     private sectorOverlappedByData(sector: DmkSector): DmkSector | undefined {
         if (sector.dataIndex === undefined) {

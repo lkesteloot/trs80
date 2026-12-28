@@ -293,6 +293,8 @@ None of these blocks anything; each disk's sidecar says more.
     Magic's BOOT/SYS), without flagging damaged disks.
   - Directory mismatch where lumps aren't cylinders (NEWDOS/80-style), and outside the 2.3 family.
   - TRSDOS 1.1's backup count, which no disk in the collection lets us check.
+  - Sectors good only at the WD1771's non-IBM length, other than VTOS 3.0's (see "Short sectors in
+    free space"): Digital Talker (issue #248), and `Talking Adventure I ... [Set 1]`'s 12/2.
 - **Signs that are too eager:** leftovers past the end of a disk whose size isn't proven count as
   data tracks; re-read tails and 80-track reads are listed as IDs naming another cylinder (trim and
   repair discount re-reads past a proven end, but the report and `check` don't); FA marks inside
@@ -318,6 +320,8 @@ None of these blocks anything; each disk's sidecar says more.
 
 - **Read Track synthesizes the track** from the sectors with standard gaps, even from DMK and HFE,
   which keep the real bytes; a protection that looks at gaps or dropped IDs sees something else.
+- **WRITE ignores the WD1771's non-IBM bit** (bit 3 clear): it always writes the sector's whole IBM
+  size, where the chip would write 16 times the length byte. READ handles it.
 - **Write Track ends after 3,125 or 6,250 bytes**, not after the image's turn.
 - **Nothing in the suite exercises Read Track** but Super Utility (`SuperUtility-1su.dmk`) and a
   SoftSide issue (which doesn't boot either way); both behave the same with either length. A
