@@ -101,4 +101,20 @@ describe("a program found on the same part of the tape as another", () => {
         }
         expect(real.isMisreadOf(at(bad, 6000, 9000))).to.equal(false);
     });
+
+    it("is a worse reading if less of it is readable", () => {
+        const whole = at(makeProgram(CassetteSpeed.HIGH, 16, 20, []), 1000, 9000);
+        const garbled = at(makeProgram(CassetteSpeed.HIGH, 16, 20, [20, 21, 30]), 1000, 9000);
+        // Stopped after four bytes, so it has fewer bad bits than the garbled one.
+        const short = at(makeProgram(CassetteSpeed.HIGH, 16, 4, []), 1000, 3000);
+        expect(garbled.isWorseReadingThan(whole)).to.equal(true);
+        expect(short.isWorseReadingThan(whole)).to.equal(true);
+        expect(short.isWorseReadingThan(garbled)).to.equal(true);
+        expect(whole.isWorseReadingThan(garbled)).to.equal(false);
+        expect(garbled.isWorseReadingThan(short)).to.equal(false);
+        // As good isn't worse.
+        expect(whole.isWorseReadingThan(whole)).to.equal(false);
+        // A longer program at another speed is only better if it has fewer bad bits.
+        expect(real.isWorseReadingThan(at(garbled, 1000, 9000))).to.equal(false);
+    });
 });

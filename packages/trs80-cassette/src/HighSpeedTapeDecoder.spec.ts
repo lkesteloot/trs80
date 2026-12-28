@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {LabelAnnotation} from "./Annotations.js";
 import {AudioFile} from "./AudioUtils.js";
 import {Decoder} from "./Decoder.js";
 import {HighSpeedTapeDecoder} from "./HighSpeedTapeDecoder.js";
@@ -15,6 +16,16 @@ const BINARY = new Uint8Array(Array.from({length: 256}, (_, i) => i ^ 0x5A));
 function makeSamples(sampleRate: number, inverted: boolean): Int16Array {
     const samples = encodeHighSpeed(wrapHighSpeed(BINARY), sampleRate);
     return inverted ? samples.map(sample => -sample) : samples;
+}
+
+/**
+ * Push part of the audio away from the axis, as a drifting recording does, so that long cycles in it don't reach the
+ * axis. The drift comes and goes several times.
+ */
+function addDrift(samples: Int16Array, rate: number): Int16Array {
+    const start = Math.round(samples.length*0.6);
+    return samples.map((sample, i) => i < start ? sample
+        : Math.max(-32768, Math.min(32767, sample/2 + 20000*Math.sin((i - start)/rate*2*Math.PI*60))));
 }
 
 /**
@@ -51,6 +62,29 @@ describe("high speed tape decoder", () => {
         for (const program of programs) {
             expect(Array.from(program.binary.slice(0, BINARY.length))).toEqual(Array.from(BINARY));
         }
+    });
+
+    for (const inverted of [false, true]) {
+        it(`reads ${inverted ? "an upside down" : "a"} recording that drifts`, () => {
+            const samples = addDrift(makeSamples(44100, inverted), 44100);
+            const tape = new Tape("test", new AudioFile(44100, samples));
+
+            // The usual filter leaves too much of the drift.
+            const usual = new HighSpeedTapeDecoder(tape, inverted).findNextProgram(0, [])!;
+            expect(Array.from(usual.binary.slice(0, BINARY.length))).not.toEqual(Array.from(BINARY));
+
+            new Decoder(tape).decode();
+            expect(tape.programs.length).toBe(1);
+            expect(Array.from(tape.programs[0].binary.slice(0, BINARY.length))).toEqual(Array.from(BINARY));
+            expect(tape.programs[0].countBitErrors()).toBe(0);
+        });
+    }
+
+    it("annotates a program that both filters read once", () => {
+        const tape = new Tape("test", new AudioFile(44100, makeSamples(44100, false)));
+        new Decoder(tape).decode();
+        const labels = tape.waveformAnnotations.filter(annotation => annotation instanceof LabelAnnotation);
+        expect(labels.map(label => label.label)).toEqual(["Sync"]);
     });
 
     it("leaves a recording to the decoder of its own polarity", () => {

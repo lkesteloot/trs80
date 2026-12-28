@@ -7,12 +7,26 @@ import {ByteData} from "./ByteData.js";
 import {Program} from "./Program.js";
 import {LabelAnnotation, WaveformAnnotation} from "./Annotations.js";
 import { CassetteSpeed } from "trs80-base";
+import {centeredHighPassFilter} from "./AudioUtils.js";
 
 // What distance away from 0 counts as "positive" (or, when negative, "negative").
 const THRESHOLD = 500;
 
 // How many bits at the end of the header we use to tell which way up the recording is.
 const POLARITY_BIT_COUNT = 24;
+
+// How much audio to average for the sharper filter, in seconds. It must be longer than the longest cycle (0.75 ms), or
+// the filter would flatten the signal itself.
+const SHARP_FILTER_TIME = 0.0015;
+
+/**
+ * Filter the tape's samples to remove more of the drift than the tape's own filter does. When the signal drifts so
+ * fast that a cycle doesn't reach the axis, the decoder takes two bits for one, and everything after them is garbage.
+ * This filter brings the cycle back to the axis, but on some other recordings it does harm.
+ */
+export function sharpenHighSpeedSamples(tape: Tape): Int16Array {
+    return centeredHighPassFilter(tape.filteredSamples.samplesList[0], tape.sampleRate*SHARP_FILTER_TIME);
+}
 
 /**
  * How much the lengths of cycles that should be alternately long and short differ, on average.
@@ -35,7 +49,7 @@ function getContrast(lengths: number[]): number {
  * recordings of the polarity that it's given.
  */
 export class HighSpeedTapeDecoder implements TapeDecoder {
-    private readonly tape: Tape;
+    private readonly samples: Int16Array;
     private readonly lengthMultiplier: number;
     // 1 if cycles start with a rising crossing, -1 if they start with a falling one.
     private readonly direction: 1 | -1;
@@ -46,9 +60,10 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
 
     /**
      * @param inverted whether to look for programs that were recorded upside down.
+     * @param samples the tape's samples to read, if not its usual filtered ones.
      */
-    constructor(tape: Tape, inverted: boolean = false) {
-        this.tape = tape;
+    constructor(tape: Tape, inverted: boolean = false, samples: Int16Array = tape.filteredSamples.samplesList[0]) {
+        this.samples = samples;
         this.direction = inverted ? -1 : 1;
 
         // Our "number of samples" comparisons assume 44100 Hz, so adjust for that.
@@ -64,7 +79,7 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
     }
 
     public findNextProgram(startFrame: number, waveformAnnotations: WaveformAnnotation[]): Program | undefined {
-        const samples = this.tape.filteredSamples.samplesList[0];
+        const samples = this.samples;
         let programStartFrame: number | undefined = undefined;
         let bitCount = 0;
         let recentBits = 0;
@@ -214,7 +229,7 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
      * Read a sequence of bits (the characters "0" and "1"). This is for testing.
      */
     public readBits(frame: number): [string, WaveformAnnotation[], string[]] {
-        const samples = this.tape.filteredSamples.samplesList[0];
+        const samples = this.samples;
         let bits = "";
         const waveformAnnotation: WaveformAnnotation[] = [];
         const explanations: string[] = [];

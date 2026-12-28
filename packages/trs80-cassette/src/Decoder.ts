@@ -1,10 +1,11 @@
 
 // Uses tape decoders to work through the tape, finding programs and decoding them.
 
-import {HighSpeedTapeDecoder} from "./HighSpeedTapeDecoder.js";
+import {HighSpeedTapeDecoder, sharpenHighSpeedSamples} from "./HighSpeedTapeDecoder.js";
 import {Program} from "./Program.js";
 import {Tape} from "./Tape.js";
 import {TapeDecoder} from "./TapeDecoder.js";
+import {WaveformAnnotation} from "./Annotations.js";
 import {encodeHighSpeed, wrapHighSpeed} from "./HighSpeedTapeEncoder.js";
 import {LowSpeedTapeDecoder} from "./LowSpeedTapeDecoder.js";
 import {encodeLowSpeed, wrapLowSpeed} from "./LowSpeedTapeEncoder.js";
@@ -23,6 +24,31 @@ class Transition {
 }
 
 /**
+ * Add the programs from a second reading of the tape to those of the first one, where they're new or were read better.
+ * Where neither reading is better, the first one stays.
+ *
+ * @param candidates programs of the first reading, modified in place.
+ * @param newCandidates programs of the second reading.
+ * @return the programs that the first reading had missed.
+ */
+function addBetterCandidates(candidates: Program[], newCandidates: Program[]): Program[] {
+    const missedPrograms: Program[] = [];
+    for (const newCandidate of newCandidates) {
+        const rivals = candidates.filter(candidate => candidate.overlaps(newCandidate));
+        if (rivals.every(rival => rival.isWorseReadingThan(newCandidate))) {
+            for (const rival of rivals) {
+                candidates.splice(candidates.indexOf(rival), 1);
+            }
+            candidates.push(newCandidate);
+            if (rivals.length === 0) {
+                missedPrograms.push(newCandidate);
+            }
+        }
+    }
+    return missedPrograms;
+}
+
+/**
  * Uses various decoders to decode an audio file.
  */
 export class Decoder {
@@ -36,22 +62,67 @@ export class Decoder {
      * Decode the tape, populating the tape's "programs" array.
      */
     public decode() {
+        // Clear all annotations.
+        this.tape.waveformAnnotations.splice(0, this.tape.waveformAnnotations.length);
+
         // All decoders we're interested in. We use factories because they're created
         // multiple times, once for each program found.
-        let tapeDecoderFactories: (() => TapeDecoder)[] = [
+        const candidates = this.findCandidates([
             () => new LowSpeedTapeDecoder(this.tape, CassetteSpeed.VERY_LOW),
             () => new LowSpeedTapeDecoder(this.tape, CassetteSpeed.LOW),
             // Disabling this, I don't have any samples:
             // () => new LowSpeedTapeDecoder(this.tape, 1000),
             () => new HighSpeedTapeDecoder(this.tape),
             () => new HighSpeedTapeDecoder(this.tape, true),
-        ];
+        ], (_, annotations) => this.tape.waveformAnnotations.push(...annotations));
+
+        // Read the tape again with a sharper filter, which reads some high-speed recordings better and others worse.
+        // Only programs that the first reading missed get their waveform annotations, or most would be there twice.
+        const sharpAnnotations = new Map<Program, WaveformAnnotation[]>();
+        const sharpSamples = sharpenHighSpeedSamples(this.tape);
+        const sharpCandidates = this.findCandidates([
+            () => new HighSpeedTapeDecoder(this.tape, false, sharpSamples),
+            () => new HighSpeedTapeDecoder(this.tape, true, sharpSamples),
+        ], (program, annotations) => sharpAnnotations.set(program, annotations));
+        for (const program of addBetterCandidates(candidates, sharpCandidates)) {
+            this.tape.waveformAnnotations.push(...sharpAnnotations.get(program) ?? []);
+        }
+
+        // Sort programs by tape order.
+        candidates.sort((a, b) => a.startFrame - b.startFrame);
+
+        // Convert remaining candidates to programs.
+        let trackNumber = 0;
+        let copyNumber = 0;
+        let endOfLastProgram = 0;
+        for (const candidate of candidates) {
+            // See how long it took to find it. A large gap means a new track.
+            const leadTime = (candidate.startFrame - endOfLastProgram) / this.tape.sampleRate;
+            if (trackNumber === 0 || leadTime > 5) {
+                trackNumber++;
+                copyNumber = 1;
+            } else {
+                copyNumber += 1;
+            }
+            candidate.trackNumber = trackNumber;
+            candidate.copyNumber = copyNumber;
+            candidate.setReconstructedSamples(this.reencode(candidate));
+            this.tape.addProgram(candidate);
+
+            endOfLastProgram = candidate.endFrame;
+        }
+    }
+
+    /**
+     * Feed the whole tape to each decoder, and return the programs they find, without the clearly bad ones.
+     *
+     * @param onProgram called with each program found (even a bad one) and its waveform annotations.
+     */
+    private findCandidates(tapeDecoderFactories: (() => TapeDecoder)[],
+                           onProgram: (program: Program, annotations: WaveformAnnotation[]) => void): Program[] {
 
         // All programs we detect.
         const candidates: Program[] = [];
-
-        // Clear all annotations.
-        this.tape.waveformAnnotations.splice(0, this.tape.waveformAnnotations.length);
 
         // Try each decoder, feeding it the whole tape.
         for (const tapeDecoderFactory of tapeDecoderFactories) {
@@ -59,10 +130,12 @@ export class Decoder {
 
             while (true) {
                 const tapeDecoder = tapeDecoderFactory();
-                const program = tapeDecoder.findNextProgram(startFrame, this.tape.waveformAnnotations);
+                const annotations: WaveformAnnotation[] = [];
+                const program = tapeDecoder.findNextProgram(startFrame, annotations);
                 if (program === undefined) {
                     break;
                 }
+                onProgram(program, annotations);
                 candidates.push(program);
                 startFrame = Math.round(program.endFrame + this.tape.sampleRate*0.01);
             }
@@ -103,36 +176,10 @@ export class Decoder {
             }
         }
 
-        // Delete what one decoder made of a program that another one read better.
-        const goodCandidates = candidates.filter(candidate => !candidates.some(other => candidate.isMisreadOf(other)));
-        candidates.splice(0, candidates.length, ...goodCandidates);
-
-        // Sort programs by tape order.
-        candidates.sort((a, b) => a.startFrame - b.startFrame);
-
-        // Convert remaining candidates to programs.
-        let trackNumber = 0;
-        let copyNumber = 0;
-        let endOfLastProgram = 0;
-        for (const candidate of candidates) {
-            // Skip very short programs, they're mis-detects.
-            if (candidate.endFrame - candidate.startFrame > this.tape.sampleRate / 10) {
-                // See how long it took to find it. A large gap means a new track.
-                const leadTime = (candidate.startFrame - endOfLastProgram) / this.tape.sampleRate;
-                if (trackNumber === 0 || leadTime > 5) {
-                    trackNumber++;
-                    copyNumber = 1;
-                } else {
-                    copyNumber += 1;
-                }
-                candidate.trackNumber = trackNumber;
-                candidate.copyNumber = copyNumber;
-                candidate.setReconstructedSamples(this.reencode(candidate));
-                this.tape.addProgram(candidate);
-
-                endOfLastProgram = candidate.endFrame;
-            }
-        }
+        // Delete what one decoder made of a program that another one read better, and very short programs, which are
+        // mis-detects.
+        return candidates.filter(candidate => !candidates.some(other => candidate.isMisreadOf(other)) &&
+            candidate.endFrame - candidate.startFrame > this.tape.sampleRate / 10);
     }
 
     /**

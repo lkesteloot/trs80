@@ -55,6 +55,36 @@ export function highPassFilter(samples: Int16Array, size: number): Int16Array {
 }
 
 /**
+ * High-pass filter like highPassFilter(), but subtracts the average of the samples on both sides of each sample. The
+ * average doesn't lag behind the signal, so it can follow a much faster drift.
+ *
+ * @param samples samples to filter.
+ * @param size number of samples to average (rounded to an odd number).
+ */
+export function centeredHighPassFilter(samples: Int16Array, size: number): Int16Array {
+    const out = new Int16Array(samples.length);
+    const halfSize = Math.round(size/2);
+    const count = 2*halfSize + 1;
+    let sum = 0;
+
+    // Past either end of the audio is silence.
+    for (let i = 0; i < Math.min(halfSize, samples.length); i++) {
+        sum += samples[i];
+    }
+    for (let i = 0; i < samples.length; i++) {
+        if (i + halfSize < samples.length) {
+            sum += samples[i + halfSize];
+        }
+        if (i - halfSize - 1 >= 0) {
+            sum -= samples[i - halfSize - 1];
+        }
+        out[i] = clampToInt16(samples[i] - sum/count);
+    }
+
+    return out;
+}
+
+/**
  * @param frame the frame number to be described as a timestamp.
  * @param hz number of frames per second in original recording.
  * @param brief omit hour if zero, omit milliseconds and frame itself.

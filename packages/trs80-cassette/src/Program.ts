@@ -217,9 +217,48 @@ export class Program {
      * "program" in a low-speed one, starting a little before it or running a little past its end.
      */
     public isMisreadOf(other: Program): boolean {
-        const overlap = Math.min(this.endFrame, other.endFrame) - Math.max(this.startFrame, other.startFrame);
-        return overlap > (this.endFrame - this.startFrame)*0.9 &&
-            this.countBitErrors() > other.countBitErrors();
+        return this.isMostlyCoveredBy(other) && this.countBitErrors() > other.countBitErrors();
+    }
+
+    /**
+     * Whether the other program is a better reading of this one, or this one is a misreading of it. Two readings at the
+     * same speed are compared by how much of them is readable, since the one with fewer bit errors may only have
+     * stopped sooner: the high-speed decoder can take a cycle that it can't make out for the end of the program.
+     */
+    public isWorseReadingThan(other: Program): boolean {
+        if (this.speed !== other.speed) {
+            return this.isMisreadOf(other);
+        }
+        return this.isMostlyCoveredBy(other) && this.estimateReadableLength() < other.estimateReadableLength();
+    }
+
+    /**
+     * Estimate how many bytes of a high-speed program were read right. Once the decoder has taken two bits for one, the
+     * rest of the program is garbage, and about half of its bytes have a bad start bit.
+     */
+    private estimateReadableLength(): number {
+        return this.binary.length - 2*this.countBitErrors();
+    }
+
+    /**
+     * Whether these two programs share any part of the tape.
+     */
+    public overlaps(other: Program): boolean {
+        return this.getOverlap(other) > 0;
+    }
+
+    /**
+     * Whether nearly all of this program is on the same part of the tape as the other program.
+     */
+    private isMostlyCoveredBy(other: Program): boolean {
+        return this.getOverlap(other) > (this.endFrame - this.startFrame)*0.9;
+    }
+
+    /**
+     * How many frames of the tape these two programs share. Zero or negative if they don't share any.
+     */
+    private getOverlap(other: Program): number {
+        return Math.min(this.endFrame, other.endFrame) - Math.max(this.startFrame, other.startFrame);
     }
 
     /**
