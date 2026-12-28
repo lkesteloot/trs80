@@ -44,6 +44,7 @@ export class Decoder {
             // Disabling this, I don't have any samples:
             // () => new LowSpeedTapeDecoder(this.tape, 1000),
             () => new HighSpeedTapeDecoder(this.tape),
+            () => new HighSpeedTapeDecoder(this.tape, true),
         ];
 
         // All programs we detect.

@@ -11,19 +11,45 @@ import { CassetteSpeed } from "trs80-base";
 // What distance away from 0 counts as "positive" (or, when negative, "negative").
 const THRESHOLD = 500;
 
+// How many bits at the end of the header we use to tell which way up the recording is.
+const POLARITY_BIT_COUNT = 24;
+
+/**
+ * How much the lengths of cycles that should be alternately long and short differ, on average.
+ */
+function getContrast(lengths: number[]): number {
+    const average = (remainder: number) => {
+        const some = lengths.filter((_, i) => i % 2 === remainder);
+        return some.reduce((sum, length) => sum + length, 0)/some.length;
+    };
+    return Math.abs(average(0) - average(1));
+}
+
 /**
  * Decodes high-speed (1500 baud) cassettes.
+ *
+ * Each bit is one cycle, and its length is the value of the bit. A cycle goes from one rising zero crossing to
+ * the next, but some recordings are upside down (it depends on the wiring of the recorder), and there it goes
+ * from one falling crossing to the next. Measured from the wrong crossings, a cycle is half of one bit and half
+ * of the next, so a short bit next to a long one comes out as neither. An instance of this class only reads
+ * recordings of the polarity that it's given.
  */
 export class HighSpeedTapeDecoder implements TapeDecoder {
     private readonly tape: Tape;
     private readonly lengthMultiplier: number;
+    // 1 if cycles start with a rising crossing, -1 if they start with a falling one.
+    private readonly direction: 1 | -1;
     private state: TapeDecoderState = TapeDecoderState.UNDECIDED;
     private readonly programBytes: number[] = [];
     private readonly bits: BitData[] = [];
     private readonly byteData: ByteData[] = [];
 
-    constructor(tape: Tape) {
+    /**
+     * @param inverted whether to look for programs that were recorded upside down.
+     */
+    constructor(tape: Tape, inverted: boolean = false) {
         this.tape = tape;
+        this.direction = inverted ? -1 : 1;
 
         // Our "number of samples" comparisons assume 44100 Hz, so adjust for that.
         this.lengthMultiplier = tape.sampleRate/44100;
@@ -83,7 +109,7 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
                         }
                     } else {
                         // Detect end of header.
-                        if ((recentBits & 0xFFFFFFFF) === 0x5555557F) {
+                        if ((recentBits & 0xFFFFFFFF) === 0x5555557F && this.isRightPolarity(samples)) {
                             this.state = TapeDecoderState.DETECTED;
 
                             bitCount = 0;
@@ -111,12 +137,39 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
     }
 
     /**
-     * Find the next bit, starting at the positive crossing of the end of the previous bit. Returns
-     * the positive crossing at the end of this bit, and the value of the bit. The bit is undefined
+     * Whether the header that we've just read (up to and including the sync byte) is the right way up for us.
+     *
+     * The header is alternating zeros and ones. Measured from the right crossings, long and short cycles
+     * alternate. Measured from the wrong ones they're all about the same length, unless the waveform is lopsided,
+     * so compare the two.
+     */
+    private isRightPolarity(samples: Int16Array): boolean {
+        // The end of the header, without the sync byte.
+        const bits = this.bits.slice(-8 - POLARITY_BIT_COUNT, -8);
+        const ours = bits.map(bit => bit.endFrame - bit.startFrame);
+
+        const otherCrossings: number[] = [];
+        for (const bit of bits) {
+            const crossing = this.findCrossing(samples, bit.startFrame, -this.direction);
+            if (crossing === undefined) {
+                return true;
+            }
+            otherCrossings.push(crossing);
+        }
+        const theirs = otherCrossings.slice(1).map((crossing, i) => crossing - otherCrossings[i]);
+
+        const ourContrast = getContrast(ours);
+        const theirContrast = getContrast(theirs);
+        return this.direction === 1 ? ourContrast >= theirContrast : ourContrast > theirContrast;
+    }
+
+    /**
+     * Find the next bit, starting at the crossing of the end of the previous bit. Returns
+     * the crossing at the end of this bit, and the value of the bit. The bit is undefined
      * if the length was too short or too long. Returns undefined if we ran off the end of the tape.
      */
     private findBit(samples: Int16Array, startFrame: number): [number, boolean | undefined] | undefined {
-        const crossing = this.findPositiveCrossing(samples, startFrame);
+        const crossing = this.findCrossing(samples, startFrame, this.direction);
         if (crossing === undefined) {
             // Ran off the end of the cassette.
             return undefined;
@@ -134,17 +187,18 @@ export class HighSpeedTapeDecoder implements TapeDecoder {
     }
 
     /**
-     * Find the next positive crossing, starting at startFrame. If none is found, returns undefined.
+     * Find the next crossing, starting at startFrame. If none is found, returns undefined.
+     *
+     * @param direction 1 for a rising crossing, -1 for a falling one.
      */
-    private findPositiveCrossing(samples: Int16Array, startFrame: number): number | undefined {
+    private findCrossing(samples: Int16Array, startFrame: number, direction: number): number | undefined {
         let oldSign = 0;
 
         for (let frame = startFrame; frame < samples.length; frame++) {
             const sample = samples[frame];
             const newSign = sample > THRESHOLD ? 1 : sample < -THRESHOLD ? -1 : 0;
 
-            if (oldSign === -1 && newSign === 1) {
-                // Positive edge.
+            if (oldSign === -direction && newSign === direction) {
                 return frame;
             }
 
