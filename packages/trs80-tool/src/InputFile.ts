@@ -483,13 +483,18 @@ export class WavInputFile extends InputFile {
      * The baud rate, where on the tape the program was, and what its contents say about it.
      */
     public override getJsonContainer(): ContainerJson {
+        const bitErrors = this.program.getBitErrors();
         return {
             cassette: {
                 baud: this.program.speed.nominalBaud,
                 track: this.program.trackNumber,
                 copy: this.program.copyNumber,
                 ...this.program.getRecordedFrames(),
-                badBits: this.program.countBitErrors(),
+                badBits: bitErrors.length,
+                ...(bitErrors.length === 0 ? {} : {
+                    badBitPositions: bitErrors.map(({frame, byteIndex}) =>
+                        ({frame, ...(byteIndex === undefined ? {} : {offset: byteIndex})})),
+                }),
                 ...cassetteContentsJson(this.trs80File),
             },
         };

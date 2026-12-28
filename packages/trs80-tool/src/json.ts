@@ -277,6 +277,19 @@ export interface GranuleExtentJson {
 }
 
 /**
+ * Where a bit that couldn't be read from a WAV file is.
+ */
+export interface CassetteBadBitJson {
+    /** The audio frame (sample) where the bit starts, counted as startFrame is. */
+    frame: number;
+    /**
+     * The offset in the file, from 0, of the byte that the bit is part of, which is the byte that may be wrong.
+     * Missing for a bit of the leader or the sync byte, which isn't part of the file.
+     */
+    offset?: number;
+}
+
+/**
  * The attributes of a file that came from a CAS or WAV file (missing for other inputs).
  */
 export interface CassetteFileJson {
@@ -298,6 +311,10 @@ export interface CassetteFileJson {
      * can't be read ends the file, so this only counts the bytes that didn't start as they should.
      */
     badBits?: number;
+    /**
+     * WAV files only: where each of the badBits is, in tape order. Missing if there are none.
+     */
+    badBitPositions?: CassetteBadBitJson[];
     /**
      * The file's name on the tape, without padding: one character for a BASIC program, which CLOAD "A" looks for,
      * and up to six for a system program or EDTASM source. Missing if it has none.

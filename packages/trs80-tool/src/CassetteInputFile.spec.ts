@@ -214,6 +214,50 @@ describe("a file on a WAV file", () => {
         expect(dirListingLines([inFile])[0]).to.include(badBits + " bad bit");
         expect(infoJsonInfiles([pathname], false)[0].warnings[0]).to.include("T1-C1: ").and.to.include(badBits + " bad bit");
     });
+
+    it("says where the bits that couldn't be read are", () => {
+        // The same faint stretch: a fiftieth of a second, which is ten bits at 500 baud, so at most three bytes.
+        const audio = makeAudio(CassetteSpeed.LOW);
+        const faintStart = Math.round(audio.length*0.9);
+        const faintLength = RATE/50;
+        for (let i = faintStart; i < faintStart + faintLength; i++) {
+            audio[i] *= 0.19;
+        }
+        const silence = new Int16Array(RATE);
+        fs.writeFileSync(pathname, writeWavFile(concatAudio([silence, audio, silence]), RATE));
+
+        const [inFile] = expandFile(pathname, false, false);
+        const cassette = fileToJson(inFile, undefined).cassette;
+        const positions = cassette?.badBitPositions ?? [];
+        expect(positions.length).to.equal(cassette?.badBits).and.to.be.greaterThan(0);
+
+        // Every bit is in the faint stretch, give or take a bit, and they are in tape order. The encoder writes
+        // each bit in a whole number of frames.
+        const bitFrames = Math.round(RATE/500);
+        const faintFrame = silence.length + faintStart;
+        let previousFrame = -1;
+        for (const position of positions) {
+            expect(position.frame).to.be.greaterThan(previousFrame);
+            expect(position.frame).to.be.greaterThan(faintFrame - bitFrames).and.to.be.lessThan(faintFrame + faintLength + bitFrames);
+            previousFrame = position.frame;
+        }
+
+        // The audio is half a second of silence, 255 leader bytes and the sync byte, then the file, eight bits
+        // a byte, so the offset of each bit's byte follows from its frame.
+        const fileFrame = silence.length + RATE/2 + 256*8*bitFrames;
+        for (const position of positions) {
+            expect(position.offset).to.equal(Math.floor((position.frame - fileFrame)/(8*bitFrames)));
+        }
+        const offsets = new Set(positions.map(position => position.offset));
+        expect(offsets.size).to.be.lessThanOrEqual(3);
+    });
+
+    it("gives no positions when every bit was read", () => {
+        const silence = new Int16Array(RATE);
+        fs.writeFileSync(pathname, writeWavFile(concatAudio([silence, makeAudio(CassetteSpeed.LOW), silence]), RATE));
+        const [inFile] = expandFile(pathname, false, false);
+        expect(fileToJson(inFile, undefined).cassette).not.to.have.property("badBitPositions");
+    });
 });
 
 describe("a BASIC program written to a cassette", () => {

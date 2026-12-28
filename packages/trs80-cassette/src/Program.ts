@@ -26,6 +26,16 @@ export function casAsAudio(cas: Uint8Array, speed: CassetteSpeed, sampleRate: nu
 }
 
 /**
+ * Where a bit that couldn't be read is.
+ */
+export interface BitError {
+    /** The audio frame where the bit starts. */
+    frame: number;
+    /** The index in the program's binary of the byte that the bit is part of, if it's part of one. */
+    byteIndex: number | undefined;
+}
+
+/**
  * Represents a program on a tape.
  */
 export class Program {
@@ -227,6 +237,33 @@ export class Program {
             startFrame: this.bitData[0].startFrame,
             endFrame: this.bitData[this.bitData.length - 1].endFrame,
         };
+    }
+
+    /**
+     * Where each bit error is: the frame where the bit starts and the index in "binary" of the byte it's part of,
+     * in tape order. The index is undefined for a bit that's not part of any byte (in the leader or the sync byte,
+     * or after the last whole byte). A high-speed byte's start bit counts as part of that byte.
+     */
+    public getBitErrors(): BitError[] {
+        const errors: BitError[] = [];
+        const startBitsBelong = this.speed.encoding !== CassetteEncoding.FM;
+        let byteIndex = 0;
+
+        for (const bitData of this.bitData) {
+            if (bitData.bitType === BitType.BAD) {
+                // Bits and bytes are both in tape order, and a byte's frames are those of its first and last bits.
+                while (byteIndex < this.byteData.length && this.byteData[byteIndex].endFrame < bitData.endFrame) {
+                    byteIndex += 1;
+                }
+                const byteData = byteIndex < this.byteData.length ? this.byteData[byteIndex] : undefined;
+                const inByte = byteData !== undefined &&
+                    (byteData.startFrame <= bitData.startFrame ||
+                        (startBitsBelong && byteData.startFrame === bitData.endFrame));
+                errors.push({frame: bitData.startFrame, byteIndex: inByte ? byteIndex : undefined});
+            }
+        }
+
+        return errors;
     }
 
     /**
