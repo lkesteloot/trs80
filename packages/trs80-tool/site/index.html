@@ -1081,6 +1081,30 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-27">December 27, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v5.15.0:
+                    <ul>
+                        <li>Writes files on DOSPLUS 3 and NEWDOS/80 <a href="disk.html#hard-disks">hard disk</a>
+                            partitions, and stores file dates on DOSPLUS 3.5 disks.</li>
+                        <li>New <code>--raw</code> flag, which copies files with no conversion, for
+                            <a href="#extract"><code>extract</code></a>, <a href="#dir"><code>dir</code></a>, and the
+                            <a href="disk.html"><code>disk</code></a> commands. It replaces <code>--binary</code>.</li>
+                        <li><a href="#asm"><code>asm</code></a> ends its <code>--listing</code> with a
+                            <a href="https://lkesteloot.github.io/trs80/assembler/#assembling-with-trs80-tool">symbol table</a>, and
+                            reads more variants of EDTASM source files.</li>
+                        <li><a href="#dir"><code>dir</code></a> shows the names of the programs on a cassette, and
+                            <a href="#convert"><code>convert</code></a> names BASIC programs after their files.</li>
+                        <li>Warns about system programs with bad checksums and WAV files with unreadable bits.</li>
+                        <li>Fixes the length of programs on <code>.cas</code> files that hold several.</li>
+                        <li>Adding a file to a DMK image with overlapping sectors no longer damages other files.</li>
+                    </ul>
+                </li>
+                <li><a href="/disk/">Disk workbench</a> and <a href="/commander/">Commander</a>: New Run button, which
+                    runs a program without booting its disk, even from a hard disk. Can change files on DOSPLUS 3 and
+                    NEWDOS/80 hard disk partitions.</li>
+            </ul>
+
             <h3 id="2026-12-26">December 26, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.14.0:
