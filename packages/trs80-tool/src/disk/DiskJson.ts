@@ -832,7 +832,7 @@ export type FindingKindJson =
     "gatUnreadable" |
     /** The GAT's unused bits aren't what the DOS writes, so the granules per lump are a guess. */
     "gatNotStrict" |
-    /** The directory was read without its HIT, because the HIT doesn't match it. */
+    /** The directory was read without its HIT, because the HIT can't be read or doesn't match it. */
     "hitIgnored" |
     /** Two or more files claim the same granules. */
     "sharedGranules" |

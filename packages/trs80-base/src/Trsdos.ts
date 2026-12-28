@@ -3049,8 +3049,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     public readonly granulesPerDir: number;
     public readonly firstDataCylinder: number;
     /**
-     * Whether this candidate reads the directory without its HIT, because the HIT sector holds
-     * something else (see decodeTrsdos()). Every entry in use is then a file, and entries count
+     * Whether this candidate reads the directory without its HIT, because the HIT sector is missing or
+     * holds something else (see decodeTrsdos()). Every entry in use is then a file, and entries count
      * as evidence by decoding cleanly rather than by matching their hashes.
      */
     public readonly hitIgnored: boolean;
@@ -3360,8 +3360,9 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             hasTandyFiller = dirSectorsWithTandy >= totalDirSectors / 2;
         }
 
-        // Make sure HIT can be read and parsed.
-        const hitInfo = this.getHitInfo();
+        // Make sure HIT can be read and parsed, unless we're ignoring it: on a damaged disk its sector
+        // can be missing.
+        const hitInfo = this.hitIgnored ? undefined : this.getHitInfo();
         if (typeof hitInfo === "string") {
             return { score: -1, reason: hitInfo };
         }
@@ -3396,7 +3397,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                     }
                     const dirEntryBinary = dirSector.data.subarray(i * this.dirEntryLength, (i + 1) * this.dirEntryLength);
                     const index = this.dirEntryToHitNumber(sectorIndex, i);
-                    const hitHash = this.hitIgnored ? undefined : hitInfo.hit[index];
+                    const hitHash = hitInfo?.hit[index];
                     let dirEntry = decodeDirEntry(dirEntryBinary, this.geometry, this.version, hitHash, this.dateForm);
                     // console.log({side, sectorIndex, i, filename: dirEntry?.getFilename("/"), system: dirEntry?.isSystemFile()});
                     if (typeof dirEntry === "string") {
@@ -3887,6 +3888,15 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             return "Can't read HIT sector";
         }
         return decodeHitInfo(hitSector.data, this.version, this.sectorsPerGranule);
+    }
+
+    /**
+     * What's wrong with the HIT of a disk that was read without it (see {@link hitIgnored}), as the start of
+     * a sentence.
+     */
+    public describeHitProblem(): string {
+        return typeof this.getHitInfo() === "string" ? "The directory's HIT can't be read" :
+            "The HIT doesn't match the directory";
     }
 
     /**
@@ -5767,8 +5777,8 @@ function generateNewdos80Candidates(disk: DiskVolume, hitIgnored: boolean): Trsd
  * Decode a TRSDOS diskette, or return undefined if this does not look like such a diskette.
  *
  * If no candidate passes, try the 2.3-family layouts again ignoring the HIT. Some disks have a
- * valid directory whose HIT sector holds something else (a copy of a file sector), so no hash
- * matches. Such a reading needs DIR/SYS to name its directory lump, and a GAT that passes the
+ * valid directory whose HIT sector is missing or holds something else (a copy of a file sector), so
+ * no hash matches. Such a reading needs DIR/SYS to name its directory lump, and a GAT that passes the
  * strict check, since entries that merely decode are weak evidence.
  */
 export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
@@ -5797,7 +5807,7 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
     ].filter(candidate => candidate.gatPassesStrictCheck);
     const bestIgnoringHit = findBestCandidate(hitIgnoredCandidates);
     if (bestIgnoringHit !== undefined) {
-        TRS80_BASE_LOGGER.warn("The HIT doesn't match the directory, so it was read without it");
+        TRS80_BASE_LOGGER.warn(bestIgnoringHit.describeHitProblem() + ", so it was read without it");
         return makeCandidateWithLayout(disk, bestIgnoringHit);
     }
     return undefined;
@@ -5835,7 +5845,7 @@ export function explainTrsdosWithLayoutFailure(disk: DiskVolume, like: Trsdos): 
     const candidate = makeCandidateWithLayout(disk, like);
 
     if (candidate.hitIgnored && !candidate.gatPassesStrictCheck) {
-        return "The HIT doesn't match the directory, and the GAT fails the strict check";
+        return candidate.describeHitProblem() + ", and the GAT fails the strict check";
     }
     return candidate.evaluation.score < 0 ? candidate.evaluation.reason : undefined;
 }
@@ -5899,7 +5909,7 @@ export function decodeTrsdosHardDiskPartition(volume: DiskVolume, dirCylinder: n
     const bestIgnoringHit = hitIgnoredCandidate.gatPassesStrictCheck ?
         findBestCandidate([hitIgnoredCandidate]) : undefined;
     if (bestIgnoringHit !== undefined) {
-        TRS80_BASE_LOGGER.warn("The HIT doesn't match the directory, so it was read without it");
+        TRS80_BASE_LOGGER.warn(bestIgnoringHit.describeHitProblem() + ", so it was read without it");
     }
     return bestIgnoringHit;
 }
@@ -6010,7 +6020,7 @@ export function decodeNewdos80HardDiskPartition(volume: DiskVolume, slot: Pdrive
     const bestIgnoringHit = hitIgnoredCandidate.gatPassesStrictCheck ?
         findBestCandidate([hitIgnoredCandidate]) : undefined;
     if (bestIgnoringHit !== undefined) {
-        TRS80_BASE_LOGGER.warn("The HIT doesn't match the directory, so it was read without it");
+        TRS80_BASE_LOGGER.warn(bestIgnoringHit.describeHitProblem() + ", so it was read without it");
     }
     return bestIgnoringHit;
 }

@@ -390,6 +390,10 @@ every file clean, as do four disks whose directories are damaged (`Torpedo
 74 on `50VFRED`). Ignoring the HIT
 also lists entries the DOS can't reach (see below), so it's only a fallback.
 
+A HIT sector that can't be read at all (its ID or data mark is lost) is the same case: the GAT and
+the entries can be fine without it. Ira found eight such disks among 12,870 raw reads of other people's old
+disks, seven NEWDOS/80 v2 and one TRSDOS 2.x (issue #256). Those disks aren't in the suite.
+
 **A name with a lower-case letter can't be reached through the DOS, so its HIT byte
 doesn't matter.** Forty DOSPLUS 3.3 disks in Ira's archive carry one or two entries
 that are labels, not files: attribute byte 0x57 (system, visible, no access), no

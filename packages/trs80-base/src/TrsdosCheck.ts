@@ -59,7 +59,7 @@ export enum TrsdosFindingKind {
     GAT_UNREADABLE,
     /** The GAT's unused bits aren't what the DOS writes, so the granules per lump are a guess. */
     GAT_NOT_STRICT,
-    /** The directory was read without its HIT, because the HIT doesn't match it. */
+    /** The directory was read without its HIT, because the HIT can't be read or doesn't match it. */
     HIT_IGNORED,
 
     // Damage.
@@ -351,7 +351,7 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
     if (trsdos.hitIgnored) {
         layoutFindings.push({
             kind: TrsdosFindingKind.HIT_IGNORED,
-            message: "The HIT doesn't match the directory, so files were found without it.",
+            message: trsdos.describeHitProblem() + ", so files were found without it.",
             dirEntries: [],
             granules: [],
         });
