@@ -4603,15 +4603,32 @@ no DPB:
   start of some other program. No sector on the disk continues the text, so
   it's not the layout.
 
-**10 × 512 with no skew** (`Turbo Pascal System v2.00A ... [No Preset Terminal]`
-in `ira/lk-410-to-do`): Montezuma's extended layout (sectors numbered from 1, 2
-reserved tracks, 2K blocks, 128 entries) on 35 cylinders, but the data tracks
-are interleaved physically (1, 8, 5, 2, 9, 6, 3, 10, 7, 4) and the BIOS uses no
-skew. With skew 1 all 19 files read and the text files are clean; with
-Montezuma's skew 2, 14 entries are bad. The boot sector says "Not a SYSTEM
-Disk", which isn't Montezuma's message, so the vendor is unknown, and the
-table's entry ("Unknown vendor") comes after Montezuma's so it wins only when
-skew 2 fails.
+**Memory Merchant's Shuffleboard CP/M 2.2** (Model III), measured on 70 disks that Ira read for other people
+(December 2026, issue #261; not in the suite) and `Turbo Pascal System v2.00A ... [No Preset Terminal]` in
+`ira/lk-410-to-do`. The system disks say `Shuffleboard`, `Model III 64K CP/M Vers 2.2 Rev 4.4` (or `4.5`), and
+`1982,1983 Memory Merchant, Inc.` on side 1 of cylinder 0 (two sides) or on cylinder 1 (one side).
+
+- 10 sectors of 512 bytes numbered from 1, interleaved physically, so no skew. 2 reserved tracks, 2K blocks, 40
+  cylinders, and the sides alternate track by track.
+- The boot sector holds the disk's parameter block at 0x184, on data disks (whose boot sector says `Not a SYSTEM
+  Disk`) as well as system disks. All 71 have one of these two:
+
+      one side    28 00 04 0F 01 5E 00 7F 00 C0 00 20 00 02 00   DSM 94,  DRM 127, 2 directory blocks
+      two sides   28 00 04 0F 01 C2 00 BF 00 E0 00 30 00 02 00   DSM 194, DRM 191, 3 directory blocks
+
+- Montezuma's extended layout has the same sectors, reserved tracks, and block size, but skew 2, and on two sides 128
+  entries. Its first directory sector is the same one, so a directory of up to 16 entries reads the same either way,
+  and a bigger one often scores the same too, while every file over 512 bytes comes out scrambled. So the format is
+  tried only when its own parameter block is at 0x184 (`CpmFormat.bootSectorDpbOffset`), and then it wins over every
+  other reading (`Cpm.isProven()`) and leaves no doubt about the layout. That also reads the image of side 0 alone of a
+  two-sided disk (3 of the 70), whose directory runs onto side 1. Such an image isn't written.
+- The Turbo Pascal disk is one-sided, with its data tracks in the order 1, 8, 5, 2, 9, 6, 3, 10, 7, 4. Its image has
+  only 35 cylinders, but its block is the 40-cylinder one, so 13 of its 95 blocks aren't in the image, and the writer
+  doesn't use them. With skew 1 all 19 files read and the text files are clean; with skew 2, 14 entries are bad.
+
+**10 × 512 with no skew, vendor unknown**: Memory Merchant's one-sided layout, on disks whose boot sector doesn't have
+the parameter block. Two that Ira has are Microbee disks, so the table's entry ("Unknown vendor") names nobody. It comes
+after Montezuma's so it wins only when skew 2 fails.
 
 `Hi-Tech Z-80 CP-M C Compiler V3.09 [Disk 0]` (`ira/lk-410-to-do`) is a
 Montezuma 18 × 256 system disk whose 24 directory entries all have user byte
@@ -4830,6 +4847,8 @@ with the evidence for each:
 - `cpm3-system` (Radio Shack CP/M Plus, Model 4): the CP/M Plus loader on its
   system tracks carries the DPB (SPT 32, BSH 3, EXM 0, DSM 155, DRM 63, AL0 C0,
   OFF 1).
+- `sb-system` and `sb-ds-system` (Memory Merchant's Shuffleboard CP/M 2.2, Model III): the DPB in the boot
+  sector of every disk (see "Memory Merchant's Shuffleboard CP/M 2.2").
 - `lb-m2-system` (Lifeboat and Aton CP/M 2.2, Model II): Lifeboat 2.24A's `STAT DSK:`
   reports 600K, 128 entries, and 2 reserved tracks.
 - `lb-m2-ds-system` (the same, double-sided): Aton 2.25B's `STAT DSK:` reports 1216K,

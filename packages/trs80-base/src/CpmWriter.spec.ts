@@ -574,7 +574,7 @@ describe("CpmWriter", () => {
 });
 
 // The presets of other systems than Montezuma's, and Montezuma's Super Data format, which has its own block layout.
-const OTHER_PRESET_IDS = ["mm-superdata", "lb-system", "holmes-system", "cpm3-system", "lb-m2-system", "lb-m2-ds-system"];
+const OTHER_PRESET_IDS = ["mm-superdata", "lb-system", "holmes-system", "cpm3-system", "sb-system", "sb-ds-system", "lb-m2-system", "lb-m2-ds-system"];
 
 /**
  * The preset with an id, which must exist.
@@ -707,6 +707,6 @@ describe("CpmWriter on the presets of other systems", () => {
 
     it("has only Montezuma's presets in the Montezuma list", () => {
         expect(CPM_VERIFIED_LAYOUTS.filter(layout => !isMontezumaPreset(layout)).map(layout => layout.id)).to.eql(
-            ["lb-system", "holmes-system", "cpm3-system", "lb-m2-system", "lb-m2-ds-system"]);
+            ["lb-system", "holmes-system", "cpm3-system", "sb-system", "sb-ds-system", "lb-m2-system", "lb-m2-ds-system"]);
     });
 });

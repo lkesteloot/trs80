@@ -12,6 +12,7 @@ import {
     findPresetFormat,
     isMontezumaPreset,
 } from "./CpmWriteGate.js";
+import {findCpmFreeBlocks} from "./CpmWriter.js";
 import {removeDmkId, setDmkConverterCrcMarker} from "./DmkTestArtifacts.js";
 import {Density, FloppyDisk, FloppyDiskGeometry, SectorData, SectorInfo, SectorPosition} from "./FloppyDisk.js";
 import {TrsdosWriteAccess} from "./TrsdosWriteGate.js";
@@ -115,10 +116,47 @@ class SuperDataFloppyDisk extends FloppyDisk {
     }
 }
 
+/**
+ * Side 0 alone of a two-sided disk, as when it's imaged as a one-sided one.
+ */
+class HalfDisk extends FloppyDisk {
+    public readonly className = "HalfDisk";
+    private readonly geometry: FloppyDiskGeometry;
+
+    constructor(private readonly whole: FloppyDisk) {
+        super(new Uint8Array(0), undefined, []);
+
+        const {cylinderCount, sectorInfos} = whole.getGeometry();
+        this.geometry = FloppyDiskGeometry.make(cylinderCount, 1,
+            sectorInfos.filter(info => info.sectorPosition.side === 0))!;
+    }
+
+    /**
+     * Describes the test disk.
+     */
+    public getDescription(): string {
+        return "One side of a test floppy";
+    }
+
+    /**
+     * The geometry of side 0.
+     */
+    public getGeometry(): FloppyDiskGeometry {
+        return this.geometry;
+    }
+
+    /**
+     * Read a sector of the whole disk, if it's on side 0.
+     */
+    public readSector(sectorPosition: SectorPosition): SectorData | undefined {
+        return sectorPosition.side === 0 ? this.whole.readSector(sectorPosition) : undefined;
+    }
+}
+
 describe("CPM_VERIFIED_LAYOUTS", () => {
-    it("has the 21 distinct layouts: 16 of Montezuma's and 5 of other systems'", () => {
-        expect(CPM_VERIFIED_LAYOUTS.length).to.equal(21);
-        expect(new Set(CPM_VERIFIED_LAYOUTS.map(layout => layout.id)).size).to.equal(21);
+    it("has the 23 distinct layouts: 16 of Montezuma's and 7 of other systems'", () => {
+        expect(CPM_VERIFIED_LAYOUTS.length).to.equal(23);
+        expect(new Set(CPM_VERIFIED_LAYOUTS.map(layout => layout.id)).size).to.equal(23);
         expect(CPM_VERIFIED_LAYOUTS.filter(isMontezumaPreset).length).to.equal(16);
     });
 
@@ -214,6 +252,91 @@ describe("evaluateCpmWriteGate", () => {
         expect(skew4.countUnwrittenFileRecords()).to.be.greaterThan(0);
         expect(findCpmLayoutDoubts(cpm, ranked)).to.eql([]);
         expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
+    });
+
+    describe("Memory Merchant's boot sector", () => {
+        const files = makeFiles(true);
+
+        for (const [id, dirEntryCount, dpb] of [
+            // The blocks as they are on Memory Merchant's disks, at 0x184 of the boot sector.
+            ["sb-system", 128, [0x28, 0, 4, 0x0F, 1, 0x5E, 0, 0x7F, 0, 0xC0, 0, 0x20, 0, 2, 0]],
+            ["sb-ds-system", 192, [0x28, 0, 4, 0x0F, 1, 0xC2, 0, 0xBF, 0, 0xE0, 0, 0x30, 0, 2, 0]],
+        ] as const) {
+            it(`settles ${id}, which reads the same directory as Montezuma's extended layout`, () => {
+                const layout = CPM_VERIFIED_LAYOUTS.find(other => other.id === id)!;
+                const disk = makeCpmTestDisk(layout, files, {dataFill: 0});
+                const boot = disk.readSector(SectorPosition.make(0, 0, 1))!.data;
+                expect(Array.from(boot.subarray(0x184, 0x184 + 15))).to.eql(dpb);
+
+                const cpm = decodeCpm(disk, true)!;
+                expect(cpm.nameAndVersion).to.equal("Memory Merchant CP/M");
+                expect(cpm.provenByBootSector).to.equal(true);
+                expect(cpm.dirEntryCount).to.equal(dirEntryCount);
+                expect(findCpmVerifiedLayout(cpm)?.id).to.equal(id);
+                for (const file of files) {
+                    const entry = cpm.getDirEntries(true).find(other => other.getFilename(".") === file.name)!;
+                    expect(cpm.readFile(entry).subarray(0, file.contents.length)).to.eql(file.contents);
+                }
+                expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
+
+                // Montezuma's layout reads the same disk too, and on two sides it scores as well.
+                const montezuma = rankCpmCandidates(disk, disk.getGeometry(), true).find(other =>
+                    other.format.name === "Montezuma Micro" && other.reservedTrackCount === 2 &&
+                    other.allocationSides === layout.sides && other.cylinderCount === 40)!;
+                expect(montezuma.evaluation.score).to.be.greaterThan(0);
+                if (layout.sides === 2) {
+                    expect(montezuma.evaluation.score).to.equal(cpm.evaluation.score);
+                }
+            });
+
+            it(`reads a disk imaged with extra cylinders as its block says (${id})`, () => {
+                const layout = CPM_VERIFIED_LAYOUTS.find(other => other.id === id)!;
+                const disk = makeCpmTestDisk(layout, files, {dataFill: 0, cylinderCount: 42});
+                // The test disk's block is for the image's size, and the real FORMAT's is always for 40 cylinders.
+                const position = SectorPosition.make(0, 0, 1);
+                const boot = disk.readSector(position)!;
+                boot.data.set(dpb, 0x184);
+                disk.writeSector(position, boot);
+                const cpm = decodeCpm(disk, true)!;
+                expect(cpm.cylinderCount).to.equal(40);
+                expect(findCpmVerifiedLayout(cpm)?.id).to.equal(id);
+                expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
+            });
+
+            it(`reads an image that lost its last cylinders as its block says, without using their blocks (${id})`, () => {
+                const layout = CPM_VERIFIED_LAYOUTS.find(other => other.id === id)!;
+                const disk = makeCpmTestDisk(layout, files, {dataFill: 0, cylinderCount: 35});
+                const position = SectorPosition.make(0, 0, 1);
+                const boot = disk.readSector(position)!;
+                boot.data.set(dpb, 0x184);
+                disk.writeSector(position, boot);
+                const cpm = decodeCpm(disk, true)!;
+                expect(cpm.cylinderCount).to.equal(40);
+                expect(findCpmVerifiedLayout(cpm)?.id).to.equal(id);
+
+                // The 5 cylinders that the image lost, in 2K blocks of 4 sectors.
+                const {unusable} = findCpmFreeBlocks(cpm);
+                expect(unusable.length).to.equal(Math.ceil(5*10*layout.sides/4));
+                expect(unusable.at(-1)).to.equal(layout.dsm);
+            });
+
+            it(`isn't tried on a disk without the block (${id})`, () => {
+                const layout = CPM_VERIFIED_LAYOUTS.find(other => other.id === id)!;
+                const disk = makeCpmTestDisk(layout, files, {noBootSectorDpb: true});
+                expect(rankCpmCandidates(disk, disk.getGeometry(), true).some(other =>
+                    other.format.name === "Memory Merchant")).to.equal(false);
+            });
+        }
+    });
+
+    it("reads side 0 alone of a two-sided Memory Merchant disk by its boot sector, and doesn't write it", () => {
+        const layout = CPM_VERIFIED_LAYOUTS.find(other => other.id === "sb-ds-system")!;
+        const whole = makeCpmTestDisk(layout, makeFiles(true), {dataFill: 0});
+        const half = new HalfDisk(whole);
+        const cpm = decodeCpm(half, true)!;
+        expect(cpm.format.name).to.equal("Memory Merchant");
+        expect(cpm.allocationSides).to.equal(2);
+        expect(kindsOf(evaluateCpmWriteGate(cpm))).to.contain(CpmWriteBlockerKind.DIRECTORY_UNREADABLE);
     });
 
     it("settles the cylinder count by the disk parameter block on the reserved tracks", () => {

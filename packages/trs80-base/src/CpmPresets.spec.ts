@@ -49,9 +49,9 @@ describe("CP/M presets", () => {
     it("have a unique id each, in the form that --cpm-format takes", () => {
         const ids = CPM_VERIFIED_LAYOUTS.map(layout => layout.id);
         expect(new Set(ids).size).to.equal(ids.length);
-        expect(ids).to.have.length(21);
+        expect(ids).to.have.length(23);
         for (const id of ids) {
-            expect(id).to.match(/^(mm|lb|holmes|cpm3)-[a-z0-9.-]+$/);
+            expect(id).to.match(/^(mm|lb|holmes|cpm3|sb)-[a-z0-9.-]+$/);
         }
     });
 
@@ -68,7 +68,7 @@ describe("CP/M presets", () => {
 
         // The headings, in the order of the table, each followed by its rows and then a blank line.
         const systems = Array.from(new Set(CPM_VERIFIED_LAYOUTS.map(layout => layout.system)));
-        expect(systems).to.have.length(5);
+        expect(systems).to.have.length(6);
         expect(lines.filter(line => line !== "" && !line.startsWith(" "))).to.eql(systems);
         expect(lines.filter(line => line === "")).to.have.length(systems.length);
         expect(lines).to.have.length(1 + systems.length*2 + CPM_VERIFIED_LAYOUTS.length);
@@ -163,7 +163,7 @@ describe("CP/M presets", () => {
             const layout = findCpmVerifiedLayoutById("mm-data")!;
             const disk = makeCpmTestDisk(layout, makeFiles());
             expect(findCpmLayoutsForGeometry(disk.getGeometry()).map(preset => preset.id)).to.eql(
-                ["mm-data", "mm-80-data", "mm-ext-system", "mm-ext-80-system"]);
+                ["mm-data", "mm-80-data", "mm-ext-system", "mm-ext-80-system", "sb-system"]);
         });
 
         it("refuses a layout whose sectors are numbered from another number", () => {

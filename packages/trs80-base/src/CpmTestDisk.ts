@@ -165,6 +165,12 @@ export interface CpmTestDiskOptions {
     noBootSector?: boolean | undefined;
 
     /**
+     * Leave the disk parameter block out of the boot sector, in a format whose FORMAT writes it there. Only for those
+     * formats (Memory Merchant's).
+     */
+    noBootSectorDpb?: boolean | undefined;
+
+    /**
      * A byte to fill the data blocks and the unused directory slots with before the files are written, as on a disk
      * that was used before, where the records past a file's end aren't FORMAT's 0xE5. Every 32 bytes still start
      * with 0xE5, as an erased slot does (ERA leaves the rest of the entry), so that a reading that takes a data sector
@@ -367,6 +373,21 @@ export function makeCpmTestDisk(layout: CpmVerifiedLayout, files: CpmTestFile[],
         writeBytes(firstSector, 0, new Uint8Array([BOOT_SECTOR_CODE_BYTE]));
         const message = new Uint8Array(BOOT_SECTOR_MESSAGE.split("").map(ch => ch.charCodeAt(0)));
         writeBytes(firstSector, BOOT_SECTOR_MESSAGE_OFFSET, message);
+    }
+
+    if (format.bootSectorDpbOffset !== undefined && options.noBootSectorDpb !== true) {
+        // The rest of the sector is code, which only has to not look like a directory.
+        writeBytes(SectorPosition.make(0, 0, firstSectorNumber), 0, new Uint8Array(layout.sectorSize));
+        const dsm = cpmTestBlockCount(layout, cylinderCount) - 1;
+        const drm = dirEntryCount - 1;
+        writeBytes(SectorPosition.make(0, 0, firstSectorNumber), format.bootSectorDpbOffset, new Uint8Array([
+            layout.sectorsPerTrack*layout.sectorSize/RECORD_SIZE, 0,
+            Math.log2(blockSize/RECORD_SIZE), blockSize/RECORD_SIZE - 1, blockSize/1024 - 1,
+            dsm & 0xFF, dsm >> 8, drm & 0xFF, drm >> 8,
+            (0xFF00 >> dirBlockCount) & 0xFF, 0, dirEntryCount/4, 0, layout.reservedTracks, 0,
+        ]));
+    } else if (options.noBootSectorDpb !== undefined && format.bootSectorDpbOffset === undefined) {
+        throw new Error(`Test disks in ${layout.id} have no parameter block in the boot sector`);
     }
 
     if (options.banner !== undefined) {

@@ -1418,8 +1418,8 @@ Saved new.hdv.</code></pre>
             <a href="#free"><code>free</code></a> work on CP/M disks in the layouts whose disk parameters
             were checked against a real system: Montezuma Micro CP/M 2.2’s (the 12 formats that Montezuma’s PROBE
             program describes, its 1.26, 1.30, 1.42, and 1.44 formats, and Super Data), and one or two formats each of
-            Lifeboat CP/M 1.4, Holmes Engineering CP/M 2.2, Radio Shack CP/M Plus, and Lifeboat and Aton CP/M 2.2 for the
-            Model II. A CP/M disk doesn’t say what its layout is, so
+            Lifeboat CP/M 1.4, Holmes Engineering CP/M 2.2, Radio Shack CP/M Plus, Memory Merchant’s Shuffleboard CP/M 2.2, and Lifeboat and Aton CP/M 2.2 for the
+            Model II. Except for Memory Merchant’s, a CP/M disk doesn’t say what its layout is, so
             the tool works it out from the directory; if two layouts read the disk equally well, or the directory
             is damaged, the disk is refused unless you give <code>--force</code> (and it’s refused for good if
             the layout isn’t one of those, or a directory sector can’t be read, or the directory has CP/M 3 entries
@@ -1631,6 +1631,25 @@ Saved new.hdv.</code></pre>
                     <td>40</td>
                     <td>8 × 512</td>
                     <td>156K</td>
+                </tr>
+                <tr class="group">
+                    <th colspan="6">Memory Merchant Shuffleboard CP/M 2.2 (Model III)</th>
+                </tr>
+                <tr>
+                    <td><code>sb-system</code></td>
+                    <td>System</td>
+                    <td>1</td>
+                    <td>40</td>
+                    <td>10 × 512</td>
+                    <td>190K</td>
+                </tr>
+                <tr>
+                    <td><code>sb-ds-system</code></td>
+                    <td>DS system</td>
+                    <td>2</td>
+                    <td>40</td>
+                    <td>10 × 512</td>
+                    <td>390K</td>
                 </tr>
                 <tr class="group">
                     <th colspan="6">Lifeboat and Aton CP/M 2.2 (Model II)</th>

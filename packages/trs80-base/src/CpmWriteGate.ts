@@ -22,6 +22,9 @@ const MONTEZUMA_SYSTEM = "Montezuma Micro CP/M 2.2 (Model 4)";
 // The system that the Model II presets of Lifeboat and Aton were verified on.
 const LIFEBOAT_ATON_SYSTEM = "Lifeboat and Aton CP/M 2.2 (Model II)";
 
+// The system that Memory Merchant's presets were verified on.
+const SHUFFLEBOARD_SYSTEM = "Memory Merchant Shuffleboard CP/M 2.2 (Model III)";
+
 // The versions of Montezuma Micro's BIOS that used skew 4.
 const MONTEZUMA_SKEW_4_VERSIONS = ["1.26", "1.30"];
 
@@ -110,6 +113,10 @@ export const CPM_VERIFIED_LAYOUTS: readonly CpmVerifiedLayout[] = [
     // The Radio Shack CP/M Plus loader on its system tracks carries the DPB (SPT 32, BSH 3, EXM 0, DSM 155,
     // DRM 63, AL0 C0, OFF 1).
     {id: "cpm3-system", name: "System", formatName: "Digital Research", system: "Radio Shack CP/M Plus (Model 4)", density: Density.DOUBLE, skew: 1, sectorSize: 512, sectorsPerTrack: 8, sides: 1, cylinders: 40, reservedTracks: 1, dsm: 155, blockSize: 1024, dirEntries: 64},
+    // The boot sector of every disk carries the DPB (SPT 40, BSH 4, EXM 1, DSM 94, DRM 127, AL0 C0, OFF 2).
+    {id: "sb-system", name: "System", formatName: "Memory Merchant", system: SHUFFLEBOARD_SYSTEM, density: Density.DOUBLE, skew: 1, sectorSize: 512, sectorsPerTrack: 10, sides: 1, cylinders: 40, reservedTracks: 2, dsm: 94, blockSize: 2048, dirEntries: 128},
+    // The same with DSM 194, DRM 191, and AL0 E0.
+    {id: "sb-ds-system", name: "DS system", formatName: "Memory Merchant", system: SHUFFLEBOARD_SYSTEM, density: Density.DOUBLE, skew: 1, sectorSize: 512, sectorsPerTrack: 10, sides: 2, cylinders: 40, reservedTracks: 2, dsm: 194, blockSize: 2048, dirEntries: 192},
     // Lifeboat 2.24A's STAT DSK: reports 600K, 128 entries, and 2 reserved tracks.
     {id: "lb-m2-system", name: "Lifeboat 2.24A, Aton", formatName: "Lifeboat or Aton", system: LIFEBOAT_ATON_SYSTEM, density: Density.DOUBLE, skew: 3, sectorSize: 1024, sectorsPerTrack: 8, sides: 1, cylinders: 77, reservedTracks: 2, dsm: 299, blockSize: 2048, dirEntries: 128},
     // Aton 2.25B's STAT DSK: reports 1216K, 192 entries, and 2 reserved tracks. Sides alternate track by track, as
@@ -449,6 +456,7 @@ function bannerRulesOutSkew4(cpm: Cpm): boolean {
  * the given layout, that read as well (the same score and missing sectors) and put blocks in
  * different sectors. These don't count:
  *
+ * - Any candidate at all, when the disk's boot sector has the layout's own parameter block.
  * - A candidate that differs only in its cylinder count, with the same pointer size and extent mask.
  * - A one-side candidate, when the disk uses two sides and the image has every sector of the data
  *   layout on side 1 of every cylinder.
@@ -467,6 +475,10 @@ function bannerRulesOutSkew4(cpm: Cpm): boolean {
  * @param ranked every candidate, from rankCpmCandidates().
  */
 export function findCpmLayoutDoubts(cpm: Cpm, ranked: Cpm[]): Cpm[] {
+    if (cpm.isProven()) {
+        return [];
+    }
+
     let side1Proven: boolean | undefined;
     let side1Empty: boolean | undefined;
     let reservedTracks: Uint8Array | undefined;

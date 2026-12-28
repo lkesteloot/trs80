@@ -1,7 +1,7 @@
 /**
  * Classes for reading CP/M diskettes. See "CP/M" in FLOPPY_FORMATS.md.
  *
- * Every CP/M lays out its directory and allocation the same way, but the disk doesn't record
+ * Every CP/M lays out its directory and allocation the same way, but the disk rarely records
  * the parameters (sector skew, reserved tracks, block size, directory size). They're in the
  * BIOS's disk parameter block, so we keep a table of known formats, try each one, and keep
  * the one whose directory makes the most sense.
@@ -88,6 +88,8 @@ const CPM_BANNERS: readonly DosBanner[] = [
     {pattern: /LNW-II ver (\d\.\d+)/, name: m => `LNW CP/M ${m[1]}`},
     // Lobo Systems' CP/M 2.2 for the MAX-80 ("60K CP/M VERS 2.20", with the size patched in).
     {pattern: /K CP\/M VERS (\d\.\d+)\r\n\(c\) LOBO SYSTEMS/, name: m => `Lobo CP/M ${m[1]}`},
+    // Memory Merchant's Shuffleboard for the Model III. Its CP/M is 2.2, so the version is its own revision.
+    {pattern: /Model III \d+K CP\/M Vers 2\.2 Rev (\d\.\d+)/, name: m => `Memory Merchant CP/M ${m[1]}`},
 ];
 
 /**
@@ -130,6 +132,10 @@ export interface CpmFormat {
     // An image with more cylinders (imaged on a 40-track drive) is also tried with this many, and when that reads
     // every entry as well, it wins over the image's own size. Absent means the drive's size.
     readonly biosCylinderCount?: number;
+    // Where in the boot sector (track 0's first sector) the format's own FORMAT leaves the disk's parameter block.
+    // The format is then tried only on a disk whose block is there and gives that very layout, and it wins over
+    // every guess (see Cpm.provenByBootSector). Absent means that the disk doesn't say.
+    readonly bootSectorDpbOffset?: number;
 }
 
 /**
@@ -165,9 +171,26 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         blockSize: 2048,
         dirEntryCount: 128,
     },
-    // Montezuma's extended 10 × 512 layout, but with the data tracks interleaved physically
-    // and no skew in the BIOS, measured from the disks (see FLOPPY_FORMATS.md). The vendor is
-    // unknown. After Montezuma's entry, so it wins only when skew 2 reads bad entries.
+    // Memory Merchant's CP/M 2.2 for its Shuffleboard in the Model III: 10 × 512, interleaved physically, so no
+    // skew. Its FORMAT writes the disk parameter block into the boot sector, of data disks too, so the disk says that
+    // it's this and not Montezuma's extended layout, which can read the same directory. Double-sided disks have 192
+    // entries. See FLOPPY_FORMATS.md.
+    {
+        name: "Memory Merchant",
+        sectorSizes: [512],
+        sectorsPerTrack: [10],
+        firstSectorNumber: 1,
+        skew: 1,
+        reservedTrackCounts: [2],
+        blockSize: 2048,
+        dirEntryCount: 128,
+        doubleSidedDirEntryCount: 192,
+        // Every disk's parameter block is a 40-cylinder one, whatever the image has.
+        biosCylinderCount: 40,
+        bootSectorDpbOffset: 0x184,
+    },
+    // The single-sided layout above, on disks whose boot sector doesn't have the parameter block, so the vendor is
+    // unknown (see FLOPPY_FORMATS.md). After Montezuma's entry, so it wins only when skew 2 reads bad entries.
     {
         name: "Unknown vendor",
         sectorSizes: [512],
@@ -830,6 +853,8 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     // read only if there's a label too.
     public readonly hasDateStamps: boolean;
     public readonly evaluation: CpmEvaluation;
+    // Whether the boot sector has this very layout's parameter block, where the format's FORMAT leaves it.
+    public readonly provenByBootSector: boolean;
     // Whether files keep their whole 128-byte records, instead of ending text files at their Ctrl-Z.
     public readonly wholeRecords: boolean;
 
@@ -878,6 +903,7 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         this.dirBlockCount = Math.ceil(this.dirEntryCount*DIR_ENTRY_SIZE/format.blockSize);
         this.firstDataBlock = format.reservedBlockCount ?? this.dirBlockCount;
         this.nameAndVersion = this.findBanner() ?? format.name + " CP/M";
+        this.provenByBootSector = this.hasBootSectorDpb();
 
         const {files, evaluation, label, hasDateStamps} = this.readDirectory();
         this.files = files;
@@ -892,6 +918,19 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
      */
     private findBanner(): string | undefined {
         return findDosBanner(CPM_BANNERS, [bytesToText(this.readReservedTracks())]);
+    }
+
+    /**
+     * Whether the boot sector has this layout's disk parameter block at the format's bootSectorDpbOffset.
+     */
+    private hasBootSectorDpb(): boolean {
+        const offset = this.format.bootSectorDpbOffset;
+        if (offset === undefined) {
+            return false;
+        }
+        const sector = this.disk.readSector(SectorPosition.make(0, 0, this.format.firstSectorNumber));
+        return sector !== undefined && !sector.crcError &&
+            this.getDpbBytes().every((byte, i) => sector.data[offset + i] === byte);
     }
 
     /**
@@ -992,11 +1031,25 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     }
 
     /**
+     * Whether the disk itself says that it has this layout, and has files. The score doesn't matter then: the image of
+     * one side of a two-sided disk lacks part of the directory, whose missing slots count as bad entries.
+     */
+    public isProven(): boolean {
+        return this.provenByBootSector && this.evaluation.goodEntryCount > 0;
+    }
+
+    /**
      * Compare two candidate layouts, with the best one first when sorting.
      */
     public compareTo(other: Cpm): number {
         const a = this.evaluation;
         const b = other.evaluation;
+        // A disk that carries its own parameter block doesn't leave anything to guess.
+        const aIsProven = this.isProven();
+        const bIsProven = other.isProven();
+        if (aIsProven !== bIsProven) {
+            return aIsProven ? -1 : 1;
+        }
         if (a.score !== b.score) {
             return b.score - a.score;
         }
@@ -1441,8 +1494,11 @@ function generateCpmCandidates(disk: DiskVolume, geometry: FloppyDiskGeometry, w
         for (const allocationSides of [1, 2]) {
             for (const reservedTrackCount of format.reservedTrackCounts) {
                 for (const cylinderCount of formatCylinderCounts) {
-                    candidates.push(new Cpm(disk, geometry, format, allocationSides, reservedTrackCount,
-                        cylinderCount, wholeRecords));
+                    const candidate = new Cpm(disk, geometry, format, allocationSides, reservedTrackCount,
+                        cylinderCount, wholeRecords);
+                    if (format.bootSectorDpbOffset === undefined || candidate.provenByBootSector) {
+                        candidates.push(candidate);
+                    }
                 }
             }
         }
@@ -1478,7 +1534,7 @@ export function decodeCpm(disk: FloppyDisk, wholeRecords = false): Cpm | undefin
         return undefined;
     }
     const best = candidates[0];
-    return best.evaluation.score > 0 ? best : undefined;
+    return best.evaluation.score > 0 || best.isProven() ? best : undefined;
 }
 
 /**
