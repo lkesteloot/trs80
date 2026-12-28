@@ -1680,9 +1680,13 @@ export class TrsdosGatInfo {
 
 /**
  * Converts a sector to a GAT object, or a string with an error if we don't think this is a GAT sector.
+ *
+ * @param textIgnored whether to accept a disk name or date that isn't text, and leave it blank, rather than
+ * take it for a sign that this isn't a GAT. See {@link Trsdos.gatTextIgnored}.
  */
 function decodeGatInfo(binary: Uint8Array, lumpCount: number,
-                       geometry: VolumeGeometry, version: TrsdosVersion): TrsdosGatInfo | string {
+                       geometry: VolumeGeometry, version: TrsdosVersion,
+                       textIgnored = false): TrsdosGatInfo | string {
 
     // Its fields run to the end of a 256-byte sector. Disks with smaller sectors (CP/M's 128,
     // for example) aren't any of these DOSes, and reading past the end would give undefined bytes.
@@ -1699,10 +1703,11 @@ function decodeGatInfo(binary: Uint8Array, lumpCount: number,
 
     // Little endian, like every password hash.
     const password = word(binary[0xCF], binary[0xCE]);
-    const name = decodeGatText(binary.subarray(0xD0, 0xD8));
+    const name = decodeGatText(binary.subarray(0xD0, 0xD8)) ?? (textIgnored ? "" : undefined);
     // Some formatters leave the date as the 0xFF filler of an unused field.
     const dateBinary = binary.subarray(0xD8, 0xE0);
-    const date = dateBinary.every(b => b === 0xFF) ? "" : decodeGatText(dateBinary);
+    const date = dateBinary.every(b => b === 0xFF) ? "" :
+        decodeGatText(dateBinary) ?? (textIgnored ? "" : undefined);
 
     // This is only before version 6. At 6 they moved this elsewhere and put other things here that we ignore.
     // Most DOSes end it with 0x0D, but DOSPLUS 3.x ends it with 0x03, and some disks leave the
@@ -3055,6 +3060,11 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
      */
     public readonly hitIgnored: boolean;
     /**
+     * Whether this candidate accepts a GAT whose name and date are garbage, because the end of the GAT
+     * sector is damaged (see decodeTrsdos()). The HIT and DIR/SYS must then vouch for the directory.
+     */
+    public readonly gatTextIgnored: boolean;
+    /**
      * For a partition of a NEWDOS/80 hard disk, what its PDRIVE slot and HIT say about its layout;
      * undefined for every other volume. See {@link Newdos80PartitionLayout}.
      */
@@ -3167,7 +3177,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         firstDataCylinder: number,
         hitIgnored = false,
         newdos80Partition: Newdos80PartitionLayout | undefined = undefined,
-        multidosPartition = false) {
+        multidosPartition = false,
+        gatTextIgnored = false) {
 
         this.disk = disk;
         this.geometry = geometry;
@@ -3179,6 +3190,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.granulesPerDir = granulesPerDir;
         this.firstDataCylinder = firstDataCylinder;
         this.hitIgnored = hitIgnored;
+        this.gatTextIgnored = gatTextIgnored;
         this.newdos80Partition = newdos80Partition;
         this.multidosPartition = multidosPartition;
 
@@ -3573,6 +3585,14 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             }
         }
 
+        // Without the GAT's name and date there's less to say that this is a directory at all, so ask for more
+        // from the rest of it.
+        if (this.gatTextIgnored && !(dirSysConfirmsDir && hashHits >= 4 &&
+            hashHits >= 4*(hashMisses + badExtentEntries))) {
+
+            return { score: -1, reason: "Without the GAT's name and date, the HIT and DIR/SYS must vouch for the directory" };
+        }
+
         const score = hashHits - hashMisses - badExtentEntries - shortFiles;
         const reason = `${hashHits} hash hits, ${hashMisses} hash misses, ${badExtentEntries} entries with bad extents, ` +
             `${shortFiles} short files`;
@@ -3868,7 +3888,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         if (gatSector === undefined) {
             return "Can't read GAT sector";
         }
-        const gatInfo = decodeGatInfo(gatSector.data, this.lumpCount, this.geometry, this.version);
+        const gatInfo = decodeGatInfo(gatSector.data, this.lumpCount, this.geometry, this.version,
+            this.gatTextIgnored);
         if (typeof gatInfo === "string") {
             return "Can't decode GAT (" + gatInfo + ")";
         }
@@ -5780,6 +5801,9 @@ function generateNewdos80Candidates(disk: DiskVolume, hitIgnored: boolean): Trsd
  * valid directory whose HIT sector is missing or holds something else (a copy of a file sector), so
  * no hash matches. Such a reading needs DIR/SYS to name its directory lump, and a GAT that passes the
  * strict check, since entries that merely decode are weak evidence.
+ *
+ * If that fails too, try them once more accepting a GAT whose disk name and date are garbage, as when the
+ * end of its sector is damaged. The HIT and DIR/SYS must then clearly vouch for the directory.
  */
 export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
     // Every DOS of these families uses 256-byte sectors. Other sizes are other systems (TRSDOS-II,
@@ -5809,6 +5833,21 @@ export function decodeTrsdos(disk: DiskVolume): Trsdos | undefined {
     if (bestIgnoringHit !== undefined) {
         TRS80_BASE_LOGGER.warn(bestIgnoringHit.describeHitProblem() + ", so it was read without it");
         return makeCandidateWithLayout(disk, bestIgnoringHit);
+    }
+
+    // The end of the GAT sector, which holds the disk's name and date, can be damaged while the HIT and the
+    // directory's entries are fine.
+    const gatTextIgnoredCandidates = [
+        ... generateTrsdos23Candidates(cached, false),
+        ... generateNewdos80Candidates(cached, false),
+    ].filter(candidate => typeof candidate.getGatInfo() === "string")
+        .map(like => new Trsdos(cached, like.geometry, like.version, like.allocationSides, like.granulesPerLump,
+            like.sectorsPerGranule, like.dirLumpNumber, like.granulesPerDir, like.firstDataCylinder, false,
+            undefined, false, true));
+    const bestIgnoringGatText = findBestCandidate(gatTextIgnoredCandidates);
+    if (bestIgnoringGatText !== undefined) {
+        TRS80_BASE_LOGGER.warn("The GAT's name and date are garbage, so it was read without them");
+        return makeCandidateWithLayout(disk, bestIgnoringGatText);
     }
     return undefined;
 }
@@ -5859,7 +5898,8 @@ export function explainTrsdosWithLayoutFailure(disk: DiskVolume, like: Trsdos): 
 function makeCandidateWithLayout(disk: DiskVolume, like: Trsdos): Trsdos {
     return new Trsdos(disk, layoutGeometry(disk, like), like.version, like.allocationSides,
         like.granulesPerLump, like.sectorsPerGranule, like.dirLumpNumber, like.granulesPerDir,
-        like.firstDataCylinder, like.hitIgnored, like.newdos80Partition, like.multidosPartition);
+        like.firstDataCylinder, like.hitIgnored, like.newdos80Partition, like.multidosPartition,
+        like.gatTextIgnored);
 }
 
 /**

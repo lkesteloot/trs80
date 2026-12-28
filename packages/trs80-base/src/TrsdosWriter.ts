@@ -2820,6 +2820,7 @@ export class TrsdosWriter {
             case TrsdosFindingKind.GAT_UNREADABLE:
             case TrsdosFindingKind.GAT_NOT_STRICT:
             case TrsdosFindingKind.HIT_IGNORED:
+            case TrsdosFindingKind.GAT_TEXT_IGNORED:
             case TrsdosFindingKind.CLAIMED_BUT_FREE:
             case TrsdosFindingKind.HIT_MISMATCH:
             case TrsdosFindingKind.ORPHAN_EXTENDED_ENTRY:

@@ -61,6 +61,8 @@ export enum TrsdosFindingKind {
     GAT_NOT_STRICT,
     /** The directory was read without its HIT, because the HIT can't be read or doesn't match it. */
     HIT_IGNORED,
+    /** The GAT's disk name and date aren't text, so the rest of its sector may be garbage too. */
+    GAT_TEXT_IGNORED,
 
     // Damage.
 
@@ -132,6 +134,8 @@ export function trsdosFindingKindToString(kind: TrsdosFindingKind): string {
             return "gat-not-strict";
         case TrsdosFindingKind.HIT_IGNORED:
             return "hit-ignored";
+        case TrsdosFindingKind.GAT_TEXT_IGNORED:
+            return "gat-text-ignored";
         case TrsdosFindingKind.SHARED_GRANULES:
             return "shared-granules";
         case TrsdosFindingKind.CLAIMED_BUT_FREE:
@@ -171,6 +175,7 @@ export function trsdosFindingKindSeverity(kind: TrsdosFindingKind): TrsdosFindin
         case TrsdosFindingKind.GAT_UNREADABLE:
         case TrsdosFindingKind.GAT_NOT_STRICT:
         case TrsdosFindingKind.HIT_IGNORED:
+        case TrsdosFindingKind.GAT_TEXT_IGNORED:
             return TrsdosFindingSeverity.LAYOUT;
         case TrsdosFindingKind.SHARED_GRANULES:
         case TrsdosFindingKind.CLAIMED_BUT_FREE:
@@ -352,6 +357,14 @@ export function checkTrsdos(trsdos: Trsdos): TrsdosCheckResult {
         layoutFindings.push({
             kind: TrsdosFindingKind.HIT_IGNORED,
             message: trsdos.describeHitProblem() + ", so files were found without it.",
+            dirEntries: [],
+            granules: [],
+        });
+    }
+    if (trsdos.gatTextIgnored) {
+        layoutFindings.push({
+            kind: TrsdosFindingKind.GAT_TEXT_IGNORED,
+            message: "The GAT's disk name or date is garbage, so its record of which granules are free can't be trusted.",
             dirEntries: [],
             granules: [],
         });

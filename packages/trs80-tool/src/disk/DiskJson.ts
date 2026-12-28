@@ -834,6 +834,8 @@ export type FindingKindJson =
     "gatNotStrict" |
     /** The directory was read without its HIT, because the HIT can't be read or doesn't match it. */
     "hitIgnored" |
+    /** The GAT's disk name and date aren't text, so the rest of its sector may be garbage too. */
+    "gatTextIgnored" |
     /** Two or more files claim the same granules. */
     "sharedGranules" |
     /** A file uses granules that the GAT says are free. */
@@ -1134,6 +1136,8 @@ export function findingKindToJson(kind: TrsdosFindingKind): FindingKindJson {
             return "gatNotStrict";
         case TrsdosFindingKind.HIT_IGNORED:
             return "hitIgnored";
+        case TrsdosFindingKind.GAT_TEXT_IGNORED:
+            return "gatTextIgnored";
         case TrsdosFindingKind.SHARED_GRANULES:
             return "sharedGranules";
         case TrsdosFindingKind.CLAIMED_BUT_FREE:

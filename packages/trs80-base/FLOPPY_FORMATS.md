@@ -394,6 +394,13 @@ A HIT sector that can't be read at all (its ID or data mark is lost) is the same
 the entries can be fine without it. Ira found eight such disks among 12,870 raw reads of other people's old
 disks, seven NEWDOS/80 v2 and one TRSDOS 2.x (issue #256). Those disks aren't in the suite.
 
+**The GAT's disk name and date can be garbage while the HIT and directory are fine.** Five of the same
+12,870 reads are like that: NEWDOS 2.1, DOSPLUS 3.x, LDOS 5.1.3, LDOS 5.3.1, and MultiDOS 2.10 (issue #257).
+On some only the end of the sector is garbled, and on others the whole GAT sector holds something else.
+`decodeTrsdos()` tries this last, and asks more of the rest: DIR/SYS must name the directory's lump, and
+there must be at least four hash hits, and four for each miss or bad extent. The disk is read-only even if its
+CRCs are good, since a GAT that's partly garbage can't say which granules are free.
+
 **A name with a lower-case letter can't be reached through the DOS, so its HIT byte
 doesn't matter.** Forty DOSPLUS 3.3 disks in Ira's archive carry one or two entries
 that are labels, not files: attribute byte 0x57 (system, visible, no access), no

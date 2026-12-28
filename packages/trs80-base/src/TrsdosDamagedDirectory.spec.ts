@@ -1,16 +1,17 @@
 import {describe, expect, it} from "vitest";
 import {removeDmkId} from "./DmkTestArtifacts.js";
-import {type DmkFloppyDisk} from "./DmkFloppyDisk.js";
-import {SectorPosition} from "./FloppyDisk.js";
+import {decodeDmkFloppyDisk, type DmkFloppyDisk} from "./DmkFloppyDisk.js";
+import {SectorData, SectorPosition} from "./FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {decodeTrsdos, type Trsdos} from "./Trsdos.js";
 import {parseTrsdosFilename} from "./TrsdosFilename.js";
 import {formatTrsdosDataDisk, TrsdosFormatDos} from "./TrsdosFormat.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
-import {evaluateTrsdosWriteGate, TrsdosWriteAccess} from "./TrsdosWriteGate.js";
+import {evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind} from "./TrsdosWriteGate.js";
 import {TrsdosWriter} from "./TrsdosWriter.js";
 
-// Tests of a directory whose HIT sector is lost, while its entries are fine. Raw reads of old disks have this.
+// Tests of a directory whose HIT sector is lost, or whose GAT sector has a garbled name and date, while its
+// entries are fine. Raw reads of old disks have both.
 
 const FILENAMES = ["A/DAT", "B/DAT", "C/DAT", "D/DAT"];
 
@@ -26,9 +27,9 @@ function decode(disk: DmkFloppyDisk): Trsdos {
 }
 
 /**
- * A TRSDOS 2.3 data disk with the files.
+ * A TRSDOS 2.3 data disk with the files, or only the first few of them.
  */
-function makeDisk(): DmkFloppyDisk {
+function makeDisk(fileCount = FILENAMES.length): DmkFloppyDisk {
     const disk = formatTrsdosDataDisk({dos: TrsdosFormatDos.TRSDOS_2_3, cylinders: 35, sides: 1,
         date: new Date(1983, 4, 17)});
     if (typeof disk === "string") {
@@ -40,7 +41,7 @@ function makeDisk(): DmkFloppyDisk {
         throw new Error("The test disk doesn't decode");
     }
     const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.TRSDOS_2);
-    for (const text of FILENAMES) {
+    for (const text of FILENAMES.slice(0, fileCount)) {
         const filename = parseTrsdosFilename(text);
         if (typeof filename === "string") {
             throw new Error(filename);
@@ -50,6 +51,29 @@ function makeDisk(): DmkFloppyDisk {
     writer.flush();
     overlay.commit();
     return disk;
+}
+
+/**
+ * The disk with garbage where the GAT has the disk's name and date, and the CRC it had before.
+ */
+function garbleGatText(disk: DmkFloppyDisk): DmkFloppyDisk {
+    const position = SectorPosition.make(decode(disk).dirLumpNumber, 0, 0);
+    const track = disk.tracks.find(track => track.trackPosition.equals(position.trackPosition));
+    const sector = track?.sectors.find(sector => sector.getSectorNumber() === 0);
+    if (track === undefined || sector?.dataIndex === undefined) {
+        throw new Error("No GAT sector");
+    }
+    const binary = disk.binary.slice();
+    const stride = sector.getByteStride();
+    for (let i = 0xD0; i < 0xE0; i++) {
+        binary.fill(0xC1, track.offset + sector.offset + (sector.dataIndex + i)*stride,
+            track.offset + sector.offset + (sector.dataIndex + i + 1)*stride);
+    }
+    const garbled = decodeDmkFloppyDisk(binary, {requireBootTrack: false});
+    if (garbled === undefined) {
+        throw new Error("The garbled image doesn't decode");
+    }
+    return garbled;
 }
 
 /**
@@ -70,8 +94,35 @@ describe("a damaged directory", () => {
         expect(gate.blockers[0].message).to.equal("The directory's HIT can't be read, so files were found without it.");
     });
 
-    it("isn't read without the HIT when the disk is undamaged", () => {
+    it("is read when the GAT's name and date are garbage", () => {
+        const trsdos = decode(garbleGatText(makeDisk()));
+        expect(trsdos.gatTextIgnored).to.equal(true);
+        expect(filenames(trsdos)).to.eql(FILENAMES);
+        expect(evaluateTrsdosWriteGate(trsdos).access).to.equal(TrsdosWriteAccess.READ_ONLY);
+    });
+
+    it("is read-only when the GAT's name and date are garbage, even if its CRC is good", () => {
+        const disk = garbleGatText(makeDisk());
+        const position = decode(disk).getGatPosition();
+        const sector = disk.readSector(position)!;
+        expect(sector.crcError).to.equal(true);
+        const goodSector = new SectorData(sector.data, position, sector.density);
+        goodSector.deleted = sector.deleted;
+        disk.writeSector(position, goodSector);
+        expect(disk.readSector(position)!.crcError).to.equal(false);
+
+        const gate = evaluateTrsdosWriteGate(decode(disk));
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        expect(gate.blockers.map(blocker => blocker.kind)).to.eql([TrsdosWriteBlockerKind.LAYOUT_DOUBT]);
+    });
+
+    it("isn't guessed at when too few entries vouch for it", () => {
+        expect(decodeTrsdos(garbleGatText(makeDisk(1)))).to.equal(undefined);
+    });
+
+    it("needs neither on an undamaged disk", () => {
         const trsdos = decode(makeDisk());
         expect(trsdos.hitIgnored).to.equal(false);
+        expect(trsdos.gatTextIgnored).to.equal(false);
     });
 });

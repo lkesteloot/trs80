@@ -281,6 +281,7 @@ describe("TrsdosFindingKind", () => {
             [TrsdosFindingKind.GAT_UNREADABLE, TrsdosFindingSeverity.LAYOUT],
             [TrsdosFindingKind.GAT_NOT_STRICT, TrsdosFindingSeverity.LAYOUT],
             [TrsdosFindingKind.HIT_IGNORED, TrsdosFindingSeverity.LAYOUT],
+            [TrsdosFindingKind.GAT_TEXT_IGNORED, TrsdosFindingSeverity.LAYOUT],
             [TrsdosFindingKind.SHARED_GRANULES, TrsdosFindingSeverity.DAMAGE],
             [TrsdosFindingKind.CLAIMED_BUT_FREE, TrsdosFindingSeverity.DAMAGE],
             [TrsdosFindingKind.EXTENT_OUT_OF_RANGE, TrsdosFindingSeverity.DAMAGE],
