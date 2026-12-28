@@ -1,7 +1,9 @@
 import {CassetteSpeed} from "trs80-base";
 import {describe, expect, it} from "vitest";
 import {AudioFile, concatAudio} from "./AudioUtils.js";
+import {BitType} from "./BitType.js";
 import {Decoder} from "./Decoder.js";
+import {LowSpeedTapeDecoder} from "./LowSpeedTapeDecoder.js";
 import {encodeLowSpeed, wrapLowSpeed} from "./LowSpeedTapeEncoder.js";
 import {Program} from "./Program.js";
 import {Tape} from "./Tape.js";
@@ -12,8 +14,65 @@ const SPEED = CassetteSpeed.LOW;
 const PERIOD = Math.round(SAMPLE_RATE/SPEED.actualBaud/2)*2;
 // All values, so that there are gaps in every kind of byte.
 const BINARY = new Uint8Array(Array.from({length: 256}, (_, i) => i ^ 0x5A));
+// The byte the tests damage, 0b10110011.
+const BYTE_INDEX = 0xB3 ^ 0x5A;
 // The silence that the encoder puts at each end.
 const SILENCE_LENGTH = SAMPLE_RATE/2;
+
+/**
+ * The audio of the program on a clean tape.
+ */
+function makeSamples(): Int16Array {
+    return encodeLowSpeed(wrapLowSpeed(BINARY), SAMPLE_RATE, SPEED);
+}
+
+/**
+ * The first sample of a bit of the program. Its clock pulse is in the first half of the bit.
+ *
+ * @param bit 0 (the most significant) to 7.
+ */
+function bitStart(byteIndex: number, bit: number): number {
+    // Half a second of silence, 255 zeros, and the sync byte.
+    return SILENCE_LENGTH + ((256 + byteIndex)*8 + bit)*PERIOD;
+}
+
+/**
+ * Turn down the volume of some of the bits, starting with the given one.
+ */
+function dropOut(samples: Int16Array, bit: number, bitCount: number, level: number): Int16Array {
+    const start = bitStart(BYTE_INDEX, bit);
+    return samples.map((sample, i) => i >= start && i < start + bitCount*PERIOD ? sample*level : sample);
+}
+
+/**
+ * Insert silence before a bit.
+ */
+function pause(samples: Int16Array, bit: number, periods: number): Int16Array {
+    const start = bitStart(BYTE_INDEX, bit);
+    return Int16Array.from([
+        ...samples.subarray(0, start),
+        ...new Array(Math.round(periods*PERIOD)).fill(0),
+        ...samples.subarray(start)]);
+}
+
+/**
+ * Decode the program on the tape.
+ */
+function decode(samples: Int16Array): Program {
+    const tape = new Tape("test", new AudioFile(SAMPLE_RATE, samples));
+    const program = new LowSpeedTapeDecoder(tape, SPEED).findNextProgram(0, []);
+    if (program === undefined) {
+        throw new Error("No program on tape");
+    }
+    return program;
+}
+
+/**
+ * The number of bits the decoder says it couldn't read.
+ */
+function badBitCount(program: Program): number {
+    return program.bitData.filter(bit => bit.bitType === BitType.BAD).length;
+}
 
 /**
  * Find all programs in the audio.
@@ -23,6 +82,61 @@ function decodeAll(samples: Int16Array): Program[] {
     new Decoder(tape).decode();
     return tape.programs;
 }
+
+describe("LowSpeedTapeDecoder", () => {
+    it("reads a clean tape", () => {
+        const program = decode(makeSamples());
+        expect(program.binary).to.eql(BINARY);
+        expect(badBitCount(program)).to.equal(0);
+    });
+
+    it("reads through a dropout that leaves faint pulses, and says which bits it's unsure of", () => {
+        for (let bit = 0; bit < 8; bit++) {
+            for (const bitCount of [2, 4]) {
+                const program = decode(dropOut(makeSamples(), bit, bitCount, 0.19));
+                expect(program.binary).to.eql(BINARY);
+                expect(badBitCount(program)).to.equal(bitCount);
+            }
+        }
+    });
+
+    it("doesn't mind a slightly late pulse within a byte", () => {
+        const program = decode(pause(makeSamples(), 3, 0.35));
+        expect(program.binary).to.eql(BINARY);
+        expect(badBitCount(program)).to.equal(0);
+    });
+
+    it("says so when a single bit within a byte is faint", () => {
+        for (let bit = 1; bit < 8; bit++) {
+            expect(badBitCount(decode(dropOut(makeSamples(), bit, 1, 0.19)))).to.be.greaterThan(0);
+        }
+    });
+
+    it("keeps the bytes after a silent dropout within a byte where they belong", () => {
+        for (let bit = 1; bit < 8; bit++) {
+            const program = decode(dropOut(makeSamples(), bit, 1, 0));
+            expect(program.binary.length).to.equal(BINARY.length);
+            expect(program.binary.subarray(BYTE_INDEX + 1)).to.eql(BINARY.subarray(BYTE_INDEX + 1));
+            expect(badBitCount(program)).to.equal(1);
+        }
+    });
+
+    it("doesn't mind a pause between two bytes", () => {
+        for (const periods of [0.25, 0.5, 0.7, 1, 1.3, 2, 3, 4.5]) {
+            const program = decode(pause(makeSamples(), 0, periods));
+            expect(program.binary).to.eql(BINARY);
+            expect(badBitCount(program)).to.equal(0);
+        }
+    });
+
+    it("flags a late pulse within a byte, but leaves the bits alone, if it can't tell what's missing", () => {
+        for (const periods of [0.75, 1.3, 2.25]) {
+            const program = decode(pause(makeSamples(), 3, periods));
+            expect(program.binary).to.eql(BINARY);
+            expect(badBitCount(program)).to.equal(1);
+        }
+    });
+});
 
 describe("LowSpeedTapeDecoder with programs close together", () => {
     /**

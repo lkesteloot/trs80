@@ -41,6 +41,11 @@ after the previous clock pulse. Some recordings have these kinds of pauses
 throughout, and reading code should be permissive with the timing of the
 clock pulse.
 
+These pauses are between bytes, while the software that writes the tape fetches the
+next one. Within a byte, a clock pulse that's one or more periods late means
+that the tape had a dropout and that bits were lost. The decoder marks these as bad
+bits, so that the bytes after them stay aligned.
+
 References:
 
 * Barden, Bill. *More TRS-80 Assembly Language Programming*, 1982. 221-227.

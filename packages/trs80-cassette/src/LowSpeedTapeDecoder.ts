@@ -26,6 +26,8 @@ const MIN_HEADER_BIT_COUNT = 250*8;
 export enum PulseResultType {
     // Pulse found.
     PULSE,
+    // No usable pulse found, but there should have been one here. The tape has a dropout.
+    MISSED,
     // No pulse found but there was audio there. Could be a mis-read.
     NOISE,
     // Mostly just silence.
@@ -227,8 +229,26 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
         // The number of entries in the "bitData" array at the end of the sync byte that would follow "header".
         let headerSyncEnd = 0;
 
+        // Bits lost in a dropout, to be handled before we go on reading the tape after it.
+        let missedBits: [boolean, Pulse, Pulse][] = [];
+        // The recent average distance between clock pulses, since tapes run a bit fast or slow.
+        let averagePeriod = this.period;
+
         while (true) {
-            const [bit, clockPulse, dataPulse] = this.readBit(frame);
+            let [bit, clockPulse, dataPulse] = missedBits.shift() ?? this.readBit(frame);
+            let isSuspect = false;
+            if (clockPulse.resultType === PulseResultType.PULSE) {
+                const distance = clockPulse.frame - frame;
+                if (Math.abs(distance - this.period) < this.period * 0.1) {
+                    averagePeriod += (distance - averagePeriod) / 16;
+                } else if (foundSyncByte && distance > this.period + this.clockPulseSearchRadius) {
+                    // The clock pulse is late. See if the tape only paused, or if we've lost bits.
+                    missedBits = this.findMissedBits(frame, clockPulse, averagePeriod, bitCount === 0);
+                    [bit, clockPulse, dataPulse] = missedBits.shift() ?? [bit, clockPulse, dataPulse];
+                    // Even if we can't tell which bits are missing, a pulse this late within a byte isn't right.
+                    isSuspect = bitCount !== 0 && distance > averagePeriod * 1.45;
+                }
+            }
             if (clockPulse.resultType === PulseResultType.SILENCE) {
                 // End of program.
                 waveformAnnotations.push(new LabelAnnotation("Silence", frame, frame, false));
@@ -240,9 +260,13 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
             if (clockPulse.resultType === PulseResultType.NOISE) {
                 nextFrame = frame + this.period;
                 bitType = BitType.BAD;
+            } else if (clockPulse.resultType === PulseResultType.MISSED) {
+                // The binary gets our best guess at the bit, but we don't vouch for it.
+                nextFrame = clockPulse.frame;
+                bitType = BitType.BAD;
             } else {
                 nextFrame = clockPulse.frame;
-                bitType = bit ? BitType.ONE : BitType.ZERO;
+                bitType = isSuspect ? BitType.BAD : bit ? BitType.ONE : BitType.ZERO;
             }
             bitData.push(new BitData(nextFrame - this.quarterPeriod, nextFrame + this.period - this.quarterPeriod, bitType));
             recentBits = (recentBits << 1) | (bit ? 1 : 0);
@@ -293,7 +317,10 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
             }
 
             frame = nextFrame;
-            this.peakThreshold = Math.round(clockPulse.range / 4);
+            if (clockPulse.resultType !== PulseResultType.MISSED) {
+                // Don't adapt to the level in a dropout, the tape is back to normal after it.
+                this.peakThreshold = Math.round(clockPulse.range / 4);
+            }
         }
 
         // Remove trailing BAD bits, they're probably just junk after the last bit.
@@ -303,6 +330,54 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
 
         return new Program(0, 0, startFrame, frame,
             this, this.speed, new Uint8Array(binary), bitData, byteData);
+    }
+
+    /**
+     * A clock pulse came later than expected. Figure out whether the tape only paused, in which case nothing
+     * is missing, or whether it had a dropout, in which case we've lost the bits in between and everything
+     * after them would be shifted.
+     *
+     * The software that wrote the tape can pause between two bytes, when it has work to do, but not within a
+     * byte. So within a byte we've lost bits if the late pulse is a whole number of periods away. A dropout
+     * can also start between two bytes, but there we need to see what's left of each lost clock pulse, since
+     * a pause is silent.
+     *
+     * @param frame the position of the last clock pulse before the gap.
+     * @param latePulse the first pulse after the gap.
+     * @param period the distance between two clock pulses on this part of the tape.
+     * @param betweenBytes whether the late pulse would be the first bit of a byte.
+     * @return the lost bits, as returned by readBit(), or an empty array if the tape only paused, or if we
+     * can't tell where the lost bits were.
+     */
+    private findMissedBits(frame: number, latePulse: Pulse, period: number,
+                           betweenBytes: boolean): [boolean, Pulse, Pulse][] {
+
+        const distance = (latePulse.frame - frame) / period;
+        const periodCount = Math.round(distance);
+        if (Math.abs(distance - periodCount) > 0.15) {
+            return [];
+        }
+
+        // Use half the normal threshold. Below that is silence, see isPulseAt().
+        const threshold = this.peakThreshold / 2;
+        const missedBits: [boolean, Pulse, Pulse][] = [];
+        for (let i = 1; i < periodCount; i++) {
+            const expectedFrame = Math.round(frame + (latePulse.frame - frame) * i / periodCount);
+            const faintPulse = this.isPulseAt(expectedFrame, threshold, false, false);
+            const isFaintPulse = faintPulse.resultType === PulseResultType.PULSE &&
+                (faintPulse.value > 0) === (latePulse.value > 0) &&
+                Math.abs(faintPulse.frame - expectedFrame) <= period * 0.1;
+            if (betweenBytes && !isFaintPulse) {
+                return [];
+            }
+
+            const clockFrame = isFaintPulse ? faintPulse.frame : expectedFrame;
+            const clockPulse = new Pulse(PulseResultType.MISSED, faintPulse.value, clockFrame, faintPulse.range, "");
+            const dataPulse = this.isPulseAt(clockFrame + this.halfPeriod, threshold, true, false);
+            missedBits.push([dataPulse.resultType === PulseResultType.PULSE, clockPulse, dataPulse]);
+        }
+
+        return missedBits;
     }
 
     /**
