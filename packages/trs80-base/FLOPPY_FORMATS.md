@@ -764,6 +764,7 @@ none, so a clean report proves nothing. Most selective first:
 | Both densities on a track other than cylinder 0 | protected | No 179x DOS formatter writes it |
 | An ID with a size code above 3 | protected | The 179x uses the low two bits |
 | 30 or more 256-byte double-density IDs on a track | protected (S-031) | Hidden in other sectors' data |
+| Single-density sectors with a bad CRC as IBM sectors and a good one at 16 times the ID's length byte | possible | See "Sectors for non-IBM reads" |
 | IDs naming another cylinder on half or more of a track's sectors | possible | |
 | Single-density 0xF9 marks | possible | Only the Model I's 1771 writes them; in MFM they're misreads |
 | Single-density 0xFA marks outside cylinder 0 and the directory cylinder | possible | 0xFA is normal on 2.x-era directories and VTOS's cylinder 0 |
@@ -833,6 +834,32 @@ with command 0x80 as it starts, and reboots (RST 0 at 0x431A) unless they come o
 Sector 4 is left unformatted, though BOOT/SYS's one granule (sectors 0-4) covers it, so its absence isn't
 damage: reading leaves it out of BOOT/SYS's damage when the disk names VTOS 3.0 and cylinder 0 has IDs
 124-127.
+
+### Sectors for non-IBM reads
+
+The Model I's WD1771 has a second way to read a sector: with bit 3 of the READ command clear, the ID's length byte
+counts 16-byte units (so 0x01 is 16 bytes and 0x10 is 256) instead of giving a size code. The 179x has no such form, so
+these sectors read with a CRC error on every other machine, and in every copy made with an ordinary read.
+`SectorInfo.nonIbmSize` is that size where the data CRC is bad as the ID's size code reads it and good at 16 times the
+length byte (only DMK images record enough to tell), and the disk has a sign of copy protection if it has any besides
+VTOS 3.0's mini-sectors, which have a sign of their own.
+
+Measured on all 8,820 DMKs of Ira's archive (December 2026, #248): 55 different images have such sectors, all of them
+Model I disks.
+
+- 21 are VTOS 3.0's (its masters, system, duplicator and working disks, and VTComm's), each with one good
+  mini-sector.
+- 17 have them on nearly every track, with length byte 0x10 and 256 bytes: Acorn's Basketball, Duel-N-Droids, Everest
+  Explorer, Invaders from Space, Pigskin, and Pinball, and Hayden's Sargon II. A 179x takes 0x10 for a 128-byte sector.
+- 10 have one, 3/78, with length byte 0x30 and 768 bytes: Fantastic Software's Alien Taxi, Desert Peril and Devil's
+  Tower, Dubois and McNamara's demo disks and Jungle Boy, Melbourne House's Grand Prix 80, Martian Patrol, Space Attack
+  and Wild West. Talking Adventure II has one at the same place, with length byte 0x40 and 1,024 bytes.
+- Arranger v1.1 has 216, with length byte 0x15 and 336 bytes, on cylinders 8 to 34. Super Utility + v2.0a has 20, of
+  48, 256, and 2,560 bytes. SFinks v4.0 has 29 of 16 bytes on cylinders 1 and 3, and Colossal Cave Adventure v1.0 one,
+  33/125.
+- Digital Talker and Talking Adventure I [Set 1] are described below.
+
+All but Digital Talker and VTOS's are on disks that were known to be protected.
 
 ### Short sectors in free space
 

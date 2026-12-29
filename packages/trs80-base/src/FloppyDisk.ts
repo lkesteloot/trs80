@@ -332,6 +332,13 @@ export class SectorInfo {
      */
     public sizeCode: number | undefined = undefined;
 
+    /**
+     * If the data CRC is wrong at the sector's size but right at the size that the Model I's WD1771 reads in its
+     * "non-IBM" form (16 times the ID's length byte), that size in bytes. Undefined for every other sector, and if the
+     * format doesn't record enough to tell. See "Sectors for non-IBM reads" in FLOPPY_FORMATS.md.
+     */
+    public nonIbmSize: number | undefined = undefined;
+
     constructor(sectorPosition: SectorPosition, density: Density, sectorSize: number) {
         this.sectorPosition = sectorPosition;
         this.density = density;

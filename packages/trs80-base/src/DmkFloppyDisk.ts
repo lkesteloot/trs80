@@ -57,6 +57,9 @@ const FLAG_IGNORE_DENSITY = 0x80;
 const POINTER_DOUBLE_DENSITY = 0x8000;
 const POINTER_OFFSET_MASK = 0x3FFF;
 
+// The WD1771's non-IBM reads (READ commands with bit 3 clear) take 16 bytes for each one in the ID's length byte.
+const NON_IBM_SIZE_UNIT = 16;
+
 /**
  * Info about a sector offset from a track header.
  */
@@ -133,6 +136,11 @@ class DmkSector {
      * Cleared by dataChanged().
      */
     private dataCrc: number | undefined = undefined;
+
+    /**
+     * What computeNonIbmSize() returned, or undefined if it hasn't been called. Cleared by dataChanged().
+     */
+    private nonIbmSize: number | undefined = undefined;
 
     constructor(track: DmkTrack, density: Density, alwaysUseStride1: boolean, offset: number) {
         this.track = track;
@@ -301,10 +309,44 @@ class DmkSector {
     }
 
     /**
+     * The size at which the data CRC is good when the sector is read in the WD1771's non-IBM form, or undefined if the
+     * sector is good as it is, or not good at that size either. Only single density has the form.
+     */
+    public getNonIbmSize(): number | undefined {
+        if (this.dataIndex === undefined || this.density !== Density.SINGLE ||
+            this.getDataCrc() === this.computeDataCrc()) {
+
+            return undefined;
+        }
+        if (this.nonIbmSize === undefined) {
+            this.nonIbmSize = this.computeNonIbmSize(this.dataIndex);
+        }
+        return this.nonIbmSize === 0 ? undefined : this.nonIbmSize;
+    }
+
+    /**
+     * Compute what {@link getNonIbmSize} returns, or zero if there's no good CRC at the non-IBM size.
+     */
+    private computeNonIbmSize(dataIndex: number): number {
+        const size = this.getByte(4)*NON_IBM_SIZE_UNIT;
+        // The DAM, the data, and the CRC have to fit on the track.
+        const end = this.offset + (dataIndex + size + 2)*this.getByteStride();
+        if (size === 0 || end > this.track.floppyDisk.trackLength) {
+            return 0;
+        }
+        let crc = this.initialCrc();
+        for (let i = dataIndex - 1; i < dataIndex + size; i++) {
+            crc = CRC_16_CCITT.update(crc, this.getByte(i));
+        }
+        return crc === word(this.getByte(dataIndex + size), this.getByte(dataIndex + size + 1)) ? size : 0;
+    }
+
+    /**
      * Forget what we computed from the data field, because it was written.
      */
     public dataChanged(): void {
         this.dataCrc = undefined;
+        this.nonIbmSize = undefined;
     }
 
     /**
@@ -397,6 +439,7 @@ class DmkSector {
         sectorInfo.dataAddressMark = this.getDam();
         sectorInfo.hasDataField = this.hasData();
         sectorInfo.sizeCode = this.getByte(4);
+        sectorInfo.nonIbmSize = this.getNonIbmSize();
     }
 
     /**
@@ -849,6 +892,7 @@ export class DmkFloppyDisk extends FloppyDisk {
             geometrySectorInfo.dataAddressMark = newSectorInfo.dataAddressMark;
             geometrySectorInfo.crcError = newSectorInfo.crcError;
             geometrySectorInfo.crc = newSectorInfo.crc;
+            geometrySectorInfo.nonIbmSize = newSectorInfo.nonIbmSize;
         }
     }
 

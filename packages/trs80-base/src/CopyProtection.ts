@@ -80,6 +80,8 @@ export enum ProtectionSignKind {
     LARGE_SIZE_CODE,
     // A track has 30 or more double-density 256-byte IDs, so some are inside other sectors' data.
     HIDDEN_SECTORS,
+    // Single-density sectors are good only at the length that the Model I's controller reads in its non-IBM form.
+    NON_IBM_SECTORS,
     // Half or more of a track's sectors have IDs that name another cylinder.
     FOREIGN_CYLINDER_IDS,
     // Single-density sectors have the 0xF9 data address mark, which only the Model I's controller writes.
@@ -123,6 +125,8 @@ export function protectionSignKindToString(kind: ProtectionSignKind): string {
             return "size code above 3";
         case ProtectionSignKind.HIDDEN_SECTORS:
             return "hidden sectors";
+        case ProtectionSignKind.NON_IBM_SECTORS:
+            return "non-IBM sectors";
         case ProtectionSignKind.FOREIGN_CYLINDER_IDS:
             return "IDs naming another cylinder";
         case ProtectionSignKind.F9_MARKS:
@@ -153,6 +157,7 @@ export function protectionSignKindVerdict(kind: ProtectionSignKind): ProtectionV
         case ProtectionSignKind.LARGE_SIZE_CODE:
         case ProtectionSignKind.HIDDEN_SECTORS:
             return ProtectionVerdict.PROTECTED;
+        case ProtectionSignKind.NON_IBM_SECTORS:
         case ProtectionSignKind.FOREIGN_CYLINDER_IDS:
         case ProtectionSignKind.F9_MARKS:
         case ProtectionSignKind.FA_MARKS:
@@ -204,6 +209,7 @@ export function protectionSignKindSchemes(kind: ProtectionSignKind): string[] {
         case ProtectionSignKind.TANDY_TRACK_EMPTY:
         case ProtectionSignKind.TANDY_TRACK_FORMAT:
         case ProtectionSignKind.TRSDOS_LIMITED_BACKUPS_UNSET:
+        case ProtectionSignKind.NON_IBM_SECTORS:
         case ProtectionSignKind.DIRECTORY_MISMATCH:
             return [];
         default:
@@ -236,6 +242,7 @@ export function protectionSignKindSchemeName(kind: ProtectionSignKind): string |
         case ProtectionSignKind.DUPLICATE_SECTOR_NUMBERS:
         case ProtectionSignKind.MIXED_DENSITY_TRACK:
         case ProtectionSignKind.LARGE_SIZE_CODE:
+        case ProtectionSignKind.NON_IBM_SECTORS:
         case ProtectionSignKind.FOREIGN_CYLINDER_IDS:
         case ProtectionSignKind.F9_MARKS:
         case ProtectionSignKind.FA_MARKS:
@@ -535,6 +542,8 @@ class TrackSigns {
     public readonly largeSizeCodeSectors: SectorPosition[] = [];
     public readonly largeSizeCodes = new Set<number>();
     public readonly hiddenTracks: TrackPosition[] = [];
+    public readonly nonIbmSectors: SectorPosition[] = [];
+    public readonly nonIbmSizes = new Set<number>();
     public readonly foreignTracks: TrackPosition[] = [];
     public readonly f9Sectors: SectorPosition[] = [];
     public readonly faSectors: SectorPosition[] = [];
@@ -626,6 +635,15 @@ function checkTrack(floppy: FloppyDisk, trackPosition: TrackPosition, usualLimit
         found.hiddenTracks.push(trackPosition);
     }
 
+    // Sectors that are good only as the Model I's WD1771 reads them in its non-IBM form. VTOS's mini-sectors are too, but
+    // have a sign of their own.
+    for (const info of ids) {
+        if (info.nonIbmSize !== undefined && !isVtosMiniSector(info.sectorPosition.sectorNumber)) {
+            found.nonIbmSectors.push(info.sectorPosition);
+            found.nonIbmSizes.add(info.nonIbmSize);
+        }
+    }
+
     // The sectors as read, which say what their IDs and marks are.
     const sectors = sectorNumbers
         .map(sectorNumber => floppy.readSector(positionOf(sectorNumber)))
@@ -707,6 +725,16 @@ function trackSignsToSigns(found: TrackSigns, sideCount: number, usualLimit: num
             capitalize(describe(found.hiddenTracks)) + (found.hiddenTracks.length === 1 ? " has" : " have") +
             " 30 or more double-density IDs, more than fit, so some are inside other sectors' data.",
             found.hiddenTracks, []));
+    }
+    if (found.nonIbmSectors.length > 0) {
+        const tracks = tracksOf(found.nonIbmSectors);
+        const sizes = new Intl.ListFormat("en", {type: "disjunction"}).format(
+            [...found.nonIbmSizes].sort((a, b) => a - b).map(size => size.toString()));
+        signs.push(makeSign(ProtectionSignKind.NON_IBM_SECTORS,
+            capitalize(describe(tracks)) + (tracks.length === 1 ? " has " : " have ") + found.nonIbmSectors.length +
+            " single-density " + (found.nonIbmSectors.length === 1 ? "sector that's" : "sectors that are") +
+            " good only at " + sizes + " bytes, as the Model I's controller reads them in its non-IBM form.",
+            tracks, found.nonIbmSectors));
     }
     if (found.foreignTracks.length > 0) {
         signs.push(makeSign(ProtectionSignKind.FOREIGN_CYLINDER_IDS,

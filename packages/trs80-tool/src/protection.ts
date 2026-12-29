@@ -44,6 +44,7 @@ export type ProtectionSignKindJson =
     "mixedDensityTrack" |
     "largeSizeCode" |
     "hiddenSectors" |
+    "nonIbmSectors" |
     "foreignCylinderIds" |
     "f9Marks" |
     "faMarks" |
@@ -120,6 +121,8 @@ export function protectionSignKindToJson(kind: ProtectionSignKind): ProtectionSi
             return "largeSizeCode";
         case ProtectionSignKind.HIDDEN_SECTORS:
             return "hiddenSectors";
+        case ProtectionSignKind.NON_IBM_SECTORS:
+            return "nonIbmSectors";
         case ProtectionSignKind.FOREIGN_CYLINDER_IDS:
             return "foreignCylinderIds";
         case ProtectionSignKind.F9_MARKS:
