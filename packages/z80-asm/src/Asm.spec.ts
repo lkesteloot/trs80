@@ -2601,7 +2601,18 @@ describe("other assemblers' syntax that works unchanged", () => {
             "k   defl 5",
             "k   = 6",
             "    ld a,k",
-        ])).to.deep.equal([0x01, 0x02, 0x34, 0x12, 0x00, 0x00, 0x48, 0x69, 0x3E, 0x01, 0x00, 0x00, 0x3E, 0x06]);
+            "    title Test",
+            "    subttl Part",
+            "    page 50",
+            "    name ('test')",
+            "    .list",
+            "*eject",
+            "    cond 1",
+            "GO::",
+            "    db \"a\"\"b\"",
+            "    endc",
+            "    dc 'AB'",
+        ])).to.deep.equal([0x01, 0x02, 0x34, 0x12, 0x00, 0x00, 0x48, 0x69, 0x3E, 0x01, 0x00, 0x00, 0x3E, 0x06, 0x61, 0x22, 0x62, 0x41, 0xC2]);
     });
     it("zmac data and symbols", () => {
         expect(assembleClean([

@@ -4882,13 +4882,14 @@ to any expression that mixes operators, and compare the bytes.</p>
 <p>Disk-based EDTASM (the Disk Assembler, with macros) has more directives. See
 the next section.</p>
 <h3 id="m80">M80</h3>
-<p>This section covers the macro assembler that Barden&#39;s book calls the Disk
-Assembler: it has relocatable modules, a loader named L80, macros, and
-conditional assembly, and it reads source files named <code>/MAC</code>. The TRS-80
-disk-format book calls such files Microsoft&#39;s MACRO-80 files, which is the name
-M80 comes from. Barden&#39;s book lists the directives but not their exact rules,
-and the M80 reference manual itself wasn&#39;t available, so a directive that
-the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
+<p>M80 is Microsoft&#39;s MACRO-80, a macro assembler for CP/M and the TRS-80 that
+Barden&#39;s book calls the Disk Assembler. It has relocatable modules, a loader
+named L80, macros, and conditional assembly, and it reads source files named
+<code>/MAC</code> (or <code>.MAC</code>). The facts below are from its manual, and from running the
+CP/M version of M80 3.4 to compare its bytes with these.</p>
+<h4 id="m80-expressions">M80 expressions</h4>
+<p>M80 gives some expressions a different value, usually without an error in either
+assembler, so look for these first:</p>
 <table>
 <thead>
 <tr>
@@ -4897,47 +4898,227 @@ the book doesn&#39;t mention is not listed here, even if M80 has it.</p>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>DC</code> with a string</td>
-<td>Assembles differently if the original&#39;s <code>DC</code> is a spelling of <code>DEFM</code>, as the book gives it. Here, as in M80, it sets the high bit of the string&#39;s last character. If the original&#39;s strings don&#39;t have that bit set, change to <code>db</code>. See <a href="#dc-with-a-string"><code>dc</code> with a string</a>.</td>
+<td>Comparisons that give -1 (<code>0FFFFH</code>) for true</td>
+<td>Assembles differently: true is 1 here. <code>if</code> works the same, but not arithmetic on the result, as in <code>(x eq y) and 5</code>. Negate the comparison: <code>-(x eq y) and 5</code>. See <a href="#truth-values">Truth values</a>.</td>
 </tr>
 <tr>
+<td><code>SHL</code> and <code>SHR</code> with the precedence of <code>*</code></td>
+<td>Assembles differently: here <code>+</code> and <code>-</code> bind tighter than the shifts. Add parentheses. See <a href="#operators">Operators</a>.</td>
+</tr>
+<tr>
+<td><code>NOT</code> with a lower precedence than the comparisons</td>
+<td>Assembles differently: here it binds tighter than any binary operator. Change <code>not a eq b</code> to <code>!(a eq b)</code>. Change <code>not (a eq b)</code> too, since <code>not</code> inverts bits and true is 1, so <code>not (1 eq 1)</code> is -2, which counts as true.</td>
+</tr>
+<tr>
+<td><code>OR</code> and <code>XOR</code> with the same precedence</td>
+<td>Assembles differently: here <code>xor</code> binds tighter. Add parentheses.</td>
+</tr>
+<tr>
+<td><code>EQ</code> and <code>NE</code> with the same precedence as <code>LT</code>, <code>LE</code>, <code>GT</code>, and <code>GE</code></td>
+<td>Assembles differently: here the last four bind tighter. Add parentheses.</td>
+</tr>
+<tr>
+<td>A two-character constant, with the first character in the high byte</td>
+<td>Assembles differently in <code>dw</code> and in instructions such as <code>ld hl,&#39;AB&#39;</code>: here the first character is in the low byte. Swap the characters. See <a href="#characters-and-strings">Characters and strings</a>.</td>
+</tr>
+<tr>
+<td>16-bit arithmetic, with signed division and unsigned comparisons</td>
+<td>Assembles differently: numbers here have more than 16 bits, so <code>0ffffh/2</code> is <code>7FFFh</code>, not 0, and <code>-1 lt 1</code> is true. See <a href="#arithmetic">Arithmetic</a>.</td>
+</tr>
+<tr>
+<td><code>X&#39;1F&#39;</code> for hex</td>
+<td>Change to <code>1fh</code>.</td>
+</tr>
+<tr>
+<td><code>.RADIX</code></td>
+<td>Not supported. Add a suffix to each number, such as <code>h</code>. See <a href="#numbers">Numbers</a>.</td>
+</tr>
+<tr>
+<td><code>TYPE</code>, <code>NUL</code></td>
+<td>Not supported.</td>
+</tr>
+</tbody></table>
+<pre><code>        dw 2 eq 2       ; Not FF FF as in M80 =&gt; 01 00
+        db (2 eq 2) and 6       ; Not 6 as in M80 =&gt; 00
+        db -(2 eq 2) and 6      ; =&gt; 06
+        db 1+2 shl 1    ; Not 5 as in M80 =&gt; 06
+        db 1+(2 shl 1)  ; =&gt; 05
+        db not 1 eq 2   ; Not FF as in M80 =&gt; 00
+        db !(1 eq 2)    ; =&gt; 01
+        db not (1 eq 1) ; Not 0 as in M80 =&gt; FE
+        db !(1 eq 1)    ; =&gt; 00
+        db 1 or 1 xor 1 ; Not 0 as in M80 =&gt; 01
+        db (1 or 1) xor 1       ; =&gt; 00
+        db 3 eq 2 lt 1  ; Not FF as in M80 =&gt; 00
+        ld hl,'AB'      ; Not 21 42 41 as in M80 =&gt; 21 41 42
+        ld hl,'BA'      ; =&gt; 21 42 41
+        dw 0ffffh/2     ; Not 0 as in M80 =&gt; FF 7F
+        dw -1 lt 1      ; Not 0 as in M80 =&gt; 01 00
+        db X'1F'        ; =&gt; error
+        .radix 16       ; =&gt; error
+        db type 1       ; =&gt; error
+        if nul 1        ; =&gt; error
+        endif</code></pre>
+<h4 id="m80-statements-and-directives">M80 statements and directives</h4>
+<table>
+<thead>
+<tr>
+<th>M80 feature</th>
+<th>What to do here</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Labels can be indented</td>
+<td>Change: labels must start in column 1. See <a href="#line-structure">Line structure</a>.</td>
+</tr>
+<tr>
+<td>Only the first six characters of a name count</td>
+<td>Change: here the whole name counts, so a program that spells a name two ways after the sixth character gets an error for an unknown identifier.</td>
+</tr>
+<tr>
+<td><code>?</code> in a name</td>
+<td>Not supported. Rename it.</td>
+</tr>
+<tr>
+<td>An expression alone on a line, which is a <code>DB</code></td>
+<td>Change: put <code>db</code> in front.</td>
+</tr>
+<tr>
+<td><code>INCLUDE</code>, <code>$INCLUDE</code>, and <code>MACLIB</code></td>
+<td>Change to <code>include</code> with the file&#39;s extension, which is <code>.mac</code> in M80 if it&#39;s left out. See <a href="#including-files">Including files</a>.</td>
+</tr>
+<tr>
+<td><code>IFT</code></td>
+<td>Change to <code>if</code>.</td>
+</tr>
+<tr>
+<td><code>IFE</code>, <code>IFF</code></td>
+<td>Change to <code>if !(...)</code>.</td>
+</tr>
+<tr>
+<td><code>IF1</code>, <code>IF2</code> (true on that pass)</td>
+<td>Not supported. Delete the <code>if1</code> or <code>if2</code> and its <code>endif</code>. If they only hold a <code>.printx</code> message, delete that too.</td>
+</tr>
+<tr>
+<td><code>IFB</code>, <code>IFNB</code>, <code>IFIDN</code>, <code>IFDIF</code></td>
+<td>Not supported.</td>
+</tr>
+<tr>
+<td><code>.PHASE</code> and <code>.DEPHASE</code></td>
+<td>Not supported. There is no way to assemble code for an address other than the one where it&#39;s stored.</td>
+</tr>
+<tr>
+<td><code>ENTRY</code>, <code>PUBLIC</code>, <code>GLOBAL</code>, <code>EXT</code>, <code>EXTRN</code>, <code>EXTERNAL</code>, <code>NAME##</code>, <code>.REQUEST</code></td>
+<td>Not supported: this assembler makes one program and has no linker. Delete them (<code>NAME##</code> becomes <code>NAME</code>) and put the code in one file (see <a href="#the-ide-has-only-one-file">The IDE has only one file</a>). <code>NAME::</code> works, as a plain label.</td>
+</tr>
+<tr>
+<td><code>ASEG</code>, <code>CSEG</code>, <code>DSEG</code>, <code>COMMON</code></td>
+<td>Not supported. Delete them and use <code>org</code>.</td>
+</tr>
+<tr>
+<td>Relocatable object modules, and the loader&#39;s <code>-P</code>, <code>-N</code>, and <code>-E</code> commands (<code>/P</code>, <code>/N</code>, and <code>/E</code> on CP/M)</td>
+<td>Not supported. The output is at the addresses you give with <code>org</code>, and the entry address is the operand of <code>end</code>.</td>
+</tr>
+<tr>
+<td><code>.8080</code>, and 8080 mnemonics</td>
+<td>Not supported. Translate the source to Z80 mnemonics.</td>
+</tr>
+<tr>
+<td><code>.Z80</code></td>
+<td>Not supported. Delete it.</td>
+</tr>
+<tr>
+<td><code>.COMMENT</code>, <code>.PRINTX</code></td>
+<td>Not supported. Delete them, and use <code>;</code> for comments.</td>
+</tr>
+<tr>
+<td><code>.XLIST</code>, <code>.LALL</code>, <code>.SALL</code>, <code>.XALL</code>, <code>.SFCOND</code>, <code>.LFCOND</code>, <code>.TFCOND</code>, <code>.CREF</code>, <code>.XCREF</code>, <code>$TITLE</code></td>
+<td>Not supported. They only affect listings, so delete them.</td>
+</tr>
+</tbody></table>
+<p>To combine several modules, <code>#include</code> them into one program in the
+order of the load commands, with <code>trs80-tool</code> (the IDE can&#39;t include files).</p>
+<pre><code>  here: nop             ; =&gt; error
+counter1: nop           ; =&gt; 00
+        jp counter2     ; =&gt; error: unknown identifier &quot;counter2&quot;
+a?b:    nop             ; =&gt; error
+        5               ; =&gt; error
+        $include x      ; =&gt; error
+        ift 1           ; =&gt; error
+        ife 0           ; =&gt; error
+        iff 0           ; =&gt; error
+        if !(0)
+        nop             ; =&gt; 00
+        endif
+        if1             ; =&gt; error
+        if2             ; =&gt; error
+        ifb &lt;&gt;          ; =&gt; error
+        ifnb &lt;x&gt;        ; =&gt; error
+        ifidn &lt;x&gt;,&lt;x&gt;   ; =&gt; error
+        ifdif &lt;x&gt;,&lt;y&gt;   ; =&gt; error
+        .phase 100h     ; =&gt; error
+        .dephase        ; =&gt; error
+        entry start     ; =&gt; error
+        public start    ; =&gt; error
+        global start    ; =&gt; error
+        ext print       ; =&gt; error
+        extrn print     ; =&gt; error
+        external print  ; =&gt; error
+        call print##    ; =&gt; error
+        .request lib    ; =&gt; error
+start:: nop             ; =&gt; 00
+        aseg            ; =&gt; error
+        cseg            ; =&gt; error
+        dseg            ; =&gt; error
+        common /x/      ; =&gt; error
+        .8080           ; =&gt; error
+        .z80            ; =&gt; error
+        .comment !      ; =&gt; error
+        .printx !hi!    ; =&gt; error
+        .xlist          ; =&gt; error
+        .lall           ; =&gt; error
+        .sall           ; =&gt; error
+        .xall           ; =&gt; error
+        .sfcond         ; =&gt; error
+        .lfcond         ; =&gt; error
+        .tfcond         ; =&gt; error
+        .cref           ; =&gt; error
+        .xcref          ; =&gt; error
+$title('x')             ; =&gt; error</code></pre>
+<h4 id="m80-macros">M80 macros</h4>
+<table>
+<thead>
+<tr>
+<th>M80 feature</th>
+<th>What to do here</th>
+</tr>
+</thead>
+<tbody><tr>
 <td><code>MACRO</code> and <code>ENDM</code>, with dummy parameters</td>
 <td>Change: put a tag before each use of a parameter in the body, <code>\name</code>, or <code>&amp;name</code> when the macro&#39;s name is the label. A bare name isn&#39;t replaced. See <a href="#parameters-and-tags">Parameters and tags</a>.</td>
+</tr>
+<tr>
+<td>A call with fewer or more arguments than parameters</td>
+<td>Change: here the numbers must match. Write <code>&lt;&gt;</code> for each missing argument, and delete the extra ones. See <a href="#calling-a-macro">Calling a macro</a>.</td>
+</tr>
+<tr>
+<td><code>%</code> before an argument, to pass its value, and <code>!</code> before a character, to pass it as it is</td>
+<td>Not supported.</td>
 </tr>
 <tr>
 <td><code>LOCAL</code></td>
 <td>Change: declare the labels as <code>?name</code> parameters, after the first ordinary one. See <a href="#labels-in-macros">Labels in macros</a>.</td>
 </tr>
 <tr>
-<td><code>EXITM</code>, <code>NUL</code></td>
+<td><code>EXITM</code></td>
 <td>Not supported. Structure the macro with <code>if</code>, <code>else</code>, and <code>endif</code>.</td>
 </tr>
 <tr>
-<td><code>REPT</code>, <code>IRP</code></td>
+<td><code>REPT</code>, <code>IRP</code>, <code>IRPC</code></td>
 <td>Not supported. Write the lines out, or call a macro several times.</td>
 </tr>
-<tr>
-<td><code>.COMMENT</code>, and the cross-reference controls, such as <code>.CREF</code></td>
-<td>Not supported. Delete the lines, and use <code>;</code> for comments.</td>
-</tr>
-<tr>
-<td><code>ENTRY</code>, <code>EXT</code></td>
-<td>Not supported: this assembler makes one program and has no linker. Delete them and put the code in one file (see <a href="#the-ide-has-only-one-file">The IDE has only one file</a>).</td>
-</tr>
-<tr>
-<td><code>ASEG</code>, <code>CSEG</code>, <code>DSEG</code></td>
-<td>Not supported. Delete them and use <code>org</code>.</td>
-</tr>
-<tr>
-<td>Relocatable object modules, and the loader&#39;s <code>-P</code>, <code>-N</code>, and <code>-E</code> commands</td>
-<td>Not supported. The output is at the addresses you give with <code>org</code>, and the entry address is the operand of <code>end</code>.</td>
-</tr>
 </tbody></table>
-<p>To combine several modules, <code>#include</code> them into one program in the
-order of the load commands, with <code>trs80-tool</code> (the IDE can&#39;t include files).</p>
-<pre><code>        dc &quot;abc&quot;        ; High bit on the last character =&gt; 61 62 E3
-        db &quot;abc&quot;        ; =&gt; 61 62 63
-plain   macro char
+<pre><code>plain   macro char
         ld a,char
         endm
         plain 5         ; A bare name isn't replaced =&gt; error
@@ -4945,6 +5126,9 @@ tagged  macro char
         ld a,&amp;char
         endm
         tagged 5        ; =&gt; 3E 05
+        tagged          ; =&gt; error
+        tagged 5,6      ; =&gt; error
+        tagged %5       ; =&gt; error
         local top       ; =&gt; error
         macro wait #count, ?top
         ld b,#count
@@ -4956,14 +5140,7 @@ tagged  macro char
         exitm           ; =&gt; error
         rept 3          ; =&gt; error
         irp x,&lt;1,2&gt;     ; =&gt; error
-        if nul 1        ; =&gt; error
-        endif
-        .comment !      ; =&gt; error
-        entry start     ; =&gt; error
-        ext print       ; =&gt; error
-        aseg            ; =&gt; error
-        cseg            ; =&gt; error
-        dseg            ; =&gt; error</code></pre>
+        irpc x,12       ; =&gt; error</code></pre>
 <h3 id="zmac">zmac</h3>
 <p>zmac is George Phillips&#39; assembler, and the source of most modern Z80 code for
 the TRS-80. Its manual is at <a href="https://48k.ca/zmac.html">https://48k.ca/zmac.html</a>. The tables follow
@@ -5397,7 +5574,7 @@ hard ones:</p>
 <li><strong>Relocatable output and linking</strong> (M80, zmac): <code>ENTRY</code>, <code>EXT</code>, <code>extern</code>,
 <code>public</code>, the segment directives, and the loader. Turn the source into one
 absolute program. See <a href="#m80">M80</a>.</li>
-<li><strong><code>phase</code> and <code>dephase</code></strong> (zmac, zasm): code assembled for one address and
+<li><strong><code>phase</code> and <code>dephase</code></strong> (M80, zmac, zasm): code assembled for one address and
 stored at another, as in a boot sector or an overlay. See <a href="#location-input-control-and-listing">Location, input
 control, and listing</a>.</li>
 <li><strong>Repeat blocks</strong> (M80, zmac, zasm): <code>rept</code>, <code>irp</code>, <code>irpc</code>, <code>dup</code>, and

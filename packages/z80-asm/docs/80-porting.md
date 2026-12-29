@@ -136,32 +136,141 @@ the next section.
 
 ### M80
 
-This section covers the macro assembler that Barden's book calls the Disk
-Assembler: it has relocatable modules, a loader named L80, macros, and
-conditional assembly, and it reads source files named `/MAC`. The TRS-80
-disk-format book calls such files Microsoft's MACRO-80 files, which is the name
-M80 comes from. Barden's book lists the directives but not their exact rules,
-and the M80 reference manual itself wasn't available, so a directive that
-the book doesn't mention is not listed here, even if M80 has it.
+M80 is Microsoft's MACRO-80, a macro assembler for CP/M and the TRS-80 that
+Barden's book calls the Disk Assembler. It has relocatable modules, a loader
+named L80, macros, and conditional assembly, and it reads source files named
+`/MAC` (or `.MAC`). The facts below are from its manual, and from running the
+CP/M version of M80 3.4 to compare its bytes with these.
+
+#### M80 expressions
+
+M80 gives some expressions a different value, usually without an error in either
+assembler, so look for these first:
 
 | M80 feature | What to do here |
 | --- | --- |
-| `DC` with a string | Assembles differently if the original's `DC` is a spelling of `DEFM`, as the book gives it. Here, as in M80, it sets the high bit of the string's last character. If the original's strings don't have that bit set, change to `db`. See [`dc` with a string](#dc-with-a-string). |
-| `MACRO` and `ENDM`, with dummy parameters | Change: put a tag before each use of a parameter in the body, `\name`, or `&name` when the macro's name is the label. A bare name isn't replaced. See [Parameters and tags](#parameters-and-tags). |
-| `LOCAL` | Change: declare the labels as `?name` parameters, after the first ordinary one. See [Labels in macros](#labels-in-macros). |
-| `EXITM`, `NUL` | Not supported. Structure the macro with `if`, `else`, and `endif`. |
-| `REPT`, `IRP` | Not supported. Write the lines out, or call a macro several times. |
-| `.COMMENT`, and the cross-reference controls, such as `.CREF` | Not supported. Delete the lines, and use `;` for comments. |
-| `ENTRY`, `EXT` | Not supported: this assembler makes one program and has no linker. Delete them and put the code in one file (see [The IDE has only one file](#the-ide-has-only-one-file)). |
-| `ASEG`, `CSEG`, `DSEG` | Not supported. Delete them and use `org`. |
-| Relocatable object modules, and the loader's `-P`, `-N`, and `-E` commands | Not supported. The output is at the addresses you give with `org`, and the entry address is the operand of `end`. |
+| Comparisons that give -1 (`0FFFFH`) for true | Assembles differently: true is 1 here. `if` works the same, but not arithmetic on the result, as in `(x eq y) and 5`. Negate the comparison: `-(x eq y) and 5`. See [Truth values](#truth-values). |
+| `SHL` and `SHR` with the precedence of `*` | Assembles differently: here `+` and `-` bind tighter than the shifts. Add parentheses. See [Operators](#operators). |
+| `NOT` with a lower precedence than the comparisons | Assembles differently: here it binds tighter than any binary operator. Change `not a eq b` to `!(a eq b)`. Change `not (a eq b)` too, since `not` inverts bits and true is 1, so `not (1 eq 1)` is -2, which counts as true. |
+| `OR` and `XOR` with the same precedence | Assembles differently: here `xor` binds tighter. Add parentheses. |
+| `EQ` and `NE` with the same precedence as `LT`, `LE`, `GT`, and `GE` | Assembles differently: here the last four bind tighter. Add parentheses. |
+| A two-character constant, with the first character in the high byte | Assembles differently in `dw` and in instructions such as `ld hl,'AB'`: here the first character is in the low byte. Swap the characters. See [Characters and strings](#characters-and-strings). |
+| 16-bit arithmetic, with signed division and unsigned comparisons | Assembles differently: numbers here have more than 16 bits, so `0ffffh/2` is `7FFFh`, not 0, and `-1 lt 1` is true. See [Arithmetic](#arithmetic). |
+| `X'1F'` for hex | Change to `1fh`. |
+| `.RADIX` | Not supported. Add a suffix to each number, such as `h`. See [Numbers](#numbers). |
+| `TYPE`, `NUL` | Not supported. |
+
+```asm
+        dw 2 eq 2       ; Not FF FF as in M80 => 01 00
+        db (2 eq 2) and 6       ; Not 6 as in M80 => 00
+        db -(2 eq 2) and 6      ; => 06
+        db 1+2 shl 1    ; Not 5 as in M80 => 06
+        db 1+(2 shl 1)  ; => 05
+        db not 1 eq 2   ; Not FF as in M80 => 00
+        db !(1 eq 2)    ; => 01
+        db not (1 eq 1) ; Not 0 as in M80 => FE
+        db !(1 eq 1)    ; => 00
+        db 1 or 1 xor 1 ; Not 0 as in M80 => 01
+        db (1 or 1) xor 1       ; => 00
+        db 3 eq 2 lt 1  ; Not FF as in M80 => 00
+        ld hl,'AB'      ; Not 21 42 41 as in M80 => 21 41 42
+        ld hl,'BA'      ; => 21 42 41
+        dw 0ffffh/2     ; Not 0 as in M80 => FF 7F
+        dw -1 lt 1      ; Not 0 as in M80 => 01 00
+        db X'1F'        ; => error
+        .radix 16       ; => error
+        db type 1       ; => error
+        if nul 1        ; => error
+        endif
+```
+
+#### M80 statements and directives
+
+| M80 feature | What to do here |
+| --- | --- |
+| Labels can be indented | Change: labels must start in column 1. See [Line structure](#line-structure). |
+| Only the first six characters of a name count | Change: here the whole name counts, so a program that spells a name two ways after the sixth character gets an error for an unknown identifier. |
+| `?` in a name | Not supported. Rename it. |
+| An expression alone on a line, which is a `DB` | Change: put `db` in front. |
+| `INCLUDE`, `$INCLUDE`, and `MACLIB` | Change to `include` with the file's extension, which is `.mac` in M80 if it's left out. See [Including files](#including-files). |
+| `IFT` | Change to `if`. |
+| `IFE`, `IFF` | Change to `if !(...)`. |
+| `IF1`, `IF2` (true on that pass) | Not supported. Delete the `if1` or `if2` and its `endif`. If they only hold a `.printx` message, delete that too. |
+| `IFB`, `IFNB`, `IFIDN`, `IFDIF` | Not supported. |
+| `.PHASE` and `.DEPHASE` | Not supported. There is no way to assemble code for an address other than the one where it's stored. |
+| `ENTRY`, `PUBLIC`, `GLOBAL`, `EXT`, `EXTRN`, `EXTERNAL`, `NAME##`, `.REQUEST` | Not supported: this assembler makes one program and has no linker. Delete them (`NAME##` becomes `NAME`) and put the code in one file (see [The IDE has only one file](#the-ide-has-only-one-file)). `NAME::` works, as a plain label. |
+| `ASEG`, `CSEG`, `DSEG`, `COMMON` | Not supported. Delete them and use `org`. |
+| Relocatable object modules, and the loader's `-P`, `-N`, and `-E` commands (`/P`, `/N`, and `/E` on CP/M) | Not supported. The output is at the addresses you give with `org`, and the entry address is the operand of `end`. |
+| `.8080`, and 8080 mnemonics | Not supported. Translate the source to Z80 mnemonics. |
+| `.Z80` | Not supported. Delete it. |
+| `.COMMENT`, `.PRINTX` | Not supported. Delete them, and use `;` for comments. |
+| `.XLIST`, `.LALL`, `.SALL`, `.XALL`, `.SFCOND`, `.LFCOND`, `.TFCOND`, `.CREF`, `.XCREF`, `$TITLE` | Not supported. They only affect listings, so delete them. |
 
 To combine several modules, `#include` them into one program in the
 order of the load commands, with `trs80-tool` (the IDE can't include files).
 
 ```asm
-        dc "abc"        ; High bit on the last character => 61 62 E3
-        db "abc"        ; => 61 62 63
+  here: nop             ; => error
+counter1: nop           ; => 00
+        jp counter2     ; => error: unknown identifier "counter2"
+a?b:    nop             ; => error
+        5               ; => error
+        $include x      ; => error
+        ift 1           ; => error
+        ife 0           ; => error
+        iff 0           ; => error
+        if !(0)
+        nop             ; => 00
+        endif
+        if1             ; => error
+        if2             ; => error
+        ifb <>          ; => error
+        ifnb <x>        ; => error
+        ifidn <x>,<x>   ; => error
+        ifdif <x>,<y>   ; => error
+        .phase 100h     ; => error
+        .dephase        ; => error
+        entry start     ; => error
+        public start    ; => error
+        global start    ; => error
+        ext print       ; => error
+        extrn print     ; => error
+        external print  ; => error
+        call print##    ; => error
+        .request lib    ; => error
+start:: nop             ; => 00
+        aseg            ; => error
+        cseg            ; => error
+        dseg            ; => error
+        common /x/      ; => error
+        .8080           ; => error
+        .z80            ; => error
+        .comment !      ; => error
+        .printx !hi!    ; => error
+        .xlist          ; => error
+        .lall           ; => error
+        .sall           ; => error
+        .xall           ; => error
+        .sfcond         ; => error
+        .lfcond         ; => error
+        .tfcond         ; => error
+        .cref           ; => error
+        .xcref          ; => error
+$title('x')             ; => error
+```
+
+#### M80 macros
+
+| M80 feature | What to do here |
+| --- | --- |
+| `MACRO` and `ENDM`, with dummy parameters | Change: put a tag before each use of a parameter in the body, `\name`, or `&name` when the macro's name is the label. A bare name isn't replaced. See [Parameters and tags](#parameters-and-tags). |
+| A call with fewer or more arguments than parameters | Change: here the numbers must match. Write `<>` for each missing argument, and delete the extra ones. See [Calling a macro](#calling-a-macro). |
+| `%` before an argument, to pass its value, and `!` before a character, to pass it as it is | Not supported. |
+| `LOCAL` | Change: declare the labels as `?name` parameters, after the first ordinary one. See [Labels in macros](#labels-in-macros). |
+| `EXITM` | Not supported. Structure the macro with `if`, `else`, and `endif`. |
+| `REPT`, `IRP`, `IRPC` | Not supported. Write the lines out, or call a macro several times. |
+
+```asm
 plain   macro char
         ld a,char
         endm
@@ -170,6 +279,9 @@ tagged  macro char
         ld a,&char
         endm
         tagged 5        ; => 3E 05
+        tagged          ; => error
+        tagged 5,6      ; => error
+        tagged %5       ; => error
         local top       ; => error
         macro wait #count, ?top
         ld b,#count
@@ -181,14 +293,7 @@ tagged  macro char
         exitm           ; => error
         rept 3          ; => error
         irp x,<1,2>     ; => error
-        if nul 1        ; => error
-        endif
-        .comment !      ; => error
-        entry start     ; => error
-        ext print       ; => error
-        aseg            ; => error
-        cseg            ; => error
-        dseg            ; => error
+        irpc x,12       ; => error
 ```
 
 ### zmac
@@ -539,7 +644,7 @@ hard ones:
 * **Relocatable output and linking** (M80, zmac): `ENTRY`, `EXT`, `extern`,
   `public`, the segment directives, and the loader. Turn the source into one
   absolute program. See [M80](#m80).
-* **`phase` and `dephase`** (zmac, zasm): code assembled for one address and
+* **`phase` and `dephase`** (M80, zmac, zasm): code assembled for one address and
   stored at another, as in a boot sector or an overlay. See [Location, input
   control, and listing](#location-input-control-and-listing).
 * **Repeat blocks** (M80, zmac, zasm): `rept`, `irp`, `irpc`, `dup`, and
