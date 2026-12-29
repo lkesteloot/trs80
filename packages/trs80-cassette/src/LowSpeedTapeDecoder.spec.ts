@@ -90,6 +90,17 @@ describe("LowSpeedTapeDecoder", () => {
         expect(badBitCount(program)).to.equal(0);
     });
 
+    it("doesn't mind stray bits between the header and the sync byte, as the ROM doesn't", () => {
+        // What Tandy's tapes have there, most often a byte of ones.
+        for (const stray of [0xFF, 0xFE, 0xF0, 0xE0, 0xC0, 0x03]) {
+            const wrapped = wrapLowSpeed(BINARY);
+            wrapped[254] = stray;
+            const program = decode(encodeLowSpeed(wrapped, SAMPLE_RATE, SPEED));
+            expect(program.binary).to.eql(BINARY);
+            expect(badBitCount(program)).to.equal(0);
+        }
+    });
+
     it("reads through a dropout that leaves faint pulses, and says which bits it's unsure of", () => {
         for (let bit = 0; bit < 8; bit++) {
             for (const bitCount of [2, 4]) {
@@ -263,6 +274,25 @@ describe("LowSpeedTapeDecoder with programs close together", () => {
             const programs = decodeAll(encodeTwo(BINARY, junkBitCount, second));
             expect(programs.length).to.equal(2);
             expect(programs[0].binary.length).to.equal(BINARY.length + Math.ceil(junkBitCount/8));
+            expect(programs[0].binary.subarray(0, BINARY.length)).to.eql(BINARY);
+            expect(programs[1].binary).to.eql(second);
+        }
+    });
+
+    it("finds the second one if there are stray bits before its sync byte", () => {
+        const second = new Uint8Array(BINARY).reverse();
+        for (const stray of [0xFF, 0xF0, 0xC0, 0x03]) {
+            const wrapped = wrapLowSpeed(second);
+            wrapped[254] = stray;
+            const silence = new Int16Array(SILENCE_LENGTH);
+            const programs = decodeAll(concatAudio([
+                silence,
+                encodeBits(wrapLowSpeed(BINARY), (256 + BINARY.length)*8),
+                encodeBits(new Uint8Array(1), 8),
+                encodeBits(wrapped, (256 + second.length)*8),
+                silence,
+            ]));
+            expect(programs.length).to.equal(2);
             expect(programs[0].binary.subarray(0, BINARY.length)).to.eql(BINARY);
             expect(programs[1].binary).to.eql(second);
         }

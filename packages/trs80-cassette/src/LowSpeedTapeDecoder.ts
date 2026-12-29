@@ -51,6 +51,15 @@ const DROPOUT_PROOF_PERIODS = 8;
 // The fewest zero bits before a sync byte that we'll take for a program's header. Expect 255 bytes, but be sloppy.
 const MIN_HEADER_BIT_COUNT = 250*8;
 
+// How many stray bits there can be between a header's zeros and its sync byte. The ROM doesn't look at them, it only waits
+// for eight bits that make a sync byte, and some of Tandy's tapes have a byte like 0xFF, 0xF0, 0xC0, or 0x03 there. Don't
+// allow more than that byte: a program can have a long run of zeros too, and the more places we look for a sync byte after
+// it, the likelier we are to find one in the program's own data and end the program there.
+const MAX_SYNC_JUNK_BIT_COUNT = 8;
+
+// The fewest zero bits that make a header when stray bits follow it.
+const MIN_HEADER_BIT_COUNT_BEFORE_JUNK = 64*8;
+
 // When not finding a pulse, what kind of audio we found.
 export enum PulseResultType {
     // Pulse found.
@@ -328,8 +337,13 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
         let zeroRun: ZeroRun | undefined = undefined;
         // The last run long enough to be a header.
         let header: ZeroRun | undefined = undefined;
-        // The number of entries in the "bitData" array at the end of the sync byte that would follow "header".
+        // The number of entries in the "bitData" array at the end of the sync byte that would follow "header", if there
+        // are no stray bits before it.
         let headerSyncEnd = 0;
+        // Before the sync byte, the number of zero bits in the run we're in.
+        let leaderLength = 0;
+        // The last number of entries in the "bitData" array at which we take a sync byte that has stray bits before it.
+        let strayEnd = 0;
 
         // Bits lost in a dropout, to be handled before we go on reading the tape after it.
         let missedBits: [boolean, Pulse, Pulse][] = [];
@@ -400,7 +414,9 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
                     }
                     zeroRun.length += 1;
                 }
-                if (header !== undefined && bitData.length === headerSyncEnd && (recentBits & 0xFF) === SYNC_BYTE) {
+                if (header !== undefined && bitData.length >= headerSyncEnd &&
+                    bitData.length <= headerSyncEnd + MAX_SYNC_JUNK_BIT_COUNT && (recentBits & 0xFF) === SYNC_BYTE) {
+
                     // Rewind and stop reading.
                     binary.splice(header.byteCount);
                     byteData.splice(header.byteCount);
@@ -417,7 +433,15 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
                     bitCount = 0;
                 }
             } else {
-                if (recentBits === SYNC_BYTE) {
+                if (bit) {
+                    if (leaderLength >= MIN_HEADER_BIT_COUNT_BEFORE_JUNK) {
+                        strayEnd = bitData.length + 7 + MAX_SYNC_JUNK_BIT_COUNT;
+                    }
+                    leaderLength = 0;
+                } else {
+                    leaderLength += 1;
+                }
+                if (recentBits === SYNC_BYTE || ((recentBits & 0xFF) === SYNC_BYTE && bitData.length <= strayEnd)) {
                     waveformAnnotations.push(new LabelAnnotation("Sync", bitData[bitData.length - 8].startFrame, bitData[bitData.length - 1].endFrame, false));
                     foundSyncByte = true;
                     bitCount = 0;

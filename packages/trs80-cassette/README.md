@@ -26,6 +26,9 @@ present for a 1 bit. This sample shows bit values 0, 1, and 0:
 
 Each byte is written with its most-significant bit first.
 The header is about 2040 zero bits (255 zero bytes) followed by the **sync byte** value 0xA5.
+The ROM only waits for eight bits that make a sync byte, whatever is before them, and some of
+Tandy's tapes have a stray byte there (0xFF, 0xF0, 0xC0, or 0x03, for instance), so the decoder
+allows up to eight stray bits after a header.
 In some recordings the length of the zero bits in the header can increase
 smoothly from 0.7 ms to 2 ms.
 The program is then written as a sequence of bytes.
