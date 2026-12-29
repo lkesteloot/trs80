@@ -33,9 +33,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      RCODESIGN_VERSION: '0.29.0'
-      RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,12 +40,16 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Install rcodesign
+        # Don't start these names with RCODESIGN_: rcodesign reads such variables as its settings.
+        env:
+          APPLE_CODESIGN_VERSION: '0.29.0'
+          APPLE_CODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
         run: |
-          name=apple-codesign-$RCODESIGN_VERSION-x86_64-unknown-linux-musl
+          name=apple-codesign-$APPLE_CODESIGN_VERSION-x86_64-unknown-linux-musl
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o rcodesign.tar.gz \
-              "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$RCODESIGN_VERSION/$name.tar.gz"
-          echo "$RCODESIGN_SHA256  rcodesign.tar.gz" | sha256sum --check
+              "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$APPLE_CODESIGN_VERSION/$name.tar.gz"
+          echo "$APPLE_CODESIGN_SHA256  rcodesign.tar.gz" | sha256sum --check
           tar -xzf rcodesign.tar.gz
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: npm clean-install
