@@ -17,6 +17,7 @@ import {
     decodeBasicProgram,
     ElementType,
     FloppyDisk,
+    HardDisk,
     isFloppy,
     isModel4CmdProgram,
     Level1Program,
@@ -31,6 +32,13 @@ import {
 } from "trs80-base";
 import {TRS80_EMULATOR_LOGGER} from "z80-logger";
 import {FdcChip, FdcState, FLOPPY_DRIVE_COUNT, FloppyDiskController} from "./FloppyDiskController.js";
+import {
+    HARD_DISK_FIRST_PORT,
+    HARD_DRIVE_COUNT,
+    HARD_DISK_LAST_PORT,
+    HardDiskController,
+    HardDiskControllerState,
+} from "./HardDiskController.js";
 import {Machine} from "./Machine.js";
 import {EventScheduler} from "./EventScheduler.js";
 import {SoundPlayer} from "./SoundPlayer.js";
@@ -80,6 +88,8 @@ const M4_CLOCK_HZ = 4_055_040;
 const POWER_ON_MODE_IMAGE = 0x80;
 // Port 0xEC bit for the Model 4's fast mode (4 MHz).
 const FAST_MODE_MASK = 0x40;
+// Port 0xEC bit that connects the external I/O bus, where the hard disk controller is, on the Model III and 4.
+const EXTERNAL_BUS_MASK = 0x10;
 
 const INITIAL_CLOCKS_PER_TICK = 2000;
 
@@ -181,6 +191,7 @@ export class Trs80State {
                 public readonly ram: Uint8Array,
                 public readonly printerState: any,
                 public readonly fdcState: FdcState,
+                public readonly hardDiskControllerState: HardDiskControllerState,
                 public readonly screenState: Trs80ScreenState,
                 public readonly modeImage: number,
                 public readonly model4Config: number,
@@ -224,6 +235,7 @@ export class Trs80 implements Hal, Machine, Configurable {
     public tStateCount = 0;
     private readonly screen: Trs80Screen;
     private readonly fdc = new FloppyDiskController(this);
+    private readonly hardDiskController = new HardDiskController();
 
     // Makes the disks that run a Model 4 CMD program, or undefined if the app didn't give us one.
     private autoRunDiskMaker: AutoRunDiskMaker | undefined = undefined;
@@ -412,6 +424,7 @@ export class Trs80 implements Hal, Machine, Configurable {
             new Uint8Array(this.ram),
             this.printer.save(),
             this.fdc.save(),
+            this.hardDiskController.save(),
             this.screen.save(),
             this.modeImage,
             this.model4Config,
@@ -434,6 +447,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.ram.set(state.ram);
         this.printer.restore(state.printerState);
         this.fdc.restore(state.fdcState);
+        this.hardDiskController.restore(state.hardDiskControllerState);
         this.screen.restore(state.screenState);
         // Restore the interrupt and port state, which reset() cleared.
         this.modeImage = state.modeImage;
@@ -493,6 +507,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.setTimerInterrupt(false);
         this.eventScheduler.cancelAll();
         this.fdc.reset();
+        this.hardDiskController.reset();
         if (this.config.modelType === ModelType.MODEL1) {
             // The controller's INTRQ doesn't survive its reset.
             this.irqLatch &= ~M1_DISK_IRQ_MASK;
@@ -843,6 +858,10 @@ export class Trs80 implements Hal, Machine, Configurable {
         const port = address & 0xFF;
         let value = 0xFF; // Default value for missing ports.
 
+        if (this.isHardDiskPort(port)) {
+            return this.hardDiskController.readPort(port);
+        }
+
         switch (port) {
             case 0x00:
                 // Joystick.
@@ -944,8 +963,26 @@ export class Trs80 implements Hal, Machine, Configurable {
         return value;
     }
 
+    /**
+     * Whether a port belongs to the hard disk controller. If no hard disk is loaded then the machine
+     * doesn't have one, and on a Model III or 4 it's only connected while the external bus is.
+     */
+    private isHardDiskPort(port: number): boolean {
+        if (port < HARD_DISK_FIRST_PORT || port > HARD_DISK_LAST_PORT || !this.hardDiskController.isConnected()) {
+            return false;
+        }
+
+        return this.config.modelType === ModelType.MODEL1 || (this.modeImage & EXTERNAL_BUS_MASK) !== 0;
+    }
+
     public writePort(address: number, value: number): void {
         const port = address & 0xFF;
+
+        if (this.isHardDiskPort(port)) {
+            this.hardDiskController.writePort(port, value);
+            return;
+        }
+
         switch (port) {
             case 0x84: // Model 4 memory map and options register.
             case 0x85:
@@ -2061,6 +2098,35 @@ export class Trs80 implements Hal, Machine, Configurable {
      */
     public getFloppyDisk(driveNumber: number): FloppyDisk | undefined {
         return this.fdc.getFloppyDisk(driveNumber);
+    }
+
+    /**
+     * Disconnect the hard disks from all hard drives.
+     */
+    public ejectAllHardDisks(): void {
+        for (let i = 0; i < HARD_DRIVE_COUNT; i++) {
+            this.loadHardDisk(undefined, i);
+        }
+    }
+
+    /**
+     * Connect a hard disk to the specified hard drive. The stock ROMs can't boot from one, so it's used from
+     * a DOS that was booted from a floppy and that has a hard disk driver.
+     *
+     * @param hardDisk the hard disk, or undefined to disconnect it.
+     * @param driveNumber the hard drive number, 0-based, up to HARD_DRIVE_COUNT - 1. These are separate from
+     * the floppy drives.
+     * @param writeProtected whether the drive's write protect switch is on, so that writes do nothing.
+     */
+    public loadHardDisk(hardDisk: HardDisk | undefined, driveNumber: number, writeProtected: boolean = false): void {
+        this.hardDiskController.loadHardDisk(hardDisk, driveNumber, writeProtected);
+    }
+
+    /**
+     * Get the hard disk connected to this (0-based) hard drive number, or undefined if there's none.
+     */
+    public getHardDisk(driveNumber: number): HardDisk | undefined {
+        return this.hardDiskController.getHardDisk(driveNumber);
     }
 
     /**

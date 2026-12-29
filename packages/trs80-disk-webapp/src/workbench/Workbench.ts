@@ -912,8 +912,8 @@ export class Workbench implements FilesViewHost {
     }
 
     /**
-     * Boot a floppy in the emulator, with the other open floppies in drives 1 to 3 in tab order, and wait until the
-     * user closes it. The DOS's writes are one change in the history.
+     * Boot a floppy in the emulator, with the other open floppies in drives 1 to 3 in tab order (and the open
+     * hard disks in the hard drives), and wait until the user closes it. The DOS's writes are one change in the history.
      */
     private async bootDisk(disk: OpenDisk): Promise<void> {
         const others = this.store.list().filter(other => other !== disk);

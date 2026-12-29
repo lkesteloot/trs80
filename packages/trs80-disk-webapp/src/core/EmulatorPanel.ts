@@ -1,4 +1,4 @@
-import type {FloppyDisk, Trs80File} from "trs80-base";
+import type {FloppyDisk, HardDisk, Trs80File} from "trs80-base";
 import type {AutoRunDisks, BootModel, BootModelChoice} from "trs80-disk";
 import {BasicLevel, CassettePlayer, Config, DisplayType, getDefaultRamSize, ModelType, RunningState, Trs80} from "trs80-emulator";
 import {
@@ -28,6 +28,10 @@ export interface EmulatorRequest {
     floppies: FloppyDisk[];
     /** The names of the disks in drives 1 and up, in drive order. */
     driveNames: string[];
+    /** The hard disks to connect, write-protected, from hard drive 0. At most four. */
+    hardDisks: HardDisk[];
+    /** The names of the hard disks, in drive order. */
+    hardDriveNames: string[];
     /** The model that the disk's DOS is for, and why. The machine starts as this model. */
     choice: BootModelChoice;
     /**
@@ -213,7 +217,7 @@ interface PanelContents {
 
 /**
  * Open the emulator's panel over the page, start the machine, and wait until the user closes the panel. While it's
- * open, the keys go to the machine, not to the page. When it closes, the machine is stopped and the floppies are
+ * open, the keys go to the machine, not to the page. When it closes, the machine is stopped and the disks are
  * taken out.
  *
  * @param contents what to show and run.
@@ -240,6 +244,7 @@ function openPanel(contents: PanelContents): Promise<void> {
     overlay.setAttribute("aria-label", "TRS-80 emulator");
 
     trs80.ejectAllFloppyDisks();
+    trs80.ejectAllHardDisks();
     theMachine.setModel(model);
 
     // The user changes the model with the screen's hardware settings. That and some other settings reboot the machine,
@@ -263,6 +268,7 @@ function openPanel(contents: PanelContents): Promise<void> {
             // A program that's still waiting for the ROM to start must not run later.
             trs80.reset();
             trs80.ejectAllFloppyDisks();
+            trs80.ejectAllHardDisks();
             theMachine.isOpen = false;
             document.body.removeEventListener("keydown", stopKey);
             document.body.removeEventListener("keyup", stopKey);
@@ -323,6 +329,10 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
         notes.push("Other drives: " + request.driveNames.map((name, index) => ":" + (index + 1) + " " + name)
             .join(", ") + " (write-protected).");
     }
+    if (request.hardDriveNames.length > 0) {
+        notes.push("Hard drives, for a DOS that has a driver: " +
+            request.hardDriveNames.map((name, index) => index + " " + name).join(", ") + " (write-protected).");
+    }
 
     tellSettings();
     return openPanel({
@@ -333,6 +343,7 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
         getNotes: () => notes,
         start: theMachine => {
             request.floppies.forEach((disk, drive) => theMachine.trs80.loadFloppyDisk(disk, drive));
+            request.hardDisks.forEach((disk, drive) => theMachine.trs80.loadHardDisk(disk, drive, true));
             theMachine.reboot();
         },
         onModel: newModel => {

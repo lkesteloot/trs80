@@ -6988,11 +6988,14 @@ Measured on `m4-mmcpm22.hdv` and three more images from the FreHD CD
   other drives) split heads differently. Reading the DPBs from the BIOS, rather
   than assuming 3 heads, would cover that.
 
-### Emulating a hard disk (not done)
+### Emulating a hard disk
 
-What it would take, from FreHD's source, Tandy's LS-DOS drivers and trs80gp's
+trs80-emulator's `HardDiskController.ts` is the Tandy-compatible controller,
+which a DOS booted from a floppy uses through its hard disk driver. Booting from
+the hard disk and FreHD's extra interface aren't done; `FLOPPY_TODO.md` tracks
+them. The facts are from FreHD's source, Tandy's LS-DOS drivers and trs80gp's
 `mx_hdc.cpp`, `wd1010.cpp` and `frehd.cpp` (see "Hard disk images" above for
-where they are). Nothing here is implemented; `FLOPPY_TODO.md` tracks it.
+where they are).
 
 - **Ports.** The Tandy-compatible controller is a WD1010 behind these ports, the
   same on the Model I, III and 4 (FreHD's `frehd.inc` and LS-DOS's drivers agree):
@@ -7005,8 +7008,7 @@ where they are). Nothing here is implemented; `FLOPPY_TODO.md` tracks it.
   - Commands: restore (`0001rrrr`), seek (`0111rrrr`), read sector
     (`0010d000`), write sector (`00110000`), format track (`01010000`).
   - On the Model III and 4 these ports are on the external I/O bus, which trs80gp
-    only connects when the EXTIO bit of port 0xEC is set. Our `Trs80.ts` stores
-    port 0xEC's value but doesn't act on that bit yet.
+    only connects when the EXTIO bit (bit 4) of port 0xEC is set. We do the same.
   - Model II, 12, 16 and 6000 controllers also have a CTC at 0xC4-0xC7, which
     collides with FreHD's ports. trs80gp also has a Corvus interface (0xDE-0xDF
     on the Model II), which we can ignore.
@@ -7036,16 +7038,27 @@ where they are). Nothing here is implemented; `FLOPPY_TODO.md` tracks it.
     SD card and the TRS-80. On power-up FreHD mounts `hard4-0` to `hard4-3`.
   - About 1,300 lines of C++ in trs80gp. Not needed to use a hard disk from a
     boot floppy.
-- **Size of the job,** judging by trs80gp: about 750 lines for the WD1010 and 540
-  for the board and its ports, plus the image readers, which we have.
-- **In our emulator:**
-  - a `HardDiskController` beside `FloppyDiskController`, wired into
-    `Trs80.readPort()` and `writePort()`;
-  - writes to the image, with an event like `FloppyDisk.onWrite`, so the apps
-    can save changes;
-  - the controller's state in `Trs80State`, for `save()` and `restore()`;
-  - a way to mount a hard disk in trs80-tool's `run` and `mcp`, and in the web
-    apps.
+- **What FreHD's boot path would need from us.** Its loader uses the extra ports
+  only to load `FREHD.ROM` from the SD card, read the image's header, and get the
+  time. After that it reads the DOS with ordinary WD1010 reads, having patched the
+  DOS's floppy reads to do the same. The patches (`sw/z80/frehd_rom/` in the FreHD
+  source) are for particular versions: LDOS 5.3.1 on the Model I and III, LS-DOS
+  6.3.1, and NEWDOS/80 2.5 on the Model I and III. The code is GPL, so ours would
+  have to be written afresh.
+- **Checked with real drivers** (December 2026), each booted from a floppy,
+  listing a partition and copying a file to it that then read back the same with
+  trs80-tool: `RSHARD6` under LS-DOS 6.3.1 (Model 4), `RSHARD5` under LDOS 5.3.1
+  (Model III), `RSHARD1` under LDOS 5.3.1 (Model I), and Tandy's `TRSHD6` under
+  TRSDOS 6.2.1, whose `TRSFORM6` also formatted a partition. LDOS and LS-DOS read
+  and write the partitions that `HardDiskFormat.ts` makes. With the write protect
+  switch on, LDOS's `COPY` says "Full or write protected disk".
+- **The driver must match the partition's granule size,** which it doesn't check.
+  `TRSHD6` gives a one-head partition 2 granules of 16 sectors per cylinder, and
+  `RSHARD6` 8 of 4. With the wrong one `DIR` still lists the files, with an
+  impossible amount of free space, but a file it writes lands in the wrong place.
+- **`RSHARD5` crashes on some wrong answers** to its setup questions, with or
+  without a hard disk, by pushing on the stack until it wraps. It isn't our
+  controller.
 
 ## Disks worth remembering
 

@@ -3,17 +3,17 @@ import path from "path";
 import util from "util";
 import {colors} from "./colors.js";
 import {
-    BasicLevel, Config, FLOPPY_DRIVE_COUNT, Keyboard,
+    BasicLevel, Config, FLOPPY_DRIVE_COUNT, HARD_DRIVE_COUNT, Keyboard,
     LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
 import {makeAutoRunDisks} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {findCursorVideoIndex} from "./cursor.js";
-import {FloppyDisk, isFloppy, isGzipName } from "trs80-base";
+import {FloppyDisk, HardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
-import { readTrs80File, wrapText, writeOutputFile } from "./utils.js";
+import { readTrs80File, ToolError, wrapText, writeOutputFile } from "./utils.js";
 import {LogLevel, TRS80_FLOPPY_LOGGER, MAIN_SINK, makeBatchingSink } from "z80-logger";
 
 // Size of the largest screen we draw, for the cache of what's drawn.
@@ -676,18 +676,85 @@ function setUpFloppy(floppy: FloppyDisk, pathname: string, writable: boolean): v
             return;
         }
 
-        const fd = fs.openSync(pathname, "r+");
-        fs.writeSync(fd, floppyWrite.data, 0, floppyWrite.data.length, floppyWrite.offset);
-        fs.closeSync(fd);
+        patchFile(pathname, floppyWrite.data, floppyWrite.offset);
     });
+}
+
+/**
+ * Prepare a hard disk for mounting, as {@link setUpFloppy} does a floppy: unless it's writable, it must be
+ * mounted write-protected, and if it is, its changes are saved back to its file. A gzipped hard disk can't be
+ * writable, since each write would have to compress the whole image again, which is too slow at tens of
+ * megabytes.
+ *
+ * @param hardDisk the hard disk read from the file.
+ * @param pathname the file the hard disk was read from.
+ * @param writable whether the user asked for disks to be writable.
+ * @returns whether to mount it write-protected.
+ */
+function setUpHardDisk(hardDisk: HardDisk, pathname: string, writable: boolean): boolean {
+    if (!writable) {
+        return true;
+    }
+
+    const name = path.basename(pathname);
+    if (!fileIsWritable(pathname)) {
+        TRS80_FLOPPY_LOGGER.warn(name + ": file is read-only");
+        return true;
+    }
+    if (isGzipName(pathname)) {
+        TRS80_FLOPPY_LOGGER.warn(name + ": compressed hard disks are write-protected");
+        return true;
+    }
+    if (hardDisk.isWriteProtected()) {
+        TRS80_FLOPPY_LOGGER.warn(name + ": image is write-protected");
+        return true;
+    }
+
+    hardDisk.onWrite.subscribe(write => patchFile(pathname, write.data, write.offset));
+    return false;
+}
+
+/**
+ * Overwrite part of an existing file.
+ *
+ * @param pathname the file to change.
+ * @param data the bytes to write.
+ * @param offset where in the file to write them.
+ */
+function patchFile(pathname: string, data: Uint8Array, offset: number): void {
+    const fd = fs.openSync(pathname, "r+");
+    fs.writeSync(fd, data, 0, data.length, offset);
+    fs.closeSync(fd);
+}
+
+/**
+ * Read the program that the "run" command was given.
+ *
+ * @param filename the program's file.
+ * @throws ToolError if the file can't be read, or isn't something that the emulator can run.
+ */
+function readProgram(filename: string): Trs80File {
+    const program = readTrs80File(filename);
+    if (typeof program === "string") {
+        throw new ToolError(program);
+    }
+    if (program instanceof AudioFile) {
+        // TODO I don't see why not.
+        throw new ToolError("Can't run WAV files directly");
+    }
+    if (isHardDisk(program)) {
+        throw new ToolError("Can't boot a hard disk. Boot a floppy whose DOS has a hard disk driver, " +
+            "and use --mount for the hard disk");
+    }
+    return program;
 }
 
 /**
  * Handle the "run" command.
  *
  * @param programFilename optional file to run
- * @param mountedFilenames optional cassette or floppy files to mount
- * @param writable make floppies writable and save their changes to their files,
+ * @param mountedFilenames optional cassette, floppy, or hard disk files to mount
+ * @param writable make floppies and hard disks writable and save their changes to their files,
  * rather than write-protecting them.
  * @param config machine configuration
  * @param printerPathname file to write printer output to, or undefined to write to the console.
@@ -697,6 +764,9 @@ export function run(programFilename: string | undefined,
                     writable: boolean,
                     config: Config,
                     printerPathname: string | undefined) {
+
+    // Before the screen starts, which would cover up an error.
+    const program = programFilename === undefined ? undefined : readProgram(programFilename);
 
     const screen = new TtyScreen(getTrs80, config);
     const keyboard = new TtyKeyboard(screen, () => {
@@ -735,26 +805,18 @@ export function run(programFilename: string | undefined,
     }
 
     // Run the program if specified.
-    if (programFilename !== undefined) {
-        const program = readTrs80File(programFilename);
-        if (typeof(program) === "string") {
-            console.log(program);
-            return;
-        } else if (program instanceof AudioFile) {
-            // TODO I don't see why not.
-            console.log("Can't run WAV files directly");
-            return;
-        }
+    if (program !== undefined && programFilename !== undefined) {
         if (isFloppy(program)) {
             setUpFloppy(program, programFilename, writable);
         }
         trs80.runTrs80File(program);
     }
 
-    // Mount floppies or cassettes. If the program was a floppy, it's the boot disk in drive 0,
-    // so the mounted floppies go in the next drives.
+    // Mount floppies, hard disks, or cassettes. If the program was a floppy, it's the boot disk in drive 0,
+    // so the mounted floppies go in the next drives. Hard drives are numbered separately.
     const bootDiskMounted = trs80.getFloppyDisk(0) !== undefined;
     let driveNumber = bootDiskMounted ? 1 : 0;
+    let hardDriveNumber = 0;
     let mountedCassette = false;
     for (const mountedFilename of mountedFilenames) {
         const program = readTrs80File(mountedFilename);
@@ -773,6 +835,13 @@ export function run(programFilename: string | undefined,
         } else if (isFloppy(program)) {
             setUpFloppy(program, mountedFilename, writable);
             trs80.loadFloppyDisk(program, driveNumber++);
+        } else if (isHardDisk(program)) {
+            if (hardDriveNumber >= HARD_DRIVE_COUNT) {
+                console.log("Can only mount " + HARD_DRIVE_COUNT + " hard disks");
+                return;
+            }
+            const writeProtected = setUpHardDisk(program, mountedFilename, writable);
+            trs80.loadHardDisk(program, hardDriveNumber++, writeProtected);
         } else if (program.className === "Cassette") {
             // Cassette.
             if (mountedCassette) {
@@ -782,7 +851,7 @@ export function run(programFilename: string | undefined,
             cassette.setCasFile(program, 0);
             mountedCassette = true;
         } else {
-            console.log("Can only mount cassettes or floppies: " + mountedFilename);
+            console.log("Can only mount cassettes, floppies, or HDV hard disks: " + mountedFilename);
             return;
         }
     }

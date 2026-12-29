@@ -1,4 +1,4 @@
-import type {FloppyDisk} from "trs80-base";
+import type {FloppyDisk, HardDisk} from "trs80-base";
 import {bootCommandLine, type BootModel, chooseBootModel, DiskError, pluralizeWithCount} from "trs80-disk";
 import {assertNever} from "z80-base";
 import type {ActionResult} from "./Actions.js";
@@ -8,8 +8,11 @@ import type {OpenDisk} from "./OpenDisk.js";
 // is chosen as chooseBootModel() chooses it, the DOS writes to the disk in memory, and the whole run is one
 // change in the history. The emulator and its ROMs are big, so they're loaded only when a disk is booted.
 
-/** How many drives the emulator has. Drive 0 holds the booted disk, and the others hold other open floppies. */
+/** How many floppy drives the emulator has. Drive 0 holds the booted disk, and the others hold other open floppies. */
 const DRIVE_COUNT = 4;
+
+/** How many hard drives the emulator has, which are numbered separately and hold the open hard disks. */
+const HARD_DRIVE_COUNT = 4;
 
 /**
  * What a boot came to.
@@ -21,6 +24,8 @@ export interface BootResult {
     writeCount: number;
     /** The names of the disks in drives 1 to 3, in drive order, which were mounted write-protected. */
     otherDrives: string[];
+    /** The names of the disks in the hard drives, from hard drive 0, which were mounted write-protected. */
+    hardDrives: string[];
 }
 
 /**
@@ -61,14 +66,27 @@ function otherFloppies(disk: OpenDisk, others: readonly OpenDisk[]): {disk: Open
 }
 
 /**
+ * The hard disks to put in the hard drives: the other open disks that are hard disks, in the order given.
+ *
+ * @param others the page's other open disks, in the order that they should go in the drives.
+ */
+function otherHardDisks(others: readonly OpenDisk[]): {name: string, hardDisk: HardDisk}[] {
+    return others
+        .filter(other => other.session.hasDisk() && other.session.isHardDisk())
+        .slice(0, HARD_DRIVE_COUNT)
+        .map(other => ({name: other.name, hardDisk: other.session.hardDisk}));
+}
+
+/**
  * Boot a floppy in the emulator, in a panel over the page, and wait until the user closes the panel. The DOS's
  * writes go to the disk in memory. Then the file system is read again, and the run is one change in the history
  * (if the DOS wrote anything), labeled with the "boot" command line that it equals. Other open floppies go in
- * drives 1 to 3, write-protected, so that they don't change outside the history.
+ * drives 1 to 3, and hard disks in the hard drives, write-protected, so that they don't change outside the history.
+ * A DOS needs a hard disk driver to use those.
  *
  * @param disk the floppy to boot.
- * @param others the page's other open disks, in the order that they should go in drives 1 to 3. Hard disks and
- * the booted disk are left out.
+ * @param others the page's other open disks, in the order that they should go in the drives. The booted disk is
+ * left out.
  * @throws DiskError if the disk can't be booted.
  */
 export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise<ActionResult<BootResult>> {
@@ -81,6 +99,7 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
     const floppy = session.floppy;
     const choice = chooseBootModel(session.fileSystem, floppy);
     const drives = otherFloppies(disk, others);
+    const hardDrives = otherHardDisks(others);
     const {runEmulator} = await import("./EmulatorPanel.js");
 
     // What the panel was set to, for the label, which is made once the panel is closed. The write-protected
@@ -100,6 +119,8 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
                 name: disk.name,
                 floppies: [floppy, ...drives.map(drive => drive.floppy)],
                 driveNames: drives.map(drive => drive.disk.name),
+                hardDisks: hardDrives.map(drive => drive.hardDisk),
+                hardDriveNames: hardDrives.map(drive => drive.name),
                 choice,
                 onSettings: (newModel, writeProtected) => {
                     model = newModel;
@@ -119,7 +140,8 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
 
     return {
         commandLine: label(),
-        result: {model, writeCount, otherDrives: drives.map(drive => drive.disk.name)},
+        result: {model, writeCount, otherDrives: drives.map(drive => drive.disk.name),
+            hardDrives: hardDrives.map(drive => drive.name)},
     };
 }
 
@@ -134,6 +156,11 @@ export function describeBoot(result: BootResult): string[] {
     if (otherCount > 0) {
         lines.push((otherCount === 1 ? "Drive 1" : "Drives 1 to " + otherCount) + " held " +
             result.otherDrives.join(", ") + ", write-protected.");
+    }
+    const hardCount = result.hardDrives.length;
+    if (hardCount > 0) {
+        lines.push((hardCount === 1 ? "Hard drive 0" : "Hard drives 0 to " + (hardCount - 1)) + " held " +
+            result.hardDrives.join(", ") + ", write-protected.");
     }
     lines.push(result.writeCount === 0 ? "The DOS didn't change the disk." :
         "The DOS changed the disk (" + pluralizeWithCount(result.writeCount, "write") + "), which Undo takes back.");

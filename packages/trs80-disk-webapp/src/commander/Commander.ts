@@ -1230,7 +1230,7 @@ export class Commander implements ActionHost {
 
     /**
      * Alt-B and [Boot]: boot the floppy in the active panel in the emulator, and wait until the user closes it. The
-     * other panel's disk goes in drive 1, and the other open disks after it.
+     * other panel's disk goes in drive 1, and the other open disks after it. Hard disks go in the hard drives.
      */
     private async bootActive(): Promise<void> {
         const disk = this.active.disk;

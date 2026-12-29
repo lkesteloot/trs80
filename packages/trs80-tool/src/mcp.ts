@@ -42,7 +42,7 @@ import {
     model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
-    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, parseBasicText,
+    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, isHardDisk, parseBasicText,
 } from "trs80-base";
 import {DiskError, makeAutoRunDisks, resolveCpmFormat} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
@@ -1361,12 +1361,14 @@ TOOLS["mount_disk"] = {
     description: "Mount a floppy disk image (.dsk, .dmk, .jv1, .jv3, .hfe, .mfm, .imd, optionally gzipped as .gz) in a drive, without " +
         "rebooting. Use this when a program needs more than one disk, for instance a DOS in " +
         "drive 0 and an application in drive 1: mount them all, then call \"reset\" to boot " +
-        "from drive 0. For the single-disk case, \"load_program\" mounts and boots in one step.",
+        "from drive 0. For the single-disk case, \"load_program\" mounts and boots in one step. " +
+        "Also mounts an HDV hard disk image, in one of four hard drives with their own numbers. The machine " +
+        "can't boot from it: boot a floppy whose DOS has a driver for Radio Shack's hard disk controller.",
     inputSchema: {
         type: "object",
         properties: {
             path: {type: "string", description: "Path to the disk image"},
-            drive: {type: "integer", description: "Drive number, defaults to 0"},
+            drive: {type: "integer", description: "Drive number (floppy or hard, depending on the image), defaults to 0"},
         },
         required: ["path"],
     },
@@ -1377,8 +1379,13 @@ TOOLS["mount_disk"] = {
         if ((file as any).error !== undefined) {
             throw new Error(`Can't read ${args.path}: ${(file as any).error}`);
         }
+        if (isHardDisk(file as any)) {
+            m.trs80.loadHardDisk(file as any, drive);
+            return `Mounted ${args.path} (${(file as any).className}) in hard drive ${drive}. ` +
+                `It needs a DOS booted from a floppy, with a hard disk driver.`;
+        }
         if (!isFloppy(file as any)) {
-            throw new Error(`${args.path} is a ${(file as any).className}, not a floppy disk`);
+            throw new Error(`${args.path} is a ${(file as any).className}, not a floppy disk or an HDV hard disk`);
         }
         m.trs80.loadFloppyDisk(file as any, drive);
         return `Mounted ${args.path} (${(file as any).className}) in drive ${drive}. ` +
@@ -1387,7 +1394,7 @@ TOOLS["mount_disk"] = {
 };
 
 TOOLS["save_disk"] = {
-    description: "Save the floppy in a drive to an image file, with whatever the emulated machine has written " +
+    description: "Save the floppy (or hard disk) in a drive to an image file, with whatever the emulated machine has written " +
         "to it since it was mounted. The emulator never changes the file it mounted, so this is how to keep " +
         "what a DOS did, for instance to look at it with the \"dir\", \"info\" or \"sectors\" tools. The image " +
         "is saved in the format it was mounted in (gzipped if the path ends in .gz), so give the path that " +
@@ -1397,6 +1404,8 @@ TOOLS["save_disk"] = {
         properties: {
             path: {type: "string", description: "Path to write the image to"},
             drive: {type: "integer", description: "Drive number, defaults to 0"},
+            hard: {type: "boolean", description: "Whether it's a hard drive's number, not a floppy drive's, " +
+                "defaults to false"},
             overwrite: {type: "boolean", description: "Replace the file if it exists, defaults to false"},
         },
         required: ["path"],
@@ -1404,18 +1413,19 @@ TOOLS["save_disk"] = {
     run: args => {
         const m = needMachine();
         const drive = args.drive ?? 0;
-        const floppy = m.trs80.getFloppyDisk(drive);
-        if (floppy === undefined) {
-            throw new Error(`No disk is mounted in drive ${drive}`);
+        const driveName = (args.hard === true ? "hard drive " : "drive ") + drive;
+        const disk = args.hard === true ? m.trs80.getHardDisk(drive) : m.trs80.getFloppyDisk(drive);
+        if (disk === undefined) {
+            throw new Error(`No disk is mounted in ${driveName}`);
         }
         const exists = fs.existsSync(args.path);
         if (exists && args.overwrite !== true) {
             throw new Error(`${args.path} exists; pass "overwrite": true to replace it`);
         }
         const gzipped = args.path.toLowerCase().endsWith(".gz");
-        const bytes = gzipped ? zlib.gzipSync(floppy.binary) : floppy.binary;
+        const bytes = gzipped ? zlib.gzipSync(disk.binary) : disk.binary;
         fs.writeFileSync(args.path, bytes);
-        return `Saved drive ${drive} (${floppy.className}) to ${args.path}, ${bytes.length} bytes.`;
+        return `Saved ${driveName} (${disk.className}) to ${args.path}, ${bytes.length} bytes.`;
     },
 };
 

@@ -329,14 +329,22 @@ None of these blocks anything; each disk's sidecar says more.
 
 ## Hard disks
 
-- **The emulator has no hard disk controller**, so nothing can boot or run from one. "Emulating a
-  hard disk" in `FLOPPY_FORMATS.md` has the ports, the boot paths, and an estimate.
+- **Booting from a hard disk.** The emulator has the controller, but a DOS must be booted from a
+  floppy, and its driver set up by hand. To boot the "Auto Boot" images directly we need our own
+  loader and our own patches for each DOS (FreHD's are GPL). "Emulating a hard disk" in
+  `FLOPPY_FORMATS.md` says what they do and which DOSes FreHD covers.
+- **FreHD's extra interface** (ports 0xC2-0xC5) isn't emulated: the clock, and `IMPORT2`, `EXPORT2`,
+  and `VHDUTL`, which move files to and from the host. FreHD's own boot floppies need it too.
+- **Finer-grained undo and redo.** Each step copies the whole image, which is tens of megabytes for a
+  hard disk, and a boot in the disk web app is a single step however much the DOS did. Record the
+  sectors that changed instead, and perhaps make several steps of a boot. Until then the disk web app
+  mounts hard disks write-protected.
 - **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80. Not done: partitions
-  over 203 cylinders, MultiDOS (a GAT that can run into 0xCB), and a per-sector undo instead of
-  copying the whole image per step. NEWDOS/80 and DOSPLUS partitions can't be added or formatted.
-- **Formatted partitions are unchecked under a real DOS.** `HardDiskFormat.ts` matches real
-  partitions sector by sector, but nothing has booted or listed one under LDOS, LS-DOS, or the
-  FreHD driver. TRSDOS 6.2 and bootable system partitions aren't made.
+  over 203 cylinders and MultiDOS (a GAT that can run into 0xCB). NEWDOS/80 and DOSPLUS partitions
+  can't be added or formatted.
+- **Formatted partitions** are only checked with one partition of 4 heads, which LDOS 5.3.1 and
+  LS-DOS 6.3.1 list and write to in our emulator. FreHD's driver hasn't been tried. TRSDOS 6.2 and
+  bootable system partitions aren't made.
 - **Why LS-DOS's `DIR` hangs on an FXDE in another directory sector** of a partition. The writer
   keeps a file's FXDEs in its primary's sector and refuses a file for which no sector has room (one
   that needs more than 8 entries, about 29 extents). LS-DOS's own such FXDEs hang `DIR` too on
@@ -353,8 +361,11 @@ None of these blocks anything; each disk's sidecar says more.
   isn't in the suite.
 - **MultiDOS hard disk samples** aren't in the suite (only Ira's two 5.10 FreHD images are).
 - **DBLBIT** partitions (bit 5 of FLAG2 or GAT byte 0xCD) are skipped with a warning; no sample.
-- **Head partitions without a media data block** would make the first partition too tall; no
-  sample.
+- **Head partitions without a media data block** come out too tall. Tandy's `TRSFORM6` makes them: one
+  that it put on head 2 alone of an 8-head disk is found as heads 2-7, hiding the partition on head 3.
+  Its file read back right, but `check` calls it safe to write, when a new file could land on the other
+  heads' partitions. Refuse to write one until its height is certain. To make a sample, format a
+  partition with `TRSHD6` and `TRSFORM6` in the emulator.
 - **Formatting DOSPLUS 3 partitions** isn't done. "Partitions" in `FLOPPY_FORMATS.md` has what its
   FORMAT writes; the boot sector and its filler (0x4E) haven't been compared closely.
 - **Unconfirmed:** media data block FLAG1 bits 3-2 and FLAG2 bit 4 (set on every sample); what the

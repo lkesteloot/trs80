@@ -97,7 +97,21 @@ describe("boot", () => {
 
         const {result} = await boot(disk, [disk, hard, ...others]);
         expect(result.otherDrives).to.have.length(3);
+        expect(result.hardDrives).to.eql(["hard.hdv"]);
         expect(others.every(other => !other.session.floppy.isWriteProtected())).to.equal(true);
+    });
+
+    it("puts the open hard disks in the hard drives", async () => {
+        const disk = await makeDiskWithFiles();
+        const hard = makeHardDisk();
+        runMachine = request => {
+            expect(request.floppies).to.eql([disk.session.floppy]);
+            expect(request.hardDisks).to.eql([hard.session.hardDisk]);
+            expect(request.hardDriveNames).to.eql(["hard.hdv"]);
+        };
+
+        const {result} = await boot(disk, [hard]);
+        expect(describeBoot(result)).to.contain("Hard drive 0 held hard.hdv, write-protected.");
     });
 
     it("boots only floppies", async () => {

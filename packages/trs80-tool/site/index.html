@@ -910,12 +910,18 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 % trs80-tool run tdos13a.dsk
 % trs80-tool run frogger.cmd
 % trs80-tool run --model 1 --level 1
-% trs80-tool run --mount in.cas in1.dmk in2.dmk in3.dmk</code></pre>
+% trs80-tool run --mount in.cas in1.dmk in2.dmk in3.dmk
+% trs80-tool run --model 4 boot.dmk --mount hard.hdv</code></pre>
             </div>
 
 
-            <p>Floppies, including one given as the program to run, are
+            <p>Disks, including one given as the program to run, are
             write-protected unless you specify <code>--writable</code>.</p>
+
+            <p>HDV hard disks can be mounted but not booted. Boot from a floppy whose DOS has a driver for
+            Radio Shack’s hard disk controller, such as <code>RSHARD5/DCT</code> for LDOS or
+            <code>RSHARD6/DCT</code> for LS-DOS. Use the driver that the disk was formatted with, since another may
+            write files in the wrong place.</p>
 
             <table class="flags">
                 <tr>
@@ -928,14 +934,15 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 </tr>
                 <tr>
                     <td><code>--mount FILES...</code></td>
-                    <td>Mount a cassette and floppies. Only one cassette may be mounted, but
-                        several floppies can be mounted.</td>
+                    <td>Mount cassettes, floppies, and HDV hard disks: up to one cassette, four floppies (including
+                        the one that you run), and four hard disks.</td>
                 </tr>
                 <tr>
                     <td><code>--writable</code></td>
-                    <td>Let the emulator write to floppies, and save the changes to their
-                        files. A floppy stays write-protected, with a warning, if its file is
-                        read-only or its image (DMK, JV3, or HFE) is marked write-protected.</td>
+                    <td>Let the emulator write to disks, and save the changes to their
+                        files. A disk stays write-protected, with a warning, if its file is
+                        read-only, its image (DMK, JV3, HFE, or HDV) is marked write-protected, or it’s a
+                        compressed hard disk.</td>
                 </tr>
                 <tr>
                     <td><code>--printer FILE</code></td>
@@ -953,7 +960,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <h3 id="mcp"><code>mcp</code></h3>
             <p>Runs an <a href="https://modelcontextprotocol.io/" rel="nofollow">MCP</a> server on
             stdin/stdout, which lets an AI assistant drive a TRS-80 directly. The assistant can boot
-            a ROM or a floppy, type at it, run it for an exact number of clock cycles, and inspect the screen,
+            a ROM or a floppy, mount hard disks, type at it, run it for an exact number of clock cycles, and inspect the screen,
             memory, and registers. The machine stays running between requests. It can also read and change
             disk images, as <code>dir</code>, <code>info</code>, <code>sectors</code>, and <code>disk</code>
             do.</p>
@@ -1066,8 +1073,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 <li><strong>Not read:</strong> CP/M hard disks, version 2 HDV images, and any disk
                     whose file system the tool doesn’t recognize, though <a href="#sectors"><code>sectors</code></a>
                     still shows a floppy’s sectors.</li>
-                <li>Hard disks can’t be mounted in the emulator (<a href="#run"><code>run</code></a>
-                    and <a href="#mcp"><code>mcp</code></a>), and the
+                <li>The emulator (<a href="#run"><code>run</code></a>
+                    and <a href="#mcp"><code>mcp</code></a>) mounts only HDV hard disks, and can’t boot from them. The
                     <a href="#sectors"><code>sectors</code></a> command shows only floppies.</li>
             </ul>
 

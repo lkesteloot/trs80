@@ -57,6 +57,23 @@ describe("mcp disk image tools", () => {
         expect(tools.get("boot").annotations).to.equal(undefined);
     });
 
+    it("mounts a hard disk in a hard drive, and saves it", async () => {
+        const hardPathname = path.join(dir, "hard.hdv");
+        const created = await call("disk_write",
+            {image: hardPathname, words: ["create", "ldos-5.3", "--heads", "1", "--cylinders", "50"]});
+        expect(created.isError, created.text).to.equal(false);
+
+        await call("boot", {model: 3});
+        const mounted = await call("mount_disk", {path: hardPathname, drive: 1});
+        expect(mounted.text).to.contain("in hard drive 1");
+        expect((await call("save_disk", {path: path.join(dir, "none.dsk"), drive: 1})).isError).to.equal(true);
+
+        const savedPathname = path.join(dir, "saved.hdv");
+        const saved = await call("save_disk", {path: savedPathname, drive: 1, hard: true});
+        expect(saved.isError, saved.text).to.equal(false);
+        expect(fs.readFileSync(savedPathname).equals(fs.readFileSync(hardPathname))).to.equal(true);
+    });
+
     it("returns dir --json's document", async () => {
         const result = await call("dir", {images: [imagePathname]});
         expect(result.isError).to.equal(false);
