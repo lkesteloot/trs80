@@ -121,6 +121,40 @@ describe("LowSpeedTapeDecoder", () => {
         }
     });
 
+    /**
+     * Copy every clock pulse to where the data pulse of the bit goes, at another level.
+     *
+     * @param value the bits to do this to.
+     */
+    function setDataPulses(samples: Int16Array, value: 0 | 1, level: number): Int16Array {
+        const out = samples.slice();
+        for (let byteIndex = 0; byteIndex < BINARY.length; byteIndex++) {
+            for (let bit = 0; bit < 8; bit++) {
+                if (((BINARY[byteIndex] >> (7 - bit)) & 1) === value) {
+                    const start = bitStart(byteIndex, bit);
+                    for (let i = 0; i < PERIOD/2; i++) {
+                        out[start + PERIOD/2 + i] = samples[start + i]*level;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    it("doesn't take a weak bump after a clock pulse for a data pulse", () => {
+        for (const level of [0.2, 0.3]) {
+            const program = decode(setDataPulses(makeSamples(), 0, level));
+            expect(program.binary).to.eql(BINARY);
+            expect(badBitCount(program)).to.equal(0);
+        }
+    });
+
+    it("still reads a data pulse that's half as strong as the clock pulse", () => {
+        const program = decode(setDataPulses(makeSamples(), 1, 0.5));
+        expect(program.binary).to.eql(BINARY);
+        expect(badBitCount(program)).to.equal(0);
+    });
+
     it("doesn't mind a pause between two bytes", () => {
         for (const periods of [0.25, 0.5, 0.7, 1, 1.3, 2, 3, 4.5]) {
             const program = decode(pause(makeSamples(), 0, periods));

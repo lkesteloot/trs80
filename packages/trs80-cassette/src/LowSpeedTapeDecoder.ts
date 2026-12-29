@@ -35,6 +35,10 @@ const PAUSE_PROOF_BIT_COUNT = 64;
 // How many bits at the start of a header can be misread, while the recorder adjusts to the level.
 const HEADER_JUNK_BIT_COUNT = 32;
 
+// A data pulse is about as strong as the clock pulse before it. A bump that's this much weaker isn't one, it's what
+// the tape or the recorder made of the clock pulse, or noise where the level is coming back after a dropout.
+const DATA_PULSE_FRACTION = 0.35;
+
 // The first byte of a SYSTEM program's data block, and of the block with its entry point address, which is its last.
 const SYSTEM_DATA_BLOCK = 0x3C;
 const SYSTEM_ENTRY_BLOCK = 0x78;
@@ -598,7 +602,8 @@ export class LowSpeedTapeDecoder implements TapeDecoder {
         }
 
         // Data pulse is half a period after the clock pulse.
-        const dataPulse = this.isPulseAt(clockPulse.frame + this.halfPeriod, this.peakThreshold, true, includeExplanation);
+        const dataThreshold = Math.max(this.peakThreshold, Math.round(clockPulse.range*DATA_PULSE_FRACTION));
+        const dataPulse = this.isPulseAt(clockPulse.frame + this.halfPeriod, dataThreshold, true, includeExplanation);
         const bit = dataPulse.resultType === PulseResultType.PULSE;
 
         return [bit, clockPulse, dataPulse];
