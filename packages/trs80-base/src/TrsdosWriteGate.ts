@@ -11,7 +11,9 @@ import {Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {BOOT_SYS_RAW_FILENAME, isActiveEntryNamed, type Trsdos, TrsdosVersion} from "./Trsdos.js";
 import {newdos80DirectorySizeRecorded, newdos80LayoutProblem} from "./TrsdosNewdos80.js";
-import {isMultidosRuleSet, multidosGatSize, multidosLayoutProblem, namesMultidos} from "./TrsdosMultidos.js";
+import {
+    isMultidosRuleSet, multidosGatSize, multidosLayoutProblem, multidosPartitionLayoutProblem, namesMultidos,
+} from "./TrsdosMultidos.js";
 import {findProtectionSigns} from "./CopyProtection.js";
 import {
     analyzeFloppyTail, describeTailKeepReason, isFillerSector, TailKeepReason,
@@ -341,12 +343,6 @@ function tailProblem(trsdos: Trsdos, floppy: FloppyDisk): string | undefined {
 }
 
 /**
- * Why MultiDOS hard disk partitions can't be written.
- */
-const MULTIDOS_PARTITION_MESSAGE = "This is a partition of a MultiDOS hard disk, and writing those isn't " +
-    "supported yet. Files can be listed and extracted.";
-
-/**
  * Why we have no writer for this file system's layout, or undefined if we do. (Exported for tests.)
  *
  * @param trsdos the decoded file system.
@@ -369,10 +365,10 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
             }
             return newdos80LayoutProblem(trsdos);
         }
-        // MultiDOS's partitions have the LDOS layout, but their GAT can run into 0xCB, and writing them
-        // hasn't been tested under MultiDOS.
+        // MultiDOS's partitions have the LDOS layout, but their GAT can run into 0xCB, and only its own rules
+        // go with their directory entries.
         if (trsdos.multidosPartition) {
-            return MULTIDOS_PARTITION_MESSAGE;
+            return multidosPartitionLayoutProblem(trsdos, ruleSet);
         }
         // Otherwise the layout is the LDOS one, which the writer handles. A DOSPLUS 3 partition has to show its
         // granule size, which its GAT leaves out.

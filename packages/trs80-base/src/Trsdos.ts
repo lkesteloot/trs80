@@ -3072,7 +3072,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     public readonly newdos80Partition: Newdos80PartitionLayout | undefined;
     /**
      * Whether this is a partition of a MultiDOS hard disk (see findMultidosPartitions()). Its data
-     * partitions carry nothing that names a DOS, so one that names none is taken to be MultiDOS's.
+     * partitions carry nothing that names a DOS, so one that names none is taken to be MultiDOS's or
+     * Esoteric's, as their floppy data disks are.
      */
     public readonly multidosPartition: boolean;
     // Derived fields:
@@ -3232,7 +3233,7 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         this.bootLoader = this.evaluation.score >= 0 ? this.decodeBootLoader() : undefined;
         const decodedDosName = this.evaluation.score >= 0 ? this.decodeDosName() : UNKNOWN_DOS_NAME;
         this.dosName = multidosPartition && this.evaluation.score >= 0 && isUnknownDosName(decodedDosName) ?
-            makeDosName(DosFamily.MULTIDOS) : decodedDosName;
+            {...makeDosName(DosFamily.MULTIDOS), or: makeDosName(DosFamily.ESOTERIC)} : decodedDosName;
         this.protectionNames = trsdosProtectionNamesFor(this.version, this.dosName);
         // Some disks that carry NEWDOS 3.0 have 0x53 there too, though NEWDOS keeps an access
         // password in bytes 18-19, not a time stamp. See "Time stamps (LDOS 5.3 and LS-DOS 6.3)" in

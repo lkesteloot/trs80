@@ -8,6 +8,8 @@ import {
 import {TRSDOS_BLANK_PASSWORD_HASH, TrsdosDateForm} from "./Trsdos.js";
 import {checkTrsdos} from "./TrsdosCheck.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
+import {multidos4ReservedDecs} from "./TrsdosMultidos.js";
+import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {evaluateTrsdosWriteGate, TrsdosWriteAccess} from "./TrsdosWriteGate.js";
 
 /**
@@ -25,8 +27,8 @@ describe("findMultidosPartitions", () => {
         expect(partitions.map(p => [p.partition.cylinderOffset, p.partition.headOffset,
             p.partition.cylinderCount, p.partition.headCount])).to.eql([[0, 0, 100, 2], [100, 0, 204, 2]]);
         expect(partitions.map(p => p.diskName)).to.eql(["MULTIDOS", "* DATA *"]);
-        // Nothing on the partitions names a DOS, so they're taken to be MultiDOS's.
-        expect(partitions.map(p => p.trsdos.nameAndVersion)).to.eql(["MultiDOS", "MultiDOS"]);
+        // Nothing on the partitions names a DOS, so they're taken to be MultiDOS's or Esoteric's.
+        expect(partitions.map(p => p.trsdos.nameAndVersion)).to.eql(["MultiDOS or Esoteric", "MultiDOS or Esoteric"]);
         expect(partitions.map(p => p.trsdos.multidosPartition)).to.eql([true, true]);
         expect(partitions.map(p => p.trsdos.sectorsPerGranule)).to.eql([16, 8]);
         expect(partitions.map(p => p.trsdos.granulesPerLump)).to.eql([4, 8]);
@@ -111,14 +113,34 @@ describe("findMultidosPartitions", () => {
         expect(findHardDiskPartitions(decodeHdv(binary)).map(p => p.partition.cylinderOffset)).to.eql([0]);
     });
 
-    it("isn't writable", () => {
+    it("is writable, under the rules of MultiDOS 4.01 and later only", () => {
         const disk = decodeHdv(makeMultidosTestHardDiskBinary(makeDefaultMultidosTestPartitions()));
         for (const {trsdos} of findHardDiskPartitions(disk)) {
             const gate = evaluateTrsdosWriteGate(trsdos);
-            expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
-            expect(gate.blockers.map(blocker => blocker.message)).to.contain(
-                "This is a partition of a MultiDOS hard disk, and writing those isn't supported yet. " +
-                "Files can be listed and extracted.");
+            expect(gate.blockers).to.eql([]);
+            expect(gate.access).to.equal(TrsdosWriteAccess.WRITABLE);
+            expect(gate.ruleSet).to.equal(TrsdosRuleSet.MULTIDOS_4);
+            // Where XSYSRES/SYS is on some system partitions.
+            expect(multidos4ReservedDecs(trsdos)).to.contain(0x66);
+
+            const ldosGate = evaluateTrsdosWriteGate(trsdos, TrsdosRuleSet.LDOS_5);
+            expect(ldosGate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+            expect(ldosGate.blockers[0].message).to.equal("This is a partition of a MultiDOS hard disk, which is " +
+                "written only under the rules of MultiDOS 4.01 and later (--dos multidos-4), not under --dos ldos-5.");
         }
+    });
+
+    it("isn't writable with more cylinders than its GAT has bytes for", () => {
+        const partitions = makeDefaultMultidosTestPartitions();
+        const binary = makeMultidosTestHardDiskBinary(partitions);
+        const [, data] = partitions;
+        // One cylinder more, 205, whose byte would be 0xCC, the cylinder count itself.
+        multidosTestSector(binary, data, 203, 0)[0xCC] += 1;
+        const {trsdos} = findHardDiskPartitions(decodeHdv(binary))[1];
+        expect(trsdos.lumpCount).to.equal(205);
+        const gate = evaluateTrsdosWriteGate(trsdos);
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        expect(gate.blockers[0].message).to.equal("This MultiDOS hard disk partition has 205 cylinders, but a GAT only " +
+            "records 204 of them, so writing it isn't supported.");
     });
 });

@@ -31,7 +31,7 @@ const GAT_CYLINDER_BIAS = 35;
  * GAT's bytes 0xCC (cylinders less 35) and 0xCD (granules per cylinder less one, in bits 2-0) give the
  * layout, the partition is taken to span the rest of the disk's heads, and a candidate is a partition
  * only if its file system decodes and names MultiDOS or Esoteric (a data partition names nothing, so
- * it's taken to be MultiDOS's; see {@link Trsdos.multidosPartition}). A partition that overlaps an
+ * it's taken to be MultiDOS's or Esoteric's; see {@link Trsdos.multidosPartition}). A partition that overlaps an
  * earlier one is dropped. See "MultiDOS on hard disks" in FLOPPY_FORMATS.md.
  */
 export function findMultidosPartitions(disk: HardDisk): {partition: HardDiskPartition, trsdos: Trsdos}[] {

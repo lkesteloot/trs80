@@ -5,7 +5,7 @@ import {
     decodeHdvHardDisk, findLdosPartitions, ldosTestSector, type LdosTestHardDiskOptions, type LdosTestPartition,
     makeBlankTestHdv, makeDefaultMultidosTestPartitions, makeDefaultNewdos80TestHeads, makeLdosTestHardDiskBinary,
     makeMultidosTestContents, makeMultidosTestHardDiskBinary, makeNewdos80TestContents, makeNewdos80TestHardDiskBinary,
-    makeTrsdos23TestDisk,
+    makeTrsdos23TestDisk, multidosTestSector,
 } from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ToolError} from "../utils.js";
@@ -364,14 +364,14 @@ describe("disk on hard disk images", () => {
         expect(fileNames(imagePathname, "1")).to.eql(["HELLO.TXT"]);
     });
 
-    it("reads a MultiDOS hard disk's partitions, but refuses to write them or change its partitions", async () => {
+    it("reads and writes a MultiDOS hard disk's partitions, but refuses to change its partitions", async () => {
         const binary = makeMultidosTestHardDiskBinary(makeDefaultMultidosTestPartitions());
         fs.writeFileSync(imagePathname, binary);
 
         const partitions = await runDisk("partition");
         expect(partitions.slice(0, 2)).to.eql([
-            "  1    cylinders 0-99, heads 0-1  MULTIDOS  MultiDOS  1 file  read-only",
-            "  2    cylinders 100-303, heads 0-1  * DATA *  MultiDOS  1 file  read-only",
+            "  1    cylinders 0-99, heads 0-1  MULTIDOS  MultiDOS or Esoteric  1 file  writable",
+            "  2    cylinders 100-303, heads 0-1  * DATA *  MultiDOS or Esoteric  1 file  writable",
         ]);
         expect(fileBytes(imagePathname, "__DATA__", "BIG.DAT")).to.eql(makeMultidosTestContents(30*256 + 17));
 
@@ -379,17 +379,52 @@ describe("disk on hard disk images", () => {
         expect(info).to.contain("Directory cylinder: 203");
         expect(info).to.contain("Granules per cylinder: 8");
 
-        const refusal = "a partition of a MultiDOS hard disk, and writing those isn't supported yet";
-        await expect(runDisk("--partition", "2", "add", makeHostFile("X.DAT", 700), "--raw"))
-            .rejects.toThrow(refusal);
-        await expect(runDisk("--partition", "2", "--force", "kill", "BIG/DAT")).rejects.toThrow(refusal);
         const partitionRefusal = "This is a MultiDOS hard disk, and adding, deleting or formatting its " +
             "partitions isn't supported yet.";
         await expect(runDisk("partition", "--add", "lsdos-6.3", "--cylinders", "35", "--force"))
             .rejects.toThrow(partitionRefusal);
         await expect(runDisk("partition", "--delete", "2", "--force")).rejects.toThrow(partitionRefusal);
         await expect(runDisk("--partition", "2", "format", "--force")).rejects.toThrow(partitionRefusal);
+        await expect(runDisk("--partition", "2", "--dos", "ldos-5", "kill", "BIG/DAT"))
+            .rejects.toThrow("written only under the rules of MultiDOS 4.01 and later");
         expect(new Uint8Array(fs.readFileSync(imagePathname))).to.eql(binary);
+
+        const hostPathname = makeHostFile("X.DAT", 700);
+        await runDisk("--partition", "2", "add", hostPathname, "--raw", ":", "kill", "BIG/DAT");
+        expect(fileNames(imagePathname, "2")).to.eql(["X.DAT"]);
+        expect(fileBytes(imagePathname, "2", "X.DAT")).to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
+        expect(fileNames(imagePathname, "1")).to.eql(["HELLO.TXT"]);
+        expect((await runDisk("--partition", "2", "check")).join("\n")).to.contain("No problems");
+    });
+
+    it("fills a MultiDOS partition to its last cylinder, whose GAT byte is 0xCB", async () => {
+        const [, data] = makeDefaultMultidosTestPartitions();
+        fs.writeFileSync(imagePathname, makeMultidosTestHardDiskBinary([data]));
+
+        // What's free: 204 cylinders of 8 granules, less BOOT/SYS's one, the directory's five and BIG/DAT's four. The last
+        // three are on the directory's cylinder, after it.
+        const freeSectors = (204*8 - 10)*8;
+        // Files of 64 granules, which fit in the four extents of one directory entry even around the ones that are taken.
+        const hostPathnames: string[] = [];
+        for (let left = freeSectors; left > 0; left -= 512) {
+            hostPathnames.push(makeHostFile(`F${hostPathnames.length}.DAT`, Math.min(left, 512)*256));
+        }
+        await runDisk("add", ...hostPathnames, "--raw");
+
+        const image = new Uint8Array(fs.readFileSync(imagePathname));
+        const gat = multidosTestSector(image, data, 203, 0);
+        expect(gat.subarray(0, 0xCC).every(value => value === 0xFF)).to.equal(true);
+        // The size, the granules per cylinder, and what's after them are as they were.
+        expect(Array.from(gat.subarray(0xCC, 0xD0))).to.eql([204 - 35, 0x87, 0xE0, 0x42]);
+        for (const hostPathname of hostPathnames) {
+            expect(fileBytes(imagePathname, "1", path.basename(hostPathname)))
+                .to.eql(new Uint8Array(fs.readFileSync(hostPathname)));
+        }
+        await expect(runDisk("add", makeHostFile("ONEMORE.DAT", 1), "--raw")).rejects.toThrow("free");
+
+        await runDisk("kill", "F0/DAT");
+        await runDisk("add", hostPathnames[0], "--raw");
+        expect((await runDisk("check")).join("\n")).to.contain("No problems");
     });
 
     it("opens a hard disk that has no partitions we recognize, and says so", async () => {

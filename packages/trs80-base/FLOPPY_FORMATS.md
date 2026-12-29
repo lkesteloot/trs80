@@ -6737,7 +6737,8 @@ reader written from the bytes below extracts.
 - **The DOS's name:** system partitions name their release from their system
   files, as floppies do (MultiDOS 5.10, MultiDOS 6.20, Esoteric 3.20). Data
   partitions have nothing that names a DOS, so a partition this finder finds is
-  named plain "MultiDOS" when the decoder can't tell (`Trsdos.multidosPartition`),
+  named "MultiDOS or Esoteric" when the decoder can't tell
+  (`Trsdos.multidosPartition`), like a floppy data disk of those releases,
   and a candidate that names another DOS isn't taken.
 - **Mixed disks:** one sample (`MULTI05A.HDV`) has three LS-DOS 6.3 partitions,
   found by the LDOS finder as before, then a MultiDOS 6.20 system partition and
@@ -6748,9 +6749,51 @@ reader written from the bytes below extracts.
   data partitions, which name none, from `multidosPartition`: the releases
   with hard disks (5.10 on) and Esoteric all use it. GAT byte 0xCB is ignored
   for `hasTimeStamps`, since it can be an allocation byte here.
-- Writing isn't supported: the write gate refuses these partitions
-  (`unsupportedLayoutMessage()`), and the disk session refuses to add, delete or
-  format partitions on a disk that has any (`DiskSession.checkPartitionsCanChange()`).
+- **Writing:** see "Writing MultiDOS's partitions". The disk session refuses to
+  add, delete or format partitions on a disk that has any
+  (`DiskSession.checkPartitionsCanChange()`).
+
+### Writing MultiDOS's partitions
+
+Files are written under `TrsdosRuleSet.MULTIDOS_4`, the rules of MultiDOS 4.01
+and later, which every release with hard disks follows, and only under those
+(`multidosPartitionLayoutProblem()`). The rest is "Writing to partitions" and
+"Writing MultiDOS 2.10 and later". What's different here comes from V. B.
+Hester's source (`md51srcd.zip` in Ira's archive):
+
+- ALLOCATE/ASM takes the number of cylinders of a hard disk from GAT byte 0xCC
+  plus 35 (at VWPG0), and looks for free granules in the GAT's bytes from
+  cylinder 0 up to that number (at LOKF2), so byte 0xCB is cylinder 203's. A
+  partition can have 204 cylinders, and one with more isn't written.
+- MRHARD/ASM, which formats partitions, sets the GAT's bytes past the last
+  cylinder to 0xFF, up to 0xCB. The writer leaves them alone.
+- An extent is at most 32 granules, with the first granule in bits 7-5 and the
+  count less one in bits 4-0, as in LDOS.
+- System files take the slots that they take on floppies: on the 20 system
+  partitions, BOOT/SYS and DIR/SYS at DECs 0x00 and 0x01, the DOLs and BOLs in
+  entries 0 and 1 of the first sectors, DIR/SYS and SYSRES/SYS (or ESORES/SYS) in
+  entries 6 and 7 of the last, and XSYSRES/SYS (or XESORES/SYS) at 0x0E or
+  0x66. `multidos4ReservedDecs()` has all of them.
+
+Checked on copies of all 65 partitions: after adding files of 1 to 90,000
+bytes, `check` finds no problems, the files read back the same, no byte
+outside the partition changes, nor any of the GAT's from 0xCC on; and after
+deleting them the GAT and the HIT are what they were.
+
+Also checked in MultiDOS 5.10 itself, booted in trs80gp from the FreHD images
+with 204-cylinder partitions (December 2026):
+
+- Model III (`MULTI02H.HDV`): on drives 1 and 2, it copied files of 70,000 and
+  9,000 bytes to and from partitions that we'd written, byte for byte, and
+  killed one of our files. `check` found no problems afterwards.
+- Model I (`MULTI01H.HDV`): the copies were right on drive 2, and it listed a
+  text file of ours on drive 0. KILL wasn't tried.
+- On drive 1 of that Model I image, it reads and writes files one cylinder too
+  low, though it finds the directory. It does so on the image as it came too:
+  a file copied to the partition's cylinder 0 went to cylinder 255 of it, which
+  is in the next partition. Drive 2, and the Model III image's drive 1, are
+  right, so the layout above is. The cause isn't known: the image's
+  drive setup, MultiDOS, or trs80gp.
 
 ### Xenix hard disks
 

@@ -93,6 +93,9 @@ const P_DENSITY_SECTORS_PER_TRACK = 18;
 const P_DENSITY_SECTORS_PER_GRANULE = 5;
 const P_DENSITY_GRANULES_PER_LUMP = 2;
 
+// The most cylinders that a hard disk partition can have: the GAT has a byte for each, up to the size at 0xCC.
+const MULTIDOS_MAX_PARTITION_CYLINDERS = GAT_SIZE_OFFSET;
+
 // The directory sectors among the first of which entries 0 and 1 hold system files (see multidosReservedDecs()).
 const SYSTEM_FILE_SECTOR_COUNT = 16;
 const SYSTEM_FILE_ENTRIES_PER_SECTOR = 2;
@@ -386,6 +389,31 @@ export function multidosLayoutProblem(trsdos: Trsdos, floppy: FloppyDisk,
 }
 
 /**
+ * Why a partition of a MultiDOS hard disk can't be written, or undefined if it can. The layout is LDOS's, which
+ * the writer handles, but the DOS takes the number of cylinders from GAT byte 0xCC (plus 35) and searches the GAT's
+ * bytes up to there, so a byte for each cylinder has to fit before 0xCC. See "Writing MultiDOS's partitions" in
+ * FLOPPY_FORMATS.md.
+ *
+ * @param ruleSet the rules the partition is to be written under, if any. Every release that has hard disks (5.10
+ * on, and Esoteric) follows {@link TrsdosRuleSet.MULTIDOS_4}.
+ * @return one or two sentences for the user, ending in a period, or undefined.
+ */
+export function multidosPartitionLayoutProblem(trsdos: Trsdos, ruleSet: TrsdosRuleSet | undefined): string | undefined {
+    if (ruleSet !== undefined && ruleSet !== TrsdosRuleSet.MULTIDOS_4) {
+        return "This is a partition of a MultiDOS hard disk, which is written only under the rules of MultiDOS 4.01 " +
+            `and later (--dos ${trsdosRuleSetCliName(TrsdosRuleSet.MULTIDOS_4)}), not under ` +
+            `--dos ${trsdosRuleSetCliName(ruleSet)}.`;
+    }
+
+    if (trsdos.lumpCount > MULTIDOS_MAX_PARTITION_CYLINDERS) {
+        return `This MultiDOS hard disk partition has ${trsdos.lumpCount} cylinders, but a GAT only records ` +
+            `${MULTIDOS_MAX_PARTITION_CYLINDERS} of them, so writing it isn't supported.`;
+    }
+
+    return undefined;
+}
+
+/**
  * The directory slots (DECs) that MultiDOS's system files can take, which a user file must never take:
  *
  * - Entries 0 and 1 of each of the first 16 directory sectors. MultiDOS 1.0-1.6 put their system files in
@@ -422,6 +450,11 @@ export function multidosReservedDecs(trsdos: Trsdos): number[] {
 const MULTIDOS_4_MORE_SYSTEM_SLOTS: readonly [number, number][] = [[3, 2], [4, 2], [4, 3], [5, 3], [0, 2], [24, 1]];
 
 /**
+ * One more, on a hard disk partition: XSYSRES/SYS and XESORES/SYS are at DEC 0x66 on some system partitions.
+ */
+const MULTIDOS_PARTITION_MORE_SYSTEM_SLOT: readonly [number, number] = [6, 3];
+
+/**
  * The directory slots (DECs) that MultiDOS 4.01's and later releases' system files can take: those of
  * {@link multidosReservedDecs}, and the ones where those releases keep their Basic overlays and hard disk residents,
  * on a directory with those sectors.
@@ -429,7 +462,9 @@ const MULTIDOS_4_MORE_SYSTEM_SLOTS: readonly [number, number][] = [[3, 2], [4, 2
 export function multidos4ReservedDecs(trsdos: Trsdos): number[] {
     const entrySectorCount = trsdos.granulesPerDir*trsdos.sectorsPerGranule - 2;
     const decs = multidosReservedDecs(trsdos);
-    for (const [sectorIndex, entryIndex] of MULTIDOS_4_MORE_SYSTEM_SLOTS) {
+    const moreSlots = trsdos.multidosPartition ?
+        [...MULTIDOS_4_MORE_SYSTEM_SLOTS, MULTIDOS_PARTITION_MORE_SYSTEM_SLOT] : MULTIDOS_4_MORE_SYSTEM_SLOTS;
+    for (const [sectorIndex, entryIndex] of moreSlots) {
         if (sectorIndex < entrySectorCount && entryIndex < trsdos.dirEntriesPerSector) {
             decs.push(trsdos.dirEntryToHitNumber(sectorIndex, entryIndex));
         }

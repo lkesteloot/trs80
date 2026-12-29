@@ -460,7 +460,7 @@ JV1-named-`.dmk` item above. `node regress.ts list` shows each disk's notes.
 
 Revisit one when someone asks for it, or when its reason no longer holds.
 
-- **Other DOSes' rule sets** (December 2026, #30, #58): nothing writes DOSPLUS II, DOS500, G-DOS,
+- **Other DOSes' rule sets** (December 2026, #30, #58): nothing writes DOSPLUS II, G-DOS,
   H-DOS, Model II TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal until someone asks. Every
   2.x-family DOS finds system files by slot, not name, and needs a system file's space in its first
   extent, with SYS0 at cylinder 0 sector 5.
