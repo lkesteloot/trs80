@@ -361,15 +361,14 @@ None of these blocks anything; each disk's sidecar says more.
   isn't in the suite.
 - **MultiDOS hard disk samples** aren't in the suite (only Ira's two 5.10 FreHD images are).
 - **DBLBIT** partitions (bit 5 of FLAG2 or GAT byte 0xCD) are skipped with a warning; no sample.
-- **Head partitions without a media data block** come out too tall. Tandy's `TRSFORM6` makes them: one
-  that it put on head 2 alone of an 8-head disk is found as heads 2-7, hiding the partition on head 3.
-  Its file read back right, but `check` calls it safe to write, when a new file could land on the other
-  heads' partitions. Refuse to write one until its height is certain. To make a sample, format a
-  partition with `TRSHD6` and `TRSFORM6` in the emulator.
+- **LDOS and TRSDOS 6 partitions without a media data block** are read-only when nothing on the disk
+  settles their number of heads, and are then read with the most that could fit, which can be too
+  tall. How full the files' last granules are could suggest a better number. No sample: Tandy's
+  `TRSFORM6` does write a block (see "Media data block" in `FLOPPY_FORMATS.md`).
 - **Formatting DOSPLUS 3 partitions** isn't done. "Partitions" in `FLOPPY_FORMATS.md` has what its
   FORMAT writes; the boot sector and its filler (0x4E) haven't been compared closely.
 - **Unconfirmed:** media data block FLAG1 bits 3-2 and FLAG2 bit 4 (set on every sample); what the
-  `DCT` driver's block in `hxchard-ldos5-6part.hdv` means.
+  `DCT` driver's block in `hxchard-ldos5-6part.hdv` means in the starting cylinder and head.
 - **F48 and EMU images of other systems** are rejected: we read only Xenix and TRSDOS-II
   in them (see "F48 hard disks" and "EMU hard disks"), and HDV's other DOSes have 256-byte
   sectors.

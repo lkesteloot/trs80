@@ -81,9 +81,14 @@ export interface LdosTestPartition {
 
     /**
      * Whether to write the media data block, which makes the partition's position and shape explicit.
-     * Partitions split by head need it.
      */
     mediaData?: boolean | undefined;
+
+    /**
+     * The three letters of the media data block. Defaults to "RSH". With any others, the block's starting
+     * cylinder and head are garbage, as some drivers leave them.
+     */
+    mediaDataLetters?: string | undefined;
 
     /**
      * The user files, in directory order. BOOT/SYS and DIR/SYS are always there. Defaults to
@@ -136,6 +141,7 @@ export interface ResolvedLdosTestPartition {
     name: string;
     version: number;
     mediaData: boolean;
+    mediaDataLetters: string;
     files: LdosTestFile[];
     staleGatCopy: boolean;
 }
@@ -154,6 +160,7 @@ export function resolveLdosTestPartition(partition: LdosTestPartition): Resolved
         name: partition.name ?? "TESTPART",
         version: partition.version ?? 0x63,
         mediaData: partition.mediaData ?? true,
+        mediaDataLetters: partition.mediaDataLetters ?? "RSH",
         files: partition.files ?? [{name: "HELLO/TXT", contents: new TextEncoder().encode("HELLO WORLD")}],
         staleGatCopy: partition.staleGatCopy ?? true,
     };
@@ -276,8 +283,8 @@ export function writeLdosTestPartition(binary: Uint8Array, diskHeads: number, sp
     gat[0] |= 0x01;
     // DOSPLUS leaves the granules after its 34 directory sectors free.
     const isDosplus = spec.version >= 0x31 && spec.version <= 0x35;
-    const dirSectorCount = isDosplus ? Math.min(span, 34) : span;
-    const dirGranuleCount = Math.ceil(dirSectorCount/sectorsPerGranule);
+    const dirSectorCount = Math.min(span, 34);
+    const dirGranuleCount = isDosplus ? Math.ceil(dirSectorCount/sectorsPerGranule) : granulesPerCylinder;
     gat[spec.dirCylinder] = unusedBits | ((1 << dirGranuleCount) - 1);
     gat[0xCB] = spec.version;
     gat[0xCC] = spec.cylinderCount - 35;
@@ -285,10 +292,12 @@ export function writeLdosTestPartition(binary: Uint8Array, diskHeads: number, sp
     writePadded(gat, 0xD0, spec.name, 8);
     writePadded(gat, 0xD8, "01/01/90", 8);
     if (spec.mediaData) {
-        gat.set([0x03, 0x52, 0x53, 0x48], 0xF5);
-        gat[0xF9] = 0x0C | (spec.cylinderOffset >> 8);
-        gat[0xFA] = 0x10 | spec.headOffset;
-        gat[0xFB] = spec.cylinderOffset & 0xFF;
+        gat[0xF5] = 0x03;
+        writePadded(gat, 0xF6, spec.mediaDataLetters, 3);
+        const hasPosition = spec.mediaDataLetters === "RSH";
+        gat[0xF9] = 0x0C | (hasPosition ? spec.cylinderOffset >> 8 : 0);
+        gat[0xFA] = 0x10 | (hasPosition ? spec.headOffset : 0x0F);
+        gat[0xFB] = hasPosition ? spec.cylinderOffset & 0xFF : 7;
         gat[0xFC] = spec.cylinderCount - 1;
         gat[0xFD] = ((spec.headCount - 1) << 5) | (HARD_DISK_SECTORS_PER_TRACK - 1);
         gat[0xFE] = ((granulesPerCylinder - 1) << 5) | (sectorsPerGranule - 1);
@@ -382,8 +391,7 @@ export function makeLdosTestHardDiskBinary(partitions: LdosTestPartition[],
 /**
  * Make a hard disk image with LDOS 5 or LS-DOS 6 partitions in it, split by head or by cylinder.
  * Each partition has a boot sector, a GAT with its real fields, a HIT, a directory, BOOT/SYS and
- * DIR/SYS, and the files given (see {@link LdosTestPartition} for the defaults). Make partitions
- * split by head with {@link LdosTestPartition.mediaData} true (the default).
+ * DIR/SYS, and the files given (see {@link LdosTestPartition} for the defaults).
  *
  * @param partitions the partitions to write, which mustn't overlap.
  * @param options the disk's shape and header.

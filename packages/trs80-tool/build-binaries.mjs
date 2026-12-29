@@ -4,8 +4,11 @@
 // Run after "npm run build" has bundled the tool into dist/trs80-tool.cjs ("npm run
 // buildBinaries" does both). For each target, this downloads the official Node executable (checked
 // against the release's SHA-256 sums and cached in binaries/cache), injects the bundle
-// into a copy of it, and signs it if it's for macOS. Must run on macOS, because the
-// macOS executables must be signed with codesign.
+// into a copy of it, and signs it if it's for macOS.
+//
+// Runs on macOS or Linux. Apple's codesign only exists on macOS, so elsewhere this
+// needs rcodesign (https://github.com/indygreg/apple-platform-rs) on the path. CI
+// builds on Linux, since GitHub often has no macOS runner available.
 
 import {execFileSync} from "node:child_process";
 import crypto from "node:crypto";
@@ -44,19 +47,25 @@ async function fetchOk(url) {
     return response;
 }
 
+/**
+ * Fetch the map from filename to expected SHA-256 for the files in the Node release.
+ */
+async function fetchShaSums() {
+    const text = await (await fetchOk(`${NODE_DIST_URL}/SHASUMS256.txt`)).text();
+    return new Map(text.trim().split("\n").map(line => {
+        const [sha, filename] = line.trim().split(/\s+/);
+        return [filename, sha];
+    }));
+}
+
+// Promise for the map, so that parallel downloads share one fetch.
 let shaSums = undefined;
 
 /**
- * Map from filename to expected SHA-256 for the files in the Node release.
+ * Map from filename to expected SHA-256 for the files in the Node release, fetched the first time.
  */
-async function getShaSums() {
-    if (shaSums === undefined) {
-        const text = await (await fetchOk(`${NODE_DIST_URL}/SHASUMS256.txt`)).text();
-        shaSums = new Map(text.trim().split("\n").map(line => {
-            const [sha, filename] = line.trim().split(/\s+/);
-            return [filename, sha];
-        }));
-    }
+function getShaSums() {
+    shaSums ??= fetchShaSums();
     return shaSums;
 }
 
@@ -95,10 +104,11 @@ async function getNodeExecutable(platform) {
     return executable;
 }
 
-if (process.platform !== "darwin") {
-    throw new Error("Must run on macOS, to sign the macOS executables with codesign");
-}
 const hostPlatform = `${process.platform}-${process.arch}`;
+const hostIsMac = process.platform === "darwin";
+
+// Download the Node executables in parallel. The rest of the script finds them in the cache.
+await Promise.all(TARGETS.map(({platform}) => getNodeExecutable(platform)));
 
 // Generate the blob with the same Node version that we embed. Code cache and
 // snapshots are platform-specific, so they must be off for one blob to work
@@ -125,11 +135,12 @@ for (const {platform, output} of TARGETS) {
     fs.copyFileSync(await getNodeExecutable(platform), executable);
     fs.chmodSync(executable, 0o755);
 
-    // Injecting invalidates Node's signature. On macOS, remove it and sign again
-    // afterward (Apple Silicon won't run unsigned code; an ad-hoc signature is enough).
-    // On Windows we'd need signtool, which only runs on Windows, so the executable
+    // Injecting invalidates Node's signature. For macOS, sign again afterward (Apple
+    // Silicon won't run unsigned code; an ad-hoc signature is enough). Apple's codesign
+    // needs the old signature removed first; rcodesign replaces it.
+    // For Windows we'd need signtool, which only runs on Windows, so the executable
     // is left with an invalid signature, which Windows treats like an unsigned one.
-    if (isMac) {
+    if (isMac && hostIsMac) {
         execFileSync("codesign", ["--remove-signature", executable]);
     }
     await postject.inject(executable, "NODE_SEA_BLOB", blob, {
@@ -137,7 +148,12 @@ for (const {platform, output} of TARGETS) {
         ...(isMac ? {machoSegmentName: "NODE_SEA"} : {}),
     });
     if (isMac) {
-        execFileSync("codesign", ["--sign", "-", executable]);
+        if (hostIsMac) {
+            execFileSync("codesign", ["--sign", "-", executable]);
+        } else {
+            // Without a certificate, this makes an ad-hoc signature.
+            execFileSync("rcodesign", ["sign", executable], {stdio: "inherit"});
+        }
     }
 }
 

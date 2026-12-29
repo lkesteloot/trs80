@@ -92,7 +92,7 @@ export enum TrsdosWriteBlockerKind {
      * which also refuse a NEWDOS/80 disk that disagrees with itself or isn't version 2, and the MultiDOS
      * rules, for "P" density), a MultiDOS disk that disagrees with itself, isn't a release we write, or
      * is written under another DOS's rules, a hard disk partition of a DOS other than LDOS 5, TRSDOS 6, DOSPLUS 3,
-     * and NEWDOS/80 (or one of NEWDOS/80's that disagrees with itself),
+     * and NEWDOS/80 (or one of NEWDOS/80's that disagrees with itself), one whose number of heads isn't certain,
      * or a volume that is neither a floppy nor a hard disk partition.
      */
     UNSUPPORTED_LAYOUT,
@@ -376,6 +376,11 @@ export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet 
         if (isDosplus && !dosplusGranuleSizeRecorded(trsdos)) {
             return "This DOSPLUS hard disk partition's BOOT/SYS isn't one granule long, as DOSPLUS makes it, and " +
                 "nothing else on the disk records the size of a granule, so writing it isn't supported.";
+        }
+        // With the wrong number of heads, a write could land in another partition.
+        if (!volume.headCountCertain) {
+            return "Nothing on the disk settles how many heads this hard disk partition has " +
+                `(${volume.headCount} at most), so writing it could damage another partition, and isn't supported.`;
         }
         // The GAT keeps one byte per cylinder up to 0xCA, and the version and geometry fields follow.
         if (trsdos.lumpCount > HARD_DISK_GAT_CYLINDER_BYTES) {

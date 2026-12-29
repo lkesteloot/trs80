@@ -2,7 +2,8 @@ import {TRS80_BASE_LOGGER} from "z80-logger";
 import {HARD_DISK_SECTORS_PER_TRACK, type HardDisk} from "./HardDisk.js";
 import {HardDiskPartition} from "./HardDiskPartition.js";
 import {
-    BOOT_SYS_RAW_FILENAME, compactDirGranules, decodeTrsdosHardDiskPartition, isActiveEntryNamed, type Trsdos,
+    BOOT_SYS_RAW_FILENAME, compactDirGranules, decodeTrsdosHardDiskPartition, DIR_SYS_RAW_FILENAME, isActiveEntryNamed,
+    type Trsdos,
 } from "./Trsdos.js";
 import {findNewdos80Partitions} from "./Newdos80HardDisk.js";
 import {findMultidosPartitions} from "./MultidosHardDisk.js";
@@ -75,12 +76,13 @@ const BOOT_SECTOR_MAGIC_1 = 0xFE;
 
 /**
  * Where the GAT keeps the media data block that LS-DOS 6.2 and later write (and LDOS 5.3 does too,
- * with some drivers): a byte with the value 3, then three letters that name the driver. We only
- * trust the block when the letters are those of the driver that fills in every field. See "Hard disk
- * images" in FLOPPY_FORMATS.md.
+ * with some drivers): a byte with the value 3, then three letters that name who made the formatter or
+ * the driver. With these letters, every field is filled in. With others, only the partition's shape can
+ * be trusted, not its position (see getMediaDataHeadCount()). See "Hard disk images" in FLOPPY_FORMATS.md.
  */
 const MEDIA_DATA_OFFSET = 0xF5;
-const MEDIA_DATA_SIGNATURE = "\x03RSH";
+const MEDIA_DATA_MARK = 0x03;
+const MEDIA_DATA_FULL_LETTERS = "RSH";
 
 /**
  * The bit in the GAT's byte 0xCD and in the media data block's FLAG2 that means each logical
@@ -133,22 +135,183 @@ function getDosplusHeadCount(firstEntrySector: Uint8Array | undefined, available
 }
 
 /**
+ * The most sectors that a granule can have. The drive code table has five bits for it.
+ */
+const MAX_SECTORS_PER_GRANULE = 32;
+
+/**
+ * The number of sectors that LDOS's and TRSDOS 6's hard disk formatters give DIR/SYS: the whole cylinder
+ * on a partition of one head, and what the directory can use on a taller one. See "Head count without a
+ * media data block" in FLOPPY_FORMATS.md.
+ */
+const DIR_SECTORS_ONE_HEAD = HARD_DISK_SECTORS_PER_TRACK;
+const DIR_SECTORS_MORE_HEADS = 34;
+
+/**
+ * The number of files that must be too big for their granules to rule out a granule size. One could be a
+ * damaged entry.
+ */
+const MIN_OVERFLOWING_FILES = 2;
+
+/**
+ * The letters of the GAT's media data block, or undefined if it has no block.
+ */
+function getMediaDataLetters(gat: Uint8Array): string | undefined {
+    if (gat[MEDIA_DATA_OFFSET] !== MEDIA_DATA_MARK) {
+        return undefined;
+    }
+    const letters = String.fromCharCode(...gat.subarray(MEDIA_DATA_OFFSET + 1, MEDIA_DATA_OFFSET + 4));
+    return /^[A-Z]{3}$/.test(letters) ? letters : undefined;
+}
+
+/**
+ * The number of heads that the GAT's media data block gives, whatever its letters, or undefined if there's no
+ * block or it disagrees with the rest of the GAT or with the boot sector. This uses only the fields that mean
+ * the same to every driver (cylinders, heads, sectors, granules, and directory), and not the starting
+ * cylinder and head, which some drivers leave out or use for something else.
+ *
+ * @param gat the partition's GAT, with the LDOS layout.
+ * @param dirCylinder the directory cylinder that the boot sector gives.
+ */
+function getMediaDataHeadCount(gat: Uint8Array, dirCylinder: number): number | undefined {
+    if (getMediaDataLetters(gat) === undefined) {
+        return undefined;
+    }
+    const maxcyl = gat[0xFC];
+    const headCount = (gat[0xFD] >> 5) + 1;
+    const sectorsPerTrack = (gat[0xFD] & 0x1F) + 1;
+    const granulesPerCylinder = (gat[0xFE] >> 5) + 1;
+    const sectorsPerGranule = (gat[0xFE] & 0x1F) + 1;
+    const dircyl = gat[0xFF];
+    const agrees = maxcyl + 1 === gat[0xCC] + 35 &&
+        dircyl === dirCylinder &&
+        sectorsPerTrack === HARD_DISK_SECTORS_PER_TRACK &&
+        granulesPerCylinder === (gat[0xCD] & 0x07) + 1 &&
+        granulesPerCylinder*sectorsPerGranule === headCount*sectorsPerTrack;
+    return agrees ? headCount : undefined;
+}
+
+/**
+ * Whether a partition of the LDOS family starts at this cylinder and head, going by its boot sector, its GAT's
+ * version and size, and its BOOT/SYS entry. It needn't be one that we can decode.
+ */
+function isPartitionStart(disk: HardDisk, cylinder: number, head: number): boolean {
+    const bootSector = disk.readSector(cylinder, head, 0);
+    if (bootSector === undefined || bootSector[1] !== BOOT_SECTOR_MAGIC_1) {
+        return false;
+    }
+    const dirCylinder = bootSector[2] & 0x7F;
+    const gat = disk.readSector(cylinder + dirCylinder, head, 0);
+    const firstEntrySector = disk.readSector(cylinder + dirCylinder, head, 2);
+    if (gat === undefined || firstEntrySector === undefined) {
+        return false;
+    }
+    const cylinderCount = gat[0xCC] + 35;
+    return (HARD_DISK_DOS_VERSIONS.includes(gat[0xCB]) || DOSPLUS_3_VERSIONS.includes(gat[0xCB])) &&
+        dirCylinder < cylinderCount && cylinder + cylinderCount <= disk.getGeometry().cylinderCount &&
+        isActiveEntryNamed(firstEntrySector, 0, BOOT_SYS_RAW_FILENAME);
+}
+
+/**
+ * The most heads that a partition can have: up to the next head where another partition starts, on any of the
+ * same cylinders, or to the disk's last.
+ *
+ * @param disk the disk.
+ * @param cylinder the partition's first cylinder.
+ * @param head the partition's first head.
+ * @param cylinderCount the number of cylinders in the partition.
+ */
+function getAvailableHeads(disk: HardDisk, cylinder: number, head: number, cylinderCount: number): number {
+    const diskHeadCount = disk.getGeometry().headCount;
+    for (let laterHead = head + 1; laterHead < diskHeadCount; laterHead++) {
+        for (let i = 0; i < cylinderCount; i++) {
+            if (isPartitionStart(disk, cylinder + i, laterHead)) {
+                return laterHead - head;
+            }
+        }
+    }
+    return diskHeadCount - head;
+}
+
+/**
+ * Whether a partition's files fit in the granules that they were given, with the granule size that the partition
+ * was decoded with. BOOT/SYS doesn't count: it's five sectors in one granule even when a granule has four.
+ */
+function filesFitGranules(trsdos: Trsdos): boolean {
+    const overflowing = trsdos.getDirEntries(true).filter(entry =>
+        entry.rawFilename !== BOOT_SYS_RAW_FILENAME &&
+        entry.sectorCount > trsdos.getFileGranuleIndexes(entry).length*trsdos.sectorsPerGranule);
+    return overflowing.length < MIN_OVERFLOWING_FILES;
+}
+
+/**
+ * Work out the number of heads in an LDOS or TRSDOS 6 partition whose GAT has no usable media data block, by
+ * trying each and ruling out those that contradict the disk: a partition on a later head, a granule size that
+ * the DOS can't have, DIR/SYS's size, or files too big for their granules. If several are left, this returns the
+ * tallest, so that nothing takes the heads for free space, and says that it isn't certain. See "Head count without
+ * a media data block" in FLOPPY_FORMATS.md.
+ *
+ * @param disk the disk.
+ * @param cylinder the partition's first cylinder.
+ * @param head the partition's first head.
+ * @param dirCylinder the directory's cylinder, relative to the partition.
+ * @param cylinderCount the number of cylinders in the partition.
+ * @param granulesPerCylinder the number of granules in each cylinder.
+ * @return the heads, and whether it's the only number that fits, or undefined if the file system doesn't decode
+ * with any.
+ */
+function inferHeadCount(disk: HardDisk, cylinder: number, head: number, dirCylinder: number, cylinderCount: number,
+                        granulesPerCylinder: number): {headCount: number, certain: boolean} | undefined {
+
+    const dirSysSector = disk.readSector(cylinder + dirCylinder, head, 3);
+    const dirSectorCount = dirSysSector !== undefined && isActiveEntryNamed(dirSysSector, 0, DIR_SYS_RAW_FILENAME) ?
+        dirSysSector[20] | (dirSysSector[21] << 8) : undefined;
+
+    const decodable: number[] = [];
+    const fitting: number[] = [];
+    const availableHeads = getAvailableHeads(disk, cylinder, head, cylinderCount);
+    for (let headCount = 1; headCount <= availableHeads; headCount++) {
+        const partition = new HardDiskPartition(disk, cylinder, head, cylinderCount, headCount);
+        const trsdos = decodeTrsdosHardDiskPartition(partition, dirCylinder, granulesPerCylinder);
+        if (trsdos === undefined) {
+            continue;
+        }
+        decodable.push(headCount);
+
+        // Another size, which these formatters don't write, says nothing.
+        const dirSysFits = dirSectorCount === DIR_SECTORS_ONE_HEAD ? headCount === 1 :
+            dirSectorCount === DIR_SECTORS_MORE_HEADS ? headCount > 1 : true;
+        if (trsdos.sectorsPerGranule <= MAX_SECTORS_PER_GRANULE && dirSysFits && filesFitGranules(trsdos)) {
+            fitting.push(headCount);
+        }
+    }
+
+    const headCount = fitting.at(-1) ?? decodable.at(-1);
+    return headCount === undefined ? undefined : {headCount, certain: fitting.length === 1};
+}
+
+/**
  * The size and shape of a partition, as recorded in its GAT.
  */
 interface PartitionLayout {
     cylinderCount: number;
     headCount: number;
+    /**
+     * Whether the disk settles the number of heads (see {@link HardDiskPartition.headCountCertain}).
+     */
+    headCountCertain: boolean;
     granulesPerCylinder: number;
     granulesPerDir: number;
 }
 
 /**
  * Work out a partition's layout from its GAT, or return undefined if the GAT doesn't describe a
- * partition that starts at the candidate position. If the GAT has a media data block, its fields
- * must agree with the candidate position and the boot sector. If it doesn't, the GAT must be from
- * a DOS that we know (see HARD_DISK_DOS_VERSIONS and DOSPLUS_3_VERSIONS). DOSPLUS's partitions record
- * their heads elsewhere (see getDosplusHeadCount()); the others are assumed to span the rest of the
- * disk's heads, so LDOS partitions split by head must have the block.
+ * partition that starts at the candidate position. If the GAT has a media data block with every field
+ * filled in, they must agree with the candidate position and the boot sector. Otherwise the GAT must
+ * be from a DOS that we know (see HARD_DISK_DOS_VERSIONS and DOSPLUS_3_VERSIONS), and the number of heads
+ * comes from the shape in another driver's block (see getMediaDataHeadCount()), or else from what fits
+ * the rest of the disk (see inferHeadCount()). DOSPLUS's partitions have no block, and record their heads
+ * elsewhere (see getDosplusHeadCount()).
  *
  * @param gat the sector that the boot sector points to.
  * @param disk the disk.
@@ -160,11 +323,9 @@ function getPartitionLayout(gat: Uint8Array, disk: HardDisk, cylinder: number, h
                             dirCylinder: number): PartitionLayout | undefined {
 
     const diskGeometry = disk.getGeometry();
-    const hasMediaData = Array.from(MEDIA_DATA_SIGNATURE).every((c, i) =>
-        gat[MEDIA_DATA_OFFSET + i] === c.charCodeAt(0));
 
     let layout: PartitionLayout;
-    if (hasMediaData) {
+    if (getMediaDataLetters(gat) === MEDIA_DATA_FULL_LETTERS) {
         // These are bytes 3 to 9 of the drive code table, described in the TRSDOS 6 programmer's guide.
         const flag1 = gat[0xF9];
         const flag2 = gat[0xFA];
@@ -193,12 +354,15 @@ function getPartitionLayout(gat: Uint8Array, disk: HardDisk, cylinder: number, h
             return undefined;
         }
 
-        layout = {cylinderCount: maxcyl + 1, headCount, granulesPerCylinder, granulesPerDir: granulesPerCylinder};
+        layout = {cylinderCount: maxcyl + 1, headCount, headCountCertain: true, granulesPerCylinder,
+            granulesPerDir: granulesPerCylinder};
     } else {
         // Silently skip a GAT that has the bit or that isn't from one of these DOSes, because it's
         // probably not a GAT at all, or it's another DOS's.
         const version = gat[0xCB];
-        let headCount = diskGeometry.headCount - head;
+        const cylinderCount = gat[0xCC] + 35;
+        let headCount: number;
+        let headCountCertain = true;
         let granulesPerCylinder: number;
         let granulesPerDir: number;
         if (HARD_DISK_DOS_VERSIONS.includes(version)) {
@@ -207,15 +371,29 @@ function getPartitionLayout(gat: Uint8Array, disk: HardDisk, cylinder: number, h
             }
             granulesPerCylinder = (gat[0xCD] & 0x07) + 1;
             granulesPerDir = granulesPerCylinder;
+
+            const mediaDataHeadCount = getMediaDataHeadCount(gat, dirCylinder);
+            if (mediaDataHeadCount !== undefined) {
+                headCount = mediaDataHeadCount;
+            } else {
+                const inferred = inferHeadCount(disk, cylinder, head, dirCylinder, cylinderCount, granulesPerCylinder);
+                if (inferred === undefined) {
+                    return undefined;
+                }
+                headCount = inferred.headCount;
+                headCountCertain = inferred.certain;
+            }
         } else if (DOSPLUS_3_VERSIONS.includes(version)) {
-            headCount = getDosplusHeadCount(disk.readSector(cylinder + dirCylinder, head, 2), headCount);
+            // The write gate checks BOOT/SYS itself, so an uncertain count needn't be marked here.
+            headCount = getDosplusHeadCount(disk.readSector(cylinder + dirCylinder, head, 2),
+                diskGeometry.headCount - head);
             granulesPerCylinder = DOSPLUS_GRANULES_PER_CYLINDER;
             granulesPerDir = compactDirGranules(headCount*HARD_DISK_SECTORS_PER_TRACK, granulesPerCylinder);
         } else {
             return undefined;
         }
 
-        layout = {cylinderCount: gat[0xCC] + 35, headCount, granulesPerCylinder, granulesPerDir};
+        layout = {cylinderCount, headCount, headCountCertain, granulesPerCylinder, granulesPerDir};
     }
 
     const fits = cylinder + layout.cylinderCount <= diskGeometry.cylinderCount &&
@@ -314,7 +492,8 @@ function findLdosPartitionFileSystems(disk: HardDisk): {partition: HardDiskParti
                 continue;
             }
 
-            const partition = new HardDiskPartition(disk, cylinder, head, layout.cylinderCount, layout.headCount);
+            const partition = new HardDiskPartition(disk, cylinder, head, layout.cylinderCount, layout.headCount,
+                layout.headCountCertain);
             const trsdos = decodeTrsdosHardDiskPartition(partition, dirCylinder, layout.granulesPerCylinder,
                 layout.granulesPerDir);
             if (trsdos === undefined) {
