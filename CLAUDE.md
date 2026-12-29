@@ -42,8 +42,8 @@ such as after adding a dependency.
 `bin/trs80-tool.js` runs the bundle in `dist`, not the source, so rebuild
 trs80-tool after changing it or any library it uses. The user's MCP config runs
 that same file. `npm run buildBinaries -w packages/trs80-tool` makes the Node SEA
-binaries for linux-x64, macos-x64, macos-arm64, and win-x64. It needs macOS,
-because the Mac binaries are codesigned.
+binaries for linux-x64, macos-x64, macos-arm64, and win-x64. It runs on macOS, or
+on Linux with `rcodesign` on the path to sign the Mac binaries.
 
 ## TypeScript rules that bite
 
@@ -188,10 +188,13 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
 ## CI, releases, and deploys
 
 - **CI** (`.github/workflows/build.yml`) runs on pushes to master and
-  release, and on pull requests. It builds and tests everything. A macOS job
+  release, and on pull requests. It builds and tests everything. A Linux job
   builds the tool's binaries and uploads them as artifacts, which Linux and
-  Windows jobs smoke-test and the release job publishes. The web apps aren't
-  uploaded: Cloudflare builds the site itself.
+  Windows jobs smoke-test and the release job publishes. A macOS job checks the
+  Mac binaries too, but nothing waits for it and it can't fail the run, because
+  GitHub often has no macOS runner available: look at it after changing how the
+  binaries are built. The web apps aren't uploaded: Cloudflare builds the site
+  itself.
 - **Deploys:** www.my-trs-80.com is a Cloudflare Worker serving static files,
   built by Cloudflare itself. A push to `master` updates the staging site,
   stage.my-trs-80.com (a Cloudflare "Preview"). A push to `release`, usually
