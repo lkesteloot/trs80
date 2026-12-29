@@ -1083,18 +1083,20 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
-            <h3 id="2026-12-28">December 28, 2026</h3>
+            <h3 id="2026-12-29">December 29, 2026</h3>
             <ul>
-                <li><code>trs80-tool</code> v5.16.0:
+                <li><code>trs80-tool</code> v5.16.1:
                     <ul>
                         <li>Much more robust reading of cassette recordings, including 1500 baud recordings that are
-                            upside down and programs with pauses in them.</li>
+                            upside down, programs with pauses in them, and some of Tandy’s own tapes.</li>
                         <li>Warns about BASIC programs from cassettes whose lines don’t link up, and
                             <code>--json</code> says where each unreadable bit of a WAV file is.</li>
+                        <li>Writes files on MultiDOS <a href="disk.html#hard-disks">hard disk</a> partitions.</li>
                         <li>Reads and writes Memory Merchant Shuffleboard
                             <a href="disk.html#cpm-formats">CP/M disks</a>.</li>
                         <li><a href="#sectors"><code>sectors --bad</code></a> lists the sectors of cylinders that are
-                            missing entirely.</li>
+                            missing entirely, and <code>sectors --protection</code> lists sectors that only a
+                            Model&nbsp;I can read.</li>
                         <li>Reads DMK images made by old 64-bit versions of cw2dmk, and more disks with damaged
                             directories.</li>
                         <li>Writes more NEWDOS/80 system disks and DMK images.</li>
