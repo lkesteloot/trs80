@@ -28,6 +28,11 @@ export class HardDiskPartition implements WritableDiskVolume {
      * The number of heads in the partition.
      */
     public readonly headCount: number;
+    /**
+     * Whether something on the disk settles the number of heads. If not, headCount is only the most that the
+     * partition could have, some of its heads may be another partition's, and it mustn't be written.
+     */
+    public readonly headCountCertain: boolean;
 
     private readonly geometry: VolumeGeometry;
     // Cache for getBootTrackText().
@@ -39,13 +44,17 @@ export class HardDiskPartition implements WritableDiskVolume {
      * @param headOffset the first physical head.
      * @param cylinderCount the number of cylinders.
      * @param headCount the number of heads.
+     * @param headCountCertain whether something on the disk settles the number of heads.
      */
-    constructor(disk: HardDisk, cylinderOffset: number, headOffset: number, cylinderCount: number, headCount: number) {
+    constructor(disk: HardDisk, cylinderOffset: number, headOffset: number, cylinderCount: number, headCount: number,
+                headCountCertain = true) {
+
         this.disk = disk;
         this.cylinderOffset = cylinderOffset;
         this.headOffset = headOffset;
         this.cylinderCount = cylinderCount;
         this.headCount = headCount;
+        this.headCountCertain = headCountCertain;
 
         // The boot track is the partition's first cylinder, but only as much of it as the image holds.
         const sectorsPerTrack = this.getSectorsPerTrack();

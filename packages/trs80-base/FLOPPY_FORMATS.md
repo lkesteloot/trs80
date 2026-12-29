@@ -6385,12 +6385,41 @@ side, a lump is a cylinder, `granulesPerLump` is the granules per cylinder,
     minus 1.
   - 0xFF DIRCYL, equal to the boot sector's byte 2 on every sample.
 
-  Every sample but one has the letters `RSH`. `hxchard-ldos5-6part.hdv` has `DCT`,
-  and its CURCYL is 0 even for the partition at cylinder 170, so the block doesn't
-  say where that partition starts. We trust the block only with `RSH`, and
-  otherwise take the cylinder count and granules from 0xCC and 0xCD and the heads
-  as the disk's heads minus the candidate's head. That assumes the partitions are
-  split by cylinder, which is all that the sample without the block needs.
+  Every sample but one has the letters `RSH`. The others seen:
+  - `DCT`, on `hxchard-ldos5-6part.hdv`: CURCYL is 0 even for the partition at
+    cylinder 170, and FLAG2's low bits count the partitions (0 to 5), though each
+    starts at head 0.
+  - `LSI`, from Tandy's `TRSFORM6` under TRSDOS 6.2.1 with the `TRSHD6` driver
+    (formatted in our emulator, December 2026; no disk in the suite has it). A
+    one-head, 203-cylinder partition on head 2 got `03 4C 53 49 0C 12 07 CA 1F 2F 65`.
+    CURCYL is 7, which isn't the starting cylinder, 0. FLAG2 has the right head. The
+    formatter's source (`hdfmt2.asm`) copies the DCT's bytes as they are.
+
+  In both, the fields that don't depend on the driver are right: MAXCYL, 0xFD,
+  0xFE, and DIRCYL. So with `RSH` we trust the whole block, and the partition must
+  start where it says. With other letters we take only the number of heads from it,
+  if those fields agree with 0xCC, 0xCD, and the boot sector; the position is where
+  we found the boot sector.
+- **Head count without a media data block** (or with one that disagrees). The
+  formatter's source calls it the "6.2 Media Data Block", so older ones presumably wrote
+  none, but we have no such disk of LDOS or TRSDOS 6. What follows is from that source
+  and from wiping the blocks of the real disks. We try every number of heads *h* that
+  decodes, and keep those that the disk allows:
+  - A partition can't reach a later head where another one starts on any of its
+    cylinders (a boot sector that leads to a GAT and a BOOT/SYS entry).
+  - A granule has at most 32 sectors (five bits in the DCT), so *h* is at most the
+    granules per cylinder.
+  - DIR/SYS's sector count is the smaller of 32*h* and 34: 32 means one head, and 34
+    more than one. All the LDOS and LS-DOS samples agree.
+  - Files must fit in their granules. It takes two that don't to rule a size out, since
+    one could be a damaged entry. BOOT/SYS doesn't count: it's five sectors in one
+    granule, even of four sectors.
+
+  If one number is left, it's certain. Otherwise we take the largest, and the write
+  gate refuses the partition. With their blocks wiped, the 34 LDOS and LS-DOS partitions
+  in the suite never get a wrong number that's called certain: 25 are certain and right,
+  and 9 are uncertain (the 6 of `hxchard-ldos5-6part.hdv`, and 3 of
+  `m4-lsdos631-st251.hdv` with few or no files), all multi-head partitions.
 - **Without the block, the GAT's version decides.** It must be one of the LDOS
   and TRSDOS 6 versions (0x50-0x53 and 0x60-0x63, as in "GAT bytes 0xCB-0xCD"),
   whose 0xCD gives the granules, or DOSPLUS 3's (0x31-0x35, below). A GAT with any

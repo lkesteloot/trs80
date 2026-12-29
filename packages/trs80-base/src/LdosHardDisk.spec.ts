@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {decodeHdvHardDisk, HdvHardDisk} from "./HdvHardDisk.js";
 import {findLdosPartitions, makeDirectoryNames} from "./LdosHardDisk.js";
+import {evaluateTrsdosWriteGate, TrsdosWriteAccess, TrsdosWriteBlockerKind} from "./TrsdosWriteGate.js";
 import {
     ldosTestSector, makeBlankTestHdv, type ResolvedLdosTestPartition, resolveLdosTestPartition,
     writeLdosTestPartition,
@@ -45,6 +46,26 @@ function writePartition(binary: Uint8Array, diskHeads: number, spec: PartitionSp
  */
 function decodeHdv(binary: Uint8Array): HdvHardDisk {
     return decodeHdvHardDisk(binary)!;
+}
+
+/**
+ * A partition of one head and 40 cylinders with the granules that Tandy's TRSDOS 6.2 formatter gives it: two of 16
+ * sectors per cylinder.
+ */
+function tandyHeadSpec(head: number, name: string): PartitionSpec {
+    return {...DEFAULT_SPEC, headOffset: head, headCount: 1, dirCylinder: 10, granulesPerCylinder: 2, version: 0x62,
+        name};
+}
+
+/**
+ * Find the partitions of the image, and describe each by its name, first head, number of heads, whether that number
+ * is certain, and whether the write gate allows writing.
+ */
+function describePartitions(binary: Uint8Array): [string, number, number, boolean, boolean][] {
+    return findLdosPartitions(decodeHdv(binary)).map(({diskName, partition, trsdos}) => [
+        diskName, partition.headOffset, partition.headCount, partition.headCountCertain,
+        evaluateTrsdosWriteGate(trsdos).access === TrsdosWriteAccess.WRITABLE,
+    ]);
 }
 
 describe("makeDirectoryNames", () => {
@@ -209,5 +230,86 @@ describe("findLdosPartitions", () => {
         const partitions = findLdosPartitions(decodeHdv(binary));
         expect(partitions.length).to.equal(1);
         expect(partitions[0].partition.cylinderOffset).to.equal(0);
+    });
+
+    it("takes the heads from another driver's media data block, whose position is garbage", () => {
+        // The partition on head 2 has neighbors on both sides, and heads 4 to 7 are free.
+        const binary = makeBlankHdv(40, 8);
+        const neighbor: PartitionSpec = {...DEFAULT_SPEC, headCount: 1, dirCylinder: 10};
+        writePartition(binary, 8, {...neighbor, headOffset: 1, name: "BEFORE"});
+        writePartition(binary, 8, {...tandyHeadSpec(2, "TANDY"), mediaDataLetters: "LSI"}, "TANDY FILE");
+        writePartition(binary, 8, {...neighbor, headOffset: 3, name: "AFTER"}, "AFTER FILE");
+
+        expect(describePartitions(binary)).to.eql([
+            ["BEFORE", 1, 1, true, true], ["TANDY", 2, 1, true, true], ["AFTER", 3, 1, true, true],
+        ]);
+        const {trsdos} = findLdosPartitions(decodeHdv(binary))[1];
+        expect(trsdos.sectorsPerGranule).to.equal(16);
+        expect(new TextDecoder().decode(trsdos.readFile(trsdos.getDirEntries(false)[0]))).to.equal("TANDY FILE");
+    });
+
+    it("takes several heads from another driver's media data block", () => {
+        // Nothing else would show that this isn't four heads.
+        const binary = makeBlankHdv(40, 4);
+        writePartition(binary, 4, {...DEFAULT_SPEC, granulesPerCylinder: 4, mediaDataLetters: "LSI"});
+        expect(describePartitions(binary)).to.eql([["TESTPART", 0, 2, true, true]]);
+    });
+
+    it("ignores another driver's media data block that disagrees with the GAT", () => {
+        const binary = makeBlankHdv(40, 8);
+        const spec: PartitionSpec = {...tandyHeadSpec(2, "TANDY"), mediaDataLetters: "LSI"};
+        writePartition(binary, 8, spec);
+        // Six heads, with granules that would have to be 96 sectors. DIR/SYS still says one head.
+        logicalSector(binary, 8, spec, spec.dirCylinder, 0)[0xFD] = (5 << 5) | 31;
+        expect(describePartitions(binary)).to.eql([["TANDY", 2, 1, true, true]]);
+    });
+
+    it("knows a partition of one head by the size of DIR/SYS", () => {
+        const binary = makeBlankHdv(40, 8);
+        writePartition(binary, 8, {...tandyHeadSpec(2, "ALONE"), granulesPerCylinder: 8, mediaData: false});
+        expect(describePartitions(binary)).to.eql([["ALONE", 2, 1, true, true]]);
+    });
+
+    it("ends a partition where one on a later head starts", () => {
+        // With 8 granules, DIR/SYS's size only says that there's more than one head.
+        const binary = makeBlankHdv(40, 4);
+        writePartition(binary, 4, {...DEFAULT_SPEC, mediaData: false, name: "LOW"}, "LOW FILE");
+        writePartition(binary, 4, {...DEFAULT_SPEC, headOffset: 2, mediaData: false, name: "HIGH"}, "HIGH FILE");
+        expect(describePartitions(binary)).to.eql([["LOW", 0, 2, true, true], ["HIGH", 2, 2, true, true]]);
+    });
+
+    it("doesn't take a stray boot sector on a later head for a partition", () => {
+        const binary = makeBlankHdv(40, 2);
+        writePartition(binary, 2, {...DEFAULT_SPEC, mediaData: false});
+        // Sector 32 of a cylinder is the first of head 1. There's no GAT where this one points.
+        logicalSector(binary, 2, DEFAULT_SPEC, 30, 32).set([0x00, 0xFE, 5]);
+        expect(describePartitions(binary)).to.eql([["TESTPART", 0, 2, true, true]]);
+    });
+
+    it("rules out heads whose granules are too small for the files", () => {
+        // Each file fills its two granules of 32 sectors, so only the full eight heads fit.
+        const binary = makeBlankHdv(40, 8);
+        const files = ["ONE/DAT", "TWO/DAT"].map(name => ({name, contents: new Uint8Array(64*256)}));
+        writeLdosTestPartition(binary, 8, {...DEFAULT_SPEC, headCount: 8, mediaData: false, files});
+        expect(describePartitions(binary)).to.eql([["TESTPART", 0, 8, true, true]]);
+    });
+
+    it("doesn't let one file that's too big for its granules settle the heads", () => {
+        const binary = makeBlankHdv(40, 8);
+        const files = [{name: "ONE/DAT", contents: new Uint8Array(64*256)}];
+        writeLdosTestPartition(binary, 8, {...DEFAULT_SPEC, headCount: 8, mediaData: false, files});
+        expect(describePartitions(binary)).to.eql([["TESTPART", 0, 8, false, false]]);
+    });
+
+    it("refuses to write a partition whose heads nothing settles, which can't be forced", () => {
+        // Two heads, but it could be up to four.
+        const binary = makeBlankHdv(40, 4);
+        writePartition(binary, 4, {...DEFAULT_SPEC, mediaData: false});
+        expect(describePartitions(binary)).to.eql([["TESTPART", 0, 4, false, false]]);
+
+        const gate = evaluateTrsdosWriteGate(findLdosPartitions(decodeHdv(binary))[0].trsdos);
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        expect(gate.blockers.map(b => [b.kind, b.forceable])).to.eql([[TrsdosWriteBlockerKind.UNSUPPORTED_LAYOUT, false]]);
+        expect(gate.blockers[0].message).to.contain("how many heads");
     });
 });
