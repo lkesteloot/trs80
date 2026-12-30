@@ -7,10 +7,10 @@ import {
     LinePrinter, ModelType, modelTypeFromNumber, modelTypeToNumber, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
-import {bootModelToString, checkHardDiskBootModel, makeAutoRunDisks, makeHardDiskBootFloppyFor, planHardDiskBoot} from "trs80-disk";
+import {bootModelToString, makeAutoRunDisks, makeHardDiskBootFloppyFor} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {findCursorVideoIndex} from "./cursor.js";
-import {chooseRunModel} from "./RunModel.js";
+import {planRun} from "./RunModel.js";
 import {FloppyDisk, HardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
@@ -730,9 +730,13 @@ function patchFile(pathname: string, data: Uint8Array, offset: number): void {
 
 /**
  * Let a machine boot from its hard disk when it has no floppy in drive 0.
+ *
+ * @param trs80 the machine.
+ * @param partitionNumber the number of the partition to boot from, from 1.
  */
-export function setUpHardDiskBoot(trs80: Trs80): void {
-    trs80.setHardDiskBootDiskMaker((hardDisk, model) => makeHardDiskBootFloppyFor(NODE_TEMPLATES, hardDisk, model));
+export function setUpHardDiskBoot(trs80: Trs80, partitionNumber = 1): void {
+    trs80.setHardDiskBootDiskMaker((hardDisk, model) =>
+        makeHardDiskBootFloppyFor(NODE_TEMPLATES, hardDisk, model, partitionNumber));
 }
 
 /**
@@ -797,6 +801,7 @@ function makeRunConfig(modelType: ModelType, basicLevel: BasicLevel): Config {
  * rather than write-protecting them.
  * @param requestedModelType the model, or undefined to go by the disk that will boot, or if there's none, a Model III.
  * @param basicLevel the Basic level.
+ * @param partition the number (from 1) or name of the partition to boot a hard disk from, or undefined for the first.
  * @param printerPathname file to write printer output to, or undefined to write to the console.
  */
 export function run(programFilename: string | undefined,
@@ -804,21 +809,18 @@ export function run(programFilename: string | undefined,
                     writable: boolean,
                     requestedModelType: ModelType | undefined,
                     basicLevel: BasicLevel,
+                    partition: string | undefined,
                     printerPathname: string | undefined) {
 
     // All this is before the screen starts, which would cover up an error.
     const program = programFilename === undefined ? undefined : readProgram(programFilename);
     const mountedFiles = mountedFilenames.map(filename => ({filename, file: readMountedFile(filename)}));
 
-    const choice = requestedModelType === undefined ?
-        chooseRunModel(program, mountedFiles.map(({file}) => file)) : undefined;
+    const {choice, partitionNumber} = planRun(program, mountedFiles.map(({file}) => file),
+        requestedModelType === undefined ? undefined : modelTypeToNumber(requestedModelType), partition);
     const modelType = requestedModelType ??
         (choice === undefined ? ModelType.MODEL3 : modelTypeFromNumber(choice.model));
     const config = makeRunConfig(modelType, basicLevel);
-    if (requestedModelType !== undefined && program !== undefined && isHardDisk(program)) {
-        // This throws if it can't be booted.
-        checkHardDiskBootModel(planHardDiskBoot(program), modelTypeToNumber(requestedModelType));
-    }
     if (choice !== undefined) {
         console.log("Booting on a " + bootModelToString(choice.model) + " (" + choice.reason + ").");
     }
@@ -837,7 +839,7 @@ export function run(programFilename: string | undefined,
     // A Model 4 program runs from an LS-DOS disk that we make, named after the program's file.
     const programName = programFilename === undefined ? undefined : path.basename(programFilename);
     trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
-    setUpHardDiskBoot(trs80);
+    setUpHardDiskBoot(trs80, partitionNumber);
     if (printerPathname !== undefined) {
         trs80.setPrinter(new FilePrinter(printerPathname, msg => {
             screen.exit();

@@ -630,6 +630,46 @@ export interface PartitionLocation {
 type DiskImage = FloppyDisk | HdvHardDisk;
 
 /**
+ * Find the partition that the user means.
+ *
+ * @param partitions the hard disk's partitions.
+ * @param wanted a partition number from 1, or a disk name (ignoring case), or a partition's directory
+ * name (which is its disk name made safe, and unique).
+ * @param describeChoices lists the partitions, for the error messages.
+ * @return the partition's index.
+ * @throws DiskError if there's no such partition or the name fits several.
+ */
+export function findPartitionIndex(partitions: readonly DecodedPartition[], wanted: string,
+                                   describeChoices: () => string): number {
+    const text = wanted.trim();
+    if (partitions.length === 0) {
+        throw new DiskError("The disk has no partitions that we recognize");
+    }
+    if (/^\d+$/.test(text)) {
+        const number = Number(text);
+        if (number >= 1 && number <= partitions.length) {
+            return number - 1;
+        }
+        throw new DiskError("There is no partition " + text + ".\n" + describeChoices(), DiskErrorKind.NOT_FOUND);
+    }
+
+    const upperText = text.toUpperCase();
+    const byDiskName = partitions.flatMap((p, i) => p.diskName.toUpperCase() === upperText ? [i] : []);
+    if (byDiskName.length === 1) {
+        return byDiskName[0];
+    }
+    if (byDiskName.length > 1) {
+        throw new DiskError("Several partitions are named \"" + text + "\"; choose one by number.\n" +
+            describeChoices());
+    }
+    const byDirectoryName = partitions.flatMap((p, i) => p.directoryName.toUpperCase() === upperText ? [i] : []);
+    if (byDirectoryName.length === 1) {
+        return byDirectoryName[0];
+    }
+    throw new DiskError("No partition is named \"" + text + "\".\n" + describeChoices(), DiskErrorKind.NOT_FOUND);
+}
+
+/**
  * The name of a partition as the user types it and as the prompt shows it: its disk name, or
  * "partition N" if the disk has no name.
  *
@@ -1079,42 +1119,10 @@ export class DiskSession {
     }
 
     /**
-     * Find the partition that the user means.
-     *
-     * @param wanted a partition number from 1, or a disk name (ignoring case), or a partition's directory
-     * name (which is its disk name made safe, and unique).
-     * @return the partition's index.
-     * @throws DiskError if there's no such partition or the name fits several.
+     * Find the partition that the user means. See {@link findPartitionIndex}.
      */
     private resolvePartition(wanted: string): number {
-        const text = wanted.trim();
-        if (this.partitions.length === 0) {
-            throw new DiskError("The disk has no partitions that we recognize");
-        }
-        if (/^\d+$/.test(text)) {
-            const number = Number(text);
-            if (number >= 1 && number <= this.partitions.length) {
-                return number - 1;
-            }
-            throw new DiskError("There is no partition " + text + ".\n" + this.describePartitionChoices(),
-                DiskErrorKind.NOT_FOUND);
-        }
-
-        const upperText = text.toUpperCase();
-        const byDiskName = this.partitions.flatMap((p, i) => p.diskName.toUpperCase() === upperText ? [i] : []);
-        if (byDiskName.length === 1) {
-            return byDiskName[0];
-        }
-        if (byDiskName.length > 1) {
-            throw new DiskError("Several partitions are named \"" + text + "\"; choose one by number.\n" +
-                this.describePartitionChoices());
-        }
-        const byDirectoryName = this.partitions.flatMap((p, i) => p.directoryName.toUpperCase() === upperText ? [i] : []);
-        if (byDirectoryName.length === 1) {
-            return byDirectoryName[0];
-        }
-        throw new DiskError("No partition is named \"" + text + "\".\n" + this.describePartitionChoices(),
-            DiskErrorKind.NOT_FOUND);
+        return findPartitionIndex(this.partitions, wanted, () => this.describePartitionChoices());
     }
 
     /**

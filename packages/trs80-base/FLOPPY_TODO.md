@@ -333,6 +333,8 @@ None of these blocks anything; each disk's sidecar says more.
   `CONFIG/SYS` ("Booting a hard disk" in `FLOPPY_FORMATS.md`). Not done: those without one, which would
   need us to install a driver (which one depends on how the disk was formatted), and NEWDOS/80, DOSPLUS,
   MultiDOS, TRSDOS 6.2, and CP/M, which have to be booted from a floppy of the user's.
+- **Booting another partition in the web apps** and the MCP server. Only trs80-tool's `run` and
+  `disk boot` have `--partition`; the others always boot from the first.
 - **FreHD's extra interface** (ports 0xC2-0xC5) isn't emulated: the clock, and `IMPORT2`, `EXPORT2`,
   and `VHDUTL`, which move files to and from the host. FreHD's own boot floppies need it too.
 - **Finer-grained undo and redo.** Each step copies the whole image, which is tens of megabytes for a

@@ -7115,7 +7115,12 @@ the DOS is patched, so FreHD's boot path (above) isn't needed.
   before it loads `CONFIG/SYS`, so the floppy is still in then.
 - **Which model.** LS-DOS needs a Model 4. LDOS's boot sector says whether it's for
   the Model I or III, and a Model 4 also boots the Model III's.
-- **What can't be booted this way:** a disk whose first partition has no
+- **Which partition.** `CONFIG/SYS` holds the drive table, so it alone decides which
+  partitions the DOS uses and what their drive numbers are. The disk has nothing like
+  a master partition table, so it can hold several separate sets of partitions, each
+  booted from a floppy of its own. We boot from the first partition, or in trs80-tool
+  from the one in `--partition` (`run` and `disk boot`).
+- **What can't be booted this way:** a disk whose first partition (or the one asked for) has no
   `CONFIG/SYS` (`hxchard-ldos5-6part.hdv`) or whose settings say not to load it, and
   other DOSes.
 - **Checked** (December 2026) with `m1-ldos531-keil`, `m3-ldos531` (also on a Model

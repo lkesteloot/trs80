@@ -912,6 +912,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 % trs80-tool run --model 1 --level 1
 % trs80-tool run --mount in.cas in1.dmk in2.dmk in3.dmk
 % trs80-tool run hard.hdv
+% trs80-tool run --partition 2 hard.hdv
 % trs80-tool run boot.dmk --mount hard.hdv</code></pre>
             </div>
 
@@ -921,7 +922,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 
             <p id="hard-disk-boot">An HDV hard disk boots if its first partition has LDOS 5.3 or LS-DOS 6.3 and a
             <code>CONFIG/SYS</code> file, which holds the hard disk driver. The DOS starts from a temporary floppy
-            that the emulator makes and then ejects, leaving floppy drive 0 empty. To use any other hard disk, mount
+            that the emulator makes and then ejects, leaving floppy drive 0 empty. If a later partition has a DOS of its own, <code>--partition</code> boots
+            from that one instead. The DOS’s <code>CONFIG/SYS</code> decides which partitions get which drive numbers. To use any other hard disk, mount
             it, and boot from a floppy whose DOS has a driver for Radio Shack’s hard disk controller, such as <code>RSHARD5/DCT</code> for LDOS or
             <code>RSHARD6/DCT</code> for LS-DOS. Use the driver that the disk was formatted with, since another may
             write files in the wrong place.</p>
@@ -940,6 +942,10 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                     <td><code>--mount FILES...</code></td>
                     <td>Mount cassettes, floppies, and HDV hard disks: up to one cassette, four floppies (including
                         the one that you run), and four hard disks.</td>
+                </tr>
+                <tr>
+                    <td><code>--partition N|NAME</code></td>
+                    <td>Boot a hard disk from this partition, by number (from 1, the default) or disk name.</td>
                 </tr>
                 <tr>
                     <td><code>--writable</code></td>

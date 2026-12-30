@@ -1131,7 +1131,7 @@ format mnfs [--cluster-size BYTES]</code></pre>
             <code>undo</code> takes back, and <code>save</code> or <code>quit</code> saves, so the
             image file is not touched until then. It needs a terminal, and
             refuses to run in a script.</p>
-            <p>Hard disks boot too, if their first partition has LDOS 5.3 or LS-DOS 6.3 and a
+            <p>Hard disks boot too, if their first partition (or the one in <code>boot --partition</code>) has LDOS 5.3 or LS-DOS 6.3 and a
             <code>CONFIG/SYS</code> file; see <a href="index.html#hard-disk-boot"><code>run</code></a>.</p>
 
             <table class="flags">
@@ -1140,6 +1140,11 @@ format mnfs [--cluster-size BYTES]</code></pre>
                     <td>Boot on this model, instead of the one the disk’s DOS is for. A disk without a DOS, such as a
                         self-booting game, boots on a Model I if only its Model I boot sector loads anything, and on a
                         Model III otherwise.</td>
+                </tr>
+                <tr>
+                    <td><code>--partition N|NAME</code></td>
+                    <td>Boot a hard disk from this partition, by number (from 1, the default) or disk name. The partition
+                        chosen for the other commands doesn’t matter.</td>
                 </tr>
                 <tr>
                     <td><code>--write-protected</code></td>

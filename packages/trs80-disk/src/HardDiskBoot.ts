@@ -118,30 +118,38 @@ function chooseHardDiskModel(dos: TrsdosFormatDos.LDOS_5_3 | TrsdosFormatDos.LSD
 }
 
 /**
- * Work out how to boot a hard disk, from its first partition.
+ * Work out how to boot a hard disk, from one of its partitions. That one's CONFIG/SYS says which partitions the DOS
+ * uses and what their drive numbers are, so a disk can have several sets of them, each booted from its own.
  *
  * @param hardDisk the hard disk.
  * @param partitions its partitions, for a caller that has them already, since finding them takes a while.
+ * @param partitionNumber the number of the partition to boot from, from 1.
  * @throws DiskError if it can't be booted, saying why.
  */
 export function planHardDiskBoot(hardDisk: HardDisk,
-                                 partitions: readonly DecodedPartition[] = findHardDiskPartitions(hardDisk)): HardDiskBootPlan {
+                                 partitions: readonly DecodedPartition[] = findHardDiskPartitions(hardDisk),
+                                 partitionNumber = 1): HardDiskBootPlan {
 
-    const first = partitions[0];
-    if (first === undefined) {
+    if (partitions.length === 0) {
         throw new DiskError("Can't boot this hard disk: it has no partitions that we recognize.");
     }
-    const {partition, trsdos} = first;
+    const bootPartition = partitions[partitionNumber - 1];
+    if (bootPartition === undefined) {
+        throw new DiskError("Can't boot this hard disk: it has no partition " + partitionNumber + ".");
+    }
+    const {partition, trsdos} = bootPartition;
+    // How the messages name it.
+    const which = partitionNumber === 1 ? "its first partition" : "its partition " + partitionNumber;
 
     const dos = getBootableDos(trsdos);
     if (dos === undefined) {
-        throw new DiskError("Can't boot this hard disk: only LDOS 5.3 and LS-DOS 6.3 hard disks can be booted, and " +
-            "this one has " + trsdos.nameAndVersion + ".");
+        throw new DiskError("Can't boot this hard disk: only LDOS 5.3 and LS-DOS 6.3 can be booted, and " +
+            which + " has " + trsdos.nameAndVersion + ".");
     }
 
     const config = readSystemFile(trsdos, CONFIG_FILENAME);
     if (config === undefined) {
-        throw new DiskError("Can't boot this hard disk: its first partition has no " + CONFIG_FILENAME +
+        throw new DiskError("Can't boot this hard disk: " + which + " has no " + CONFIG_FILENAME +
             ", which holds the DOS's hard disk driver.");
     }
 
@@ -152,7 +160,7 @@ export function planHardDiskBoot(hardDisk: HardDisk,
     }
     if (settings[CONFIG_FLAG_OFFSET] !== CONFIG_FLAG_ON) {
         // The DOS would run from the floppy, without the hard disk.
-        throw new DiskError("Can't boot this hard disk: its DOS is set not to load its " + CONFIG_FILENAME + ".");
+        throw new DiskError("Can't boot this hard disk: the DOS on " + which + " is set not to load its " + CONFIG_FILENAME + ".");
     }
 
     const choice = chooseHardDiskModel(dos, trsdos.nameAndVersion, bootSector);
@@ -163,7 +171,7 @@ export function planHardDiskBoot(hardDisk: HardDisk,
         resident: readSystemFile(trsdos, RESIDENT_FILENAME),
         // Copy it, since the disk may give us a view of the image.
         settings: new Uint8Array(settings),
-        gatInfo: readGatInfo(dos, first),
+        gatInfo: readGatInfo(dos, bootPartition),
     };
 }
 
@@ -275,12 +283,13 @@ export function makeHardDiskBootFloppy(templates: DiskTemplateSource, plan: Hard
  * @param templates where the system disks come from.
  * @param hardDisk the hard disk.
  * @param model the model that's booting.
+ * @param partitionNumber the number of the partition to boot from, from 1.
  * @return the floppy, or undefined if the hard disk can't be booted on the model or its system disk isn't in the source.
  */
 export function makeHardDiskBootFloppyFor(templates: DiskTemplateSource, hardDisk: HardDisk,
-                                          model: BootModel): FloppyDisk | undefined {
+                                          model: BootModel, partitionNumber = 1): FloppyDisk | undefined {
     try {
-        const plan = planHardDiskBoot(hardDisk);
+        const plan = planHardDiskBoot(hardDisk, undefined, partitionNumber);
         return canModelBootHardDisk(plan, model) ? makeHardDiskBootFloppy(templates, plan) : undefined;
     } catch (e) {
         if (e instanceof DiskError) {

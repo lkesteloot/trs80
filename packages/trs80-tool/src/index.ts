@@ -415,6 +415,7 @@ async function main(): Promise<void> {
         .option("--model <model>", "which model (1, 3, or 4), defaults to the one that the booted disk is for, or 3")
         .option("--level <level>", "which level (1 or 2), defaults to 2")
         .option("--mount <files...>", "cassettes, floppies, or hard disks to mount")
+        .option("--partition <partition>", "boot a hard disk from this partition, by number (from 1) or disk name, defaults to 1")
         .option("--writable", "let the emulator write to disks, saving changes to their files")
         .option("--printer <file>", "send printer output to the specified file")
         .action((program, options) => {
@@ -433,7 +434,8 @@ async function main(): Promise<void> {
             }
 
             run(program === undefined ? undefined : expandInputPattern(program),
-                expandInputPatterns(options.mount ?? []), options.writable ?? false, modelType, basicLevel, printerPathname);
+                expandInputPatterns(options.mount ?? []), options.writable ?? false, modelType, basicLevel,
+                options.partition, printerPathname);
         });
     program
         .command("repl")

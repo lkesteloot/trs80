@@ -3,7 +3,7 @@ import {densityToString, type FloppyDisk, type HardDisk} from "trs80-base";
 import {
     type BootModel, type BootModelChoice, checkHardDiskBootModel, chooseBootModel, type DiskSession, planHardDiskBoot,
 } from "trs80-disk";
-import {runInTerminal} from "../run.js";
+import {runInTerminal, setUpHardDiskBoot} from "../run.js";
 import {pluralizeWithCount, ToolError} from "../utils.js";
 import type {DiskCommand} from "./DiskCommands.js";
 
@@ -31,10 +31,11 @@ export interface BootEnvironment {
      *
      * @param config the machine to run.
      * @param hardDisk the hard disk to boot from, which the machine writes to in place.
+     * @param partitionNumber the number of the partition to boot from, from 1.
      * @param writeProtected whether to mount it write-protected, so that the machine doesn't.
      * @returns a promise that resolves when the user has stopped the machine and the terminal is back.
      */
-    runHardDiskMachine(config: Config, hardDisk: HardDisk, writeProtected: boolean): Promise<void>;
+    runHardDiskMachine(config: Config, hardDisk: HardDisk, partitionNumber: number, writeProtected: boolean): Promise<void>;
 }
 
 /**
@@ -58,8 +59,11 @@ export const bootEnvironment: BootEnvironment = {
     /**
      * Run the machine in the terminal until the user presses Ctrl-C.
      */
-    runHardDiskMachine(config, hardDisk, writeProtected) {
-        return runInTerminal(config, trs80 => trs80.loadHardDisk(hardDisk, 0, writeProtected));
+    runHardDiskMachine(config, hardDisk, partitionNumber, writeProtected) {
+        return runInTerminal(config, trs80 => {
+            setUpHardDiskBoot(trs80, partitionNumber);
+            trs80.loadHardDisk(hardDisk, 0, writeProtected);
+        });
     },
 };
 
@@ -68,13 +72,15 @@ export const bootEnvironment: BootEnvironment = {
  *
  * @param session the session.
  * @param model the model that the user asked for, or undefined to go by the disk.
+ * @param partitionNumber the number of the partition to boot a hard disk from, from 1.
  * @throws ToolError if it's a hard disk that can't be booted, or not on that model.
  */
-function chooseModel(session: DiskSession, model: BootModel | undefined): BootModelChoice {
+function chooseModel(session: DiskSession, model: BootModel | undefined,
+                     partitionNumber: number): BootModelChoice {
     const askedFor: BootModelChoice | undefined = model === undefined ? undefined :
         { model, reason: "--model says so", guessed: false };
     if (session.isHardDisk()) {
-        const plan = planHardDiskBoot(session.hardDisk, session.getPartitions());
+        const plan = planHardDiskBoot(session.hardDisk, session.getPartitions(), partitionNumber);
         const choice = askedFor ?? plan.choice;
         checkHardDiskBootModel(plan, choice.model);
         return choice;
@@ -98,6 +104,11 @@ export const BOOT_COMMAND: DiskCommand = {
                 description: "the TRS-80 to boot on (default: the one the disk's DOS is for)",
             },
             {
+                name: "--partition",
+                valueName: "N|NAME",
+                description: "boot a hard disk from this partition, by number or disk name (default: 1)",
+            },
+            {
                 name: "--write-protected",
                 valueName: undefined,
                 description: "mount the disk write-protected, so that the DOS can't write to it",
@@ -107,7 +118,7 @@ export const BOOT_COMMAND: DiskCommand = {
             "The default model: 1 for TRSDOS 2.x, 3 for TRSDOS 1.3, and 4 for TRSDOS 6 and LS-DOS 6. Other disks " +
             "get a 1 if only a Model I can boot them (as on a Model I double-density disk, whose track 0 is single " +
             "density) or if they're single density, and otherwise a 3.",
-            "A hard disk boots if its first partition has LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS, which holds the " +
+            "A hard disk boots if its first partition (or the one in \"boot --partition\") has LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS, which holds the " +
             "DOS's hard disk driver. (SYSTEM (SYSGEN) makes one.)",
             "The DOS can write to the disk, but only in memory: it's one change that \"undo\" takes back, and " +
             "\"save\" or \"quit\" saves. A disk whose image is marked write-protected stays so.",
@@ -137,7 +148,10 @@ export const BOOT_COMMAND: DiskCommand = {
             throw new ToolError("boot needs a terminal");
         }
 
-        const choice = chooseModel(session, modelText === undefined ? undefined : Number(modelText) as BootModel);
+        const partitionText = command.options.getString("--partition");
+        const partitionNumber = partitionText === undefined ? 1 : session.findPartitionNumber(partitionText);
+        const choice = chooseModel(session, modelText === undefined ? undefined : Number(modelText) as BootModel,
+            partitionNumber);
         const config = Config.makeDefault().edit()
             .withModelType(modelTypeFromNumber(choice.model))
             .withBasicLevel(BasicLevel.LEVEL2)
@@ -157,6 +171,10 @@ export const BOOT_COMMAND: DiskCommand = {
         const shellTerminal = session.shellTerminal;
         // Short lines, since the reason can be long.
         out.line("Booting on a Model " + choice.model + " (" + choice.reason + ").");
+        const selectedNumber = session.selectedPartitionNumber;
+        if (partitionText === undefined && selectedNumber !== undefined && selectedNumber !== 1) {
+            out.line("Using partition 1. For the selected one, use \"boot --partition " + selectedNumber + "\".");
+        }
         out.line("The disk is " +
             (floppy === undefined ? "" : densityToString(floppy.getGeometry().modalDataDensity) + " density and ") +
             (mountedWriteProtected ? "write-protected" : "writable") + ".");
@@ -174,7 +192,7 @@ export const BOOT_COMMAND: DiskCommand = {
         shellTerminal?.release();
         try {
             if (floppy === undefined) {
-                await bootEnvironment.runHardDiskMachine(config, session.hardDisk, mountedWriteProtected);
+                await bootEnvironment.runHardDiskMachine(config, session.hardDisk, partitionNumber, mountedWriteProtected);
             } else {
                 await bootEnvironment.runMachine(config, floppy);
             }

@@ -476,13 +476,16 @@ describe("boot", () => {
      * @param program the program, or undefined for no CONFIG/SYS.
      * @param dos the DOS.
      * @param model the model that the DOS is for.
+     * @param partitionNumber the partition to put it on, which is the last one, and is left selected.
      */
     async function makeHardSession(program: Uint8Array | undefined, dos: TrsdosFormatDos,
-                                   model: 1 | 3 | 4): Promise<DiskSession> {
+                                   model: 1 | 3 | 4, partitionNumber = 1): Promise<DiskSession> {
 
         const createWords = [dos === TrsdosFormatDos.LDOS_5_3 ? "ldos-5.3" : "lsdos-6.3", "--model", String(model)];
         imagePathname = path.join(dir, "test.hdv");
-        const session = await makeSession(...createWords, "--heads", "2", "--cylinders", "100");
+        const session = await makeSession(...createWords, "--heads", "2", "--cylinders", "100",
+            "--partitions", String(partitionNumber));
+        session.selectPartition(String(partitionNumber));
         if (program !== undefined) {
             session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
                 writer.addFile({name: "CONFIG", extension: "SYS"}, program, {system: true});
@@ -491,7 +494,8 @@ describe("boot", () => {
             const systemDisk = loadSystemDiskTemplate(NODE_TEMPLATES, findSystemDiskTemplate(dos, model));
             const settings = new Uint8Array(systemDisk.readSector(SectorPosition.make(0, 0, 2))!.data);
             settings[1] = 0x00;
-            session.hardDisk.writeSector(0, 0, 2, settings);
+            const partition = session.getSelectedPartition().partition;
+            session.hardDisk.writeSector(partition.cylinderOffset, partition.headOffset, 2, settings);
         }
         return session;
     }
@@ -536,7 +540,7 @@ describe("boot", () => {
         const session = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LDOS_5_3, 3);
         const protections: boolean[] = [];
         vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
-        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (_config, hardDisk, writeProtected) => {
+        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (_config, hardDisk, _partitionNumber, writeProtected) => {
             protections.push(writeProtected);
             if (!writeProtected) {
                 hardDisk.writeSector(50, 1, 3, new Uint8Array(256).fill(0xA5));
@@ -551,6 +555,35 @@ describe("boot", () => {
         expect(session.hardDisk.readSector(50, 1, 3)![0]).not.to.equal(0xA5);
     });
 
+    it("boots a hard disk from the partition that --partition names", async () => {
+        const session = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LSDOS_6_3, 4, 2);
+        const partitionNumbers: number[] = [];
+        vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (_config, _hardDisk, partitionNumber) => {
+            partitionNumbers.push(partitionNumber);
+        });
+        const name = session.selectedPartitionName!;
+        for (const wanted of ["2", name]) {
+            expect((await run(session, "boot --partition " + wanted))[0]).to.contain("Booting on a Model 4");
+        }
+        expect(partitionNumbers).to.eql([2, 2]);
+        // The selected partition isn't the one to boot.
+        await expect(run(session, "boot")).rejects.toThrow("its first partition has no CONFIG/SYS");
+        await expect(run(session, "boot --partition 1")).rejects.toThrow("its first partition has no CONFIG/SYS");
+        await expect(run(session, "boot --partition 3")).rejects.toThrow("There is no partition 3");
+    });
+
+    it("says when it isn't booting the selected partition", async () => {
+        const session = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LSDOS_6_3, 4);
+        vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockResolvedValue();
+        const note = "Using partition 1. For the selected one, use \"boot --partition 2\".";
+        expect(await run(session, "boot")).not.to.include(note);
+        vi.spyOn(session, "selectedPartitionNumber", "get").mockReturnValue(2);
+        expect(await run(session, "boot")).to.include(note);
+        expect(await run(session, "boot --partition 1")).not.to.include(note);
+    });
+
     it("says why it can't boot a hard disk", async () => {
         vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
         const noConfig = await makeHardSession(undefined, TrsdosFormatDos.LDOS_5_3, 3);
@@ -562,7 +595,7 @@ describe("boot", () => {
 
     it("has a --model option, a write-protected option and the alias run", () => {
         expect(BOOT_COMMAND.spec.aliases).to.eql(["run"]);
-        expect(BOOT_COMMAND.spec.options.map(o => o.name)).to.eql(["--model", "--write-protected"]);
+        expect(BOOT_COMMAND.spec.options.map(o => o.name)).to.eql(["--model", "--partition", "--write-protected"]);
     });
 
     it("picks the model from the DOS of each system disk, and says why", async () => {
