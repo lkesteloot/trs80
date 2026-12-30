@@ -59,7 +59,10 @@ class Setup {
     public readonly hardDisk = makeHardDisk();
     public readonly bootFloppies: FloppyDisk[] = [];
 
-    constructor() {
+    /**
+     * @param stays whether the boot floppies stay when the DOS has started.
+     */
+    constructor(stays = false) {
         const config = Config.makeDefault().edit().withModelType(ModelType.MODEL1).build();
         this.trs80 = new Trs80(config, new Trs80Screen(), new Keyboard(), new CassettePlayer(), new SilentSoundPlayer());
         this.trs80.setHardDiskBootDiskMaker((hardDisk, model) => {
@@ -67,7 +70,7 @@ class Setup {
             expect(model).to.equal(1);
             const floppy = makeBootFloppy();
             this.bootFloppies.push(floppy);
-            return floppy;
+            return {floppy, stays};
         });
     }
 
@@ -180,6 +183,58 @@ describe("booting a hard disk", () => {
         expect(trs80.getFloppyDisk(0)).to.equal(setup.bootFloppies[0]);
         setup.useHardDisk();
         expect(trs80.getFloppyDisk(0)).to.equal(undefined);
+    });
+
+    it("leaves a floppy that stays, until the next boot", () => {
+        const setup = new Setup(true);
+        const trs80 = setup.trs80;
+        trs80.runTrs80File(setup.hardDisk);
+        setup.run(4);
+        setup.useHardDisk();
+        setup.run(1);
+        expect(trs80.getFloppyDisk(0)).to.equal(setup.bootFloppies[0]);
+        const state = trs80.save();
+        // On a Model I this doesn't reset the machine, but has the ROM boot it.
+        trs80.pressResetButton();
+        setup.run(4);
+        expect(setup.bootFloppies).to.have.length(2);
+        expect(trs80.getFloppyDisk(0)).to.equal(setup.bootFloppies[1]);
+        expect(setup.isBooted()).to.equal(true);
+        setup.useHardDisk();
+        trs80.reset();
+        setup.run(4);
+        expect(setup.bootFloppies).to.have.length(3);
+        trs80.restore(state);
+        expect(trs80.getFloppyDisk(0)).to.equal(setup.bootFloppies[0]);
+        trs80.pressResetButton();
+        setup.run(4);
+        expect(setup.bootFloppies).to.have.length(4);
+    });
+
+    it("replaces a floppy that stays with the user's, once the DOS has started", () => {
+        for (const insertWhileBooting of [false, true]) {
+            const setup = new Setup(true);
+            const trs80 = setup.trs80;
+            const floppy = makeBootFloppy();
+            trs80.runTrs80File(setup.hardDisk);
+            setup.run(4);
+            if (insertWhileBooting) {
+                trs80.loadFloppyDisk(floppy, 0);
+            }
+            setup.useHardDisk();
+            if (!insertWhileBooting) {
+                trs80.loadFloppyDisk(floppy, 0);
+            }
+            expect(trs80.getFloppyDisk(0)).to.equal(floppy);
+            // It boots from now on, and ejecting it lets the hard disk boot again.
+            trs80.reset();
+            setup.run(4);
+            expect(setup.bootFloppies).to.have.length(1);
+            trs80.loadFloppyDisk(undefined, 0);
+            trs80.reset();
+            setup.run(4);
+            expect(setup.bootFloppies).to.have.length(2);
+        }
     });
 
     it("goes to Basic if there's no floppy for the hard disk", () => {

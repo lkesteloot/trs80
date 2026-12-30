@@ -32,6 +32,16 @@ function setConfigFlag(session: DiskSession, value: number): void {
 }
 
 /**
+ * Make a CONFIG/SYS with only a drive table, whose first drive is a floppy or a hard disk.
+ */
+function makeDriveTableConfig(isHardDisk: boolean): Uint8Array {
+    const table = new Uint8Array(80);
+    table.set([0xC3, 0x00, 0xFD, isHardDisk ? 0x0C : 0x44]);
+    // A record to load at 0x4300, and one that ends the file.
+    return new Uint8Array([0x01, 82, 0x00, 0x43, ...table, 0x02, 0x02, 0x00, 0x00]);
+}
+
+/**
  * Make a hard disk with one partition.
  *
  * @param dos the partition's DOS.
@@ -98,6 +108,19 @@ describe("planHardDiskBoot", () => {
         expect(hardDiskBootBlocker(session.hardDisk)).to.contain("set not to load");
         const emptyConfig = makeHardSession(TrsdosFormatDos.LDOS_5_3, 3, {"CONFIG/SYS": new Uint8Array(0)});
         expect(hardDiskBootBlocker(emptyConfig.hardDisk)).to.contain("is empty");
+    });
+
+    it("leaves the floppy in if the hard disk isn't drive 0", () => {
+        for (const [config, stays] of [
+            [makeDriveTableConfig(true), false],
+            [makeDriveTableConfig(false), true],
+            // No drive table.
+            [CONFIG, false],
+        ] as const) {
+            const {hardDisk} = makeHardSession(TrsdosFormatDos.LDOS_5_3, 3, {"CONFIG/SYS": config});
+            expect(planHardDiskBoot(hardDisk).floppyStays).to.equal(stays);
+            expect(makeHardDiskBootFloppyFor(TEMPLATES, hardDisk, 3)?.stays).to.equal(stays);
+        }
     });
 
     it("only guesses the model of a boot sector that's for neither", () => {

@@ -579,6 +579,62 @@ describe("boot", () => {
         expect(copy).to.eql(readFile(1, file));
     });
 
+    /**
+     * Change a CONFIG/SYS to make its first floppy drive 0, and move the hard disk's drives before it up by one.
+     */
+    function putFloppyFirst(config: Uint8Array): Uint8Array {
+        const newConfig = config.slice();
+        for (let offset = 0; config[offset] !== 0x02;) {
+            const length = config[offset + 1] + (config[offset + 1] <= 2 ? 256 : 0);
+            // The drive table is the only record with 80 bytes: 8 drives of 10 bytes each.
+            if (config[offset] === 0x01 && length === 82) {
+                const rows = Array.from({length: 8}, (_, i) => config.slice(offset + 4 + i*10, offset + 14 + i*10));
+                // The bit that's set for a hard disk.
+                const floppyIndex = rows.findIndex(row => (row[3] & 0x08) === 0);
+                rows.unshift(...rows.splice(floppyIndex, 1));
+                // A flag of drive 0's, wherever it is.
+                rows[0][4] |= rows[1][4] & 0x80;
+                rows[1][4] &= 0x7F;
+                rows.forEach((row, i) => newConfig.set(row, offset + 4 + i*10));
+                return newConfig;
+            }
+            offset += 2 + length;
+        }
+        throw new Error("No drive table");
+    }
+
+    it.each([
+        ["ldos-5.3", 1, "RSHARD1/DCT", "LDOS Ready"],
+        ["ldos-5.3", 3, "RSHARD5/DCT", "LDOS Ready"],
+        ["lsdos-6.3", 4, "RSHARD6/DCT", "LS-DOS Ready"],
+    ] as const)("keeps the boot floppy if %s on model %d uses it as drive 0", async (dos, model, file, prompt) => {
+        imagePathname = path.join(dir, "test.hdv");
+        const session = await makeSession(dos, "--model", String(model), "--system", "--cylinders", "306", "--heads", "4",
+            "--partitions", "2");
+        session.selectPartition("1");
+        const findFile = (name: string) =>
+            (session.fileSystem as Trsdos).getDirEntries(true).find(entry => entry.getFilename("/") === name);
+        const config = (session.fileSystem as Trsdos).readFile(findFile("CONFIG/SYS")!);
+        session.changeTrsdos(DiskWritePurpose.CHANGE, writer =>
+            writer.replaceFile(writer.findFile("CONFIG/SYS")!, putFloppyFirst(config)));
+        vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+        let screenText = "";
+        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (config, hardDisk) => {
+            const machine = new TestMachine(config, undefined, hardDisk);
+            expect(machine.runUntilScreen(prompt, 20), machine.screen.text()).to.equal(true);
+            // LS-DOS misses a key typed as soon as its prompt shows.
+            machine.runCycles(machine.trs80.clockHz);
+            // The partitions are drives 1 and 2 now.
+            machine.type("COPY " + file + ":1 COPY/DCT:2\n");
+            machine.runCycles(6*machine.trs80.clockHz);
+            screenText = machine.screen.text();
+            expect(machine.trs80.getFloppyDisk(0)).not.to.equal(undefined);
+        });
+        await run(session, "boot");
+        session.selectPartition("2");
+        expect(findFile("COPY/DCT"), screenText).not.to.equal(undefined);
+    });
+
     it("mounts a hard disk writable or not, and undo takes back what the DOS wrote", async () => {
         const session = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LDOS_5_3, 3);
         const protections: boolean[] = [];

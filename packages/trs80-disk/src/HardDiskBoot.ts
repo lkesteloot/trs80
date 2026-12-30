@@ -8,12 +8,12 @@ import {createFloppy} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
 import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
 import {type DiskTemplateSource, findSystemDiskTemplate, type SystemDiskTemplate} from "./DiskTemplates.js";
-import {CONFIG_FILENAME, CONFIG_FLAG_OFFSET, CONFIG_FLAG_ON, SETTINGS_SECTOR} from "./HardDiskSystem.js";
+import {CONFIG_FILENAME, CONFIG_FLAG_OFFSET, CONFIG_FLAG_ON, isHardDiskDrive0, SETTINGS_SECTOR} from "./HardDiskSystem.js";
 
 // Booting a hard disk. The ROM only boots floppies, and the DOS can't read the hard disk until it has loaded its
 // driver. But a hard disk that was set up to boot has its driver saved in its CONFIG/SYS, so we make a floppy of the
-// same DOS with that file on it. The DOS starts from the floppy, loads the file, and from then on drive 0 is the
-// hard disk. See "Booting a hard disk" in trs80-base's FLOPPY_FORMATS.md.
+// same DOS with that file on it. The DOS starts from the floppy, loads the file, and from then on drive 0 is
+// normally the hard disk. See "Booting a hard disk" in trs80-base's FLOPPY_FORMATS.md.
 
 /** The part of the DOS that's loaded at boot and stays in memory. */
 const RESIDENT_FILENAME = "SYS0/SYS";
@@ -44,6 +44,20 @@ export interface HardDiskBootPlan {
      * shows and runs from the floppy. Undefined for LS-DOS, which has them in the settings sector.
      */
     gatInfo: Uint8Array | undefined;
+    /**
+     * Whether the DOS goes on using the boot floppy after it has loaded CONFIG/SYS, because that doesn't make the hard
+     * disk drive 0.
+     */
+    floppyStays: boolean;
+}
+
+/**
+ * The floppy that boots a hard disk, for the emulator.
+ */
+export interface HardDiskBootDisk {
+    floppy: FloppyDisk;
+    /** Whether it stays in the drive once the DOS uses the hard disk (see {@link HardDiskBootPlan.floppyStays}). */
+    stays: boolean;
 }
 
 /**
@@ -200,6 +214,8 @@ export function planHardDiskBoot(hardDisk: HardDisk,
         // Copy it, since the disk may give us a view of the image.
         settings: isBlankSettings(settings) ? undefined : new Uint8Array(settings),
         gatInfo: readGatInfo(dos, bootPartition),
+        // If we can't tell, assume the usual.
+        floppyStays: isHardDiskDrive0(config) === false,
     };
 }
 
@@ -337,10 +353,11 @@ export function makeHardDiskBootFloppy(templates: DiskTemplateSource, plan: Hard
  * @return the floppy, or undefined if the hard disk can't be booted on the model or its system disk isn't in the source.
  */
 export function makeHardDiskBootFloppyFor(templates: DiskTemplateSource, hardDisk: HardDisk,
-                                          model: BootModel, partitionNumber = 1): FloppyDisk | undefined {
+                                          model: BootModel, partitionNumber = 1): HardDiskBootDisk | undefined {
     try {
         const plan = planHardDiskBoot(hardDisk, undefined, partitionNumber);
-        return canModelBootHardDisk(plan, model) ? makeHardDiskBootFloppy(templates, plan, model) : undefined;
+        return canModelBootHardDisk(plan, model) ?
+            {floppy: makeHardDiskBootFloppy(templates, plan, model), stays: plan.floppyStays} : undefined;
     } catch (e) {
         if (e instanceof DiskError) {
             return undefined;

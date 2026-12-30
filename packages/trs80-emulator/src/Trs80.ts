@@ -110,8 +110,10 @@ export type AutoRunDiskMaker = (program: CmdProgram) => {systemDisk: FloppyDisk,
 /**
  * Makes the floppy that starts the DOS on a hard disk, for the model given (1, 3, or 4), or returns undefined if
  * the hard disk can't be booted on that model. It must be a new floppy each time, since the hard disk may have changed.
+ * The floppy is ejected when the DOS first uses the hard disk, unless it "stays", for a DOS that goes on using it.
  */
-export type HardDiskBootDiskMaker = (hardDisk: HardDisk, model: 1 | 3 | 4) => FloppyDisk | undefined;
+export type HardDiskBootDiskMaker = (hardDisk: HardDisk, model: 1 | 3 | 4) =>
+    {floppy: FloppyDisk, stays: boolean} | undefined;
 
 /**
  * How the CPU sees memory and various peripherals (printer, keyboard, and screen).
@@ -201,6 +203,8 @@ export class Trs80State {
                 public readonly printerState: any,
                 public readonly fdcState: FdcState,
                 public readonly hardDiskBootDisk: FloppyDisk | undefined,
+                public readonly hardDiskBootDiskStays: boolean,
+                public readonly hardDiskBootDone: boolean,
                 public readonly hardDiskBootAllowed: boolean,
                 public readonly hardDiskControllerState: HardDiskControllerState,
                 public readonly screenState: Trs80ScreenState,
@@ -253,8 +257,13 @@ export class Trs80 implements Hal, Machine, Configurable {
 
     // Makes the floppy that boots a hard disk, or undefined if the app didn't give us one.
     private hardDiskBootDiskMaker: HardDiskBootDiskMaker | undefined = undefined;
-    // The floppy that's booting the hard disk, from when the ROM looks for a disk to when the DOS uses the hard disk.
+    // The floppy that's booting the hard disk, from when the ROM looks for a disk to when the DOS uses the hard disk,
+    // or to the next boot if it stays.
     private hardDiskBootDisk: FloppyDisk | undefined = undefined;
+    // Whether the DOS goes on using that floppy after it has started.
+    private hardDiskBootDiskStays = false;
+    // Whether the DOS has started, with that floppy still there.
+    private hardDiskBootDone = false;
     // What the user put in floppy drive 0 while that floppy is in it, to go in when it's ejected.
     private heldFloppyDisk: FloppyDisk | undefined = undefined;
     // Whether the ROM may boot the hard disk. Off while we're using the ROM to start a program.
@@ -445,6 +454,8 @@ export class Trs80 implements Hal, Machine, Configurable {
             this.printer.save(),
             this.fdc.save(),
             this.hardDiskBootDisk,
+            this.hardDiskBootDiskStays,
+            this.hardDiskBootDone,
             this.hardDiskBootAllowed,
             this.hardDiskController.save(),
             this.screen.save(),
@@ -473,6 +484,8 @@ export class Trs80 implements Hal, Machine, Configurable {
             // The reset ejected it. The user's floppy, if there's one, waits again.
             this.heldFloppyDisk = this.fdc.getFloppyDisk(0);
             this.hardDiskBootDisk = state.hardDiskBootDisk;
+            this.hardDiskBootDiskStays = state.hardDiskBootDiskStays;
+            this.hardDiskBootDone = state.hardDiskBootDone;
             this.fdc.loadFloppyDisk(state.hardDiskBootDisk, 0);
         }
         this.fdc.restore(state.fdcState);
@@ -535,7 +548,7 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.keyboard.clearKeyboard();
         this.setTimerInterrupt(false);
         this.eventScheduler.cancelAll();
-        // If it's still there, the boot was interrupted. The ROM will ask for another.
+        // If it's still there, the boot was interrupted, or it was one that stays. The ROM will ask for another.
         this.ejectHardDiskBootDisk();
         this.hardDiskBootAllowed = true;
         this.fdc.reset();
@@ -1019,15 +1032,21 @@ export class Trs80 implements Hal, Machine, Configurable {
      */
     private readFloppyStatus(): number {
         const fromRom = this.isRunningRom();
-        if (fromRom && this.getFloppyDisk(0) === undefined) {
-            this.insertHardDiskBootDisk();
+        if (fromRom) {
+            if (this.hardDiskBootDone) {
+                // The machine is booting again, and the hard disk may have changed since we made this one.
+                this.ejectHardDiskBootDisk();
+            }
+            if (this.getFloppyDisk(0) === undefined) {
+                this.insertHardDiskBootDisk();
+            }
         }
         return this.fdc.readStatus(fromRom);
     }
 
     /**
      * Put the floppy that boots hard drive 0 in floppy drive 0, if we can make one. It's write-protected, since
-     * it's thrown away when the DOS has started.
+     * it's thrown away when the DOS has started, or at the next boot.
      */
     private insertHardDiskBootDisk(): void {
         const hardDisk = this.getHardDisk(0);
@@ -1037,9 +1056,22 @@ export class Trs80 implements Hal, Machine, Configurable {
 
         const bootDisk = this.hardDiskBootDiskMaker(hardDisk, modelTypeToNumber(this.config.modelType));
         if (bootDisk !== undefined) {
-            bootDisk.setMountedWriteProtected(true);
-            this.hardDiskBootDisk = bootDisk;
-            this.fdc.loadFloppyDisk(bootDisk, 0);
+            bootDisk.floppy.setMountedWriteProtected(true);
+            this.hardDiskBootDisk = bootDisk.floppy;
+            this.hardDiskBootDiskStays = bootDisk.stays;
+            this.fdc.loadFloppyDisk(bootDisk.floppy, 0);
+        }
+    }
+
+    /**
+     * The DOS is using the hard disk, so it has loaded its driver. It's done with the floppy that booted it, unless
+     * that's one that stays. Even then, a floppy that the user asked for meanwhile takes its place.
+     */
+    private finishHardDiskBoot(): void {
+        if (this.hardDiskBootDiskStays && this.heldFloppyDisk === undefined) {
+            this.hardDiskBootDone = this.hardDiskBootDisk !== undefined;
+        } else {
+            this.ejectHardDiskBootDisk();
         }
     }
 
@@ -1050,9 +1082,18 @@ export class Trs80 implements Hal, Machine, Configurable {
     private ejectHardDiskBootDisk(): void {
         if (this.hardDiskBootDisk !== undefined) {
             this.fdc.loadFloppyDisk(this.heldFloppyDisk, 0);
-            this.hardDiskBootDisk = undefined;
-            this.heldFloppyDisk = undefined;
+            this.forgetHardDiskBootDisk();
         }
+    }
+
+    /**
+     * Forget the floppy that boots the hard disk, which isn't in its drive any more.
+     */
+    private forgetHardDiskBootDisk(): void {
+        this.hardDiskBootDisk = undefined;
+        this.hardDiskBootDiskStays = false;
+        this.hardDiskBootDone = false;
+        this.heldFloppyDisk = undefined;
     }
 
     /**
@@ -1072,8 +1113,7 @@ export class Trs80 implements Hal, Machine, Configurable {
 
         if (this.isHardDiskPort(port)) {
             if (port === HARD_DISK_COMMAND_PORT) {
-                // The DOS has loaded its hard disk driver, so it's done with the floppy.
-                this.ejectHardDiskBootDisk();
+                this.finishHardDiskBoot();
             }
             this.hardDiskController.writePort(port, value);
             return;
@@ -1971,8 +2011,9 @@ export class Trs80 implements Hal, Machine, Configurable {
     /**
      * Set the function that makes the floppies that boot hard disks. With it, whenever the ROM looks for a disk to
      * boot (at power-on, after a reset, or for the DOS's own BOOT command) and there's a hard disk in hard drive 0 but
-     * no floppy in drive 0, the machine boots from the hard disk. The floppy is there only while the DOS starts. The
-     * emulator can't make it itself without depending on the disk code, so the app that has it passes it in.
+     * no floppy in drive 0, the machine boots from the hard disk. The floppy is there only while the DOS starts,
+     * unless the function says that it stays. The emulator can't make it itself without depending on the disk code, so
+     * the app that has it passes it in.
      *
      * @param maker the function, or undefined for none, which leaves the ROM without a disk.
      */
@@ -2198,15 +2239,19 @@ export class Trs80 implements Hal, Machine, Configurable {
 
     /**
      * Load the floppy disk into the specified drive. While drive 0 has the floppy that's booting a hard disk, a floppy
-     * for that drive waits until the DOS has started, since the DOS needs the other one until then.
+     * for that drive waits until the DOS has started, since the DOS needs the other one until then. After that it
+     * replaces the other one, even if that's one that stays.
      *
      * @param floppyDisk the floppy, or undefined to unmount.
      * @param driveNumber the drive number, 0-based.
      */
     public loadFloppyDisk(floppyDisk: FloppyDisk | undefined, driveNumber: number): void {
-        if (driveNumber === 0 && this.hardDiskBootDisk !== undefined) {
+        if (driveNumber === 0 && this.hardDiskBootDisk !== undefined && !this.hardDiskBootDone) {
             this.heldFloppyDisk = floppyDisk;
         } else {
+            if (driveNumber === 0) {
+                this.forgetHardDiskBootDisk();
+            }
             this.fdc.loadFloppyDisk(floppyDisk, driveNumber);
         }
     }

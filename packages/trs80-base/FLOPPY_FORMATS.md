@@ -7175,8 +7175,17 @@ the DOS is patched, so FreHD's boot path (above) isn't needed.
   first command to the hard disk controller (a write to 0xCF): by then `CONFIG/SYS`
   is in memory and the DOS reads everything else from the hard disk. Both DOSes
   carry on with drive 0 empty, and a `BOOT` or a reset inserts a new one, made from
-  the hard disk as it is then. If the DOS asks for the date and time, it does so
-  before it loads `CONFIG/SYS`, so the floppy is still in then.
+  the hard disk as it is then. The switch from floppy to hard disk is the drive
+  table's: the DOS loads the one in `CONFIG/SYS` in a buffer, and copies it over its
+  own after it has read the rest of the file, so nothing is read from the floppy
+  after that (the first command to the controller came about 0.25 seconds later). If
+  the DOS asks for the date and time, it does so before it loads `CONFIG/SYS`, so the
+  floppy is still in then.
+- **When it stays.** If that drive table doesn't have a hard disk as drive 0, the DOS
+  goes on reading its `SYS` files from the floppy, so we leave it in until the next
+  boot, still write-protected. No image that we have is like this; it was checked by
+  swapping the rows of `m1-ldos531-keil`, `m3-ldos531`, and `m4-lsdos631-st251`,
+  which failed to boot when the floppy was ejected.
 - **Which model.** LS-DOS needs a Model 4. LDOS's boot sector says whether it's for
   the Model I or III, and a Model 4 also boots the Model III's. If it's a loader for
   neither, we guess a Model III and let the user choose.

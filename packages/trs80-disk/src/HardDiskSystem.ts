@@ -78,11 +78,10 @@ const DRIVER_NAME = [0x03, 0x52, 0x53, 0x48];
 const DRIVER_SIZE_OFFSET = DRIVER_NAME_OFFSET + DRIVER_NAME.length;
 
 /**
- * Find where each byte that a CONFIG/SYS loads is in the file, and where its drive table is.
- *
- * @throws Error if it isn't like the ones that the DOSes write, which means a bad build.
+ * Find where each byte that a CONFIG/SYS loads is in the file, and where its drive table is, or return undefined if it
+ * isn't like the ones that the DOSes write.
  */
-function parseConfig(config: Uint8Array): {fileOffsets: Map<number, number>, tableOffset: number} {
+function parseConfig(config: Uint8Array): {fileOffsets: Map<number, number>, tableOffset: number} | undefined {
     const fileOffsets = new Map<number, number>();
     const tableOffsets: number[] = [];
     let offset = 0;
@@ -109,9 +108,26 @@ function parseConfig(config: Uint8Array): {fileOffsets: Map<number, number>, tab
         offset += 2 + length;
     }
     if (config[offset] !== RECORD_END || tableOffsets.length !== 1) {
-        throw new Error("The template's " + CONFIG_FILENAME + " doesn't have one drive table");
+        return undefined;
     }
     return {fileOffsets, tableOffset: tableOffsets[0]};
+}
+
+/**
+ * Whether a row of the drive table is for a hard disk.
+ */
+function isHardDiskRow(row: Uint8Array): boolean {
+    return (row[ROW_FLAGS_OFFSET] & ROW_FLAG_HARD_DISK) !== 0;
+}
+
+/**
+ * Whether a CONFIG/SYS makes the hard disk drive 0, which is where the DOS gets its system files. If it doesn't, then
+ * the DOS goes on using the floppy that it booted from. Undefined if we can't find the file's drive table.
+ */
+export function isHardDiskDrive0(config: Uint8Array): boolean | undefined {
+    const parsed = parseConfig(config);
+    return parsed === undefined ? undefined :
+        isHardDiskRow(config.subarray(parsed.tableOffset, parsed.tableOffset + DRIVE_ROW_LENGTH));
 }
 
 /**
@@ -136,12 +152,15 @@ function readPartitionRow({partition, trsdos}: DecodedPartition): Uint8Array | u
 export function configureDrives(config: Uint8Array, cylinders: number, heads: number,
                                 partitions: readonly DecodedPartition[]): {config: Uint8Array, floppyCount: number} {
 
-    const {fileOffsets, tableOffset} = parseConfig(config);
+    const parsed = parseConfig(config);
+    if (parsed === undefined) {
+        throw new Error("The template's " + CONFIG_FILENAME + " doesn't have one drive table");
+    }
+    const {fileOffsets, tableOffset} = parsed;
     const rows: Uint8Array[] = [];
     for (let i = 0; i < DRIVE_COUNT; i++) {
         rows.push(config.slice(tableOffset + i*DRIVE_ROW_LENGTH, tableOffset + (i + 1)*DRIVE_ROW_LENGTH));
     }
-    const isHardDiskRow = (row: Uint8Array) => (row[ROW_FLAGS_OFFSET] & ROW_FLAG_HARD_DISK) !== 0;
     const hardDiskRow = rows.find(row => row[0] === ROW_ENABLED && isHardDiskRow(row));
     const floppyRows = rows.filter(row => !isHardDiskRow(row));
     if (hardDiskRow === undefined || floppyRows.length === 0) {
