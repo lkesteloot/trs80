@@ -251,6 +251,17 @@ class TtyScreen extends Trs80Screen {
     }
 
     /**
+     * Also redraw, since the same character codes now look different.
+     */
+    setInverseVideo(inverseVideo: boolean): void {
+        const changed = inverseVideo !== this.getInverseVideo();
+        super.setInverseVideo(inverseVideo);
+        if (changed && this.active) {
+            this.updateScreen(true);
+        }
+    }
+
+    /**
      * Redraw what's changed, unless we've exited and nothing more should be drawn.
      */
     private updateScreenIfActive(): void {
@@ -316,12 +327,12 @@ class TtyScreen extends Trs80Screen {
                     this.lastUnderscoreIndex = i;
                 }
 
-                // Replace non-ASCII.
-                const ch = value >= 128 && value <= 191
-                    ? TtyScreen.trs80ToBraille(value)
-                    : value < 32 || value >= 127
-                        ? colors.muted("?")
-                        : String.fromCodePoint(value);
+                // In inverse video mode, the high bit inverts the character instead of
+                // selecting graphics.
+                const inverse = this.getInverseVideo() && value >= 128;
+                const ch = inverse
+                    ? colors.inverse(TtyScreen.trs80ToTerminal(value - 128))
+                    : TtyScreen.trs80ToTerminal(value);
 
                 // Draw at location.
                 this.vt100Control.moveTo(row + 1, col + 1);
@@ -459,6 +470,19 @@ class TtyScreen extends Trs80Screen {
             this.vt100Control.clearToEndOfLine();
             this.vt100Control.advancedCol(message.length);
         }
+    }
+
+    /**
+     * Convert a TRS-80 character (0 to 255) to what we write to the terminal for it: itself if
+     * it's ASCII, braille if it's graphics, and a muted question mark for anything else.
+     */
+    private static trs80ToTerminal(value: number): string {
+        if (value >= 128 && value <= 191) {
+            return TtyScreen.trs80ToBraille(value);
+        }
+        return value < 32 || value >= 127
+            ? colors.muted("?")
+            : String.fromCodePoint(value);
     }
 
     /**
