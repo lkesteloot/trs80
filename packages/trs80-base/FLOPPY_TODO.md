@@ -497,9 +497,13 @@ JV1-named-`.dmk` item above. `node regress.ts list` shows each disk's notes.
 Revisit one when someone asks for it, or when its reason no longer holds.
 
 - **Other DOSes' rule sets** (December 2026, #30, #58): nothing writes DOSPLUS II, G-DOS,
-  H-DOS, Model II TRSDOS, TRSDOS-II, Percom MicroDOS, or UCSD Pascal until someone asks. Every
+  H-DOS, Model II TRSDOS, or TRSDOS-II until someone asks. Every
   2.x-family DOS finds system files by slot, not name, and needs a system file's space in its first
   extent, with SYS0 at cylinder 0 sector 5.
+- **Writing UCSD Pascal disks** (December 2026, #289): Ira's patch adds, imports, kills, and renames files, but it's
+  about 1,000 lines for 13 known disks, and we don't know of anyone who needs to change one. If someone does, start
+  from that patch, which isn't attached to the issue (Ira sent it separately). The rules are in "How the p-System
+  changes a disk" in `FLOPPY_FORMATS.md`.
 - **MultiDOS `attrib` passwords and dates** (November 2026): refused until we can tell which
   release wrote each entry, since a later release's entry keeps them in each other's bytes.
 - **MultiDOS extended entries and AUTO** (November 2026): refused until a disk or the manual shows

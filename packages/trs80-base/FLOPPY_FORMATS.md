@@ -5642,6 +5642,35 @@ UCSD Pascal (the operating system that UCSD Pascal runs on) on a TRS-80 floppy, 
   blocks 127 up to 131; the text itself starts at block 129 with "FMG/UCSD PASCAL
   USER:") reads continuously across a track boundary only with the skew of 6.
 
+### How the p-System changes a disk
+
+We don't write these disks (see "Decided against" in `FLOPPY_TODO.md`), but these are the rules that a writer
+would have to follow. Ira read them from the p-code of `SYSTEM.PASCAL` (segment `PASCALSY`; December 2026, #289).
+The procedure numbers, in parentheses, are the same on FMG's Model I disks and on
+Software Publishing's PFS:File and PFS:Report for the Model III (#286). We checked what the directories show (the
+second copy, the order, the kinds, and the leftover entries) on sample disks of both, but not the p-code.
+
+- **Dates of 2000 or later delete the file.** When the system reads a directory (42), it removes every entry whose
+  year is 100 or more, and writes the directory back. A year of 100 marks a file that's still open (47 sets it). It
+  also removes an entry whose name's length isn't 1-15, whose blocks run backward, or whose `lastByte` isn't 1-512.
+- **Second directory:** if the header's next block is 10 and not 6, as on the PFS disks, the volume keeps a second copy
+  of the directory in blocks 6-9, and files start at block 10. The system writes both (31): (files + 1)*26 bytes at
+  block 2, then the same at block 6. It leaves the rest of the four blocks alone.
+- **Free space** has no map: it's whatever no entry has, up to `eovBlock`. That can be past the end of the disk: the PFS
+  disks say 390 blocks and have 380.
+- **Adding a file** (47, 35) keeps the entries in block order, 77 at most. A file whose size is known goes in the first
+  gap that holds it.
+- **Deleting a file** (34) moves the later entries up, and sets the name's length to 0 in the slot left over at the end.
+  Slots past the file count can hold anything, such as a file that was never closed (PFS:Report has one, with a year
+  of 100).
+- **Kinds** come from the last five characters of the name (33): `.TEXT` and `.BACK` are text, `.CODE`, `.INFO`,
+  `.GRAF`, and `.FOTO` are their own kinds, and the rest are data. The system won't run a file that isn't code, and its own
+  programs (`SYSTEM.FILER` and others) are code with no suffix, so the name alone isn't enough to put one back.
+  Renaming a file doesn't change its kind.
+- **Text files** that a program makes get a header of 1,024 zeros (5).
+- **Names** are in upper case with no spaces. The Filer's manual rules out `$`, `:`, `=`, `?`, and the comma, and the
+  system takes `[` as the start of a size and a leading `*` as the boot volume (33).
+
 ## Image formats
 
 **JV1** is fixed by definition: 256-byte sectors, 10 per track numbered 0-9, one
