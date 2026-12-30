@@ -192,11 +192,13 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
 - **CI** (`.github/workflows/build.yml`) runs on pushes to master and
   release, and on pull requests. It builds and tests everything. A Linux job
   builds the tool's binaries and uploads them as artifacts, which Linux and
-  Windows jobs smoke-test and the release job publishes. A macOS job checks the
-  Mac binaries too, but nothing waits for it and it can't fail the run, because
-  GitHub often has no macOS runner available: look at it after changing how the
-  binaries are built. The web apps aren't uploaded: Cloudflare builds the site
-  itself.
+  Windows jobs smoke-test and the release job publishes. The web apps aren't
+  uploaded: Cloudflare builds the site itself.
+- **Mac binaries:** CI signs them but doesn't run them, because GitHub often has
+  no macOS runner available. After changing how they're built (`build-binaries.mjs`,
+  its Node version, postject, or the workflow's rcodesign), check CI's on a Mac
+  before releasing. Get them with `gh run download <run id> -p "trs80-tool-macos*"`,
+  then for each, run `codesign --verify --strict`, `chmod +x`, and `--version`.
 - **Deploys:** www.my-trs-80.com is a Cloudflare Worker serving static files,
   built by Cloudflare itself. A push to `master` updates the staging site,
   stage.my-trs-80.com (a Cloudflare "Preview"). A push to `release`, usually

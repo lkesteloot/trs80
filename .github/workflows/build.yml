@@ -33,9 +33,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      RCODESIGN_VERSION: '0.29.0'
-      RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,12 +40,16 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Install rcodesign
+        # Don't start these names with RCODESIGN_: rcodesign reads such variables as its settings.
+        env:
+          APPLE_CODESIGN_VERSION: '0.29.0'
+          APPLE_CODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
         run: |
-          name=apple-codesign-$RCODESIGN_VERSION-x86_64-unknown-linux-musl
+          name=apple-codesign-$APPLE_CODESIGN_VERSION-x86_64-unknown-linux-musl
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o rcodesign.tar.gz \
-              "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$RCODESIGN_VERSION/$name.tar.gz"
-          echo "$RCODESIGN_SHA256  rcodesign.tar.gz" | sha256sum --check
+              "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$APPLE_CODESIGN_VERSION/$name.tar.gz"
+          echo "$APPLE_CODESIGN_SHA256  rcodesign.tar.gz" | sha256sum --check
           tar -xzf rcodesign.tar.gz
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: npm clean-install
@@ -72,6 +73,8 @@ jobs:
 
   test-trs80-tool-binaries:
     # Run the Linux and Windows binaries on their own platforms, outside the build machine.
+    # There's no macOS job, because a run fails if GitHub has no macOS runner available, even
+    # with continue-on-error. CLAUDE.md says how to check the macOS binaries by hand.
     needs: build-trs80-tool-binaries
     strategy:
       matrix:
@@ -91,23 +94,6 @@ jobs:
         run: |
           chmod +x ${{ matrix.binary }}
           ./${{ matrix.binary }} --version
-
-  test-trs80-tool-macos-binaries:
-    # Check the macOS signatures, and run the arm64 binary. The release doesn't wait for
-    # this, and it can't fail the run, because GitHub often has no macOS runner available.
-    needs: build-trs80-tool-binaries
-    continue-on-error: true
-    runs-on: macos-latest
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: trs80-tool-macos*
-      - run: |
-          codesign --verify --strict --verbose=2 trs80-tool-macos/trs80-tool
-          codesign --verify --strict --verbose=2 trs80-tool-macos-arm64/trs80-tool
-          chmod +x trs80-tool-macos-arm64/trs80-tool
-          trs80-tool-macos-arm64/trs80-tool --version
 
   release-trs80-tool:
     # On the release branch, publish the tool's binaries as a GitHub Release named
