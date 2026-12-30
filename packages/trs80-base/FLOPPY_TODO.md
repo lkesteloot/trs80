@@ -335,12 +335,39 @@ None of these blocks anything; each disk's sidecar says more.
   MultiDOS, TRSDOS 6.2, and CP/M, which have to be booted from a floppy of the user's.
 - **Booting another partition in the web apps** and the MCP server. Only trs80-tool's `run` and
   `disk boot` have `--partition`; the others always boot from the first.
+- **Short images.** We take the number of cylinders from the file's length alone. Files that end before
+  their last partition does (cut short, or made by a program that only writes what's used, as sdltrs's
+  and xtrs's `mkdisk` do, down to a file with only a header) lose every partition that runs past the
+  end, with no warning. Cutting one of 203 cylinders off `m1-ldos531-keil.hdv` lost all four of its
+  partitions. Use the larger of the header's and the file's counts, read the missing sectors as zeros,
+  grow the file on a write (undo and saving included), and warn if the image looks truncated.
+- **No driver for a new disk.** `disk create` makes a hard disk that a DOS can use, but none of our
+  system disks has a hard disk driver, so the user has to find one ("Using a newly created hard disk" in
+  `FLOPPY_FORMATS.md`). Decide whether to put the `RSHARD` ones on them.
+- **Creating a hard disk in the web apps.** The engine does it (`createHardDisk()`), but the New Disk
+  panel only makes floppies. It needs a design: heads, cylinders, partitions, and the DOS.
+- **Hard disks in my-trs-80** were built and turned off again (December 2026), because its files can't be
+  over 1 MB, and are stored uncompressed, while real images are 6 to 67 MB. It needs another place to
+  keep them, such as local files. Also to solve: which model to run on; saying why a disk won't boot;
+  hard disks staying connected after something else is run; finding which drive has a file
+  (`MountTab` compares objects, and decoding again makes a new one); the DOS's writes, which are lost
+  on a reload; and run links, which refuse `.HDV`.
+- **Hard disks in the IDE** aren't there either.
+- **A hard drive light.** The emulator shows floppy drives' activity (`onMotorOn`), but not the hard
+  drives'.
+- **Write-protecting the other disks of a boot** in the disk web apps. Only the booted one has a switch.
+- **MCP gaps:** no way to eject a disk.
+- **A read of 0x37EC from ROM Basic** (a `PEEK`), or by the host through `readMemory()`, puts in the floppy
+  that boots the hard disk, if drive 0 is empty. It should only happen while the ROM is booting.
+- **A stale partition on a later head** can make a wrong number of heads look certain: a partition can't
+  reach a head where another one starts, and we can't tell that the other is left over from an older
+  layout. No sample.
 - **FreHD's extra interface** (ports 0xC2-0xC5) isn't emulated: the clock, and `IMPORT2`, `EXPORT2`,
   and `VHDUTL`, which move files to and from the host. FreHD's own boot floppies need it too.
 - **Several undo steps for a boot.** In the disk web app a boot is a single step on each disk, however
   much the DOS did. It could be a step for each burst of writes.
-- **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80. Not done: partitions
-  over 203 cylinders and MultiDOS (a GAT that can run into 0xCB). NEWDOS/80 and DOSPLUS partitions
+- **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, NEWDOS/80, and MultiDOS. Not done:
+  partitions over 203 cylinders, other than MultiDOS's. NEWDOS/80, DOSPLUS, and MultiDOS partitions
   can't be added or formatted.
 - **Formatted partitions** are only checked with one partition of 4 heads, which LDOS 5.3.1 and
   LS-DOS 6.3.1 list and write to in our emulator. FreHD's driver hasn't been tried. TRSDOS 6.2 and

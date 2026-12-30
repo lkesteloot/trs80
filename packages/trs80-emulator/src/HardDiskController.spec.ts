@@ -166,6 +166,19 @@ describe("HardDiskController", () => {
         expect(hardDisk.readSector(7, 1, 10)![0]).to.equal(sectorFill(7, 1, 10));
     });
 
+    it("fails a write if the sector size changes in the middle of it", () => {
+        const hardDisk = makeHardDisk();
+        const controller = makeController(hardDisk);
+        setPosition(controller, 1, 0, 2);
+        controller.writePort(COMMAND, WRITE);
+        writeBlock(controller, 0x77, HARD_DISK_SECTOR_SIZE - 1);
+        controller.writePort(SIZE_DRIVE_HEAD, SIZE_512);
+        writeBlock(controller, 0x77, 1);
+        expect(controller.readPort(STATUS)).to.equal(FAILED);
+        expect(controller.readPort(ERROR)).to.equal(NOT_FOUND);
+        expect(hardDisk.readSector(1, 0, 2)![0]).to.equal(sectorFill(1, 0, 2));
+    });
+
     it("silently doesn't write to a protected disk, but says that it's protected", () => {
         const byImage = makeHardDisk(true);
         const bySwitch = makeHardDisk();
@@ -306,7 +319,10 @@ describe("the hard disk in a machine", () => {
         expect(trs80.getHardDisk(0)).to.equal(undefined);
         expect(trs80.getHardDisk(1)).to.equal(hardDisk);
         expect(trs80.readPort(STATUS)).to.equal(IDLE);
+        // A DOS that's using it would wait forever if nothing answered.
         trs80.loadHardDisk(undefined, 1);
+        expect(trs80.readPort(STATUS)).to.equal(IDLE);
+        trs80.reset();
         expect(trs80.readPort(STATUS)).to.equal(0xFF);
         expect(() => trs80.loadHardDisk(hardDisk, 4)).to.throw("Invalid hard drive number");
     });

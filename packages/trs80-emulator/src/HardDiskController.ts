@@ -111,6 +111,8 @@ class HardDrive {
  */
 export class HardDiskController {
     private readonly drives: HardDrive[] = [];
+    // Whether any drive has had a disk since the reset, so that the DOS may know that we exist.
+    private connected = false;
 
     // Registers.
     private control = 0;
@@ -153,6 +155,7 @@ export class HardDiskController {
 
         drive.hardDisk = hardDisk;
         drive.writeProtectSwitch = writeProtected;
+        this.connected ||= hardDisk !== undefined;
     }
 
     /**
@@ -164,17 +167,26 @@ export class HardDiskController {
 
     /**
      * Whether the computer has a hard disk controller: we say it does when any drive has a disk. Without
-     * one, nothing answers the ports.
+     * one, nothing answers the ports, which looks like a controller that's always busy. So if the last disk is
+     * removed we stay until the next reset, since a DOS that's using us would wait forever.
      */
     public isConnected(): boolean {
-        return this.drives.some(drive => drive.hardDisk !== undefined);
+        return this.connected;
     }
 
     /**
-     * Abandon any command in progress and clear the registers, as when the machine is reset or
-     * software asks for it. The drives keep their disks.
+     * Abandon any command in progress and clear the registers, as when the machine is reset. The drives keep
+     * their disks.
      */
     public reset(): void {
+        this.connected = this.drives.some(drive => drive.hardDisk !== undefined);
+        this.clearRegisters();
+    }
+
+    /**
+     * Abandon any command in progress and clear the registers.
+     */
+    private clearRegisters(): void {
         this.control = 0;
         this.status = STATUS_IDLE;
         this.error = 0;
@@ -267,7 +279,7 @@ export class HardDiskController {
         switch (port) {
             case PORT_CONTROL:
                 if ((value & CONTROL_SOFTWARE_RESET) !== 0) {
-                    this.reset();
+                    this.clearRegisters();
                 }
                 this.control = value;
                 break;
@@ -494,6 +506,11 @@ export class HardDiskController {
         // Check that the sector exists.
         const oldSector = this.readCurrentSector(hardDisk);
         if (oldSector === undefined) {
+            return;
+        }
+        if (oldSector.length !== this.buffer.length) {
+            // The program changed the size register after starting the command.
+            this.failCommand(ERROR_ID_NOT_FOUND);
             return;
         }
 

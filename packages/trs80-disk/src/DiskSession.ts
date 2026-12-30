@@ -1074,15 +1074,18 @@ export class DiskSession {
     }
 
     /**
-     * Find the partitions of the hard disk after its contents changed. The partitions are normally where they were, so
-     * keep the user's choice of one.
+     * Find the partitions of the hard disk after its contents changed. Keep the user's choice of one if there's still
+     * a partition at the same place, even if its number changed (as when undoing the delete of an earlier one).
      */
     private findPartitionsAgain(): void {
-        const selected = this.selectedPartitionIndex;
+        const selected = this.selectedPartitionIndex === undefined ? undefined :
+            this.partitions[this.selectedPartitionIndex].partition;
         this.findPartitions(undefined);
-        if (selected !== undefined && selected < this.partitions.length) {
-            this.selectedPartitionIndex = selected;
-            this.currentFileSystem = this.partitions[selected].trsdos;
+        const index = selected === undefined ? -1 : this.partitions.findIndex(({partition}) =>
+            partition.cylinderOffset === selected.cylinderOffset && partition.headOffset === selected.headOffset);
+        if (index >= 0) {
+            this.selectedPartitionIndex = index;
+            this.currentFileSystem = this.partitions[index].trsdos;
         }
     }
 

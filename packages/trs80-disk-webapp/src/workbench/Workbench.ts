@@ -912,11 +912,14 @@ export class Workbench implements FilesViewHost {
     }
 
     /**
-     * Boot a floppy in the emulator, with the other open floppies in drives 1 to 3 in tab order (and the open
+     * Boot a disk in the emulator, with the other open floppies in drives 1 to 3 in tab order (and the other open
      * hard disks in the hard drives), and wait until the user closes it. The DOS's writes are one change in the history
-     * of each disk that it writes to.
+     * of each disk that it writes to. Does nothing if something else is running, such as another boot that's loading.
      */
     private async bootDisk(disk: OpenDisk): Promise<void> {
+        if (this.busy > 0) {
+            return;
+        }
         const others = this.store.list().filter(other => other !== disk);
         await this.run(disk, () => boot(disk, others), describeBoot);
     }

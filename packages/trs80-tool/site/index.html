@@ -924,8 +924,9 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <code>CONFIG/SYS</code> file, which holds the hard disk driver. The DOS starts from a temporary floppy
             that the emulator makes and then ejects, leaving floppy drive 0 empty. If a later partition has a DOS of its own, <code>--partition</code> boots
             from that one instead. The DOS’s <code>CONFIG/SYS</code> decides which partitions get which drive numbers. To use any other hard disk, mount
-            it, and boot from a floppy whose DOS has a driver for Radio Shack’s hard disk controller, such as <code>RSHARD5/DCT</code> for LDOS or
-            <code>RSHARD6/DCT</code> for LS-DOS. Use the driver that the disk was formatted with, since another may
+            it, and boot from a floppy whose DOS has a driver for Radio Shack’s hard disk controller, such as <code>RSHARD5/DCT</code> for LDOS
+            (<code>RSHARD1/DCT</code> on a Model I) or <code>RSHARD6/DCT</code> for LS-DOS. To make a <code>CONFIG/SYS</code>
+            once the DOS can use the hard disk, type <code>SYSTEM (SYSGEN)</code> in LDOS or <code>SYSGEN</code> in LS-DOS. Use the driver that the disk was formatted with, since another may
             write files in the wrong place.</p>
 
             <table class="flags">
@@ -940,8 +941,9 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                 </tr>
                 <tr>
                     <td><code>--mount FILES...</code></td>
-                    <td>Mount cassettes, floppies, and HDV hard disks: up to one cassette, four floppies (including
-                        the one that you run), and four hard disks.</td>
+                    <td>Mount cassettes, floppies, and HDV hard disks: up to one cassette, four floppies, and four hard disks,
+                        including the disk that you run. If that’s a hard disk, only three floppies fit, since floppy
+                        drive 0 must be empty.</td>
                 </tr>
                 <tr>
                     <td><code>--partition N|NAME</code></td>

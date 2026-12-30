@@ -205,6 +205,8 @@ describe("findLdosPartitions", () => {
         logicalSector(binary, 2, spec, spec.dirCylinder, 2)[20] = 7;
         const partitions = findLdosPartitions(decodeHdv(binary));
         expect(partitions.map(p => [p.partition.headCount, p.trsdos.sectorsPerGranule])).to.eql([[2, 8]]);
+        // That's a guess, so nothing may erase the partition.
+        expect(partitions[0].partition.headCountCertain).to.equal(false);
     });
 
     it("skips a partition whose cylinders are doubled", () => {

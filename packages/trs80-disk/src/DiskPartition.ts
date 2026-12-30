@@ -2,6 +2,7 @@ import {
     erasePartition, formatLdosPartition, hardDiskDosProblem, type DecodedPartition, PARTITION_MAX_CYLINDERS,
     PARTITION_MIN_CYLINDERS, type TrsdosFormatDos,
 } from "trs80-base";
+import {checkHeadCountCertain} from "./DiskCreate.js";
 import {
     blocksOverlap, byHeadCylinderCount, chooseDefaultPartitionName, classifySplit, describeBlock, DiskSplit,
     findFreeBlocks, type HardDiskBlock, isBlockBlank, partitionBlock,
@@ -337,6 +338,8 @@ export function deletePartition(session: DiskSession, wanted: string | undefined
         throw new DiskError("The " + label + " has " + pluralizeWithCount(userFiles, "file") +
             "; use --force to delete it.");
     }
+
+    checkHeadCountCertain(target.partition, label);
 
     // Keep the selection unless it's the partition that goes away.
     const keep = session.selectedPartitionNumber === number ? undefined : selectedLocation(session);

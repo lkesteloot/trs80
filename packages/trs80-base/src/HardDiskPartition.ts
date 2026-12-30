@@ -30,7 +30,8 @@ export class HardDiskPartition implements WritableDiskVolume {
     public readonly headCount: number;
     /**
      * Whether something on the disk settles the number of heads. If not, headCount is only the most that the
-     * partition could have, some of its heads may be another partition's, and it mustn't be written.
+     * partition could have, some of its heads may be another partition's, and it mustn't be written, formatted, or
+     * erased. MultiDOS's partitions always have the rest of the disk's heads, so theirs is certain.
      */
     public readonly headCountCertain: boolean;
 

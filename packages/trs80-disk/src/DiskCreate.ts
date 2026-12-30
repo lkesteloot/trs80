@@ -1,6 +1,6 @@
 import {
     Density, densityToString, type FloppyDisk, formatLdosPartition, formatTrsdosDataDisk, hardDiskDosProblem,
-    HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, makeBlankHdvHardDisk, Mnfs, MnfsEntryType, PARTITION_MAX_CYLINDERS,
+    type HardDiskPartition, HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, makeBlankHdvHardDisk, Mnfs, MnfsEntryType, PARTITION_MAX_CYLINDERS,
     PARTITION_MIN_CYLINDERS, DosFamily, Trsdos, TrsdosFormatDos, type TrsdosFormatOptions, TrsdosRuleSet,
     withoutGzipSuffix,
 } from "trs80-base";
@@ -630,6 +630,21 @@ export interface FormatHardDiskResult {
 }
 
 /**
+ * Refuse to overwrite a whole partition if we don't know how many heads it has, since the rest may be another
+ * partition's. There's no forcing this, because we'd have to guess what to overwrite.
+ *
+ * @param partition the partition.
+ * @param label what the partition is called in messages.
+ * @throws DiskError if we don't know.
+ */
+export function checkHeadCountCertain(partition: HardDiskPartition, label: string): void {
+    if (!partition.headCountCertain) {
+        throw new DiskError("Nothing on the disk settles how many heads " + label + " has (" + partition.headCount +
+            " at most), so overwriting it could erase another partition.");
+    }
+}
+
+/**
  * Do "format" on a hard disk: format the chosen partition again, in the same place with the same size and
  * granules, so that it's an empty data partition.
  *
@@ -662,6 +677,7 @@ export function formatHardDiskPartition(session: DiskSession, request: FormatHar
     }
 
     const partition = selected.partition;
+    checkHeadCountCertain(partition, label);
     const location = {cylinderOffset: partition.cylinderOffset, headOffset: partition.headOffset};
     session.changeHardDisk(hardDisk => {
         const message = formatLdosPartition(hardDisk, {

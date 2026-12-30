@@ -8,7 +8,7 @@ import {createHardDisk} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
 import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
 import {
-    canModelBootHardDisk, hardDiskBootBlocker, makeHardDiskBootFloppy, makeHardDiskBootFloppyFor, planHardDiskBoot,
+    canModelBootHardDisk, getHardDiskBootTemplate, hardDiskBootBlocker, makeHardDiskBootFloppy, makeHardDiskBootFloppyFor, planHardDiskBoot,
 } from "./HardDiskBoot.js";
 import {PrefetchedTemplateSource} from "./PrefetchedTemplates.js";
 
@@ -96,6 +96,25 @@ describe("planHardDiskBoot", () => {
         expect(hardDiskBootBlocker(session.hardDisk, session.getPartitions())).to.equal(undefined);
         setConfigFlag(session, 0xC9);
         expect(hardDiskBootBlocker(session.hardDisk)).to.contain("set not to load");
+        const emptyConfig = makeHardSession(TrsdosFormatDos.LDOS_5_3, 3, {"CONFIG/SYS": new Uint8Array(0)});
+        expect(hardDiskBootBlocker(emptyConfig.hardDisk)).to.contain("is empty");
+    });
+
+    it("only guesses the model of a boot sector that's for neither", () => {
+        const {hardDisk} = makeHardSession(TrsdosFormatDos.LDOS_5_3, 3, {"CONFIG/SYS": CONFIG});
+        const bootSector = new Uint8Array(256);
+        // What finds the partition, and then a loop.
+        bootSector.set(hardDisk.readSector(0, 0, 0)!.subarray(0, 3));
+        bootSector.set([0x18, 0xFE], 3);
+        hardDisk.writeSector(0, 0, 0, bootSector);
+        const plan = planHardDiskBoot(hardDisk);
+        expect(plan.choice.model).to.equal(3);
+        expect(plan.choice.guessed).to.equal(true);
+        expect(([1, 3, 4] as const).map(model => getHardDiskBootTemplate(plan, model).name)).to.eql(
+            ["ldos-5.3.1-model1", "ldos-5.3.1-model3", "ldos-5.3.1-model3"]);
+        for (const model of [1, 3, 4] as const) {
+            expect(makeHardDiskBootFloppyFor(TEMPLATES, hardDisk, model), "Model " + model).not.to.equal(undefined);
+        }
     });
 });
 
@@ -123,6 +142,17 @@ describe("makeHardDiskBootFloppy", () => {
                 expect(gatInfo.name).to.equal("MYDISK");
                 expect(gatInfo.autoCommand).to.equal("DIR :1");
             }
+        });
+
+    it.each([[TrsdosFormatDos.LDOS_5_3, 3], [TrsdosFormatDos.LSDOS_6_3, 4]] as const)(
+        "keeps the system disk's settings for DOS %s if the hard disk's were never filled in", (dos, model) => {
+            // As our formatter leaves it.
+            const session = makeHardSession(dos, model, {"CONFIG/SYS": CONFIG});
+            const plan = planHardDiskBoot(session.hardDisk);
+            expect(plan.settings).to.equal(undefined);
+            const settings = makeHardDiskBootFloppy(TEMPLATES, plan).readSector(SectorPosition.make(0, 0, 2))!.data;
+            expect(settings[1]).to.equal(0);
+            expect(settings.filter(value => value !== 0).length).to.be.greaterThan(20);
         });
 
     it("makes none for the wrong model or a missing system disk", () => {

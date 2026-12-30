@@ -1,11 +1,12 @@
 import {FloppyDisk, type HardDisk} from "trs80-base";
 import {
-    bootCommandLine, type BootModel, type BootModelChoice, chooseBootModel, DiskError, hardDiskBootBlocker, planHardDiskBoot, pluralizeWithCount,
+    bootCommandLine, type BootModel, type BootModelChoice, canModelBootHardDisk, chooseBootModel, DiskError,
+    getHardDiskBootTemplate, hardDiskBootBlocker, joinPhrases, makeHardDiskBootFloppy, planHardDiskBoot, pluralizeWithCount,
 } from "trs80-disk";
 import {assertNever} from "z80-base";
 import type {ActionResult} from "./Actions.js";
 import type {OpenDisk} from "./OpenDisk.js";
-import {ensureSystemDisk} from "./Templates.js";
+import {ensureSystemDisk, TEMPLATES} from "./Templates.js";
 
 // Booting a disk in the emulator, as trs80-tool's "boot" does: the disk goes in drive 0 of a machine whose model
 // is chosen as chooseBootModel() chooses it (or in hard drive 0, if it's a hard disk), the DOS writes to the disk in memory, and the whole run is one
@@ -92,6 +93,35 @@ function otherHardDisks(disk: OpenDisk, others: readonly OpenDisk[]): {disk: Ope
         .map(other => ({disk: other, hardDisk: other.session.hardDisk}));
 }
 
+/** The models that there are. */
+const MODELS: readonly BootModel[] = [1, 3, 4];
+
+/**
+ * Load the emulator, and the system disks that it needs to boot a disk.
+ *
+ * @param disk the disk to boot.
+ * @throws DiskError if they can't be loaded.
+ */
+async function loadEmulator(disk: OpenDisk): Promise<typeof import("./EmulatorPanel.js")> {
+    // The emulator makes the floppy that boots a hard disk, and can't wait for the page to fetch these then.
+    const templateNames = new Set<string>();
+    if (disk.session.isHardDisk()) {
+        const plan = planHardDiskBoot(disk.session.hardDisk, disk.session.getPartitions());
+        for (const model of MODELS.filter(model => canModelBootHardDisk(plan, model))) {
+            templateNames.add(getHardDiskBootTemplate(plan, model).name);
+        }
+    }
+
+    try {
+        const [panel] = await Promise.all([import("./EmulatorPanel.js"),
+            ...[...templateNames].map(name => ensureSystemDisk(name))]);
+        return panel;
+    } catch (e) {
+        console.error("Can't load the emulator", e);
+        throw new DiskError("Can't load the emulator. Check your connection, and try again.");
+    }
+}
+
 /**
  * Run something that may write to several disks, as one change in the history of each disk that it writes to.
  *
@@ -119,29 +149,37 @@ async function runUndoableOnAll(disks: readonly OpenDisk[], label: string | (() 
  * @param disk the disk to boot.
  * @param others the page's other open disks, in the order that they should go in the drives. The booted disk is
  * left out.
- * @throws DiskError if the disk can't be booted.
+ * @throws DiskError if the disk can't be booted, or the emulator can't be loaded.
  */
 export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise<ActionResult<BootResult>> {
     const blocker = bootBlocker(disk);
     if (blocker !== undefined) {
         throw new DiskError(blocker);
     }
+    const {runEmulator} = await loadEmulator(disk);
 
+    // Don't wait for anything between here and runUndoable(). While we waited above, the user could have used Undo,
+    // which gives a session new disk objects, so get them only now.
+    const blockerNow = bootBlocker(disk);
+    if (blockerNow !== undefined) {
+        throw new DiskError(blockerNow);
+    }
     const session = disk.session;
     const booted = session.isHardDisk() ? session.hardDisk : session.floppy;
     let choice: BootModelChoice;
+    let canBootOn = (_model: BootModel): boolean => true;
     if (booted instanceof FloppyDisk) {
         choice = chooseBootModel(session.fileSystem, booted);
     } else {
         const plan = planHardDiskBoot(booted, session.getPartitions());
         choice = plan.choice;
-        // The emulator makes the floppy that boots it, and can't wait for the page to fetch this then.
-        await ensureSystemDisk(plan.template.name);
+        canBootOn = model => canModelBootHardDisk(plan, model);
+        // The emulator makes this again when it boots, when there's no good way to report a problem.
+        makeHardDiskBootFloppy(TEMPLATES, plan);
     }
     const drives = otherFloppies(disk, others);
     const hardDrives = otherHardDisks(disk, others);
     const otherDisks = [...drives, ...hardDrives].map(drive => drive.disk);
-    const {runEmulator} = await import("./EmulatorPanel.js");
 
     // What the panel was set to, for the label, which is made once the panel is closed. The write-protected
     // option is on the label only if the disk was write-protected the whole time.
@@ -171,6 +209,7 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
                 otherHardDisks: hardDrives.map(drive => drive.hardDisk),
                 otherHardDiskNames: hardDrives.map(drive => drive.disk.name),
                 choice,
+                canBootOn,
                 onSettings: (newModel, writeProtected) => {
                     model = newModel;
                     alwaysWriteProtected &&= writeProtected;
@@ -208,20 +247,20 @@ export function describeBoot(result: BootResult): string[] {
     const otherCount = result.otherDrives.length;
     if (otherCount > 0) {
         lines.push((otherCount === 1 ? "Drive 1" : "Drives 1 to " + otherCount) + " held " +
-            result.otherDrives.join(", ") + ".");
+            joinPhrases(result.otherDrives) + ".");
     }
     const hardCount = result.hardDrives.length;
     if (hardCount > 0) {
         const first = result.firstHardDrive;
         lines.push((hardCount === 1 ? "Hard drive " + first :
             "Hard drives " + first + " to " + (first + hardCount - 1)) + " held " +
-            result.hardDrives.join(", ") + ".");
+            joinPhrases(result.hardDrives) + ".");
     }
     lines.push(result.writeCount === 0 ?
         "The DOS didn't change the " + (result.changedOthers.length === 0 ? "" : "booted ") + "disk." :
         "The DOS changed the disk (" + pluralizeWithCount(result.writeCount, "write") + "), which Undo takes back.");
     if (result.changedOthers.length > 0) {
-        lines.push("The DOS changed " + result.changedOthers.join(", ") + ", which Undo on " +
+        lines.push("The DOS changed " + joinPhrases(result.changedOthers) + ", which Undo on " +
             (result.changedOthers.length === 1 ? "that disk" : "each of those disks") + " takes back.");
     }
     return lines;

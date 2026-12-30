@@ -15,7 +15,8 @@ import {BOOT_COMMAND, type BootEnvironment, bootEnvironment} from "./DiskBoot.js
 import {disk} from "./disk.js";
 import {DiskOptionValues} from "./DiskCommandParser.js";
 import {
-    chooseBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, DiskWritePurpose, findSystemDiskTemplate,
+    type BootModel, bootModelToString, chooseBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, DiskWritePurpose,
+    findSystemDiskTemplate,
     isModelIIDos, loadSystemDiskTemplate,
 } from "trs80-disk";
 import {NODE_TEMPLATES} from "./NodeTemplates.js";
@@ -364,6 +365,12 @@ describe("chooseBootModel", () => {
         expect(choice.guessed).to.equal(true);
         expect(choice.reason).to.contain("only its Model III boot sector is a loader");
 
+        // With a loader for each it's the same.
+        const dualBoot = chooseBootModel(unknown, bootFloppy(true, "loader"));
+        expect(dualBoot.model).to.equal(3);
+        expect(dualBoot.guessed).to.equal(true);
+        expect(dualBoot.reason).to.contain("a loader for each model");
+
         // A Model III sector that only prints a message doesn't make it a Model III disk.
         expect(chooseBootModel(unknown, bootFloppy(false, "message")).model).to.equal(1);
     });
@@ -520,7 +527,8 @@ describe("boot", () => {
                 expect(hardDisk).to.equal(session.hardDisk);
                 const machine = new TestMachine(config, undefined, hardDisk);
                 // Some ask for the date, and then maybe the time, first.
-                if (machine.runUntilScreen("Date", 6)) {
+                const askedForDate = machine.runUntilScreen("Date", 6);
+                if (askedForDate) {
                     machine.type("12/29/86\n");
                     machine.runCycles(2*machine.trs80.clockHz);
                     machine.type("\n");
@@ -530,7 +538,7 @@ describe("boot", () => {
             });
             const lines = await run(session, "boot");
             expect(bytes, "Model " + model).to.eql(mark);
-            expect(lines[0]).to.contain("Booting on a Model " + model);
+            expect(lines[0]).to.contain("Booting on a " + bootModelToString(model));
             vi.restoreAllMocks();
             fs.rmSync(imagePathname, {force: true});
         }
@@ -599,7 +607,7 @@ describe("boot", () => {
     });
 
     it("picks the model from the DOS of each system disk, and says why", async () => {
-        const cases: { createWords: string[], model: number, density: Density }[] = [
+        const cases: { createWords: string[], model: BootModel, density: Density }[] = [
             { createWords: ["trsdos-2.3", "--system"], model: 1, density: Density.SINGLE },
             { createWords: ["trsdos-1.3", "--system"], model: 3, density: Density.DOUBLE },
             { createWords: ["ldos-5.3", "--system", "--model", "1"], model: 1, density: Density.SINGLE },
@@ -616,7 +624,7 @@ describe("boot", () => {
             fakeTerminal(async config => { ranModel = modelNumber(config); });
             const lines = await run(session, "boot");
             expect(ranModel, createWords.join(" ")).to.equal(model);
-            expect(lines[0], createWords.join(" ")).to.contain("Booting on a Model " + model);
+            expect(lines[0], createWords.join(" ")).to.contain("Booting on a " + bootModelToString(model));
             vi.restoreAllMocks();
         }
     });
@@ -755,7 +763,7 @@ describe("boot", () => {
             "The disk is single density and writable.",
             "Ctrl-C stops it.",
         ]);
-        expect(outside[0]).to.match(/^Booting on a Model 1 \(TRSDOS 2\.\S* is a Model I DOS\)\.$/);
+        expect(outside[0]).to.match(/^Booting on a Model I \(TRSDOS 2\.\S* is a Model I DOS\)\.$/);
 
         const events: string[] = [];
         session.shellTerminal = { release: () => events.push("release"), reacquire: () => events.push("reacquire") };

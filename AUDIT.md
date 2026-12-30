@@ -12,14 +12,13 @@ The type check and all tests passed at the time of the audit.
 ## Serious correctness bugs
 
 - [ ] Floppy controller gaps that remain:
-  - [ ] Model I double-density adapters aren't emulated. The Percom Doubler's chip-select
-    commands (0xFE and 0xFF) are ignored, the Radio Shack doubler's (0x80 and 0xA0 written to
-    the sector register) aren't recognized, and the Model I's drive-select write drops the
-    density bit ([Trs80.ts](packages/trs80-emulator/src/Trs80.ts), `& 0x0F`). Double density
-    works anyway because the controller treats double-density sectors as the adapter's WD1791
-    (`getChipFor()`), accepts either density on a Model I (`canSee()`), and Write Track
-    detects the density from what's written. `FdcChip` makes real adapter emulation easy,
-    the way xtrs does it.
+  - [ ] The Radio Shack doubler isn't emulated, only the Percom Doubler's commands (0xFE and
+    0xFF). The density that Radio Shack's selects (0x80 and 0xA0 written to the sector register) is
+    ignored, because selecting it broke over 20 disks, whose DOSes write those values for other
+    reasons. Any value from 0x80 to 0xBF only cancels the Percom Doubler's choice. Double density
+    works anyway, because without a choice the controller accepts either density (`canSee()`),
+    preferring single when a track has a sector in both, and Write Track detects the density
+    from what's written.
   - [ ] A blank, unformatted DMK can't be mounted, because the decoder rejects disks with no
     boot track (since 1d24cf7), so it can't be formatted either.
 - [ ] **Assembler, [Asm.ts](packages/z80-asm/src/Asm.ts):**

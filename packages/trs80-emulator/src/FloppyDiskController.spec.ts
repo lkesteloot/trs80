@@ -78,8 +78,9 @@ const WRITE_TRACK_CRC = 0xF7;
 // What a DOS fills new sectors with.
 const FORMAT_FILL = 0xE5;
 
-// JV3 sector flag.
+// JV3 sector flags.
 const JV3_SIDE_1 = 0x10;
+const JV3_DOUBLE_DENSITY = 0x80;
 
 // DMK header flag, and track header pointer bit.
 const DMK_SINGLE_SIDED = 0x10;
@@ -248,6 +249,22 @@ function makeJv3(cylinderCount = 2, sideCount = 1): FloppyDisk {
     const binary = new Uint8Array(header.length + data.length);
     binary.set(header);
     binary.set(data, header.length);
+    return decode(binary, "test.jv3");
+}
+
+/**
+ * A JV3 disk with one track that has sector 1 in both densities: the single-density one is filled with 1, and the
+ * double-density one with 2.
+ *
+ * @param doubleFirst whether the double-density one comes first.
+ */
+function makeTwoDensityJv3(doubleFirst: boolean): FloppyDisk {
+    const binary = new Uint8Array(34*256 + 2*256);
+    binary.fill(0xFF, 0, 34*256);
+    [doubleFirst, !doubleFirst].forEach((doubleDensity, i) => {
+        binary.set([0, 1, doubleDensity ? JV3_DOUBLE_DENSITY : 0], i*3);
+        binary.fill(doubleDensity ? 2 : 1, (34 + i)*256, (35 + i)*256);
+    });
     return decode(binary, "test.jv3");
 }
 
@@ -898,6 +915,24 @@ describe("density", () => {
         setup.fdc.reset();
         setup.fdc.writeSelect(SELECT_DRIVE_0);
         expect(setup.read(READ).length).to.equal(256);
+    });
+    it("forgets the Percom Doubler's density when software uses Radio Shack's doubler", () => {
+        // Some DOSes send both kinds of commands.
+        const setup = new Setup(makeDmk(), SELECT_DRIVE_0, FdcChip.WD1771);
+        setup.fdc.writeCommand(PERCOM_FM);
+        setup.fdc.writeSector(0x80);
+        expect(setup.fdc.save().sector).to.equal(0x80);
+        setup.fdc.writeSector(4);
+        expect(setup.read(READ).length).to.equal(256);
+    });
+    it("reads the single-density copy of a sector on a Model I until software selects double", () => {
+        for (const doubleFirst of [false, true]) {
+            const setup = new Setup(makeTwoDensityJv3(doubleFirst), SELECT_DRIVE_0, FdcChip.WD1771);
+            setup.fdc.writeSector(1);
+            expect(setup.read(READ | WD1771_IBM_SIZES)[0]).to.equal(1);
+            setup.fdc.writeCommand(PERCOM_MFM);
+            expect(setup.read(READ)[0]).to.equal(2);
+        }
     });
     it("ignores the Percom Doubler's commands on the Model III", () => {
         const setup = new Setup(makeDmk(), SELECT_DRIVE_0 | SELECT_MFM);

@@ -3,14 +3,14 @@ import path from "path";
 import util from "util";
 import {colors} from "./colors.js";
 import {
-    BasicLevel, Config, FLOPPY_DRIVE_COUNT, getDefaultRamSize, HARD_DRIVE_COUNT, Keyboard,
+    BasicLevel, Config, FLOPPY_DRIVE_COUNT, getDefaultRamSize, Keyboard,
     LinePrinter, ModelType, modelTypeFromNumber, modelTypeToNumber, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
 import {bootModelToString, makeAutoRunDisks, makeHardDiskBootFloppyFor} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {findCursorVideoIndex} from "./cursor.js";
-import {planRun} from "./RunModel.js";
+import {canRunFile, planDrives, planRun} from "./RunModel.js";
 import {FloppyDisk, HardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
@@ -754,6 +754,9 @@ function readProgram(filename: string): Trs80File {
         // TODO I don't see why not.
         throw new ToolError("Can't run WAV files directly");
     }
+    if (!canRunFile(program)) {
+        throw new ToolError("Can't run " + filename + ", since it isn't a program, a floppy, or an HDV hard disk");
+    }
     return program;
 }
 
@@ -813,14 +816,27 @@ export function run(programFilename: string | undefined,
                     printerPathname: string | undefined) {
 
     // All this is before the screen starts, which would cover up an error.
+    if (!process.stdin.isTTY) {
+        throw new ToolError("run needs a terminal");
+    }
     const program = programFilename === undefined ? undefined : readProgram(programFilename);
     const mountedFiles = mountedFilenames.map(filename => ({filename, file: readMountedFile(filename)}));
 
-    const {choice, partitionNumber} = planRun(program, mountedFiles.map(({file}) => file),
+    if (basicLevel === BasicLevel.LEVEL1 && [program, ...mountedFiles.map(({file}) => file)].some(file =>
+        file !== undefined && "className" in file && (isFloppy(file) || isHardDisk(file)))) {
+
+        throw new ToolError("Level 1 Basic can't use disks");
+    }
+
+    const {choice, partitionNumber, note} = planRun(program, mountedFiles.map(({file}) => file),
         requestedModelType === undefined ? undefined : modelTypeToNumber(requestedModelType), partition);
     const modelType = requestedModelType ??
         (choice === undefined ? ModelType.MODEL3 : modelTypeFromNumber(choice.model));
     const config = makeRunConfig(modelType, basicLevel);
+    const firstDrives = planDrives(program, mountedFiles, modelTypeToNumber(modelType));
+    if (note !== undefined) {
+        console.log(note);
+    }
     if (choice !== undefined) {
         console.log("Booting on a " + bootModelToString(choice.model) + " (" + choice.reason + ").");
     }
@@ -875,43 +891,20 @@ export function run(programFilename: string | undefined,
         }
     }
 
-    // Mount floppies, hard disks, or cassettes. If the program was a floppy, it's the boot disk in drive 0,
-    // so the mounted floppies go in the next drives. If it was a hard disk, then drive 0 must stay empty, or the
-    // machine would boot the floppy. Hard drives are numbered separately.
-    const hardDiskBooted = program !== undefined && isHardDisk(program);
-    const bootDiskMounted = trs80.getFloppyDisk(0) !== undefined;
-    let driveNumber = bootDiskMounted || hardDiskBooted ? 1 : 0;
-    let hardDriveNumber = hardDiskBooted ? 1 : 0;
-    let mountedCassette = false;
+    // Mount floppies, hard disks, or cassettes. planDrives() has checked that they're all one of those, and fit.
+    let driveNumber = firstDrives.floppy;
+    let hardDriveNumber = firstDrives.hard;
     for (const {filename: mountedFilename, file: program} of mountedFiles) {
         if (program instanceof AudioFile) {
-            if (mountedCassette) {
-                console.log("Can only mount a single cassette");
-                return;
-            }
             cassette.setAudioFile(program, 0);
-            mountedCassette = true;
         } else if (isFloppy(program)) {
             setUpFloppy(program, mountedFilename, writable);
             trs80.loadFloppyDisk(program, driveNumber++);
         } else if (isHardDisk(program)) {
-            if (hardDriveNumber >= HARD_DRIVE_COUNT) {
-                console.log("Can only mount " + HARD_DRIVE_COUNT + " hard disks");
-                return;
-            }
             const writeProtected = setUpHardDisk(program, mountedFilename, writable);
             trs80.loadHardDisk(program, hardDriveNumber++, writeProtected);
         } else if (program.className === "Cassette") {
-            // Cassette.
-            if (mountedCassette) {
-                console.log("Can only mount a single cassette");
-                return;
-            }
             cassette.setCasFile(program, 0);
-            mountedCassette = true;
-        } else {
-            console.log("Can only mount cassettes, floppies, or HDV hard disks: " + mountedFilename);
-            return;
         }
     }
 }

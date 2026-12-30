@@ -93,7 +93,7 @@ function sectorRunToString(run: SectorRun, showSide: boolean): string {
 /**
  * Join phrases into a list in the Oxford style: "A", "A and B", "A, B, and C".
  */
-function joinPhrases(phrases: string[]): string {
+export function joinPhrases(phrases: readonly string[]): string {
     if (phrases.length <= 2) {
         return phrases.join(" and ");
     }

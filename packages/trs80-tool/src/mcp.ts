@@ -42,12 +42,14 @@ import {
     model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
-    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, isHardDisk, parseBasicText,
+    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, type HardDisk, isFloppy, isHardDisk, parseBasicText,
 } from "trs80-base";
 import {
-    checkHardDiskBootModel, DiskError, hardDiskBootBlocker, makeAutoRunDisks, planHardDiskBoot, resolveCpmFormat,
+    type BootModel, checkHardDiskBootModel, DiskError, makeAutoRunDisks, makeHardDiskBootFloppy, planHardDiskBoot,
+    resolveCpmFormat,
 } from "trs80-disk";
 import {setUpHardDiskBoot} from "./run.js";
+import {canRunFile} from "./RunModel.js";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {Disasm} from "z80-disasm";
 import {setColorLevel} from "./colors.js";
@@ -1090,9 +1092,15 @@ TOOLS["load_program"] = {
         if ((file as any).error !== undefined) {
             throw new Error(`Can't read ${args.path}: ${(file as any).error}`);
         }
+        if (!canRunFile(file as any)) {
+            throw new Error(`Can't run ${args.path}: it's a ${(file as any).className}, not a program, a floppy, or an HDV hard disk`);
+        }
         if (isHardDisk(file as any)) {
-            // This throws if it can't be booted.
-            checkHardDiskBootModel(planHardDiskBoot(file as any), modelTypeToNumber(m.trs80.getConfig().modelType));
+            // These throw if it can't be booted.
+            const plan = planHardDiskBoot(file as any);
+            const model = modelTypeToNumber(m.trs80.getConfig().modelType);
+            checkHardDiskBootModel(plan, model);
+            makeHardDiskBootFloppy(NODE_TEMPLATES, plan, model);
         }
         const programName = path.basename(args.path);
         m.trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
@@ -1366,6 +1374,21 @@ TOOLS["screenshot"] = {
     },
 };
 
+/**
+ * Why a hard disk can't be booted on a model, or undefined if it can.
+ */
+function getHardDiskBlocker(hardDisk: HardDisk, model: BootModel): string | undefined {
+    try {
+        checkHardDiskBootModel(planHardDiskBoot(hardDisk), model);
+        return undefined;
+    } catch (e) {
+        if (e instanceof DiskError) {
+            return e.message;
+        }
+        throw e;
+    }
+}
+
 TOOLS["mount_disk"] = {
     description: "Mount a floppy disk image (.dsk, .dmk, .jv1, .jv3, .hfe, .mfm, .imd, optionally gzipped as .gz) in a drive, without " +
         "rebooting. Use this when a program needs more than one disk, for instance a DOS in " +
@@ -1392,11 +1415,11 @@ TOOLS["mount_disk"] = {
         }
         if (isHardDisk(file as any)) {
             m.trs80.loadHardDisk(file as any, drive);
-            const blocker = hardDiskBootBlocker(file as any);
+            const blocker = getHardDiskBlocker(file as any, modelTypeToNumber(m.trs80.getConfig().modelType));
             return `Mounted ${args.path} (${(file as any).className}) in hard drive ${drive}. ` +
-                (blocker === undefined ?
-                    `Call "reset" to boot from hard drive 0, with no floppy in drive 0.` :
-                    `${blocker} It needs a DOS booted from a floppy, with a hard disk driver.`);
+                (blocker !== undefined ? `${blocker} It can be used from a DOS booted from a floppy, with a hard disk driver.` :
+                    drive !== 0 ? "Only the one in hard drive 0 can boot." :
+                        `Call "reset" to boot from it, with no floppy in drive 0.`);
         }
         if (!isFloppy(file as any)) {
             throw new Error(`${args.path} is a ${(file as any).className}, not a floppy disk or an HDV hard disk`);
@@ -1446,8 +1469,9 @@ TOOLS["save_disk"] = {
 TOOLS["reset"] = {
     description: "Reset the machine, as if you'd pressed the reset button. Keeps whatever " +
         "disks are mounted, so this is how you boot from a disk you mounted with mount_disk. " +
-        "On a Model I the button only raises a non-maskable interrupt, which boots from drive 0 if " +
-        "there's a disk there and otherwise returns to Basic with memory intact.",
+        "With no floppy in drive 0, a hard disk in hard drive 0 boots, if it can (mount_disk says). " +
+        "On a Model I the button only raises a non-maskable interrupt, which boots if " +
+        "there's a disk drive and otherwise returns to Basic with memory intact.",
     inputSchema: {
         type: "object",
         properties: {},

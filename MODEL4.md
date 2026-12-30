@@ -2,8 +2,8 @@
 
 What it would take to run the Model 4 fully, the way it was sold: its own
 operating systems (TRSDOS 6, LS-DOS 6.3, DOSPLUS IV, CP/M), not only the
-Model III software it's compatible with. Hardware add-ons (hi-res graphics,
-hard disk, HyperMEM and other memory expansions, the XLR8er, Orchestra boards)
+Model III software it's compatible with. The hard disk has been done since, for
+every model. Other hardware add-ons (hi-res graphics, HyperMEM and other memory expansions, the XLR8er, Orchestra boards)
 are out of scope.
 
 Sources, cited by PDF page (not printed page), all in the user's Books folder:

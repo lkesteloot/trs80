@@ -10,7 +10,8 @@ ships them, and will be taken down on request.
 
 ## System disks
 
-Bootable disks, as gzipped DMK images, copied by `disk create DOS --system`. The Montezuma disk is kept apart in the code from the TRSDOS-family ones (CP/M isn't one of their DOSes): `disk create cpm --system` copies all of it, and `disk create cpm` and `disk format cpm` put system tracks derived from it (see "Montezuma system tracks") on the 18 × 256 layouts of BIOS 2.x:
+Bootable disks, as gzipped DMK images, copied by `disk create DOS --system`. The LDOS and LS-DOS ones are also what the
+emulator boots LDOS 5.3 and LS-DOS 6.3 hard disks from, and runs Model 4 and Disk BASIC programs from. The Montezuma disk is kept apart in the code from the TRSDOS-family ones (CP/M isn't one of their DOSes): `disk create cpm --system` copies all of it, and `disk create cpm` and `disk format cpm` put system tracks derived from it (see "Montezuma system tracks") on the 18 × 256 layouts of BIOS 2.x:
 
 | File | What it is |
 |---|---|

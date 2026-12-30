@@ -66,6 +66,7 @@ describe("mcp disk image tools", () => {
         await call("boot", {model: 3});
         const mounted = await call("mount_disk", {path: hardPathname, drive: 1});
         expect(mounted.text).to.contain("in hard drive 1");
+        expect(mounted.text).to.contain("no CONFIG/SYS");
         expect((await call("save_disk", {path: path.join(dir, "none.dsk"), drive: 1})).isError).to.equal(true);
 
         const savedPathname = path.join(dir, "saved.hdv");

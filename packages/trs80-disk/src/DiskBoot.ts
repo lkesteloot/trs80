@@ -46,7 +46,8 @@ export interface BootModelChoice {
  * finds on cylinder 0 (see "Boot paths" in FLOPPY_FORMATS.md). Only a disk whose one loader is the Model I's is
  * settled: a Model III's ROM finds nothing there that it can boot. A loader for the Model III alone may still be
  * a Model 4 program, and a disk with a loader for each may run on only one of them, so those stay guesses, as does
- * a disk with neither: that one goes by its density, since a Model III's ROM can't boot a single-density disk.
+ * a disk with neither: that one goes by its density, since a Model III's ROM boots only from a double-density
+ * sector, which a single-density disk rarely has.
  *
  * @param what why the DOS doesn't decide, such as "No DOS was recognized on the disk", for the reason.
  * @param paths the disk's boot sectors.
@@ -75,7 +76,8 @@ function chooseModelByBootPaths(what: string, paths: BootPaths, density: Density
 
 /**
  * Choose the model for a DOS that runs on more than one, by the density of its disk: single density is a
- * Model I's (a Model III can't boot one, and LDOS's single-density disks are its Model I ones), and double
+ * Model I's (a Model III can boot only a double-density sector, which such a disk rarely has, and LDOS's
+ * single-density disks are its Model I ones), and double
  * density is a Model III's.
  *
  * @param name the DOS's name and version, for the reason.
@@ -95,8 +97,8 @@ function chooseModelByDensity(name: string, density: Density): BootModelChoice {
 /**
  * Choose the model for a DOS that runs on more than one: by its boot track if only a Model I can boot it (a
  * single-density track 0 has a Model I boot sector and no Model III one, as on a Model I double-density disk),
- * by its loader if its data is single density but only the Model III has a loader (a self-booting Model III disk),
- * and otherwise by the density of its data.
+ * as a Model III if its data is single density but the Model III has a loader (a self-booting disk, whose Model I
+ * loader, if it has one too, is less likely to be intact), and otherwise by the density of its data.
  *
  * @param name the DOS's name and version, for the reason.
  * @param floppy the disk, for its boot sectors and its density.
@@ -109,10 +111,12 @@ function chooseModelByBootTrack(name: string, floppy: FloppyDisk): BootModelChoi
     }
     const density = floppy.getGeometry().modalDataDensity;
     const models = bootPathModels(paths);
-    if (density === Density.SINGLE && models.includes(3) && !models.includes(1)) {
+    if (density === Density.SINGLE && models.includes(3)) {
         // Still a guess, since the loader may be a Model 4 program's.
-        return { model: 3, reason: name + " is on a single-density disk, but only its Model III boot sector is a loader",
-            guessed: true };
+        const reason = models.includes(1)
+            ? name + " is on a single-density disk that has a loader for each model, so the default is a Model III"
+            : name + " is on a single-density disk, but only its Model III boot sector is a loader";
+        return { model: 3, reason: reason, guessed: true };
     }
     return chooseModelByDensity(name, density);
 }

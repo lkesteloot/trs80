@@ -1301,7 +1301,7 @@ Type "help" for a list of commands, and "quit" to leave.
             <h2 id="hard-disks">Hard disks</h2>
             <p><code>disk</code> opens HDV hard disk images (the format of xtrs, sdltrs, and FreHD) and works on
             their LDOS 5, LS-DOS 6 (TRSDOS 6), DOSPLUS 3, NEWDOS/80, and MultiDOS partitions, with the same commands, checks, and safeguards as a
-            floppy, except <code>trim</code> and <code>boot</code>. Changes are made in memory, checked by decoding the partition again, and written once at the
+            floppy, except <code>trim</code>. Changes are made in memory, checked by decoding the partition again, and written once at the
             end (or to <code>--output</code>, or not at all with <code>--dry-run</code>), and only the sectors of the
             partition that the change needs are altered.</p>
             <div><pre><code>% trs80-tool disk hard.hdv partition
@@ -1375,12 +1375,14 @@ Saved new.hdv.</code></pre>
             sector (the DOS’s own, copied from a real partition), the GAT with its media data block, the HIT, and the
             <code>BOOT/SYS</code> and <code>DIR/SYS</code> entries, with the directory on the middle cylinder. They
             aren’t bootable system partitions, and the image’s header doesn’t ask for auto-boot, so use them after
-            booting from a floppy. <code>partition --delete</code> and <code>format</code> zero every sector of the
+            booting from a floppy. The DOS on that floppy needs a hard disk driver, such as <code>RSHARD5/DCT</code> for
+            LDOS (<code>RSHARD1/DCT</code> on a Model I) or <code>RSHARD6/DCT</code> for LS-DOS, which the system disks
+            that <code>create --system</code> makes don’t have. <code>partition --delete</code> and <code>format</code> zero every sector of the
             partition, so no stale boot sector or GAT is left to be found.</p>
 
             <p>What isn’t supported: TRSDOS 2.3, TRSDOS 1.3, and TRSDOS 6.2 hard disks (the first two have no hard disk
             support, and we have no sample of a TRSDOS 6.2 hard disk partition to check against);
-            <code>trim</code> and <code>boot</code>, which work on floppy images and say so; adding or formatting DOSPLUS 3 partitions, whose files
+            <code>trim</code>, which works on floppy images and says so; booting anything but LDOS 5.3 and LS-DOS 6.3; adding or formatting DOSPLUS 3 partitions, whose files
             can be changed; adding, deleting, or formatting the partitions of a NEWDOS/80 hard disk (one for each head
             that its PDRIVE table names) or a MultiDOS one, whose files can also be changed; CP/M hard disks, which
             aren’t read at all yet; and the HDV

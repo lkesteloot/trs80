@@ -30,11 +30,15 @@ const SETTINGS_SECTOR = 2;
 const CONFIG_FLAG_OFFSET = 1;
 const CONFIG_FLAG_ON = 0x00;
 
+/** Where LS-DOS keeps the disk's name and date in the settings sector, and the offset just past them. */
+const SETTINGS_NAME_BEGIN = 0x10;
+const SETTINGS_NAME_END = 0x20;
+
 /**
  * What it takes to boot a hard disk.
  */
 export interface HardDiskBootPlan {
-    /** The system disk that the boot floppy is made from. */
+    /** The system disk that the boot floppy is made from, on the chosen model. */
     template: SystemDiskTemplate;
     /** The model that the hard disk's DOS is for, and why. */
     choice: BootModelChoice;
@@ -42,8 +46,11 @@ export interface HardDiskBootPlan {
     config: Uint8Array;
     /** The hard disk's SYS0/SYS, which can be another release's or be patched, or undefined if it has none. */
     resident: Uint8Array | undefined;
-    /** The hard disk's settings sector. */
-    settings: Uint8Array;
+    /**
+     * The hard disk's settings sector, or undefined if nothing filled it in, as when our "format" made the partition
+     * and no DOS has set anything. The boot floppy then keeps its own.
+     */
+    settings: Uint8Array | undefined;
     /**
      * The end of the partition's GAT, from {@link GAT_NAME_OFFSET}, with its name, date, and AUTO command, which LDOS
      * shows and runs from the floppy. Undefined for LS-DOS, which has them in the settings sector.
@@ -63,6 +70,20 @@ function getBootableDos(trsdos: Trsdos): TrsdosFormatDos.LDOS_5_3 | TrsdosFormat
         return TrsdosFormatDos.LSDOS_6_3;
     }
     return undefined;
+}
+
+/**
+ * The command that makes a CONFIG/SYS, and has the DOS load it.
+ */
+function sysgenCommand(dos: TrsdosFormatDos.LDOS_5_3 | TrsdosFormatDos.LSDOS_6_3): string {
+    switch (dos) {
+        case TrsdosFormatDos.LDOS_5_3:
+            return "SYSTEM (SYSGEN)";
+        case TrsdosFormatDos.LSDOS_6_3:
+            return "SYSGEN";
+        default:
+            assertNever(dos);
+    }
 }
 
 /**
@@ -94,8 +115,16 @@ function readGatInfo(dos: TrsdosFormatDos.LDOS_5_3 | TrsdosFormatDos.LSDOS_6_3,
 }
 
 /**
+ * Whether nothing filled in a settings sector: it's all zeros except for its first byte, which is the DOS's version,
+ * and the disk's name and date.
+ */
+function isBlankSettings(settings: Uint8Array): boolean {
+    return settings.every((value, i) => value === 0 || i === 0 || (i >= SETTINGS_NAME_BEGIN && i < SETTINGS_NAME_END));
+}
+
+/**
  * Choose the model for a hard disk's DOS. LDOS is for the Model I or the Model III, which have different boot
- * sectors, even though the hard disk is never booted with them.
+ * sectors, even though the hard disk is never booted with them. If the boot sector is neither's, it's a guess.
  *
  * @param dos the DOS.
  * @param name the DOS's name and version, for the reason.
@@ -108,9 +137,15 @@ function chooseHardDiskModel(dos: TrsdosFormatDos.LDOS_5_3 | TrsdosFormatDos.LSD
             return {model: 4, reason: name + " is a Model 4 DOS", guessed: false};
         case TrsdosFormatDos.LDOS_5_3: {
             const isModelI = classifyBootSector(bootSector, 1) === BootPathKind.LOADER;
-            return isModelI ?
-                {model: 1, reason: name + " has a Model I boot sector", guessed: false} :
-                {model: 3, reason: name + " has a Model III boot sector", guessed: false};
+            const isModelIII = classifyBootSector(bootSector, 3) === BootPathKind.LOADER;
+            if (isModelI) {
+                return {model: 1, reason: name + " has a Model I boot sector", guessed: false};
+            }
+            if (isModelIII) {
+                return {model: 3, reason: name + " has a Model III boot sector", guessed: false};
+            }
+            return {model: 3, reason: name + "'s boot sector isn't for a particular model, so the default is a Model III",
+                guessed: true};
         }
         default:
             assertNever(dos);
@@ -144,13 +179,17 @@ export function planHardDiskBoot(hardDisk: HardDisk,
     const dos = getBootableDos(trsdos);
     if (dos === undefined) {
         throw new DiskError("Can't boot this hard disk: only LDOS 5.3 and LS-DOS 6.3 can be booted, and " +
-            which + " has " + trsdos.nameAndVersion + ".");
+            which + " has " + trsdos.nameAndVersion + ". Boot a floppy with a DOS that has its driver instead.");
     }
 
     const config = readSystemFile(trsdos, CONFIG_FILENAME);
     if (config === undefined) {
         throw new DiskError("Can't boot this hard disk: " + which + " has no " + CONFIG_FILENAME +
-            ", which holds the DOS's hard disk driver.");
+            ", which holds the DOS's hard disk driver. To make one, boot a floppy with that driver, and then use " +
+            sysgenCommand(dos) + ".");
+    }
+    if (config.length === 0) {
+        throw new DiskError("Can't boot this hard disk: the " + CONFIG_FILENAME + " on " + which + " is empty.");
     }
 
     const bootSector = hardDisk.readSector(partition.cylinderOffset, partition.headOffset, 0);
@@ -160,7 +199,8 @@ export function planHardDiskBoot(hardDisk: HardDisk,
     }
     if (settings[CONFIG_FLAG_OFFSET] !== CONFIG_FLAG_ON) {
         // The DOS would run from the floppy, without the hard disk.
-        throw new DiskError("Can't boot this hard disk: the DOS on " + which + " is set not to load its " + CONFIG_FILENAME + ".");
+        throw new DiskError("Can't boot this hard disk: the DOS on " + which + " is set not to load its " + CONFIG_FILENAME +
+            ". Boot a floppy with its hard disk driver, and then use " + sysgenCommand(dos) + ".");
     }
 
     const choice = chooseHardDiskModel(dos, trsdos.nameAndVersion, bootSector);
@@ -170,7 +210,7 @@ export function planHardDiskBoot(hardDisk: HardDisk,
         config,
         resident: readSystemFile(trsdos, RESIDENT_FILENAME),
         // Copy it, since the disk may give us a view of the image.
-        settings: new Uint8Array(settings),
+        settings: isBlankSettings(settings) ? undefined : new Uint8Array(settings),
         gatInfo: readGatInfo(dos, bootPartition),
     };
 }
@@ -195,13 +235,14 @@ export function hardDiskBootBlocker(hardDisk: HardDisk,
 }
 
 /**
- * Whether a model can boot a hard disk that's for another. A Model 4 is also a Model III.
+ * Whether a model can boot a hard disk that's for another. A Model 4 is also a Model III. If the hard disk's own model
+ * is a guess, then any of them may.
  *
  * @param plan the hard disk's plan.
  * @param model the model to boot it on.
  */
 export function canModelBootHardDisk(plan: HardDiskBootPlan, model: BootModel): boolean {
-    return model === plan.choice.model || (model === 4 && plan.choice.model === 3);
+    return model === plan.choice.model || (model === 4 && plan.choice.model === 3) || plan.choice.guessed;
 }
 
 /**
@@ -215,6 +256,18 @@ export function checkHardDiskBootModel(plan: HardDiskBootPlan, model: BootModel)
     if (!canModelBootHardDisk(plan, model)) {
         throw new DiskError("Can't boot this hard disk on a " + bootModelToString(model) + ": " + plan.choice.reason + ".");
     }
+}
+
+/**
+ * The system disk that the boot floppy is made from on a model.
+ *
+ * @param plan the hard disk's plan.
+ * @param model the model, which must be one that can boot the hard disk (see {@link canModelBootHardDisk}).
+ */
+export function getHardDiskBootTemplate(plan: HardDiskBootPlan, model: BootModel): SystemDiskTemplate {
+    // A Model 4 boots LDOS as a Model III.
+    const templateModel = plan.choice.model !== 4 && model === 4 ? 3 : model;
+    return findSystemDiskTemplate(plan.template.dos, templateModel);
 }
 
 /**
@@ -233,16 +286,20 @@ function putSystemFile(writer: TrsdosWriter, name: string, contents: Uint8Array)
 /**
  * Make the floppy that boots a hard disk.
  *
- * @param templates where the system disk comes from, which must have the plan's template.
+ * @param templates where the system disk comes from, which must have the model's (see {@link getHardDiskBootTemplate}).
  * @param plan what {@link planHardDiskBoot} returned.
+ * @param model the model that will boot it.
  * @throws DiskError if the template is missing or the floppy can't be written.
  */
-export function makeHardDiskBootFloppy(templates: DiskTemplateSource, plan: HardDiskBootPlan): FloppyDisk {
+export function makeHardDiskBootFloppy(templates: DiskTemplateSource, plan: HardDiskBootPlan,
+                                       model: BootModel = plan.choice.model): FloppyDisk {
+
+    const template = getHardDiskBootTemplate(plan, model);
     const session = DiskSession.fromBinary("boot.dmk", undefined, {templates});
     createFloppy(session, {
         format: {
-            dos: plan.template.dos,
-            model: plan.template.model,
+            dos: template.dos,
+            model: template.model,
             cylinders: undefined,
             sides: undefined,
             density: undefined,
@@ -262,7 +319,12 @@ export function makeHardDiskBootFloppy(templates: DiskTemplateSource, plan: Hard
         putSystemFile(writer, CONFIG_FILENAME, plan.config);
     });
     session.changeSectors(overlay => {
-        overlay.writeSector(SectorPosition.make(0, 0, SETTINGS_SECTOR), plan.settings);
+        const settingsPosition = SectorPosition.make(0, 0, SETTINGS_SECTOR);
+        const settings = plan.settings ?? overlay.readSector(settingsPosition)?.data.slice();
+        if (settings !== undefined) {
+            settings[CONFIG_FLAG_OFFSET] = CONFIG_FLAG_ON;
+            overlay.writeSector(settingsPosition, settings);
+        }
         const fileSystem = session.fileSystem;
         if (plan.gatInfo !== undefined && fileSystem instanceof Trsdos) {
             const gatPosition = fileSystem.getGatPosition();
@@ -290,7 +352,7 @@ export function makeHardDiskBootFloppyFor(templates: DiskTemplateSource, hardDis
                                           model: BootModel, partitionNumber = 1): FloppyDisk | undefined {
     try {
         const plan = planHardDiskBoot(hardDisk, undefined, partitionNumber);
-        return canModelBootHardDisk(plan, model) ? makeHardDiskBootFloppy(templates, plan) : undefined;
+        return canModelBootHardDisk(plan, model) ? makeHardDiskBootFloppy(templates, plan, model) : undefined;
     } catch (e) {
         if (e instanceof DiskError) {
             return undefined;

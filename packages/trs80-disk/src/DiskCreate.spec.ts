@@ -222,6 +222,37 @@ describe("hard disks", () => {
         expect(session.getPartitions()[1].diskName).to.equal("NEWNAME");
     });
 
+    it("refuses to format or delete a partition whose number of heads isn't certain", () => {
+        const original = makeHardSession();
+        // Without its media data block, nothing says how many heads an empty partition has.
+        const {hardDisk} = original;
+        const dirCylinder = hardDisk.readSector(0, 0, 0)![2];
+        const gat = new Uint8Array(hardDisk.readSector(dirCylinder, 0, 0)!);
+        gat.fill(0, 0xF8);
+        hardDisk.writeSector(dirCylinder, 0, 0, gat);
+        const session = DiskSession.fromBinary("new.hdv", hardDisk.binary, {templates: TEMPLATES, partition: "1"});
+        expect(session.getPartitions()[0].partition.headCountCertain).to.equal(false);
+
+        const before = new Uint8Array(session.image.binary);
+        expect(() => formatHardDiskPartition(session, {dos: TrsdosFormatDos.LDOS_5_3, model: undefined,
+            name: undefined, date: undefined, force: true})).to.throw(DiskError, "could erase another partition");
+        expect(() => deletePartition(session, "1", true)).to.throw(DiskError, "could erase another partition");
+        expect(new Uint8Array(session.image.binary)).to.eql(before);
+    });
+
+    it("keeps the partition selected when undoing the delete of an earlier one", async () => {
+        const session = makeHardSession();
+        session.selectPartition("HARDB");
+        await session.runUndoable("partition --delete 1", () => {
+            deletePartition(session, "1", true);
+        });
+        expect(session.selectedPartitionNumber).to.equal(1);
+        expect(session.selectedPartitionName).to.equal("HARDB");
+        session.undo();
+        expect(session.selectedPartitionNumber).to.equal(2);
+        expect(session.selectedPartitionName).to.equal("HARDB");
+    });
+
     /**
      * Make a blank hard disk with no partitions.
      */

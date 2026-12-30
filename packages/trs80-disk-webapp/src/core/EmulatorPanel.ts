@@ -39,6 +39,8 @@ export interface EmulatorRequest {
     otherHardDiskNames: string[];
     /** The model that the disk's DOS is for, and why. The machine starts as this model. */
     choice: BootModelChoice;
+    /** Whether a model can boot the disk, as far as we know. If not, the machine starts in Basic. */
+    canBootOn(model: BootModel): boolean;
     /**
      * Called when the machine starts, and again whenever the user changes the model or write-protects the disk.
      *
@@ -313,8 +315,7 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
     protect.element.title = imageWriteProtected ? "The image is marked write-protected, or its format can't be written." :
         "Mount the disk write-protected, so that the DOS can't write to it.";
 
-    const notes = [request.choice.reason + ".",
-        "The DOS's writes go to the disk on this page; closing shows them, as one change that Undo takes back."];
+    const notes = ["The DOS's writes go to the disk on this page; closing shows them, as one change that Undo takes back."];
     if (request.otherFloppyNames.length > 0) {
         // A DOS that's booted from a hard disk may number the floppy drives after the hard disk's partitions.
         const [label, prefix] = booted instanceof FloppyDisk ? ["Other drives: ", ":"] : ["Floppy drives: ", ""];
@@ -326,7 +327,8 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
             request.otherHardDiskNames.map((name, index) =>
                 (firstHardDrive + index) + " " + describeOtherDisk(name, request.otherHardDisks[index])).join(", ") + ".");
     }
-    if (request.otherFloppies.length > 0 || request.otherHardDisks.length > 0) {
+    const canWriteToOther = [...request.otherFloppies, ...request.otherHardDisks].some(disk => !disk.isWriteProtected());
+    if (canWriteToOther) {
         notes.push("The DOS can write to the other drives too, which each disk's own Undo takes back.");
     }
 
@@ -336,7 +338,12 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
         model,
         controls: [protect.element],
         closeTitle: "Stop the machine and go back to the disk.",
-        getNotes: () => notes,
+        getNotes: model => [
+            ...(request.canBootOn(model) ? [] :
+                ["This hard disk's DOS doesn't run on a Model " + modelName(model) + ", so the machine starts in Basic."]),
+            request.choice.reason + ".",
+            ...notes,
+        ],
         start: theMachine => {
             const trs80 = theMachine.trs80;
             if (booted instanceof FloppyDisk) {

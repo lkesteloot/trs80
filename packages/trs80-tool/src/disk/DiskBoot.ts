@@ -1,7 +1,8 @@
 import {BasicLevel, Config, getDefaultRamSize, modelTypeFromNumber} from "trs80-emulator";
 import {densityToString, type FloppyDisk, type HardDisk} from "trs80-base";
 import {
-    type BootModel, type BootModelChoice, checkHardDiskBootModel, chooseBootModel, type DiskSession, planHardDiskBoot,
+    type BootModel, type BootModelChoice, bootModelToString, checkHardDiskBootModel, chooseBootModel, type DiskSession,
+    makeHardDiskBootFloppy, planHardDiskBoot,
 } from "trs80-disk";
 import {runInTerminal, setUpHardDiskBoot} from "../run.js";
 import {pluralizeWithCount, ToolError} from "../utils.js";
@@ -83,6 +84,8 @@ function chooseModel(session: DiskSession, model: BootModel | undefined,
         const plan = planHardDiskBoot(session.hardDisk, session.getPartitions(), partitionNumber);
         const choice = askedFor ?? plan.choice;
         checkHardDiskBootModel(plan, choice.model);
+        // The emulator makes the floppy that boots it later, when there's no good way to report a problem.
+        makeHardDiskBootFloppy(session.templates, plan, choice.model);
         return choice;
     }
     return askedFor ?? chooseBootModel(session.fileSystem, session.floppy);
@@ -119,7 +122,7 @@ export const BOOT_COMMAND: DiskCommand = {
             "get a 1 if only a Model I can boot them (as on a Model I double-density disk, whose track 0 is single " +
             "density) or if they're single density, and otherwise a 3.",
             "A hard disk boots if its first partition (or the one in \"boot --partition\") has LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS, which holds the " +
-            "DOS's hard disk driver. (SYSTEM (SYSGEN) makes one.)",
+            "DOS's hard disk driver. (SYSTEM (SYSGEN) in LDOS, or SYSGEN in LS-DOS, makes one.)",
             "The DOS can write to the disk, but only in memory: it's one change that \"undo\" takes back, and " +
             "\"save\" or \"quit\" saves. A disk whose image is marked write-protected stays so.",
         ],
@@ -150,6 +153,10 @@ export const BOOT_COMMAND: DiskCommand = {
 
         const partitionText = command.options.getString("--partition");
         const partitionNumber = partitionText === undefined ? 1 : session.findPartitionNumber(partitionText);
+        const selectedNumber = session.selectedPartitionNumber;
+        if (partitionText === undefined && selectedNumber !== undefined && selectedNumber !== 1) {
+            out.line("Using partition 1. For the selected one, use \"boot --partition " + selectedNumber + "\".");
+        }
         const choice = chooseModel(session, modelText === undefined ? undefined : Number(modelText) as BootModel,
             partitionNumber);
         const config = Config.makeDefault().edit()
@@ -158,7 +165,7 @@ export const BOOT_COMMAND: DiskCommand = {
             .withRamSize(getDefaultRamSize(modelTypeFromNumber(choice.model)))
             .build();
         if (!config.isValid()) {
-            throw new ToolError("Can't make a Model " + choice.model + " to boot on");
+            throw new ToolError("Can't make a " + bootModelToString(choice.model) + " to boot on");
         }
 
         // The disk's own write-protect flag (or a format that can't be written) wins over our wanting to
@@ -170,11 +177,7 @@ export const BOOT_COMMAND: DiskCommand = {
 
         const shellTerminal = session.shellTerminal;
         // Short lines, since the reason can be long.
-        out.line("Booting on a Model " + choice.model + " (" + choice.reason + ").");
-        const selectedNumber = session.selectedPartitionNumber;
-        if (partitionText === undefined && selectedNumber !== undefined && selectedNumber !== 1) {
-            out.line("Using partition 1. For the selected one, use \"boot --partition " + selectedNumber + "\".");
-        }
+        out.line("Booting on a " + bootModelToString(choice.model) + " (" + choice.reason + ").");
         out.line("The disk is " +
             (floppy === undefined ? "" : densityToString(floppy.getGeometry().modalDataDensity) + " density and ") +
             (mountedWriteProtected ? "write-protected" : "writable") + ".");

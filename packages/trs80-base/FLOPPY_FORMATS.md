@@ -288,8 +288,20 @@ listing the models whose sector is a loader.
   The single `model` field is chosen from the DOS first. Where the DOS runs on
   either machine, a disk with a Model I sector and no Model III one is a Model I
   disk, whatever its data's density: a Model I double-density disk keeps track 0
-  in single density for the ROM, so a Model III can't boot it. Only then does the
-  data's density decide.
+  in single density for the ROM, so a Model III can't boot it. Next, a single-density
+  disk whose Model III sector is a loader goes to a Model III, even if both sectors are:
+  in our emulator all 30 of the suite's such disks get to their first screen on a Model III, and 28
+  on a Model I.
+  Only then does the data's density decide.
+- **The same sector number in both densities.** SofTrends' dual-boot disks have two sectors 1 on
+  track 0, a Model III one in double density and one in single density that the Model I's loader
+  reads. So a Model I has to prefer the single-density copy until software selects double, since
+  a doubler starts in single density. (With the other copy these disks reboot forever.) HyperZap
+  3.2e then fails on the Model I with "Disk fault", as it did in Ira's tests above.
+- **Two SuperMOVE disks can't boot on a Model I** as imaged (`l808709a.dmk` and `LOAD-80 Issue 042`,
+  disk 1, December 2026). Their single-density sector 0 has a good CRC but is rotated by three bytes:
+  its first three bytes (`00 FE 11`) are at its end, so every address in the code is three bytes off.
+  Their Model III sectors are fine.
 
 ## System disks and data disks
 
@@ -6251,7 +6263,8 @@ Hard disks are `HardDisk` objects, not `FloppyDisk`s: a flat array of 256-byte
 sectors addressed by (cylinder, head, sector), with none of a floppy's recording
 details. Each partition is a `HardDiskPartition`, which implements `DiskVolume`
 (the part of a floppy that the TRSDOS decoder uses), so the same `Trsdos` class
-reads floppies and partitions. LDOS 5, LS-DOS 6 and DOSPLUS 3 partitions are read.
+reads floppies and partitions. LDOS 5, LS-DOS 6, DOSPLUS 3, NEWDOS/80, and MultiDOS partitions
+are read and written.
 Everything below was measured on the images in `disks/hard/`, and agrees with *The
 Programmer's Guide to TRSDOS Version 6* (`TRSDOS/`), the drive control table (DCT)
 in section 4.2, PDF pages 32-35.
@@ -7107,6 +7120,15 @@ where they are).
     Basic, and formatting with `WDFMT1/CMD` work, and `DIRCHECK` finds no errors.
   - The copies read back the same with trs80-tool, whose `check` finds nothing wrong with
     any partition written.
+- **Checked with Montezuma CP/M 2.2** (December 2026): the boot floppy of Set 1 works with
+  `m4-mmcpm22.hdv`.
+- **Using a newly created hard disk.** None of our system disks has a hard disk driver.
+  With one copied to the boot floppy, in LDOS or LS-DOS: `SYSTEM (DRIVE=n,DRIVER="name")` for
+  each partition, answering the driver's questions with the partition's drive, heads, and
+  cylinders; `FORMAT`, unless our `create` made the partition; and then `SYSTEM (SYSGEN)` in
+  LDOS, or `SYSGEN` in LS-DOS, to save it in a `CONFIG/SYS`. The driver is `RSHARD1/DCT` or
+  `RSHARD5/DCT` for LDOS on a Model I or III, and `RSHARD6/DCT` for LS-DOS. LS-DOS's
+  `EHARD/DCT` is for another controller, and doesn't work here.
 - **DOSPLUS doesn't notice the write protect switch.** `WD1/DVR` never reads port 0xC0. It
   relies on its own flag (`CONFIG`'s `WP`) and the controller's error bit, and the
   controller reports no error when the switch suppresses a write (trs80gp agrees). So with
@@ -7137,7 +7159,9 @@ the DOS is patched, so FreHD's boot path (above) isn't needed.
   - `SYS0/SYS`, so that the resident DOS is the one `CONFIG/SYS` was saved from;
   - cylinder 0, head 0, sector 2, the DOS's settings. Byte 1 says whether to load
     `CONFIG/SYS` at boot: 0x00 to load it, 0xC9 (a `RET`) not to. LS-DOS's name,
-    date, and AUTO command are in this sector too;
+    date, and AUTO command are in this sector too. A partition that we formatted has
+    only the version (and LS-DOS's name) here, and booting with that sticks at the date
+    question, so then the floppy keeps its own;
   - for LDOS, the end of the GAT from 0xD0: the name, date, and AUTO command, which
     it reads from the floppy.
 - **When it's in the drive.** It's inserted, write-protected, when the ROM looks for
@@ -7148,7 +7172,8 @@ the DOS is patched, so FreHD's boot path (above) isn't needed.
   the hard disk as it is then. If the DOS asks for the date and time, it does so
   before it loads `CONFIG/SYS`, so the floppy is still in then.
 - **Which model.** LS-DOS needs a Model 4. LDOS's boot sector says whether it's for
-  the Model I or III, and a Model 4 also boots the Model III's.
+  the Model I or III, and a Model 4 also boots the Model III's. If it's a loader for
+  neither, we guess a Model III and let the user choose.
 - **Which partition.** `CONFIG/SYS` holds the drive table, so it alone decides which
   partitions the DOS uses and what their drive numbers are. The disk has nothing like
   a master partition table, so it can hold several separate sets of partitions, each

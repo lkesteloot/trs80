@@ -193,6 +193,10 @@ const PERCOM_DOUBLER_FM = 0xFE;
 // Set the Percom Doubler into MFM mode.
 const PERCOM_DOUBLER_MFM = 0xFF;
 
+// Radio Shack's doubler takes its commands (such as to select a density) as sector numbers in this range.
+const RADIO_SHACK_DOUBLER_FIRST = 0x80;
+const RADIO_SHACK_DOUBLER_LAST = 0xBF;
+
 const COMMAND_HIGH_NYBBLE_TO_STRING = new Map<number, string>([
     [0x00, "RESTORE"],
     [0x10, "SEEK"],
@@ -721,7 +725,7 @@ export class FloppyDiskController {
     private side = 0;
     private doubleDensity = false;
     // The density that software has chosen on the Model I's double-density adapter, or undefined if
-    // it hasn't chosen one since the last reset. Unused with the other models' chip.
+    // it hasn't chosen one that we know of since the last reset. Unused with the other models' chip.
     private adapterDensity: Density | undefined = undefined;
     private currentDrive = 0;
     private motorOn = false;
@@ -1027,7 +1031,7 @@ export class FloppyDiskController {
                             this.endWithError(STATUS_WRITE_PROTECTED, DRQ_DELAY);
                         } else {
                             this.lastReadAddress = undefined;
-                            this.trackWriter = new TrackWriter(this.doubleDensity);
+                            this.trackWriter = new TrackWriter(this.selectedDensity() === Density.DOUBLE);
                             this.status = STATUS_BUSY;
                             this.firstDrq(0);
                         }
@@ -1064,6 +1068,12 @@ export class FloppyDiskController {
     public writeSector(sector: number): void {
         TRS80_EMULATOR_LOGGER.trace("FDC: writeSector(" + toHexByte(sector) + ")");
 
+        if (sector >= RADIO_SHACK_DOUBLER_FIRST && sector <= RADIO_SHACK_DOUBLER_LAST) {
+            // Software for Radio Shack's doubler, which may also have sent the Percom Doubler's commands. We don't
+            // select a density with these, since some DOSes write them for other reasons, but what
+            // the Percom command selected no longer holds.
+            this.resetAdapter();
+        }
         this.sector = sector;
     }
 
@@ -1291,8 +1301,8 @@ export class FloppyDiskController {
             ", side " + this.side + ", sector " + this.sector);
 
         // Ask for the copy in the density the controller sees, in case the track has a sector of this
-        // number in each (copy protection).
-        let sectorData = drive.floppyDisk?.readSector(this.getHeadPosition(drive), this.selectedDensity());
+        // number in each (copy protection, or a disk that boots on both the Model I and the Model III).
+        let sectorData = drive.floppyDisk?.readSector(this.getHeadPosition(drive), this.preferredDensity());
         if (sectorData === undefined || !this.canSee(sectorData) || !this.idMatches(sectorData)) {
             TRS80_EMULATOR_LOGGER.trace(`FDC: Didn't find sector ${this.sector} with track ${this.track} ` +
                 `on physical track ${drive.physicalTrack}`);
@@ -1325,8 +1335,10 @@ export class FloppyDiskController {
         // matches the registers, and then writes its data field. It writes the data in
         // whatever size and density the sector was formatted with.
         const position = this.getHeadPosition(drive);
-        const existing = drive.floppyDisk?.readSector(position);
-        if (existing === undefined || !this.canSee(existing) || !this.idMatches(existing)) {
+        const existing = drive.floppyDisk?.readSector(position, this.preferredDensity());
+        // If the track has the sector in both densities, the disk can write only the one that it reads by default.
+        const isWritableCopy = existing?.density === drive.floppyDisk?.readSector(position)?.density;
+        if (existing === undefined || !isWritableCopy || !this.canSee(existing) || !this.idMatches(existing)) {
             TRS80_EMULATOR_LOGGER.trace(`FDC: Didn't find sector ${this.sector} with track ${this.track} ` +
                 `on physical track ${drive.physicalTrack} to write`);
             this.endWithError(STATUS_NOT_FOUND, NOT_FOUND_DELAY);
@@ -1385,7 +1397,7 @@ export class FloppyDiskController {
         const turnLength = floppyDisk.getTurnLength(new TrackPosition(drive.physicalTrack, this.side));
         const bytes = this.synthesizeTrack(floppyDisk, sectorInfos, turnLength);
         this.sectorData = new SectorData(bytes, SectorPosition.make(drive.physicalTrack, this.side, 0),
-            this.doubleDensity ? Density.DOUBLE : Density.SINGLE);
+            this.preferredDensity());
         this.dataIndex = 0;
         this.machine.eventScheduler.add(EventType.DISK_FIRST_DRQ, this.machine.tStateCount + DRQ_DELAY,
             () => this.firstDrq(0));
@@ -1507,11 +1519,20 @@ export class FloppyDiskController {
     }
 
     /**
+     * The density to read a sector in if the track has it in both: the selected one, or single if none is, since
+     * a double-density adapter starts in single density.
+     */
+    private preferredDensity(): Density {
+        return this.selectedDensity() ?? Density.SINGLE;
+    }
+
+    /**
      * The six bytes of a sector's ID field: cylinder, side, sector, size code, and CRC.
      */
     private getIdField(floppyDisk: FloppyDisk, sectorInfo: SectorInfo): number[] {
         // The geometry has where the sector is. What its ID field says comes from reading it.
-        const id = floppyDisk.readSector(sectorInfo.sectorPosition)?.sectorPosition ?? sectorInfo.sectorPosition;
+        const id = floppyDisk.readSector(sectorInfo.sectorPosition, sectorInfo.density)?.sectorPosition ??
+            sectorInfo.sectorPosition;
         const sizeCode = Math.max(0, Math.min(3, Math.round(Math.log2(sectorInfo.sectorSize/128))));
         const fields = [id.cylinderNumber, id.side, id.sectorNumber, sizeCode];
 
@@ -1540,7 +1561,8 @@ export class FloppyDiskController {
                             turnLength: number | undefined): Uint8Array {
 
         const doubleDensityCount = sectorInfos.filter(info => info.density === Density.DOUBLE).length;
-        const doubleDensity = sectorInfos.length === 0 ? this.doubleDensity : doubleDensityCount*2 > sectorInfos.length;
+        const doubleDensity = sectorInfos.length === 0 ? this.preferredDensity() === Density.DOUBLE :
+            doubleDensityCount*2 > sectorInfos.length;
         const trackLength = turnLength === undefined
             ? (doubleDensity ? DOUBLE_DENSITY_TRACK_BYTES : SINGLE_DENSITY_TRACK_BYTES)
             : (doubleDensity ? turnLength : Math.floor(turnLength/2));
@@ -1572,7 +1594,7 @@ export class FloppyDiskController {
             addGap(sectorDoubleDensity, sectorDoubleDensity ? 22 : 11);
 
             // Data field.
-            const sectorData = floppyDisk.readSector(sectorInfo.sectorPosition);
+            const sectorData = floppyDisk.readSector(sectorInfo.sectorPosition, sectorInfo.density);
             if (sectorData !== undefined) {
                 addSync(sectorDoubleDensity);
                 const dam = sectorInfo.getDataAddressMark();

@@ -148,14 +148,38 @@ describe("booting a hard disk", () => {
         expect(setup.trs80.getFloppyDisk(0)).to.equal(floppy);
     });
 
-    it("leaves a floppy that the user inserted while booting", () => {
+    it("holds a floppy that the user inserts while booting until the DOS has started", () => {
         const setup = new Setup();
-        setup.trs80.runTrs80File(setup.hardDisk);
+        const trs80 = setup.trs80;
+        trs80.runTrs80File(setup.hardDisk);
         setup.run(4);
         const floppy = makeBootFloppy();
-        setup.trs80.loadFloppyDisk(floppy, 0);
+        let readCount = 0;
+        const originalRead = floppy.readSector.bind(floppy);
+        floppy.readSector = (...args) => {
+            readCount += 1;
+            return originalRead(...args);
+        };
+        trs80.loadFloppyDisk(floppy, 0);
+        expect(trs80.getFloppyDisk(0)).to.equal(floppy);
+        setup.run(1);
+        expect(readCount).to.equal(0);
         setup.useHardDisk();
-        expect(setup.trs80.getFloppyDisk(0)).to.equal(floppy);
+        expect(trs80.getFloppyDisk(0)).to.equal(floppy);
+    });
+
+    it("saves and restores in the middle of booting", () => {
+        const setup = new Setup();
+        const trs80 = setup.trs80;
+        trs80.runTrs80File(setup.hardDisk);
+        setup.run(4);
+        const state = trs80.save();
+        setup.useHardDisk();
+        expect(trs80.getFloppyDisk(0)).to.equal(undefined);
+        trs80.restore(state);
+        expect(trs80.getFloppyDisk(0)).to.equal(setup.bootFloppies[0]);
+        setup.useHardDisk();
+        expect(trs80.getFloppyDisk(0)).to.equal(undefined);
     });
 
     it("goes to Basic if there's no floppy for the hard disk", () => {

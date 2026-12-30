@@ -13,7 +13,7 @@ import type {OpenDisk} from "./OpenDisk.js";
 import {ensureSystemDiskFor, TEMPLATES} from "./Templates.js";
 
 // Running one of a disk's programs in the emulator, without booting the disk. This is how to run a program from a
-// hard disk, which we can't boot, or from a disk with no DOS on it. A Model I or III program is put straight into
+// hard disk that we can't boot, or from a disk with no DOS on it. A Model I or III program is put straight into
 // memory and started, which is all that most games need. The ones that need a DOS go on a disk that we make: a Model 4
 // program can't do anything without TRSDOS 6, so it goes on an LS-DOS one, and a BASIC program that needs Disk BASIC
 // goes on an LDOS one. Either way the open disk isn't in the machine, so nothing changes it.

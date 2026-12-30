@@ -92,7 +92,7 @@ export enum TrsdosWriteBlockerKind {
      * which also refuse a NEWDOS/80 disk that disagrees with itself or isn't version 2, and the MultiDOS
      * rules, for "P" density), a MultiDOS disk that disagrees with itself, isn't a release we write, or
      * is written under another DOS's rules, a hard disk partition of a DOS other than LDOS 5, TRSDOS 6, DOSPLUS 3,
-     * and NEWDOS/80 (or one of NEWDOS/80's that disagrees with itself), one whose number of heads isn't certain,
+     * NEWDOS/80, and MultiDOS (or one of the last two's that disagrees with itself), one whose number of heads isn't certain,
      * or a volume that is neither a floppy nor a hard disk partition.
      */
     UNSUPPORTED_LAYOUT,

@@ -122,7 +122,7 @@ describe("boot", () => {
         expect(result.writeCount).to.equal(0);
         expect(result.changedOthers).to.eql([changed.name, "hard.hdv"]);
         expect(describeBoot(result).at(-1)).to.equal(
-            "The DOS changed " + changed.name + ", hard.hdv, which Undo on each of those disks takes back.");
+            "The DOS changed " + changed.name + " and hard.hdv, which Undo on each of those disks takes back.");
         expect(disks.map((openDisk, index) => openDisk.session.getHistory().entries.length - lengthsBefore[index]))
             .to.eql([0, 1, 0, 1]);
         expect(changed.session.getHistory().entries.at(-1)).to.equal("boot of " + disk.name);
@@ -210,6 +210,28 @@ describe("boot", () => {
         expect(names(session)).to.eql(["HELLO/BAS"]);
         undo(session);
         expect(names(session)).to.eql([]);
+    });
+
+    it("boots the disk that's there once the emulator has loaded", async () => {
+        const disks = [await makeDiskWithFiles(), await makeDiskWithFiles()];
+        for (const {session} of disks) {
+            await session.runUndoable("kill HELLO/BAS", () => {
+                killFiles(session, ["HELLO/BAS"]);
+            });
+        }
+        let ran = false;
+        runMachine = request => {
+            ran = true;
+            expect(request.booted).to.equal(disks[0].session.floppy);
+            expect(request.otherFloppies[0]).to.equal(disks[1].session.floppy);
+        };
+        const floppies = disks.map(disk => disk.session.floppy);
+        const booting = boot(disks[0], [disks[1]]);
+        // The user undoes something on each before it has, which makes new floppies.
+        disks.forEach(disk => undo(disk.session));
+        disks.forEach((disk, i) => expect(disk.session.floppy).not.to.equal(floppies[i]));
+        await booting;
+        expect(ran).to.equal(true);
     });
 
     it("says why it can't boot a hard disk", async () => {

@@ -119,19 +119,22 @@ const DOSPLUS_MAX_HEADS = 8;
 /**
  * The number of heads in a DOSPLUS 3 hard disk partition. Its GAT doesn't say, but its FORMAT makes BOOT/SYS exactly
  * one granule long, and a granule is an eighth of a cylinder. If BOOT/SYS doesn't give a usable size, the partition is
- * taken to have the rest of the disk's heads (and the write gate refuses it).
+ * taken to have the rest of the disk's heads, and the number isn't certain.
  *
  * @param firstEntrySector the first sector of directory entries, whose first entry is BOOT/SYS.
  * @param availableHeads the number of heads from the partition's first to the disk's last.
  */
-function getDosplusHeadCount(firstEntrySector: Uint8Array | undefined, availableHeads: number): number {
+function getDosplusHeadCount(firstEntrySector: Uint8Array | undefined,
+                             availableHeads: number): {headCount: number, certain: boolean} {
+
     const maxHeads = Math.min(availableHeads, DOSPLUS_MAX_HEADS);
     if (firstEntrySector === undefined || !isActiveEntryNamed(firstEntrySector, 0, BOOT_SYS_RAW_FILENAME)) {
-        return maxHeads;
+        return {headCount: maxHeads, certain: false};
     }
     const sectorsPerGranule = firstEntrySector[20] | (firstEntrySector[21] << 8);
     const headCount = sectorsPerGranule*DOSPLUS_GRANULES_PER_CYLINDER/HARD_DISK_SECTORS_PER_TRACK;
-    return Number.isInteger(headCount) && headCount >= 1 && headCount <= maxHeads ? headCount : maxHeads;
+    const certain = Number.isInteger(headCount) && headCount >= 1 && headCount <= maxHeads;
+    return {headCount: certain ? headCount : maxHeads, certain};
 }
 
 /**
@@ -384,9 +387,10 @@ function getPartitionLayout(gat: Uint8Array, disk: HardDisk, cylinder: number, h
                 headCountCertain = inferred.certain;
             }
         } else if (DOSPLUS_3_VERSIONS.includes(version)) {
-            // The write gate checks BOOT/SYS itself, so an uncertain count needn't be marked here.
-            headCount = getDosplusHeadCount(disk.readSector(cylinder + dirCylinder, head, 2),
+            const recorded = getDosplusHeadCount(disk.readSector(cylinder + dirCylinder, head, 2),
                 diskGeometry.headCount - head);
+            headCount = recorded.headCount;
+            headCountCertain = recorded.certain;
             granulesPerCylinder = DOSPLUS_GRANULES_PER_CYLINDER;
             granulesPerDir = compactDirGranules(headCount*HARD_DISK_SECTORS_PER_TRACK, granulesPerCylinder);
         } else {

@@ -84,7 +84,7 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   regenerated before type checks, tests, and every app and trs80-tool build or
   dev start.
 - trs80-tool's `src/disk/Templates.ts` embeds the files in `packages/trs80-disk/templates/` (the
-  gzipped DOS system disks for `create --system`, and the DOSes' data-disk boot sectors for `create`
+  gzipped DOS system disks for `create --system` and for booting hard disks, and the DOSes' data-disk boot sectors for `create`
   and `format`), written by `tools/GenerateTemplates.ts` (`npm run generateTemplates -w
   packages/trs80-tool`). It's gitignored and regenerated before type checks, tests, and trs80-tool
   builds. The templates themselves are committed; `tools/ExtractTemplates.ts` makes them from disk
@@ -162,7 +162,7 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   exceptions turned up. Judge changes by internal consistency, as described in
   "Verifying structural changes" in `FLOPPY_TODO.md`.
 - **Hard disks** are `HardDisk`s (`HdvHardDisk` reads the HDV format), not
-  `FloppyDisk`s. Each LDOS, LS-DOS, DOSPLUS 3 or NEWDOS/80 partition is a
+  `FloppyDisk`s. Each LDOS, LS-DOS, DOSPLUS 3, NEWDOS/80, or MultiDOS partition is a
   `HardDiskPartition`, a `DiskVolume` that `Trsdos` reads like a floppy;
   `findHardDiskPartitions()` finds them all (`findLdosPartitions()` only the LDOS
   family's). A NEWDOS/80 partition is one head, laid out by its PDRIVE slot, and
@@ -171,8 +171,9 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   `FLOPPY_TODO.md` ("Hard disks") the gaps. The emulator mounts HDV images
   (`Trs80.loadHardDisk()`, in drives numbered apart from the floppies'). It boots
   LDOS 5.3 and LS-DOS 6.3 ones from a floppy that trs80-disk's `HardDiskBoot.ts`
-  makes from the hard disk's `CONFIG/SYS`; each program that has an emulator passes
-  it in with `Trs80.setHardDiskBootDiskMaker()`.
+  makes from the hard disk's `CONFIG/SYS`; trs80-tool (with its MCP server) and the disk
+  web apps pass it in with `Trs80.setHardDiskBootDiskMaker()`. my-trs-80 and the IDE have
+  no hard disks.
 - **CP/M** has its own decoder, `trs80-base/src/Cpm.ts`, with a table of known
   formats, because CP/M disks don't record their layout. `decodeFloppyFileSystem()`
   tries the strict decoders (MNFS first) before TRSDOS, then CP/M; call it rather
