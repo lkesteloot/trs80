@@ -22,6 +22,10 @@ Bootable disks, as gzipped DMK images, copied by `disk create DOS --system`. The
 | `lsdos-6.3.1-model4.dmk.gz` | LS-DOS 6.3.1 for the Model 4 |
 | `montezuma-cpm-2.32-model4.dmk.gz` | Montezuma Micro CP/M 2.2, BIOS 2.32 (64K), for the Model 4 (one side, 40 cylinders, 22 files) |
 
+The Model I LDOS disk came with 35 cylinders, all full. `ExtractTemplates.ts` extends it to 40, formatted and free
+(12.5 KB), so that there's room to save something. Nothing else on it changes, and its files are where they were. LDOS
+takes the number of cylinders from the disk. A real 35-track drive can't reach the last five.
+
 ## Montezuma system tracks
 
 `montezuma-cpm-2.32-system-tracks.json` holds, for each of the four 18 × 256 system presets of BIOS 2.x (`mm-system`,

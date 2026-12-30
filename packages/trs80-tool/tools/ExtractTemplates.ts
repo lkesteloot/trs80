@@ -21,8 +21,8 @@ import path from "path";
 import {fileURLToPath} from "url";
 import zlib from "zlib";
 import {
-    Cpm, decodeFloppyFileSystem, decodeTrs80File, FloppyDisk, findCpmVerifiedLayout, findLdosPartitions, isFloppy,
-    isHardDisk, SectorPosition,
+    Cpm, CRC_16_CCITT, CRC_PRESET, decodeFloppyFileSystem, decodeTrs80File, FloppyDisk, findCpmVerifiedLayout,
+    findLdosPartitions, ID_ADDRESS_MARK, isFloppy, isHardDisk, SectorPosition, Trsdos,
 } from "trs80-base";
 
 /**
@@ -62,6 +62,8 @@ interface SystemDiskSource {
     nameAndVersion: string;
     /** Whether the source is in the trs80gp directory (the default) or the whole collection. */
     from?: "collection";
+    /** How many cylinders to extend the disk to, or undefined to leave it as it is (see {@link extendDisk}). */
+    extendTo?: number;
 }
 
 /**
@@ -69,7 +71,8 @@ interface SystemDiskSource {
  */
 const SYSTEM_DISKS: SystemDiskSource[] = [
     {source: "TRSDOS23.DSK", name: "trsdos-2.3-model1", nameAndVersion: "TRSDOS 2.3"},
-    {source: "LD351-1.DSK", name: "ldos-5.3.1-model1", nameAndVersion: "LDOS 5.3.1"},
+    // The source has 35 cylinders and no free space, not even for a CONFIG/SYS.
+    {source: "LD351-1.DSK", name: "ldos-5.3.1-model1", nameAndVersion: "LDOS 5.3.1", extendTo: 40},
     {source: "LD3-531.DSK", name: "ldos-5.3.1-model3", nameAndVersion: "LDOS 5.3.1"},
     {source: "TRSDOS13.DSK", name: "trsdos-1.3-model3", nameAndVersion: "TRSDOS 1.3"},
     {source: "TRS621.DSK", name: "trsdos-6.2.1-model4", nameAndVersion: "TRSDOS 6.2.1"},
@@ -205,6 +208,96 @@ function loadAndCheck(sourceDir: string, source: string, nameAndVersion: string)
     return {binary, floppy: trs80File};
 }
 
+// Where things are in a DMK image.
+const DMK_HEADER_SIZE = 16;
+const DMK_TRACK_COUNT_OFFSET = 1;
+const DMK_TRACK_LENGTH_OFFSET = 2;
+const DMK_FLAGS_OFFSET = 4;
+const DMK_TRACK_HEADER_SIZE = 128;
+/** The flags of a one-sided disk whose single-density bytes are each stored once. */
+const DMK_SINGLE_SIDED_SINGLE_BYTES = 0x50;
+
+// Where things are in the GAT of the LDOS family.
+const GAT_LOCKOUT_OFFSET = 0x60;
+const GAT_CYLINDER_EXCESS_OFFSET = 0xCC;
+const GAT_CYLINDER_EXCESS_BASE = 35;
+/** The GAT byte of a cylinder whose two granules are free. */
+const GAT_TWO_FREE_GRANULES = 0xFC;
+
+/** What FORMAT fills sectors with. */
+const FORMAT_FILL = 0xE5;
+
+/**
+ * Add blank cylinders to the end of a one-sided, single-density LDOS disk with two granules per cylinder, and mark
+ * them free in the GAT, as if its FORMAT had been told to make that many.
+ *
+ * @param original the DMK image.
+ * @param cylinderCount how many cylinders it should have.
+ * @return the new image.
+ * @throws Error if the disk isn't that kind.
+ */
+function extendDisk(original: Uint8Array, cylinderCount: number): Uint8Array {
+    const oldCylinderCount = original[DMK_TRACK_COUNT_OFFSET];
+    const trackLength = original[DMK_TRACK_LENGTH_OFFSET] | (original[DMK_TRACK_LENGTH_OFFSET + 1] << 8);
+    const trackOffset = (cylinder: number): number => DMK_HEADER_SIZE + cylinder*trackLength;
+    if (original[DMK_FLAGS_OFFSET] !== DMK_SINGLE_SIDED_SINGLE_BYTES || original.length !== trackOffset(oldCylinderCount)) {
+        throw new Error("Can't extend this kind of DMK image");
+    }
+
+    // Start each new track as a copy of the last one, with the new cylinder in the sectors' ID fields.
+    const binary = new Uint8Array(trackOffset(cylinderCount));
+    binary.set(original);
+    binary[DMK_TRACK_COUNT_OFFSET] = cylinderCount;
+    const lastTrack = original.subarray(trackOffset(oldCylinderCount - 1));
+    for (let cylinder = oldCylinderCount; cylinder < cylinderCount; cylinder++) {
+        const track = binary.subarray(trackOffset(cylinder), trackOffset(cylinder + 1));
+        track.set(lastTrack);
+        for (let i = 0; i < DMK_TRACK_HEADER_SIZE; i += 2) {
+            const idOffset = (track[i] | (track[i + 1] << 8)) & 0x3FFF;
+            if (idOffset !== 0) {
+                if (track[idOffset] !== ID_ADDRESS_MARK || track[idOffset + 1] !== oldCylinderCount - 1) {
+                    throw new Error("The last track isn't formatted as expected");
+                }
+                track[idOffset + 1] = cylinder;
+                const crc = track.subarray(idOffset, idOffset + 5).reduce(
+                    (value, byte) => CRC_16_CCITT.update(value, byte), CRC_PRESET);
+                track[idOffset + 5] = crc >> 8;
+                track[idOffset + 6] = crc & 0xFF;
+            }
+        }
+    }
+
+    // Blank their sectors, and update the GAT.
+    const floppy = decodeTrs80File(binary, {filename: "x.dmk"});
+    const fileSystem = isFloppy(floppy) ? decodeFloppyFileSystem(floppy) : undefined;
+    if (!isFloppy(floppy) || !(fileSystem instanceof Trsdos) || fileSystem.granulesPerLump !== 2) {
+        throw new Error("Can't extend this kind of disk");
+    }
+    floppy.clearImageWriteProtected();
+    const change = (position: SectorPosition, edit: (data: Uint8Array) => void): void => {
+        const sector = floppy.readSector(position);
+        if (sector === undefined) {
+            throw new Error("The extended disk has no sector at " + position.key());
+        }
+        // This keeps the kind of address mark, which is different in the directory.
+        edit(sector.data);
+        floppy.writeSector(position, sector);
+    };
+    for (let cylinder = oldCylinderCount; cylinder < cylinderCount; cylinder++) {
+        for (let sector = 0; sector < 10; sector++) {
+            change(SectorPosition.make(cylinder, 0, sector), data => data.fill(FORMAT_FILL));
+        }
+    }
+    change(SectorPosition.make(fileSystem.dirLumpNumber, 0, 0), gat => {
+        gat.fill(GAT_TWO_FREE_GRANULES, oldCylinderCount, cylinderCount);
+        gat.fill(GAT_TWO_FREE_GRANULES, GAT_LOCKOUT_OFFSET + oldCylinderCount, GAT_LOCKOUT_OFFSET + cylinderCount);
+        gat[GAT_CYLINDER_EXCESS_OFFSET] = cylinderCount - GAT_CYLINDER_EXCESS_BASE;
+    });
+
+    // The write protection was only cleared in memory.
+    return floppy.binary;
+}
+
 /**
  * Read the first two sectors of a partition of an HDV image, checking that it's the partition and DOS we expect.
  *
@@ -296,11 +389,11 @@ function main(): void {
     const configDir = process.argv[5] ?? DEFAULT_CONFIG_DIR;
 
     // Check everything before writing anything.
-    const systemDisks = SYSTEM_DISKS.map(systemDisk => ({
-        systemDisk,
-        loaded: loadAndCheck(systemDisk.from === "collection" ? collectionDir : sourceDir, systemDisk.source,
-            systemDisk.nameAndVersion),
-    }));
+    const systemDisks = SYSTEM_DISKS.map(systemDisk => {
+        const {binary} = loadAndCheck(systemDisk.from === "collection" ? collectionDir : sourceDir, systemDisk.source,
+            systemDisk.nameAndVersion);
+        return {systemDisk, binary: systemDisk.extendTo === undefined ? binary : extendDisk(binary, systemDisk.extendTo)};
+    });
     const bootSectors: { [key: string]: string[] } = {};
     for (const bootSectorSource of BOOT_SECTORS) {
         const {floppy} = loadAndCheck(bootSectorSource.from === "collection" ? collectionDir : sourceDir,
@@ -326,10 +419,10 @@ function main(): void {
     }
 
     fs.mkdirSync(TEMPLATES_DIR, {recursive: true});
-    for (const {systemDisk, loaded} of systemDisks) {
-        const gzipped = zlib.gzipSync(loaded.binary, {level: 9});
+    for (const {systemDisk, binary} of systemDisks) {
+        const gzipped = zlib.gzipSync(binary, {level: 9});
         fs.writeFileSync(path.join(TEMPLATES_DIR, systemDisk.name + ".dmk.gz"), gzipped);
-        console.log(systemDisk.name + ": " + loaded.binary.length + " bytes, " + gzipped.length + " gzipped");
+        console.log(systemDisk.name + ": " + binary.length + " bytes, " + gzipped.length + " gzipped");
     }
     fs.writeFileSync(path.join(TEMPLATES_DIR, "data-disk-boot-sectors.json"), JSON.stringify(bootSectors, null, 2) + "\n");
     console.log("Wrote data-disk-boot-sectors.json");
