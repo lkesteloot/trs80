@@ -32,6 +32,8 @@ export const colors = {
     muted: chalk.dim,
     /** Text that's more important than what's around it, like a changed register. */
     emphasis: chalk.bold,
+    /** A character that the emulated machine shows in inverse video. */
+    inverse: chalk.inverse,
     /** A placeholder for a value, like "nn" in an opcode's description. */
     placeholder: chalk.underline,
     /** A memory address or file offset, like the first column of a hex dump. */
