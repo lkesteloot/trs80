@@ -1,9 +1,8 @@
 import {program} from "commander";
-import {BasicDialect, BasicProgram, decodeTrs80File, ZeusFile} from "trs80-base";
+import {BasicDialect, BasicProgram, decodeTrs80File, looksLikeText, textLengthWithoutPadding, ZeusFile} from "trs80-base";
 import {assertNever} from "z80-base";
 import {colors} from "../colors.js";
 import {hexdumpLines} from "../hexdump.js";
-import {CTRL_Z, looksLikeText} from "../hostText.js";
 import type {InputFile} from "../InputFile.js";
 import {selectInputFiles} from "../InputFile.js";
 import {pageTextSync} from "../pager.js";
@@ -44,10 +43,7 @@ enum ListKind {
  * @return the lines, without terminators.
  */
 export function textLines(binary: Uint8Array): string[] {
-    let end = binary.length;
-    while (end > 0 && (binary[end - 1] === CTRL_Z || binary[end - 1] === 0)) {
-        end--;
-    }
+    const end = textLengthWithoutPadding(binary);
 
     // One character per byte, since the TRS-80 isn't Unicode.
     let text = "";

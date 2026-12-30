@@ -1,13 +1,12 @@
 import {
     type BasicDialect, decodeTrs80File, DeletedFileEvidence, DeletedFileStatus, deletedFileStatusToString, type FileDamage, type FloppyDirEntry, type FloppyFileSystem,
-    findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, TrsdosDirEntry,
-    type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind, TrsdosProtectionLevel,
-    trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost, whyDeletedFileCantBeRestored,
-    Mnfs, MnfsEntry, MnfsEntryType, XenixTar, XenixFs,
+    findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, looksLikeText,
+    TrsdosDirEntry, type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind,
+    TrsdosProtectionLevel, trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost,
+    whyDeletedFileCantBeRestored, Mnfs, MnfsEntry, MnfsEntryType, XenixTar, XenixFs,
 } from "trs80-base";
 import {formatYmd, type DiskSession, selectByPatterns, trsdosPasswordIsSet} from "trs80-disk";
 import {assertNever} from "z80-base";
-import {looksLikeText} from "./preview/TextPreview.js";
 
 /**
  * What a file on a disk is, going by its bytes (not by its name's extension alone).
@@ -209,7 +208,10 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
             return FileKind.ZEUS;
         case "HiResScreen":
             return FileKind.HI_RES_SCREEN;
+        case "TextFile":
+            return FileKind.TEXT;
         case "RawBinaryFile":
+            // Text that the decoder leaves raw: a .BIN file, or an empty one.
             return looksLikeText(binary) ? FileKind.TEXT : FileKind.DATA;
         case "BootSector":
         case "TrsdosDirectoryFile":

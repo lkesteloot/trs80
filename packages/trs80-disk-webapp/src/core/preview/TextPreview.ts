@@ -1,57 +1,5 @@
+import {textLengthWithoutPadding} from "trs80-base";
 import {escapeHtml, newPreviewBody, newPreviewElement, spanHtml} from "./PreviewHtml.js";
-
-/**
- * The byte that ends a CP/M text file, and that pads out the last sector of one.
- */
-const CTRL_Z = 0x1A;
-
-/**
- * The largest share of the bytes of a file, as one in this many, that can be unprintable for the file to
- * still count as text. A little slack lets through a text file with a few stray graphics characters.
- */
-const TEXT_BAD_BYTE_DIVISOR = 20;
-
-/**
- * The end of the bytes without the trailing Ctrl-Z and NUL padding.
- *
- * @param binary the bytes of the file.
- */
-function endWithoutPadding(binary: Uint8Array): number {
-    let end = binary.length;
-    while (end > 0 && (binary[end - 1] === CTRL_Z || binary[end - 1] === 0)) {
-        end--;
-    }
-    return end;
-}
-
-/**
- * Whether the bytes of a file are text, by the rule of trs80-tool's "list" command: after removing trailing
- * Ctrl-Z and NUL bytes (padding), the file must have no NUL bytes at all, and at most one byte in twenty
- * can be something other than a printable ASCII character (0x20 to 0x7E), tab, CR, or LF. An empty file
- * counts as text, but a file of nothing but padding does not.
- *
- * @param binary the bytes of the file.
- */
-export function looksLikeText(binary: Uint8Array): boolean {
-    const end = endWithoutPadding(binary);
-    if (end === 0) {
-        return binary.length === 0;
-    }
-
-    let badCount = 0;
-    for (let i = 0; i < end; i++) {
-        const c = binary[i];
-        if (c === 0) {
-            return false;
-        }
-        const isOk = c === 0x09 || c === 0x0A || c === 0x0D || (c >= 0x20 && c < 0x7F);
-        if (!isOk) {
-            badCount++;
-        }
-    }
-
-    return badCount*TEXT_BAD_BYTE_DIVISOR <= end;
-}
 
 /**
  * The HTML for the text of a file. CR, CRLF and LF each end a line, whatever mix the file has (so the text
@@ -63,7 +11,7 @@ export function looksLikeText(binary: Uint8Array): boolean {
  * @return HTML for a "pre" element.
  */
 export function textHtml(binary: Uint8Array): string {
-    const end = endWithoutPadding(binary);
+    const end = textLengthWithoutPadding(binary);
     const parts: string[] = [];
     let plain = "";
 

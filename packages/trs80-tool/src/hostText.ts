@@ -1,54 +1,6 @@
-import {isZeusSource} from "trs80-base";
+import {looksLikeText, textLengthWithoutPadding} from "trs80-base";
 import {assertNever} from "z80-base";
 import {ToolError} from "./utils.js";
-
-/**
- * The byte that ends a CP/M text file, and that pads out the last sector of one.
- */
-export const CTRL_Z = 0x1A;
-
-/**
- * The largest share of the bytes of a file, as one in this many, that can be unprintable for the file to
- * still count as text. A little slack lets through a text file with a few stray graphics characters.
- */
-const TEXT_BAD_BYTE_DIVISOR = 20;
-
-/**
- * Whether the bytes of a file are text, by this test: after removing trailing Ctrl-Z and NUL bytes (the padding
- * that CP/M and the DOS sector sizes leave), the file must have no NUL bytes at all, and at most one byte in
- * twenty can be something other than a printable ASCII character (0x20 to 0x7E), tab, CR, or LF. Tokenized Basic,
- * CMD programs and data files all have NULs, and they have far more than one odd byte in twenty. An empty
- * file counts as text (it lists as nothing), but a file of nothing but padding does not. Source saved by Zeus
- * isn't text either, even in the rare file with no NUL: its CR and LF bytes aren't all line endings.
- *
- * @param binary the bytes of the file.
- */
-export function looksLikeText(binary: Uint8Array): boolean {
-    if (isZeusSource(binary)) {
-        return false;
-    }
-    let end = binary.length;
-    while (end > 0 && (binary[end - 1] === CTRL_Z || binary[end - 1] === 0)) {
-        end--;
-    }
-    if (end === 0) {
-        return binary.length === 0;
-    }
-
-    let badCount = 0;
-    for (let i = 0; i < end; i++) {
-        const c = binary[i];
-        if (c === 0) {
-            return false;
-        }
-        const isOk = c === 0x09 || c === 0x0A || c === 0x0D || (c >= 0x20 && c < 0x7F);
-        if (!isOk) {
-            badCount++;
-        }
-    }
-
-    return badCount * TEXT_BAD_BYTE_DIVISOR <= end;
-}
 
 /**
  * The line ending that --text and the "text" command write.
@@ -112,11 +64,7 @@ export function hostLineEnding(): LineEnding {
  * @returns the converted bytes, which are a new array.
  */
 export function convertTextLineEndings(binary: Uint8Array, lineEnding: LineEnding): Uint8Array {
-    let end = binary.length;
-    while (end > 0 && (binary[end - 1] === CTRL_Z || binary[end - 1] === 0)) {
-        end--;
-    }
-
+    const end = textLengthWithoutPadding(binary);
     const lineEndingBytes = lineEndingToBytes(lineEnding);
     const result: number[] = [];
     for (let i = 0; i < end; i++) {

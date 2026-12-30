@@ -5,7 +5,6 @@ import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile} from "trs80-b
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ToolError} from "../utils.js";
 import {disk} from "./disk.js";
-import {looksLikeText} from "../hostText.js";
 import {textLines} from "./DiskList.js";
 
 const SYSTEM: TestFile = {
@@ -21,28 +20,6 @@ const DATA: TestFile = {
 function bytesOf(text: string): Uint8Array {
     return Uint8Array.from(text, ch => ch.charCodeAt(0));
 }
-
-describe("looksLikeText", () => {
-    it("accepts printable text with any line endings, and padding", () => {
-        expect(looksLikeText(bytesOf("HELLO\rWORLD\r"))).to.be.true;
-        expect(looksLikeText(bytesOf("HELLO\r\nWORLD\n\tx"))).to.be.true;
-        expect(looksLikeText(bytesOf("HELLO\r\x1A\x1A\x1A"))).to.be.true;
-        expect(looksLikeText(bytesOf("HELLO\r\0\0\0\0"))).to.be.true;
-        expect(looksLikeText(new Uint8Array(0))).to.be.true;
-    });
-
-    it("tolerates a few odd bytes but not many", () => {
-        expect(looksLikeText(bytesOf("a".repeat(39) + "\x80"))).to.be.true;
-        expect(looksLikeText(bytesOf("a".repeat(30) + "\x80\x81\x82\x83"))).to.be.false;
-    });
-
-    it("rejects anything with a NUL inside, and files of only padding", () => {
-        expect(looksLikeText(bytesOf("HELLO\0WORLD"))).to.be.false;
-        expect(looksLikeText(new Uint8Array(100))).to.be.false;
-        expect(looksLikeText(bytesOf("\x1A\x1A"))).to.be.false;
-        expect(looksLikeText(Uint8Array.from([0xFF, 0x0E, 0x3F, 0x0A, 0x00, 0x8E, 0x00, 0x00, 0x00]))).to.be.false;
-    });
-});
 
 /**
  * A record of source saved by Zeus: the length, the header (its low three bits the number of object bytes),
@@ -61,18 +38,6 @@ const ZEUS_SOURCE = Uint8Array.from([
     // A line whose length is 0Ah, after a 0Dh: CR LF to a text converter. ("INC HL", 23h.)
     ...zeusRecord(0x01, [0x23], ["\t", 0xB6, "\t", 0x8A]),
 ]);
-
-describe("looksLikeText and Zeus source", () => {
-    it("doesn't take Zeus source for text, even with no NUL and few odd bytes", () => {
-        const comment = "\t;" + "x".repeat(70);
-        const source = Uint8Array.from([
-            ...zeusRecord(0x40, [], ["LONGLABEL\t", 0xC7, "\t1" + comment]),
-            ...zeusRecord(0x40, [], ["OTHERLABEL\t", 0xC7, "\t2" + comment]),
-        ]);
-        expect(looksLikeText(source)).to.be.false;
-        expect(source.includes(0)).to.be.false;
-    });
-});
 
 describe("textLines", () => {
     it("splits on CR, CRLF, and LF, dropping the padding and the empty line after the last terminator", () => {

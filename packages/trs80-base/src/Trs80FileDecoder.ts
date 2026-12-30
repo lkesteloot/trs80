@@ -18,6 +18,7 @@ import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
 import {decodeZeusFile, ZeusFile} from "./ZeusFile.js";
+import {decodeTextFile, TextFile} from "./TextFile.js";
 import {decodeBootSector, BootSector} from "./BootSector.js";
 import {decodeTrsdosDirectoryFile, TrsdosDirectoryFile} from "./TrsdosDirectoryFile.js";
 import {type FloppyDecodeOptions} from "./FloppyDisk.js";
@@ -57,6 +58,7 @@ export type Trs80File = BasicProgram |
     Level1Program |
     EdtasmFile |
     ZeusFile |
+    TextFile |
     BootSector |
     TrsdosDirectoryFile |
     HiResScreen;
@@ -80,6 +82,7 @@ const CLASS_NAME_TO_EXTENSION = {
     Level1Program: ".L1",
     EdtasmFile: ".ASM",
     ZeusFile: ".ASM",
+    TextFile: ".TXT",
     BootSector: ".SYS",
     TrsdosDirectoryFile: ".SYS",
     HiResScreen: ".HR",
@@ -224,6 +227,23 @@ export function decodeTrs80File(binary: Uint8Array, options?: DecodeTrs80FileOpt
 }
 
 /**
+ * A DMK image with no sectors, as a raw file with an error that says so, or undefined if it isn't one.
+ */
+function decodeEmptyDmk(binary: Uint8Array): RawBinaryFile | undefined {
+    const error = explainEmptyDmk(binary);
+    return error === undefined ? undefined : new RawBinaryFile(binary, error);
+}
+
+/**
+ * Decode a file that's in no format of its own: plain text if it looks like it, whatever its extension, and raw bytes
+ * otherwise. A .BIN or .ROM file is always raw bytes, since that's what its name says.
+ */
+function decodeTextOrRaw(binary: Uint8Array, extension: string): TextFile | RawBinaryFile {
+    const namedRaw = extension === ".BIN" || extension === ".ROM";
+    return (namedRaw ? undefined : decodeTextFile(binary)) ?? new RawBinaryFile(binary);
+}
+
+/**
  * Decode any TRS-80 file that isn't compressed.
  *
  * @param binary the bytes of the file.
@@ -247,17 +267,17 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
     // some are misnamed, such as an HxC MFM file named .IMD.
     const hfeSignature = matchesAscii(binary, 0, HFE_V1_MAGIC);
     if (hfeSignature || extension === ".HFE") {
-        return decodeHfeFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+        return decodeHfeFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? decodeTextOrRaw(binary, extension);
     }
     const hxcMfmSignature = matchesAscii(binary, 0, HXC_MFM_MAGIC);
     if (hxcMfmSignature || extension === ".MFM") {
-        return decodeHxcMfmFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+        return decodeHxcMfmFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? decodeTextOrRaw(binary, extension);
     }
 
     // So is the MFM emulator's hard disk format, though we only read its Xenix and TRSDOS-II disks.
     const emuSignature = isEmuHardDisk(binary);
     if (emuSignature || extension === ".EMU") {
-        return decodeEmuHardDisk(binary) ?? new RawBinaryFile(binary);
+        return decodeEmuHardDisk(binary) ?? decodeTextOrRaw(binary, extension);
     }
 
     // The 8-inch FreHD's hard disks (F48) have HDV's header, usually in a file named "hard4-0". We read their Xenix
@@ -283,15 +303,15 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
     }
 
     if (extension === ".JV1") {
-        return decodeJv1FloppyDisk(binary) ?? new RawBinaryFile(binary);
+        return decodeJv1FloppyDisk(binary) ?? decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".JV3") {
-        return decodeJv3FloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+        return decodeJv3FloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".DSK") {
-        return decodeDsk(binary) ?? new RawBinaryFile(binary);
+        return decodeDsk(binary) ?? decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".DMK") {
@@ -302,29 +322,30 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
         return decodeDmkFloppyDisk(binary, GUESSED_FORMAT_OPTIONS) ??
             decodeJv3FloppyDisk(binary, GUESSED_FORMAT_OPTIONS) ??
             decodeDmkFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ??
-            new RawBinaryFile(binary, explainEmptyDmk(binary));
+            decodeEmptyDmk(binary) ??
+            decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".SCP") {
-        return decodeScpFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+        return decodeScpFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".IMD") {
-        return decodeImdFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? new RawBinaryFile(binary);
+        return decodeImdFloppyDisk(binary, NAMED_FORMAT_OPTIONS) ?? decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".HDV") {
-        return decodeHdvHardDisk(binary) ?? new RawBinaryFile(binary);
+        return decodeHdvHardDisk(binary) ?? decodeTextOrRaw(binary, extension);
     }
 
     // "Model III BiNary" format, invented by George Phillips for trs80gp.
     // Rarely used as a stand-alone file, usually just embedded in .CAS files.
     if (extension === ".3BN") {
-        return decodeSystemProgram(binary, disassemble) ?? new RawBinaryFile(binary);
+        return decodeSystemProgram(binary, disassemble) ?? decodeTextOrRaw(binary, extension);
     }
 
     if (extension === ".CMD") {
-        return decodeCmdProgram(binary) ?? new RawBinaryFile(binary);
+        return decodeCmdProgram(binary) ?? decodeTextOrRaw(binary, extension);
     }
 
     // Hi-res screens have no header, so they're only recognized by their extension and size. Files
@@ -400,7 +421,7 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
         }
     }
 
-    return new RawBinaryFile(binary);
+    return decodeTextOrRaw(binary, extension);
 }
 
 /**
@@ -431,5 +452,7 @@ export function decodeTrs80CassetteFile(binary: Uint8Array, disassemble: boolean
         return trs80File;
     }
 
+    // Never a text file, even if it looks like one. Data has no end marker, so it runs into the next file's leader,
+    // and a high-speed leader's 0x55 bytes would pass as text too (they're the letter U).
     return new RawBinaryFile(binary);
 }

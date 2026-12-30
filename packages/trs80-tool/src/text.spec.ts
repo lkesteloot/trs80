@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {parseBasicText, ZEUS_MNEMONICS} from "trs80-base";
+import {CmdProgram, decodeTrs80File, parseBasicText, ZEUS_MNEMONICS} from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {convert} from "./convert.js";
 import {LineEnding} from "./hostText.js";
@@ -130,6 +130,16 @@ describe("text files", () => {
             expect(() => runConvert(pathname, "out.txt")).to.throw(ToolError, /already text.*"trs80-tool text"/);
             expect(() => runConvert(makeFile("in.bin", new Uint8Array([0, 1, 2, 3])), "out.txt"))
                 .to.throw(ToolError, "Can't convert a raw binary program to .TXT");
+        });
+
+        it("converts text to a CMD program that loads it, but not to a cassette", () => {
+            const pathname = makeFile("notes.asm", "; Notes\r\tRET\r");
+            const outFilename = path.join(dir, "out.cmd");
+            convert([pathname], outFilename, undefined, 0x6000, false, false, false);
+            const program = decodeTrs80File(fs.readFileSync(outFilename), {filename: outFilename});
+            expect(program).to.be.instanceOf(CmdProgram);
+            expect((program as CmdProgram).entryPointAddress).to.equal(0x6000);
+            expect(() => runConvert(pathname, "out.wav")).to.throw(ToolError, "Can't convert a text file to .WAV");
         });
     });
 });

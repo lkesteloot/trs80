@@ -291,7 +291,9 @@
             disks have no partitions, so their files are listed as on a floppy. A program on a cassette is listed with
             its name on the tape, if it has one, such as the <code>A</code> that <code>CLOAD "A"</code> looks for. A system
             program with bad checksums is marked, here and by <code>info</code>, <code>extract</code>, and
-            <code>convert</code>, and so is a file on a WAV file with bits that couldn’t be read.</p>
+            <code>convert</code>, and so is a file on a WAV file with bits that couldn’t be read. With
+            <code>--json</code>, a plain text file, such as documentation or a JCL file, has the content type
+            <code>text</code>.</p>
 
             <div><pre><code>% trs80-tool dir FILE</code></pre>
             </div>

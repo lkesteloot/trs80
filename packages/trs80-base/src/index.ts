@@ -4,6 +4,7 @@ export * from "./CmdProgram.js";
 export * from "./Cassette.js";
 export * from "./SystemProgram.js";
 export * from "./RawBinaryFile.js";
+export * from "./TextFile.js";
 export * from "./Trs80FileDecoder.js";
 export * from "./Gzip.js";
 export * from "./FloppyDisk.js";

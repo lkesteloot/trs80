@@ -132,6 +132,8 @@ export type ContentType =
     "directory" |
     /** A dump of a hi-res graphics board's screen (.HR, .HRG, .HRX, .CHR, or .SHR). */
     "hiResScreen" |
+    /** Plain text in no format of its own, such as documentation, a JCL file, or assembly source. */
+    "text" |
     /** Bytes that we couldn't decode as anything else. */
     "binary" |
     /** A cassette image (CAS file) with one or more files. */
@@ -155,6 +157,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "BootSector": return "bootSector";
         case "TrsdosDirectoryFile": return "directory";
         case "HiResScreen": return "hiResScreen";
+        case "TextFile": return "text";
         case "RawBinaryFile": return "binary";
         case "Cassette": return "cassette";
         case "Jv1FloppyDisk":

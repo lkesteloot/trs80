@@ -9,7 +9,7 @@ import {encodeSystemProgram, SystemChunk, SystemProgram, SystemProgramBuilder} f
 import {ProgramBuilder} from "./ProgramBuilder.js";
 
 /**
- * File when we don't recognize the type.
+ * File when we don't recognize the type, and it isn't plain text either (see TextFile).
  */
 export class RawBinaryFile extends AbstractTrs80File {
     public readonly className = "RawBinaryFile";

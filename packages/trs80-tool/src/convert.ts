@@ -6,11 +6,11 @@ import {DEFAULT_SAMPLE_RATE, binaryAsCasFile, casAsAudio,
     concatAudio, writeWavFile } from "trs80-cassette";
 import {
     CassetteSpeed, decodeTrs80File, floppyImageFormatFromExtension, isFloppy, Trs80File, Trs80Floppy,
-    hiResScreenFormatToString, whyNotHiResScreen, withoutGzipSuffix,
+    hiResScreenFormatToString, looksLikeText, RawBinaryFile, TextFile, whyNotHiResScreen, withoutGzipSuffix,
 } from "trs80-base";
 import {colors} from "./colors.js";
 import {convertFloppyFile} from "./convertDisk.js";
-import {convertTextLineEndings, hostLineEnding, looksLikeText} from "./hostText.js";
+import {convertTextLineEndings, hostLineEnding} from "./hostText.js";
 import {encodeBlackAndWhitePng} from "./png.js";
 import { concatByteArrays } from "teamten-ts-utils";
 
@@ -109,12 +109,16 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
         let description: string;
 
         switch (infile.trs80File.className) {
+            case "TextFile":
             case "RawBinaryFile": {
+                // Text can be loaded into memory like any other bytes.
+                const rawFile = new RawBinaryFile(infile.trs80File.binary);
+                const what = infile.trs80File instanceof TextFile ? "a text file" : "a raw binary program";
                 const org = start === "auto" ? 0 : start ?? 0;
                 switch (outExt) {
                     case ".3bn": {
                         // Convert to system program.
-                        const cmdProgram = infile.trs80File.toSystemProgram(inName.toUpperCase(), org);
+                        const cmdProgram = rawFile.toSystemProgram(inName.toUpperCase(), org);
                         outBinary = cmdProgram.binary;
                         description = cmdProgram.getDescription();
                         break;
@@ -122,7 +126,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
 
                     case ".cmd": {
                         // Convert to CMD program.
-                        const cmdProgram = infile.trs80File.toCmdProgram(inName.toUpperCase(), org);
+                        const cmdProgram = rawFile.toCmdProgram(inName.toUpperCase(), org);
                         outBinary = cmdProgram.binary;
                         description = cmdProgram.getDescription();
                         break;
@@ -142,10 +146,10 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                             throw new ToolError(infile.filename + " is already text; to change its line " +
                                 "endings, use \"trs80-tool text\"");
                         }
-                        throw new ToolError("Can't convert a raw binary program to " + outExt.toUpperCase());
+                        throw new ToolError("Can't convert " + what + " to " + outExt.toUpperCase());
 
                     default:
-                        throw new ToolError("Can't convert a raw binary program to " + outExt.toUpperCase());
+                        throw new ToolError("Can't convert " + what + " to " + outExt.toUpperCase());
                 }
                 break;
             }
@@ -384,6 +388,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                 let preferredSpeed = CassetteSpeed.LOW;
                 switch (inFile.trs80File.className) {
                     case "RawBinaryFile":
+                    case "TextFile":
                     case "SystemProgram":
                     case "EdtasmFile":
                     case "HiResScreen":

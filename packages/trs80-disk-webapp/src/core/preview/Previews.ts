@@ -1,6 +1,6 @@
 import {
     BasicDialect, BasicProgram, BootSector, CmdProgram, EdtasmFile, HiResScreen, Level1Program, SystemProgram,
-    Trs80File, ZeusFile, decodeTrs80File,
+    Trs80File, ZeusFile, decodeTrs80File, looksLikeText,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {renderBasicPreview} from "./BasicPreview.js";
@@ -8,7 +8,7 @@ import {renderDisassemblyPreview} from "./DisassemblyPreview.js";
 import {renderEdtasmPreview} from "./EdtasmPreview.js";
 import {renderHexPreview} from "./HexPreview.js";
 import {renderPicturePreview} from "./PicturePreview.js";
-import {looksLikeText, renderTextPreview} from "./TextPreview.js";
+import {renderTextPreview} from "./TextPreview.js";
 
 /**
  * The first byte of a tokenized Basic program saved to a disk, and of one saved to a cassette (which a

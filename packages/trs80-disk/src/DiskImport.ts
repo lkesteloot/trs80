@@ -578,6 +578,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "Level1Program":
         case "EdtasmFile":
         case "ZeusFile":
+        case "TextFile":
         case "RawBinaryFile":
         case "Cassette":
         case "BootSector":
