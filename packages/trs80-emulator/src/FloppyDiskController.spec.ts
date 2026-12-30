@@ -51,6 +51,9 @@ const READ_TRACK = 0xE0;
 const WRITE_TRACK = 0xF0;
 const FORCE_INTERRUPT = 0xD0;
 const VERIFY = 0x04;
+// Commands to the Percom Doubler.
+const PERCOM_FM = 0xFE;
+const PERCOM_MFM = 0xFF;
 
 // Status bits.
 const BUSY = 0x01;
@@ -74,6 +77,9 @@ const WRITE_TRACK_CRC = 0xF7;
 
 // What a DOS fills new sectors with.
 const FORMAT_FILL = 0xE5;
+
+// JV3 sector flag.
+const JV3_SIDE_1 = 0x10;
 
 // DMK header flag, and track header pointer bit.
 const DMK_SINGLE_SIDED = 0x10;
@@ -220,17 +226,19 @@ function makeJv1(trackCount = 5): FloppyDisk {
 }
 
 /**
- * A single-density JV3 disk with ten 256-byte sectors (0 to 9) per track, filled like makeJv1().
+ * A single-density JV3 disk with ten 256-byte sectors (0 to 9) per track, filled like makeJv1(). With
+ * two sides, each cylinder's side 1 continues from its side 0.
  */
-function makeJv3(trackCount = 2): FloppyDisk {
+function makeJv3(cylinderCount = 2, sideCount = 1): FloppyDisk {
     const header = new Uint8Array(34*256).fill(0xFF);
+    const trackCount = cylinderCount*sideCount;
     for (let track = 0; track < trackCount; track++) {
         for (let sector = 0; sector < 10; sector++) {
             const entry = (track*10 + sector)*3;
-            header[entry] = track;
+            header[entry] = Math.floor(track/sideCount);
             header[entry + 1] = sector;
-            // Single density, normal mark, side 0, 256 bytes.
-            header[entry + 2] = 0x00;
+            // Single density, normal mark, 256 bytes.
+            header[entry + 2] = track % sideCount === 1 ? JV3_SIDE_1 : 0x00;
         }
     }
     const data = new Uint8Array(trackCount*10*256);
@@ -713,6 +721,45 @@ describe("force interrupt and drive select", () => {
         expect(setup.read(READ)[0]).to.equal(0);
         expect(setup.fdc.save().currentDrive).to.equal(1);
     });
+    it("selects side 1 on the Model I with drive 3's bit", () => {
+        const setup = new Setup(makeJv1(), SELECT_DRIVE_0, FdcChip.WD1771);
+        // The value written, and the drive and side it selects.
+        const cases = [
+            [0x01, 0, 0],
+            [0x09, 0, 1],
+            [0x02, 1, 0],
+            [0x0A, 1, 1],
+            [0x04, 2, 0],
+            [0x0C, 2, 1],
+            [0x08, 3, 0],
+            // Only the low four bits are connected.
+            [0xF1, 0, 0],
+        ];
+        const warnings = captureWarnings(() => {
+            for (const [value, drive, side] of cases) {
+                setup.fdc.writeModel1Select(value);
+                const state = setup.fdc.save();
+                expect([value, state.currentDrive, state.side]).to.eql([value, drive, side]);
+            }
+        });
+        expect(warnings).to.eql([]);
+    });
+    it("still warns about the Model I's other multiple selections", () => {
+        for (const value of [0x03, 0x05, 0x06, 0x07, 0x0B, 0x0D, 0x0E, 0x0F]) {
+            const setup = new Setup(makeJv1(), SELECT_DRIVE_0, FdcChip.WD1771);
+            const warnings = captureWarnings(() => setup.fdc.writeModel1Select(value));
+            expect(warnings.length).to.equal(1);
+            expect(setup.fdc.save().side).to.equal(0);
+        }
+    });
+    it("reads side 1 of a double-sided disk", () => {
+        const setup = new Setup(makeJv3(1, 2), SELECT_DRIVE_0, FdcChip.WD1771);
+        setup.fdc.writeSector(3);
+        setup.fdc.writeModel1Select(0x09);
+        expect(setup.read(READ | WD1771_IBM_SIZES)[0]).to.equal(13);
+        setup.fdc.writeModel1Select(0x01);
+        expect(setup.read(READ | WD1771_IBM_SIZES)[0]).to.equal(3);
+    });
 });
 
 describe("WD1771 and WD1791", () => {
@@ -829,10 +876,33 @@ describe("density", () => {
         setup.command(SEEK | VERIFY);
         expect(setup.status() & SEEK_ERROR).to.equal(0);
     });
-    it("accepts either density on a Model I, which selects it through an adapter", () => {
+    it("accepts either density on a Model I until software selects one", () => {
         const setup = new Setup(makeDmk(), SELECT_DRIVE_0, FdcChip.WD1771);
         setup.fdc.writeSector(4);
         expect(setup.read(READ | WD1771_IBM_SIZES)[0]).to.equal(0);
         expect(setup.status() & NOT_FOUND).to.equal(0);
+    });
+    it("finds sectors only in the density selected with the Percom Doubler", () => {
+        const setup = new Setup(makeDmk(), SELECT_DRIVE_0, FdcChip.WD1771);
+        setup.fdc.writeSector(4);
+        setup.fdc.writeCommand(PERCOM_FM);
+        expect(setup.read(READ)).to.eql([]);
+        expect(setup.status() & NOT_FOUND).to.equal(NOT_FOUND);
+        const state = setup.fdc.save();
+        setup.fdc.writeCommand(PERCOM_MFM);
+        expect(setup.read(READ).length).to.equal(256);
+        // The density is part of the saved state.
+        setup.fdc.restore(state);
+        expect(setup.read(READ)).to.eql([]);
+        // A reset goes back to accepting either.
+        setup.fdc.reset();
+        setup.fdc.writeSelect(SELECT_DRIVE_0);
+        expect(setup.read(READ).length).to.equal(256);
+    });
+    it("ignores the Percom Doubler's commands on the Model III", () => {
+        const setup = new Setup(makeDmk(), SELECT_DRIVE_0 | SELECT_MFM);
+        setup.fdc.writeSector(4);
+        setup.fdc.writeCommand(PERCOM_FM);
+        expect(setup.read(READ).length).to.equal(256);
     });
 });

@@ -677,7 +677,9 @@ export class FdcState {
         // Where each drive's head is.
         public readonly physicalTracks: number[],
         public readonly chip: FdcChip,
-        public readonly diskSeen: boolean) {
+        public readonly diskSeen: boolean,
+        // See the field of the same name in FloppyDiskController.
+        public readonly adapterDensity: Density | undefined) {
     }
 
     /**
@@ -718,6 +720,9 @@ export class FloppyDiskController {
     private currentCommand = COMMAND_RESTORE;
     private side = 0;
     private doubleDensity = false;
+    // The density that software has chosen on the Model I's double-density adapter, or undefined if
+    // it hasn't chosen one since the last reset. Unused with the other models' chip.
+    private adapterDensity: Density | undefined = undefined;
     private currentDrive = 0;
     private motorOn = false;
     // Index, into the track's sectors, of the ID field last returned by COMMAND_READ_ADDRESS.
@@ -769,10 +774,18 @@ export class FloppyDiskController {
         this.interruptConditions = 0;
         this.diskSeen = false;
         this.motorOffTimeoutHandle = undefined;
+        this.resetAdapter();
         this.machine.diskIntrqInterrupt(false);
         this.machine.diskDrqInterrupt(false);
         this.setReady(false);
         this.setMotorOn(false);
+    }
+
+    /**
+     * Forget the density chosen on the Model I's double-density adapter, as a reset does.
+     */
+    public resetAdapter(): void {
+        this.adapterDensity = undefined;
     }
 
     /**
@@ -809,7 +822,7 @@ export class FloppyDiskController {
         return new FdcState(this.status, this.track, this.sector, this.data, this.currentCommand, this.side,
             this.doubleDensity, this.currentDrive, this.motorOn, this.lastReadAddress,
             this.dataIndex, this.sectorData, this.stepDirection,
-            this.drives.map(drive => drive.physicalTrack), this.chip, this.diskSeen);
+            this.drives.map(drive => drive.physicalTrack), this.chip, this.diskSeen, this.adapterDensity);
     }
 
     /**
@@ -831,6 +844,7 @@ export class FloppyDiskController {
         this.stepDirection = fdcState.stepDirection;
         this.chip = fdcState.chip;
         this.diskSeen = fdcState.diskSeen;
+        this.adapterDensity = fdcState.adapterDensity;
         for (let i = 0; i < this.drives.length; i++) {
             this.drives[i].physicalTrack = fdcState.physicalTracks[i] ?? 0;
         }
@@ -947,8 +961,13 @@ export class FloppyDiskController {
             TRS80_EMULATOR_LOGGER.trace("FDC: writeCommand(" + toHexByte(cmd) + "), " + getCommandDescription(cmd, this.chip));
         }
 
-        if (cmd === PERCOM_DOUBLER_FM || cmd === PERCOM_DOUBLER_MFM) {
-            // Command to Percom Doubler, ignore.
+        // Commands to the Percom Doubler, which the controller doesn't see.
+        if (cmd === PERCOM_DOUBLER_FM) {
+            this.adapterDensity = Density.SINGLE;
+            return;
+        }
+        if (cmd === PERCOM_DOUBLER_MFM) {
+            this.adapterDensity = Density.DOUBLE;
             return;
         }
 
@@ -1114,7 +1133,27 @@ export class FloppyDiskController {
     }
 
     /**
-     * Select a drive.
+     * Select a drive through the Model I's expansion interface, which has only the four drive bits.
+     * Its DOSes select side 1 of drive 0, 1, or 2 by adding drive 3's bit to the drive's own: on a
+     * double-sided drive's cable, that line is the side select. Drive 3's bit alone is still drive 3.
+     */
+    public writeModel1Select(value: number): void {
+        const driveBits = value & SELECT_DRIVE_MASK;
+        switch (driveBits) {
+            case SELECT_DRIVE_0 | SELECT_DRIVE_3:
+            case SELECT_DRIVE_1 | SELECT_DRIVE_3:
+            case SELECT_DRIVE_2 | SELECT_DRIVE_3:
+                this.writeSelect((driveBits & ~SELECT_DRIVE_3) | SELECT_SIDE);
+                break;
+
+            default:
+                this.writeSelect(driveBits);
+                break;
+        }
+    }
+
+    /**
+     * Select a drive, side, and density, in the format of the Model III and 4's select register.
      */
     public writeSelect(value: number): void {
         TRS80_EMULATOR_LOGGER.trace("FDC: writeSelect(" + toHexByte(value) + ")");
@@ -1443,8 +1482,8 @@ export class FloppyDiskController {
     /**
      * Whether the controller can see the sector at all, which it can only in the density
      * that's selected. The Models III and 4 select it in the drive select register. A Model I
-     * selects it through a double-density adapter, which we don't emulate, so there we
-     * accept either.
+     * selects it through a double-density adapter. We only emulate the Percom Doubler's way of
+     * doing that, so until software uses it we accept either.
      */
     private canSee(sectorInfo: SectorInfo): boolean {
         const selectedDensity = this.selectedDensity();
@@ -1457,7 +1496,7 @@ export class FloppyDiskController {
     private selectedDensity(): Density | undefined {
         switch (this.chip) {
             case FdcChip.WD1771:
-                return undefined;
+                return this.adapterDensity;
 
             case FdcChip.WD1791:
                 return this.doubleDensity ? Density.DOUBLE : Density.SINGLE;
