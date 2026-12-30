@@ -339,8 +339,6 @@ None of these blocks anything; each disk's sidecar says more.
   and `VHDUTL`, which move files to and from the host. FreHD's own boot floppies need it too.
 - **Several undo steps for a boot.** In the disk web app a boot is a single step on each disk, however
   much the DOS did. It could be a step for each burst of writes.
-- **Other floppies are write-protected** when the disk web app boots a disk, but other hard disks aren't.
-  A change to a floppy could go in its own history the same way (`runUndoableOnAll()`).
 - **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80. Not done: partitions
   over 203 cylinders and MultiDOS (a GAT that can run into 0xCB). NEWDOS/80 and DOSPLUS partitions
   can't be added or formatted.

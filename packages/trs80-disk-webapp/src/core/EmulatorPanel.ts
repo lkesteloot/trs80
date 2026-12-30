@@ -29,7 +29,7 @@ export interface EmulatorRequest {
      * have the system disk of a hard disk's DOS.
      */
     booted: FloppyDisk | HardDisk;
-    /** The floppies to mount in drives 1 and up. At most three. */
+    /** The floppies to mount in drives 1 and up. At most three. The DOS can write to them. */
     otherFloppies: FloppyDisk[];
     /** The names of those floppies, in drive order. */
     otherFloppyNames: string[];
@@ -271,6 +271,14 @@ function openPanel(contents: PanelContents): Promise<void> {
 }
 
 /**
+ * The name of a disk in one of the other drives, saying so if the DOS can't write to it, because its image is marked
+ * write-protected or its format can't be written.
+ */
+function describeOtherDisk(name: string, disk: FloppyDisk | HardDisk): string {
+    return name + (disk.isWriteProtected() ? " (write-protected)" : "");
+}
+
+/**
  * Open the emulator's panel over the page, boot the disk, and wait until the user closes the panel.
  *
  * @param request what to boot.
@@ -310,13 +318,16 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
     if (request.otherFloppyNames.length > 0) {
         // A DOS that's booted from a hard disk may number the floppy drives after the hard disk's partitions.
         const [label, prefix] = booted instanceof FloppyDisk ? ["Other drives: ", ":"] : ["Floppy drives: ", ""];
-        notes.push(label + request.otherFloppyNames.map((name, index) => prefix + (index + 1) + " " + name)
-            .join(", ") + " (write-protected).");
+        notes.push(label + request.otherFloppyNames.map((name, index) =>
+            prefix + (index + 1) + " " + describeOtherDisk(name, request.otherFloppies[index])).join(", ") + ".");
     }
     if (request.otherHardDiskNames.length > 0) {
         notes.push("Hard drives, for a DOS that has a driver: " +
-            request.otherHardDiskNames.map((name, index) => (firstHardDrive + index) + " " + name)
-                .join(", ") + ". It can write to them, which each disk's own Undo takes back.");
+            request.otherHardDiskNames.map((name, index) =>
+                (firstHardDrive + index) + " " + describeOtherDisk(name, request.otherHardDisks[index])).join(", ") + ".");
+    }
+    if (request.otherFloppies.length > 0 || request.otherHardDisks.length > 0) {
+        notes.push("The DOS can write to the other drives too, which each disk's own Undo takes back.");
     }
 
     tellSettings();

@@ -87,20 +87,52 @@ describe("boot", () => {
         expect((await boot(disk, [])).commandLine).to.equal("boot --write-protected");
     });
 
-    it("puts the other open floppies in drives 1 to 3, write-protected while it runs", async () => {
+    it("puts the other open floppies in drives 1 to 3, where the DOS can write to them", async () => {
         const disk = await makeDiskWithFiles();
         const others = [await makeBlankDisk(), await makeBlankDisk(), await makeBlankDisk(), await makeBlankDisk()];
         const hard = makeHardDisk();
         runMachine = request => {
             expect(request.booted).to.equal(disk.session.floppy);
             expect(request.otherFloppies).to.have.length(3);
-            expect(request.otherFloppies.every(floppy => floppy.isWriteProtected())).to.equal(true);
+            expect(request.otherFloppies.every(floppy => !floppy.isWriteProtected())).to.equal(true);
         };
 
         const {result} = await boot(disk, [disk, hard, ...others]);
         expect(result.otherDrives).to.have.length(3);
         expect(result.hardDrives).to.eql(["hard.hdv"]);
-        expect(others.every(other => !other.session.floppy.isWriteProtected())).to.equal(true);
+        expect(result.changedOthers).to.eql([]);
+    });
+
+    it("lets the DOS write to the other floppies, as a change in each one's own history", async () => {
+        const [disk, changed, unchanged] =
+            [await makeDiskWithFiles(), await makeDiskWithFiles(), await makeDiskWithFiles()];
+        const hard = makeHardDisk();
+        const disks = [disk, changed, unchanged, hard];
+        const lengthsBefore = disks.map(openDisk => openDisk.session.getHistory().entries.length);
+        const unchangedFileSystem = unchanged.session.fileSystem;
+        runMachine = () => {
+            // The "DOS" deletes a file from one of them, and writes one to the hard disk.
+            killFiles(changed.session, ["HELLO/BAS"]);
+            hard.session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
+                writer.addFile({name: "HELLO", extension: "BAS"}, new Uint8Array(100), {});
+            });
+        };
+
+        const {result} = await boot(disk, [unchanged, hard, changed]);
+        expect(result.writeCount).to.equal(0);
+        expect(result.changedOthers).to.eql([changed.name, "hard.hdv"]);
+        expect(describeBoot(result).at(-1)).to.equal(
+            "The DOS changed " + changed.name + ", hard.hdv, which Undo on each of those disks takes back.");
+        expect(disks.map((openDisk, index) => openDisk.session.getHistory().entries.length - lengthsBefore[index]))
+            .to.eql([0, 1, 0, 1]);
+        expect(changed.session.getHistory().entries.at(-1)).to.equal("boot of " + disk.name);
+        expect(names(changed.session)).to.eql(["PROG/CMD"]);
+        expect(unchanged.session.fileSystem).to.equal(unchangedFileSystem);
+
+        undo(changed.session);
+        expect(names(changed.session)).to.eql(["HELLO/BAS", "PROG/CMD"]);
+        // The hard disk's change is its own.
+        expect(names(hard.session)).to.eql(["HELLO/BAS"]);
     });
 
     it("puts the open hard disks in the hard drives", async () => {
@@ -132,7 +164,7 @@ describe("boot", () => {
 
         const {result} = await boot(disk, [changed, unchanged]);
         expect(result.writeCount).to.equal(0);
-        expect(result.changedHardDrives).to.eql(["hard.hdv"]);
+        expect(result.changedOthers).to.eql(["hard.hdv"]);
         expect(describeBoot(result).at(-2)).to.equal("The DOS didn't change the booted disk.");
         expect(describeBoot(result).at(-1)).to.equal("The DOS changed hard.hdv, which Undo on that disk takes back.");
         expect(lengthOf(disk)).to.equal(diskLength);
