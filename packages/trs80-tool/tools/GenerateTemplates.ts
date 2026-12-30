@@ -1,4 +1,5 @@
-// Embeds the files in ../trs80-disk/templates/ (the gzipped system disks, the data-disk boot sectors, and Montezuma's system tracks) in
+// Embeds the files in ../trs80-disk/templates/ (the gzipped system disks, the data-disk boot sectors, Montezuma's system tracks, and
+// the hard disk drivers and configurations) in
 // src/disk/Templates.ts as strings, so that the esbuild bundle and the single-file binaries carry them.
 // The generated file is gitignored and regenerated before type checks, tests, and builds.
 // src/disk/NodeTemplates.ts hands it to trs80-disk, whose DiskTemplates.ts is the API to it.
@@ -13,6 +14,7 @@ const TEMPLATES_DIR = fileURLToPath(new URL("../../trs80-disk/templates", import
 const OUTPUT_PATH = fileURLToPath(new URL("../src/disk/Templates.ts", import.meta.url));
 const BOOT_SECTORS_FILENAME = "data-disk-boot-sectors.json";
 const SYSTEM_TRACKS_FILENAME = "montezuma-cpm-2.32-system-tracks.json";
+const HARD_DISK_SYSTEMS_FILENAME = "hard-disk-systems.json";
 const SYSTEM_DISK_SUFFIX = ".dmk.gz";
 
 /**
@@ -90,6 +92,24 @@ function main(): void {
     for (const presetId of Object.keys(systemTracks)) {
         lines.push("    " + JSON.stringify(presetId) + ":");
         lines.push(... generateStringLines("        ", systemTracks[presetId], ","));
+    }
+    lines.push("};");
+    lines.push("");
+
+    lines.push("/**");
+    lines.push(" * The hard disk drivers, and the CONFIG/SYS files that load them, as hex strings, keyed by system disk as in " +
+        HARD_DISK_SYSTEMS_FILENAME + ".");
+    lines.push(" */");
+    const hardDiskSystemsJson = fs.readFileSync(path.join(TEMPLATES_DIR, HARD_DISK_SYSTEMS_FILENAME), "utf-8");
+    const hardDiskSystems = JSON.parse(hardDiskSystemsJson) as { [name: string]: { [field: string]: string } };
+    lines.push("export const HARD_DISK_SYSTEMS: { [name: string]: { driverName: string, driver: string, config: string } } = {");
+    for (const name of Object.keys(hardDiskSystems)) {
+        lines.push("    " + JSON.stringify(name) + ": {");
+        for (const field of ["driverName", "driver", "config"]) {
+            lines.push("        " + field + ":");
+            lines.push(... generateStringLines("            ", hardDiskSystems[name][field], ","));
+        }
+        lines.push("    },");
     }
     lines.push("};");
     lines.push("");

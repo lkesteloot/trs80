@@ -1,14 +1,15 @@
 import {TRSDOS_FORMAT_DOSES, TrsdosFormatDos, trsdosFormatDosToString} from "trs80-base";
 import {
-    createCommandLine, type CreateFloppyRequest, createMnfsCommandLine, type CreateMnfsRequest, findSystemDiskTemplate,
-    loadSystemDiskTemplate, MNFS_CLUSTER_SIZES,
+    createCommandLine, type CreateFloppyRequest, createHardDiskCommandLine, type CreateHardDiskRequest,
+    createMnfsCommandLine, type CreateMnfsRequest, findSystemDiskTemplate, loadSystemDiskTemplate, MNFS_CLUSTER_SIZES,
 } from "trs80-disk";
+import {assertNever} from "z80-base";
 import {el, makeButton} from "../core/Dom.js";
 import {
-    clusterSizeToString, type DosOptions, getDosOptions, hasSystemDisk, MNFS_DOS_NAME, MNFS_OFFERED_CLUSTER_SIZES,
-    MNFS_SUMMARY,
+    clusterSizeToString, completeNewDiskName, type DosOptions, getDosOptions, hasSystemDisk, MNFS_DOS_NAME,
+    MNFS_OFFERED_CLUSTER_SIZES, MNFS_SUMMARY, NEW_HARD_DISK_NOTE, NEW_HARD_DISK_SHAPE, NewDiskKind, suggestNewDiskName,
 } from "../core/DosOptions.js";
-import {ensureSystemDisk, TEMPLATES} from "../core/Templates.js";
+import {ensureSystemDisk, hasHardDiskSystem, TEMPLATES} from "../core/Templates.js";
 
 /**
  * The shape of a system disk template.
@@ -27,16 +28,24 @@ interface SystemShape {
 const systemShapes = new Map<string, SystemShape>();
 
 /**
- * What the New Disk panel reports when the user presses Create: a disk of one of the TRSDOS-family DOSes, or an
- * MNFS one (MyDOS/80's file system), which has its own request.
+ * What the New Disk panel reports when the user presses Create: a floppy or a hard disk of one of the TRSDOS-family
+ * DOSes, or an MNFS floppy (MyDOS/80's file system). Each has its own request.
  */
 export type NewDiskChoice =
     | {
-        /** A disk for a TRSDOS-family DOS. */
+        /** A floppy for a TRSDOS-family DOS. */
         kind: "trsdos";
         /** What to make. */
         request: CreateFloppyRequest;
         /** The file name, which ends in ".dmk". */
+        name: string;
+    }
+    | {
+        /** A hard disk. */
+        kind: "hard";
+        /** What to make. */
+        request: CreateHardDiskRequest;
+        /** The file name, which ends in ".hdv". */
         name: string;
     }
     | {
@@ -52,6 +61,15 @@ export type NewDiskChoice =
  * The value of the dataset key that the card for MNFS has, where the others have their DOS's number.
  */
 const MNFS_CARD = "mnfs";
+
+/**
+ * The kinds of disk, by the dataset key of the buttons that choose them in disk/index.html.
+ */
+const KINDS_BY_KEY: Readonly<Record<string, NewDiskKind>> = {
+    data: NewDiskKind.DATA,
+    system: NewDiskKind.SYSTEM,
+    hard: NewDiskKind.HARD_DISK,
+};
 
 /**
  * The "Make a new disk" panel: a card for each DOS that "create" supports, then the choices that DOS allows, the
@@ -74,14 +92,14 @@ export class NewDiskPanel {
     private mnfs = false;
     private clusterSize = MNFS_CLUSTER_SIZES[0];
     private readonly labelInput = el("input");
-    private system = false;
+    private diskKind = NewDiskKind.DATA;
     private cylinders = 40;
     private sides = 1;
     private model: 1 | 3 = 3;
     private nameEdited = false;
     // The rows that the choice adds before the file name: the model for LDOS, or the label and cluster size for MNFS.
     private extraRows: HTMLElement[] = [];
-    private readonly shapeNote = el("div", "note", "A system disk's shape is fixed.");
+    private readonly shapeNote = el("div", "note");
 
     /**
      * Fill in the panel.
@@ -121,7 +139,7 @@ export class NewDiskPanel {
         this.kindChoice.addEventListener("click", event => {
             const button = (event.target as HTMLElement).closest("button");
             if (button !== null && this.dos !== undefined && !this.mnfs) {
-                this.system = button.dataset.sys === "1";
+                this.diskKind = KINDS_BY_KEY[button.dataset.kind ?? ""] ?? NewDiskKind.DATA;
                 this.update();
             }
         });
@@ -142,11 +160,27 @@ export class NewDiskPanel {
         this.cylinders = options.initialCylinders;
         this.sides = options.sides[0];
         this.model = options.defaultModel;
-        if (!hasSystemDisk(dos)) {
-            this.system = false;
+        if (this.kindProblem(dos, this.diskKind) !== undefined) {
+            this.diskKind = NewDiskKind.DATA;
         }
         this.options.hidden = false;
         this.update();
+    }
+
+    /**
+     * Why a DOS can't have a kind of disk, or undefined if it can.
+     */
+    private kindProblem(dos: TrsdosFormatDos, kind: NewDiskKind): string | undefined {
+        switch (kind) {
+            case NewDiskKind.DATA:
+                return undefined;
+            case NewDiskKind.SYSTEM:
+                return hasSystemDisk(dos) ? undefined : "There's no system disk for this DOS";
+            case NewDiskKind.HARD_DISK:
+                return hasHardDiskSystem(dos) ? undefined : "Hard disks are only for LDOS 5.3 and LS-DOS 6.3";
+            default:
+                assertNever(kind);
+        }
     }
 
     /**
@@ -155,7 +189,7 @@ export class NewDiskPanel {
     private chooseMnfs(): void {
         this.dos = undefined;
         this.mnfs = true;
-        this.system = false;
+        this.diskKind = NewDiskKind.DATA;
         this.cylinders = 40;
         this.sides = 1;
         this.clusterSize = MNFS_CLUSTER_SIZES[0];
@@ -199,23 +233,23 @@ export class NewDiskPanel {
         }
         const dos = this.dos;
         const options = getDosOptions(dos);
-        const canSystem = hasSystemDisk(dos);
 
-        for (const button of Array.from(this.kindChoice.children) as HTMLElement[]) {
-            const isSystemButton = button.dataset.sys === "1";
-            button.classList.toggle("on", isSystemButton === this.system);
-            (button as HTMLButtonElement).disabled = isSystemButton && !canSystem;
-            button.title = isSystemButton && !canSystem ? "There's no system disk for this DOS" : "";
+        for (const button of Array.from(this.kindChoice.children) as HTMLButtonElement[]) {
+            const kind = KINDS_BY_KEY[button.dataset.kind ?? ""] ?? NewDiskKind.DATA;
+            const problem = this.kindProblem(dos, kind);
+            button.classList.toggle("on", kind === this.diskKind);
+            button.disabled = problem !== undefined;
+            button.title = problem ?? "";
         }
 
-        // A system disk has the shape of the DOS's own disk, so its shape isn't a choice: show that shape, and
-        // bring the user's own choices back when they return to a data disk.
-        const systemShape = this.system ? this.getSystemShape(dos) : undefined;
-        if (this.system) {
-            const unknown = systemShape === undefined;
-            this.fillSegments(this.cylinderChoice, [0], 0, () => unknown ? "…" : String(systemShape.cylinders),
+        // Only a data disk's shape is a choice. Show the shape that another kind has, and bring the user's own choices
+        // back when they return to a data disk.
+        const shapeFixed = this.diskKind !== NewDiskKind.DATA;
+        if (shapeFixed) {
+            const shape = this.getFixedShape(dos);
+            this.fillSegments(this.cylinderChoice, [0], 0, () => shape === undefined ? "…" : String(shape.cylinders),
                 () => {});
-            this.fillSegments(this.sideChoice, [0], 0, () => unknown ? "…" : String(systemShape.sides), () => {});
+            this.fillSegments(this.sideChoice, [0], 0, () => shape === undefined ? "…" : String(shape.sides), () => {});
         } else {
             this.fillSegments(this.cylinderChoice, options.cylinders, this.cylinders, String, value => {
                 this.cylinders = value;
@@ -228,15 +262,17 @@ export class NewDiskPanel {
         }
         for (const container of [this.cylinderChoice, this.sideChoice]) {
             for (const button of Array.from(container.children) as HTMLButtonElement[]) {
-                button.disabled = this.system;
+                button.disabled = shapeFixed;
             }
-            container.title = this.system ? "A system disk has the shape of the DOS's own disk" : "";
+            container.title = "";
         }
-        this.shapeNote.hidden = !this.system;
+        this.shapeNote.hidden = !shapeFixed;
+        this.shapeNote.textContent = this.diskKind === NewDiskKind.HARD_DISK ? NEW_HARD_DISK_NOTE :
+            "A system disk has the shape of the DOS's own disk.";
         this.updateModelRow(options);
 
         if (!this.nameEdited) {
-            this.nameInput.value = this.system ? this.systemName(dos) : "new.dmk";
+            this.nameInput.value = suggestNewDiskName(this.diskKind, dos);
         }
         this.updateCommand();
     }
@@ -246,10 +282,10 @@ export class NewDiskPanel {
      */
     private updateMnfs(): void {
         for (const button of Array.from(this.kindChoice.children) as HTMLButtonElement[]) {
-            const isSystemButton = button.dataset.sys === "1";
-            button.classList.toggle("on", !isSystemButton);
-            button.disabled = isSystemButton;
-            button.title = isSystemButton ? "MyDOS/80's system disk isn't something this tool can make" : "";
+            const isDataButton = KINDS_BY_KEY[button.dataset.kind ?? ""] === NewDiskKind.DATA;
+            button.classList.toggle("on", isDataButton);
+            button.disabled = !isDataButton;
+            button.title = isDataButton ? "" : "MyDOS/80's system disk isn't something this tool can make";
         }
 
         // MyDOS/80 mounts only 40 cylinders.
@@ -310,7 +346,17 @@ export class NewDiskPanel {
         const name = this.diskName();
         this.createButton.disabled = name === "";
         this.commandElement.textContent = this.mnfs ? createMnfsCommandLine(this.makeMnfsRequest()) :
+            this.diskKind === NewDiskKind.HARD_DISK ? createHardDiskCommandLine(this.makeHardDiskRequest()) :
             createCommandLine(this.makeRequest());
+    }
+
+    /**
+     * The shape of the kind of disk that's chosen, when that isn't a choice, or undefined if it isn't known yet. A hard
+     * disk's heads count as its sides.
+     */
+    private getFixedShape(dos: TrsdosFormatDos): SystemShape | undefined {
+        return this.diskKind === NewDiskKind.HARD_DISK ?
+            {cylinders: NEW_HARD_DISK_SHAPE.cylinders, sides: NEW_HARD_DISK_SHAPE.heads} : this.getSystemShape(dos);
     }
 
     /**
@@ -359,21 +405,10 @@ export class NewDiskPanel {
     }
 
     /**
-     * The file name for a system disk of a DOS, such as "ldos-5.3-system.dmk".
-     */
-    private systemName(dos: TrsdosFormatDos): string {
-        return trsdosFormatDosToString(dos).toLowerCase().replace(/[^a-z0-9.]+/g, "-") + "-system.dmk";
-    }
-
-    /**
-     * The file name to use, with ".dmk" added if the user left the extension off, or "" if there's none.
+     * The file name to use, with the extension added if the user left it off, or "" if there's none.
      */
     private diskName(): string {
-        const name = this.nameInput.value.trim();
-        if (name === "") {
-            return "";
-        }
-        return name.includes(".") ? name : name + ".dmk";
+        return completeNewDiskName(this.nameInput.value, this.diskKind);
     }
 
     /**
@@ -383,7 +418,7 @@ export class NewDiskPanel {
     private makeRequest(): CreateFloppyRequest {
         const dos = this.dos as TrsdosFormatDos;
         const options = getDosOptions(dos);
-        const useShape = !this.system;
+        const useShape = this.diskKind === NewDiskKind.DATA;
         return {
             format: {
                 dos,
@@ -394,8 +429,27 @@ export class NewDiskPanel {
                 name: undefined,
                 date: undefined,
             },
-            system: this.system,
+            system: this.diskKind === NewDiskKind.SYSTEM,
             minimal: false,
+            force: false,
+        };
+    }
+
+    /**
+     * The "create" request for a hard disk that the choices equal.
+     */
+    private makeHardDiskRequest(): CreateHardDiskRequest {
+        const dos = this.dos as TrsdosFormatDos;
+        const options = getDosOptions(dos);
+        return {
+            dos,
+            heads: undefined,
+            cylinders: undefined,
+            partitions: undefined,
+            model: options.models.length > 0 && this.model !== options.defaultModel ? this.model : undefined,
+            name: undefined,
+            date: undefined,
+            system: true,
             force: false,
         };
     }
@@ -427,6 +481,8 @@ export class NewDiskPanel {
         }
         if (this.mnfs) {
             this.onCreate({kind: "mnfs", request: this.makeMnfsRequest(), name});
+        } else if (this.dos !== undefined && this.diskKind === NewDiskKind.HARD_DISK) {
+            this.onCreate({kind: "hard", request: this.makeHardDiskRequest(), name});
         } else if (this.dos !== undefined) {
             this.onCreate({kind: "trsdos", request: this.makeRequest(), name});
         }

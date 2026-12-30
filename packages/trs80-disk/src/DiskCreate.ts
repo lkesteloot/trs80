@@ -12,6 +12,7 @@ import {
     describeSystemDiskTemplate, findSystemDiskTemplate, getDataDiskBootSectors, getHardDiskBootSectors,
     loadSystemDiskTemplate,
 } from "./DiskTemplates.js";
+import {type HardDiskSystemInstall, installHardDiskSystem, MAX_BOOTABLE_PARTITIONS} from "./HardDiskSystem.js";
 import {pluralizeWithCount} from "./Plural.js";
 
 // The operations behind the "create" and "format" commands: making blank or system floppies, making HDV
@@ -357,6 +358,10 @@ export interface CreateHardDiskRequest {
     name: string | undefined;
     /** The date to put on the partitions (--date). */
     date: Date | undefined;
+    /** Whether to put the DOS on the first partition, so that the disk boots (--system). It needs a DOS. */
+    system?: boolean | undefined;
+    /** Whether to leave out the DOS's files that aren't system files (--minimal), which needs system. */
+    minimal?: boolean | undefined;
     /** Whether to replace a disk that the session already has, in memory (--force). */
     force: boolean;
 }
@@ -375,11 +380,14 @@ export interface CreateHardDiskResult {
     size: string;
     /** The number of partitions made, which is 0 for a blank disk. */
     partitionCount: number;
+    /** The DOS that was put on the disk, or undefined if it doesn't boot. */
+    systemInstall: HardDiskSystemInstall | undefined;
 }
 
 /**
  * Do "create" on a hard disk image: make a blank HDV disk of the heads and cylinders given, and with a DOS also
- * format equal partitions, split by cylinder, in it. The disk goes in the session, with its partitions found.
+ * format equal partitions, split by cylinder, in it, and if asked, put the DOS on the first one so that the disk boots.
+ * The disk goes in the session, with its partitions found.
  *
  * @param session the session, which has had no checks yet.
  * @param request what to make.
@@ -390,11 +398,18 @@ export function createHardDisk(session: DiskSession, request: CreateHardDiskRequ
     const heads = request.heads ?? DEFAULT_HARD_DISK_HEADS;
     const cylinders = request.cylinders ?? DEFAULT_HARD_DISK_CYLINDERS;
     const requestedPartitions = request.partitions;
+    const system = request.system === true;
     if (dos !== undefined) {
         const dosProblem = hardDiskDosProblem(dos);
         if (dosProblem !== undefined) {
             throw new DiskError(dosProblem);
         }
+    }
+    if (system && dos === undefined) {
+        throw new DiskError("A hard disk needs a DOS to boot");
+    }
+    if (request.minimal === true && !system) {
+        throw new DiskError("--minimal only applies with --system");
     }
     if (session.hasDisk() && !request.force) {
         throw new DiskError(session.name + " already has a disk; use --force to replace it with a new blank one");
@@ -408,11 +423,16 @@ export function createHardDisk(session: DiskSession, request: CreateHardDiskRequ
     }
 
     let partitionCount = 0;
+    let systemInstall: HardDiskSystemInstall | undefined = undefined;
     if (dos !== undefined) {
         // Equal partitions from cylinder 0, with any leftover cylinders free.
         partitionCount = requestedPartitions ?? Math.ceil(cylinders/PARTITION_MAX_CYLINDERS);
         if (partitionCount < 1 || partitionCount > MAX_CREATED_PARTITIONS) {
             throw new DiskError("--partitions is from 1 to " + MAX_CREATED_PARTITIONS + ", not " + partitionCount);
+        }
+        if (system && partitionCount > MAX_BOOTABLE_PARTITIONS) {
+            throw new DiskError("--partitions is at most " + MAX_BOOTABLE_PARTITIONS + " with --system, not " +
+                partitionCount + ", because the DOS has eight drives and the floppies need some");
         }
         const partitionCylinders = Math.floor(cylinders/partitionCount);
         if (partitionCylinders > PARTITION_MAX_CYLINDERS) {
@@ -443,16 +463,22 @@ export function createHardDisk(session: DiskSession, request: CreateHardDiskRequ
                 name: request.name ?? createdPartitionName(i),
                 date: request.date,
                 bootSectors,
+                systemPartition: system && i === 0,
             });
             if (message !== undefined) {
                 throw new DiskError(message);
             }
         }
+        if (system) {
+            systemInstall = installHardDiskSystem(session.templates, hardDisk, dos, request.model,
+                request.minimal === true);
+        }
     }
 
     const replaced = session.hasDisk();
     session.setHardDisk(hardDisk);
-    return {replaced, cylinders, heads, size: describeHardDiskSize(heads, cylinders), partitionCount};
+    return {replaced, cylinders, heads, size: describeHardDiskSize(heads, cylinders), partitionCount,
+        systemInstall};
 }
 
 /**

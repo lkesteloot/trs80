@@ -20,7 +20,7 @@ import {installUndoKeys} from "../core/Keys.js";
 import {DiskStore} from "../core/DiskStore.js";
 import {type OpenDisk, SaveKind} from "../core/OpenDisk.js";
 import {
-    getDroppedInputs, newDisk, newMnfsDisk, openFiles, openFromHandles, type OpenInput, type OpenProgress, type OpenResult, pickFiles,
+    describeNewHardDisk, getDroppedInputs, newDisk, newHardDisk, newMnfsDisk, openFiles, openFromHandles, type OpenInput, type OpenProgress, type OpenResult, pickFiles,
     supportsFilePicker, type UnopenedFile,
 } from "../core/Opening.js";
 import {installUnsavedChangesWarning, saveDisk, saveDiskAs} from "../core/Saving.js";
@@ -798,6 +798,12 @@ export class Workbench implements FilesViewHost {
                     const description = made.result.systemCopy === undefined ? "Made a blank data disk." :
                         "Made a copy of the " + made.result.systemCopy.description + ".";
                     this.messages.reportDone(made.disk.id, made.commandLine, [description]);
+                    break;
+                }
+                case "hard": {
+                    const made = await newHardDisk(choice.request, choice.name);
+                    this.store.add(made.disk);
+                    this.messages.reportDone(made.disk.id, made.commandLine, [describeNewHardDisk(made.result)]);
                     break;
                 }
                 case "mnfs": {

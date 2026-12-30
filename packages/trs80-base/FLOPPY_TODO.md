@@ -330,9 +330,8 @@ None of these blocks anything; each disk's sidecar says more.
 ## Hard disks
 
 - **Booting other hard disks.** LDOS 5.3 and LS-DOS 6.3 boot if their first partition has a
-  `CONFIG/SYS` ("Booting a hard disk" in `FLOPPY_FORMATS.md`). Not done: those without one, which would
-  need us to install a driver (which one depends on how the disk was formatted), and NEWDOS/80, DOSPLUS,
-  MultiDOS, TRSDOS 6.2, and CP/M, which have to be booted from a floppy of the user's.
+  `CONFIG/SYS` ("Booting a hard disk" in `FLOPPY_FORMATS.md`). Not done: those without one (below),
+  and NEWDOS/80, DOSPLUS, MultiDOS, TRSDOS 6.2, and CP/M, which have to be booted from a floppy of the user's.
 - **Booting another partition in the web apps** and the MCP server. Only trs80-tool's `run` and
   `disk boot` have `--partition`; the others always boot from the first.
 - **Short images.** We take the number of cylinders from the file's length alone. Files that end before
@@ -341,11 +340,13 @@ None of these blocks anything; each disk's sidecar says more.
   end, with no warning. Cutting one of 203 cylinders off `m1-ldos531-keil.hdv` lost all four of its
   partitions. Use the larger of the header's and the file's counts, read the missing sectors as zeros,
   grow the file on a write (undo and saving included), and warn if the image looks truncated.
-- **No driver for a new disk.** `disk create` makes a hard disk that a DOS can use, but none of our
-  system disks has a hard disk driver, so the user has to find one ("Using a newly created hard disk" in
-  `FLOPPY_FORMATS.md`). Decide whether to put the `RSHARD` ones on them.
-- **Creating a hard disk in the web apps.** The engine does it (`createHardDisk()`), but the New Disk
-  panel only makes floppies. It needs a design: heads, cylinders, partitions, and the DOS.
+- **`CONFIG/SYS` goes stale** when `partition --add` or `--delete` changes a hard disk that boots. We
+  could rewrite its table ("CONFIG/SYS" in `FLOPPY_FORMATS.md`), if it's one of ours, or at least warn.
+- **Making a `CONFIG/SYS` for a hard disk that has none**, such as `hxchard-ldos5-6part.hdv`, the way
+  `create --system` does. Not tried. The partitions' GATs say which driver formatted them only by their
+  granule size, and the disk needs its DOS's own files too.
+- **Choosing a hard disk's size in the web apps.** The New Disk panel and commander's dialog make only the
+  default one, 39 MB in 5 partitions, and only one that boots.
 - **Hard disks in my-trs-80** were built and turned off again (December 2026), because its files can't be
   over 1 MB, and are stored uncompressed, while real images are 6 to 67 MB. It needs another place to
   keep them, such as local files. Also to solve: which model to run on; saying why a disk won't boot;
@@ -370,8 +371,8 @@ None of these blocks anything; each disk's sidecar says more.
   partitions over 203 cylinders, other than MultiDOS's. NEWDOS/80, DOSPLUS, and MultiDOS partitions
   can't be added or formatted.
 - **Formatted partitions** are only checked with one partition of 4 heads, which LDOS 5.3.1 and
-  LS-DOS 6.3.1 list and write to in our emulator. FreHD's driver hasn't been tried. TRSDOS 6.2 and
-  bootable system partitions aren't made.
+  LS-DOS 6.3.1 list and write to in our emulator. FreHD's driver hasn't been tried. TRSDOS 6.2
+  partitions aren't made.
 - **Why LS-DOS's `DIR` hangs on an FXDE in another directory sector** of a partition. The writer
   keeps a file's FXDEs in its primary's sector and refuses a file for which no sector has room (one
   that needs more than 8 entries, about 29 extents). LS-DOS's own such FXDEs hang `DIR` too on

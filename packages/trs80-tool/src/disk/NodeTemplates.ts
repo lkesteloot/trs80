@@ -1,6 +1,8 @@
 import zlib from "zlib";
-import type {DiskTemplateSource} from "trs80-disk";
-import {DATA_DISK_BOOT_SECTORS_HEX, MONTEZUMA_SYSTEM_TRACKS_HEX, SYSTEM_DISK_TEMPLATES_BASE64} from "./Templates.js";
+import type {DiskTemplateSource, HardDiskSystemJson} from "trs80-disk";
+import {
+    DATA_DISK_BOOT_SECTORS_HEX, HARD_DISK_SYSTEMS, MONTEZUMA_SYSTEM_TRACKS_HEX, SYSTEM_DISK_TEMPLATES_BASE64,
+} from "./Templates.js";
 
 /**
  * The templates that are embedded in this build of the tool (see Templates.ts), for the disk engine's
@@ -30,5 +32,12 @@ export const NODE_TEMPLATES: DiskTemplateSource = {
      */
     montezumaSystemTracksHex(presetId: string): string | undefined {
         return MONTEZUMA_SYSTEM_TRACKS_HEX[presetId];
+    },
+
+    /**
+     * The embedded hard disk driver and CONFIG/SYS of that system disk, or undefined if it has none.
+     */
+    hardDiskSystem(name: string): HardDiskSystemJson | undefined {
+        return HARD_DISK_SYSTEMS[name];
     },
 };

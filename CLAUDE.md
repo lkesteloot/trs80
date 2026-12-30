@@ -90,6 +90,8 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   builds. The templates themselves are committed; `tools/ExtractTemplates.ts` makes them from disk
   images, and `templates/README.md` says where they came from. The engine owns them, so that a
   browser can fetch them too (trs80-disk's `package.json` exports `./templates/*`).
+- `packages/trs80-disk/templates/hard-disk-systems.json` (committed) has the hard disk drivers and `CONFIG/SYS` files for
+  `create --system` on an HDV. trs80-tool's `tools/GenerateHardDiskSystems.ts` makes it by running the DOSes in the emulator.
 - `trs80-tool/src/version.ts` comes from the tool's `package.json` version and
   is committed.
 - z80-inst's generator (`npm run generate`) writes `src/Opcodes.ts`, which is committed.
@@ -172,7 +174,8 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   (`Trs80.loadHardDisk()`, in drives numbered apart from the floppies'). It boots
   LDOS 5.3 and LS-DOS 6.3 ones from a floppy that trs80-disk's `HardDiskBoot.ts`
   makes from the hard disk's `CONFIG/SYS`; trs80-tool (with its MCP server) and the disk
-  web apps pass it in with `Trs80.setHardDiskBootDiskMaker()`. my-trs-80 and the IDE have
+  web apps pass it in with `Trs80.setHardDiskBootDiskMaker()`. trs80-disk's `HardDiskSystem.ts` puts a DOS on a new
+  hard disk so that it boots. my-trs-80 and the IDE have
   no hard disks.
 - **CP/M** has its own decoder, `trs80-base/src/Cpm.ts`, with a table of known
   formats, because CP/M disks don't record their layout. `decodeFloppyFileSystem()`

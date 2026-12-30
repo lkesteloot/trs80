@@ -14,7 +14,7 @@ import {
 import {DiskError} from "./DiskError.js";
 import {addPartition, deletePartition} from "./DiskPartition.js";
 import {DiskSession} from "./DiskSession.js";
-import type {DiskTemplateSource} from "./DiskTemplates.js";
+import type {DiskTemplateSource, HardDiskSystemJson} from "./DiskTemplates.js";
 
 /** The folder with the engine's templates, which these tests read as a browser would fetch them. */
 const TEMPLATES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../templates");
@@ -34,6 +34,10 @@ const TEMPLATES: DiskTemplateSource = {
     montezumaSystemTracksHex(presetId: string): string | undefined {
         const all = JSON.parse(fs.readFileSync(path.join(TEMPLATES_DIR, "montezuma-cpm-2.32-system-tracks.json"), "utf8"));
         return all[presetId];
+    },
+    hardDiskSystem(name: string): HardDiskSystemJson | undefined {
+        const all = JSON.parse(fs.readFileSync(path.join(TEMPLATES_DIR, "hard-disk-systems.json"), "utf8"));
+        return all[name];
     },
 };
 

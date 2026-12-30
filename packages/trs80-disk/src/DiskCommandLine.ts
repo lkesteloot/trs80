@@ -430,6 +430,8 @@ export function createHardDiskCommandLine(request: CreateHardDiskRequest): strin
     addFormatOptions(words, {
         cylinders: request.cylinders, model: request.model, name: request.name, date: request.date,
     }, request.force);
+    words.flag("--system", request.system === true);
+    words.flag("--minimal", request.minimal === true);
     words.value("--heads", request.heads);
     words.value("--partitions", request.partitions);
     return makeLine("create", dosArgs(request.dos), words);

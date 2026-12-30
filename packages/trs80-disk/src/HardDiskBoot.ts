@@ -8,27 +8,15 @@ import {createFloppy} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
 import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
 import {type DiskTemplateSource, findSystemDiskTemplate, type SystemDiskTemplate} from "./DiskTemplates.js";
+import {CONFIG_FILENAME, CONFIG_FLAG_OFFSET, CONFIG_FLAG_ON, SETTINGS_SECTOR} from "./HardDiskSystem.js";
 
 // Booting a hard disk. The ROM only boots floppies, and the DOS can't read the hard disk until it has loaded its
 // driver. But a hard disk that was set up to boot has its driver saved in its CONFIG/SYS, so we make a floppy of the
 // same DOS with that file on it. The DOS starts from the floppy, loads the file, and from then on drive 0 is the
 // hard disk. See "Booting a hard disk" in trs80-base's FLOPPY_FORMATS.md.
 
-/** The file with the DOS's saved configuration, including its hard disk driver and what each drive is. */
-const CONFIG_FILENAME = "CONFIG/SYS";
-
 /** The part of the DOS that's loaded at boot and stays in memory. */
 const RESIDENT_FILENAME = "SYS0/SYS";
-
-/**
- * The boot track's sector with the DOS's settings, such as whether there's a CONFIG/SYS to load and whether to ask for
- * the date. It's the same sector on floppies and hard disks.
- */
-const SETTINGS_SECTOR = 2;
-
-/** Where the settings sector says whether the DOS loads its CONFIG/SYS, and the value that says that it does. */
-const CONFIG_FLAG_OFFSET = 1;
-const CONFIG_FLAG_ON = 0x00;
 
 /** Where LS-DOS keeps the disk's name and date in the settings sector, and the offset just past them. */
 const SETTINGS_NAME_BEGIN = 0x10;

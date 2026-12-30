@@ -544,6 +544,36 @@ describe("boot", () => {
         }
     });
 
+    it.each([
+        ["ldos-5.3", 1, "RSHARD1/DCT", "LDOS Ready", 2],
+        ["ldos-5.3", 3, "RSHARD5/DCT", "LDOS Ready", 6],
+        ["lsdos-6.3", 4, "RSHARD6/DCT", "LS-DOS Ready", 3],
+    ] as const)("boots a hard disk that create --system made for %s on model %d", async (dos, model, file, prompt, partitions) => {
+        imagePathname = path.join(dir, "test.hdv");
+        const session = await makeSession(dos, "--model", String(model), "--system", "--cylinders", "306", "--heads", "4",
+            "--partitions", String(partitions));
+        vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+        let screenText = "";
+        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (config, hardDisk) => {
+            const machine = new TestMachine(config, undefined, hardDisk);
+            expect(machine.runUntilScreen(prompt, 20), machine.screen.text()).to.equal(true);
+            // From the first partition to the last one.
+            machine.type("COPY " + file + ":0 COPY/DCT:" + (partitions - 1) + "\n");
+            machine.runCycles(6*machine.trs80.clockHz);
+            screenText = machine.screen.text();
+        });
+        await run(session, "boot");
+        const readFile = (partition: number, name: string) => {
+            session.selectPartition(String(partition));
+            const trsdos = session.fileSystem as Trsdos;
+            const entry = trsdos.getDirEntries(true).find(entry => entry.getFilename("/") === name);
+            return entry === undefined ? undefined : trsdos.readFile(entry);
+        };
+        const copy = readFile(partitions, "COPY/DCT");
+        expect(copy, screenText).not.to.equal(undefined);
+        expect(copy).to.eql(readFile(1, file));
+    });
+
     it("mounts a hard disk writable or not, and undo takes back what the DOS wrote", async () => {
         const session = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LDOS_5_3, 3);
         const protections: boolean[] = [];

@@ -13,6 +13,19 @@ import {
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {DiskError} from "./DiskError.js";
+import type {HardDiskSystem} from "./HardDiskSystem.js";
+
+/**
+ * A {@link HardDiskSystem} as it is in templates/hard-disk-systems.json, with the files as hex strings.
+ */
+export interface HardDiskSystemJson {
+    /** The hard disk driver's file name, such as "RSHARD5/DCT". */
+    driverName: string;
+    /** The driver. */
+    driver: string;
+    /** The CONFIG/SYS that loads it. */
+    config: string;
+}
 
 /**
  * Where the system disks and boot sectors that create, format and partition need come from.
@@ -27,6 +40,11 @@ export interface DiskTemplateSource {
      * montezuma-cpm-2.32-system-tracks.json, or undefined if the preset has none.
      */
     montezumaSystemTracksHex(presetId: string): string | undefined;
+    /**
+     * The hard disk driver and CONFIG/SYS of the named system disk's DOS, as in hard-disk-systems.json, or undefined if
+     * it has none.
+     */
+    hardDiskSystem(name: string): HardDiskSystemJson | undefined;
 }
 
 /**
@@ -301,13 +319,32 @@ export function getHardDiskBootSectors(source: DiskTemplateSource, dos: TrsdosFo
 }
 
 /**
+ * Get the hard disk driver and CONFIG/SYS that go with a system disk.
+ *
+ * @param source where the templates come from.
+ * @param template the system disk.
+ * @throws DiskError if this build has none for it.
+ */
+export function getHardDiskSystem(source: DiskTemplateSource, template: SystemDiskTemplate): HardDiskSystem {
+    const system = source.hardDiskSystem(template.name);
+    if (system === undefined) {
+        throw new DiskError("There's no hard disk driver for the " + describeSystemDiskTemplate(template));
+    }
+    return {
+        driverName: system.driverName,
+        driver: decodeHex(system.driver),
+        config: decodeHex(system.config),
+    };
+}
+
+/**
  * Decode a string of hex digit pairs, such as "00ff10", into bytes.
  *
  * @throws Error if the string has an odd length or a character that isn't a hex digit.
  */
 function decodeHex(hex: string): Uint8Array {
     if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) {
-        throw new Error("Invalid hex string in a boot sector template");
+        throw new Error("Invalid hex string in a template");
     }
     const bytes = new Uint8Array(hex.length/2);
     for (let i = 0; i < bytes.length; i++) {

@@ -1,28 +1,33 @@
-import type {DiskTemplateSource} from "./DiskTemplates.js";
+import type {DiskTemplateSource, HardDiskSystemJson} from "./DiskTemplates.js";
 
 /**
  * A {@link DiskTemplateSource} for a browser. The system disks have to be fetched, which is asynchronous, and
  * {@link DiskTemplateSource.systemDisk} is not, so a page calls {@link prefetchSystemDisk} for each disk it might
  * use (before the user can ask for it) and then hands the source to the session. The boot sectors are small, so
  * the page imports the table, templates/data-disk-boot-sectors.json, with the app, and the small
- * montezuma-cpm-2.32-system-tracks.json too.
+ * montezuma-cpm-2.32-system-tracks.json and hard-disk-systems.json too.
  */
 export class PrefetchedTemplateSource implements DiskTemplateSource {
     /** The boot sectors as hex strings, keyed as in data-disk-boot-sectors.json. */
     private readonly bootSectors: Readonly<Record<string, readonly string[]>>;
     /** Montezuma's system tracks as hex strings, keyed as in montezuma-cpm-2.32-system-tracks.json. */
     private readonly systemTracks: Readonly<Record<string, string>>;
+    /** The hard disk drivers and configurations, keyed as in hard-disk-systems.json. */
+    private readonly hardDiskSystems: Readonly<Record<string, HardDiskSystemJson>>;
     /** The unzipped system disks that have been prefetched, by name. */
     private readonly systemDisks = new Map<string, Uint8Array>();
 
     /**
      * @param bootSectorsHex the contents of data-disk-boot-sectors.json.
      * @param montezumaSystemTracksHex the contents of montezuma-cpm-2.32-system-tracks.json.
+     * @param hardDiskSystems the contents of hard-disk-systems.json.
      */
     constructor(bootSectorsHex: Readonly<Record<string, readonly string[]>>,
-                montezumaSystemTracksHex: Readonly<Record<string, string>> = {}) {
+                montezumaSystemTracksHex: Readonly<Record<string, string>> = {},
+                hardDiskSystems: Readonly<Record<string, HardDiskSystemJson>> = {}) {
         this.bootSectors = bootSectorsHex;
         this.systemTracks = montezumaSystemTracksHex;
+        this.hardDiskSystems = hardDiskSystems;
     }
 
     /**
@@ -84,5 +89,14 @@ export class PrefetchedTemplateSource implements DiskTemplateSource {
      */
     public montezumaSystemTracksHex(presetId: string): string | undefined {
         return this.systemTracks[presetId];
+    }
+
+    /**
+     * The hard disk driver and CONFIG/SYS that go with a system disk, or undefined if the table has none.
+     *
+     * @param name the system disk template's name.
+     */
+    public hardDiskSystem(name: string): HardDiskSystemJson | undefined {
+        return this.hardDiskSystems[name];
     }
 }

@@ -66,6 +66,9 @@ const FILE_TEMPLATES: DiskTemplateSource = {
     montezumaSystemTracksHex(): string | undefined {
         return undefined;
     },
+    hardDiskSystem(): undefined {
+        return undefined;
+    },
 };
 
 describe("PrefetchedTemplateSource", () => {

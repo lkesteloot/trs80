@@ -18,7 +18,7 @@ import {
     makeOrphanFinding, type TrsdosFinding, TrsdosFindingKind, TrsdosFindingSeverity, trsdosFindingKindSeverity,
 } from "./TrsdosCheck.js";
 import {type TrsdosDeletedFile, whyDeletedFileCantBeRestored} from "./TrsdosDeletedFiles.js";
-import {chooseDirSlots} from "./TrsdosDirSlots.js";
+import {chooseDirSlots, systemFileSlot} from "./TrsdosDirSlots.js";
 import {findTrsdosProvenCylinderCount, isGranuleInsideCylinders} from "./TrsdosDiskSize.js";
 import {trsdosFilenameToRaw, trsdosFilenameToString, type TrsdosFilename} from "./TrsdosFilename.js";
 import {hashTrsdosPasswordForVersion, trsdosBlankPasswordHash} from "./TrsdosFormat.js";
@@ -464,7 +464,8 @@ export function trsdosHasCreatedAndModifiedBits(ruleSet: TrsdosRuleSet): boolean
  */
 export interface TrsdosAddOptions {
     /**
-     * Whether to make it a system file.
+     * Whether to make it a system file. On TRSDOS 2.x, LDOS 5, and TRSDOS 6 system disks, a new SYS0/SYS to SYS13/SYS
+     * then goes in the directory entry where the DOS looks for it, if that's free.
      */
     system?: boolean | undefined;
 
@@ -1702,7 +1703,14 @@ export class TrsdosWriter {
             this.ruleSet !== TrsdosRuleSet.NEWDOS_80;
         const reusedDecs = mustShareSector ? [] : oldSlots.slice(0, extentGroups.length).map(slot => slot.hitIndex);
         const decs = [...reusedDecs];
-        const moreEntriesNeeded = extentGroups.length - reusedDecs.length;
+        // The DOS finds its own files by where they are in the directory, so one of those goes there if it's free.
+        if (replacing === undefined && !mustShareSector && (attributes.flags & FLAG_SYSTEM) !== 0) {
+            const systemSlot = systemFileSlot(trsdos, this.ruleSet, rawFilename);
+            if (systemSlot !== undefined && this.hit.bytes[systemSlot] === 0) {
+                decs.push(systemSlot);
+            }
+        }
+        const moreEntriesNeeded = extentGroups.length - decs.length;
         if (mustShareSector) {
             const hitWithoutOld = new Uint8Array(this.hit.bytes);
             for (const slot of oldSlots) {
@@ -1718,7 +1726,7 @@ export class TrsdosWriter {
             decs.push(...sameSectorDecs);
         } else if (moreEntriesNeeded > 0) {
             // A new primary entry may go where its hash says (NEWDOS/80); a replaced file keeps its old slot.
-            const primaryHash = reusedDecs.length === 0 ? hashForFilename(rawFilename) : undefined;
+            const primaryHash = decs.length === 0 ? hashForFilename(rawFilename) : undefined;
             const moreDecs = chooseDirSlots(trsdos, this.ruleSet, this.hit.bytes, moreEntriesNeeded, false, primaryHash);
             if (typeof moreDecs === "string") {
                 const reason = `${moreDecs.charAt(0).toLowerCase()}${moreDecs.substring(1)}`;

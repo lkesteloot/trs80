@@ -177,11 +177,32 @@ describe("disk create, partition --add and --delete, and format on hard disks", 
             expect(Array.from(model3Disk.readSector(0, 0, 0)!.subarray(0, 6))).to.eql([0x00, 0xFE, 50, 0xF3, 0x3A, 0x02]);
         });
 
+        it("puts the DOS on the first partition with --system", async () => {
+            const lines = await runDisk("create", "lsdos-6.3", "--system", "--cylinders", "300");
+            expect(lines[0]).to.contain("a bootable HDV hard disk, 300 cylinders");
+            expect(lines[1]).to.equal("Copied the DOS from the LS-DOS 6.3.1 system disk for the Model 4, and set it up to " +
+                "boot from the first partition with the driver RSHARD6/DCT. Drives 0 and 1 are its partitions, and 2 and 3 " +
+                "are floppies.");
+            expect(lines.join("\n")).not.to.contain("Configure the hard disk driver");
+            expect((await runDisk("partition", "1", ":", "dir", "--system")).join("\n")).to.contain("CONFIG.SYS");
+            expect((await runDisk("partition", "2", ":", "dir")).join("\n")).not.to.contain(".CMD");
+
+            const minimalPathname = path.join(dir, "minimal.hdv");
+            const minimal = (await runDiskOn(minimalPathname, "--json", "create", "ldos-5.3", "--system", "--minimal",
+                "--model", "1")).join("\n");
+            const systemDisk = JSON.parse(minimal).commands[0].result.systemDisk;
+            expect(systemDisk.description).to.equal("LDOS 5.3.1 system disk for the Model 1");
+            expect(systemDisk.removed).to.include("FORMAT.CMD");
+            expect((await runDiskOn(minimalPathname, "partition", "1", ":", "dir")).join("\n")).not.to.contain("FORMAT.CMD");
+        });
+
         it("refuses what doesn't apply to a hard disk, or doesn't make sense", async () => {
             const cases: [string[], string][] = [
                 [["create", "ldos-5.3", "--sides", "2"], "--sides only applies to floppy images"],
                 [["create", "ldos-5.3", "--density", "double"], "--density only applies to floppy images"],
-                [["create", "ldos-5.3", "--system"], "--system only applies to floppy images"],
+                [["create", "ldos-5.3", "--system", "--partitions", "7"], "at most 6 with --system"],
+                [["create", "ldos-5.3", "--minimal"], "--minimal only applies with --system"],
+                [["create", "--system"], "--system needs a DOS"],
                 [["create", "trsdos-6.2"], "trsdos-6.2 can't be formatted on a hard disk"],
                 [["create", "trsdos-2.3"], "ldos-5.3 and lsdos-6.3"],
                 [["create", "trsdos-1.3"], "can't be formatted on a hard disk"],

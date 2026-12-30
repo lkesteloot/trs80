@@ -1,10 +1,16 @@
 import JSZip from "jszip";
-import {checkMnfs, gunzipBytes, gzipBytes, Mnfs, MnfsVerdict} from "trs80-base";
+import fs from "fs";
+import path from "path";
+import {fileURLToPath} from "url";
+import {checkMnfs, gunzipBytes, gzipBytes, Mnfs, MnfsVerdict, TrsdosFormatDos} from "trs80-base";
 import {describe, expect, it} from "vitest";
+import {bootBlocker} from "./Booting.js";
+import {completeNewDiskName, NewDiskKind, suggestNewDiskName} from "./DosOptions.js";
 import {DiskStore} from "./DiskStore.js";
 import {OpenDisk, SaveKind, saveKindToString} from "./OpenDisk.js";
-import {newMnfsDisk, openFiles} from "./Opening.js";
+import {describeNewHardDisk, newHardDisk, newMnfsDisk, openFiles} from "./Opening.js";
 import {saveDisk} from "./Saving.js";
+import {ensureSystemDisk, hasHardDiskSystem} from "./Templates.js";
 import {makeBlankDisk, makeDiskWithFiles, textFile} from "./TestHelpers.js";
 
 /**
@@ -56,6 +62,45 @@ describe("newDisk", () => {
         const a = await makeBlankDisk();
         const b = await makeBlankDisk();
         expect(a.id).to.not.equal(b.id);
+    });
+});
+
+describe("newHardDisk", () => {
+    const request = {dos: TrsdosFormatDos.LSDOS_6_3, heads: undefined, cylinders: undefined, partitions: undefined,
+        model: undefined, name: undefined, date: undefined, system: true, force: false};
+
+    it("makes an unsaved hard disk that boots, and says what's on it", async () => {
+        const templatesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../trs80-disk/templates");
+        await ensureSystemDisk("lsdos-6.3.1-model4",
+            async name => new Uint8Array(fs.readFileSync(path.join(templatesDir, name + ".dmk.gz"))));
+        const {disk, result, commandLine} = await newHardDisk(request, "mine.hdv");
+        expect(commandLine).to.equal("create lsdos-6.3 --system");
+        expect(disk.name).to.equal("mine.hdv");
+        expect(disk.session.hasChanges()).to.equal(true);
+        expect(disk.session.getPartitions().length).to.equal(5);
+        expect(bootBlocker(disk)).to.equal(undefined);
+        expect(describeNewHardDisk(result)).to.equal("Made a hard disk with the files of the LS-DOS 6.3.1 system disk " +
+            "for the Model 4. Drives 0 to 4 are its partitions, and 5 and 6 are floppies.");
+    });
+
+    it("refuses another kind of file name", async () => {
+        await expect(newHardDisk(request, "mine.dmk")).rejects.toThrow("must end in .hdv");
+    });
+
+    it("is for the DOSes that have a hard disk driver", () => {
+        expect(hasHardDiskSystem(TrsdosFormatDos.LDOS_5_3)).to.equal(true);
+        expect(hasHardDiskSystem(TrsdosFormatDos.LSDOS_6_3)).to.equal(true);
+        expect(hasHardDiskSystem(TrsdosFormatDos.TRSDOS_6_2)).to.equal(false);
+        expect(hasHardDiskSystem(TrsdosFormatDos.TRSDOS_1_3)).to.equal(false);
+    });
+
+    it("has names to suggest, and completes the user's", () => {
+        expect(suggestNewDiskName(NewDiskKind.DATA, TrsdosFormatDos.LDOS_5_3)).to.equal("new.dmk");
+        expect(suggestNewDiskName(NewDiskKind.SYSTEM, TrsdosFormatDos.LDOS_5_3)).to.equal("ldos-5.3-system.dmk");
+        expect(suggestNewDiskName(NewDiskKind.HARD_DISK, TrsdosFormatDos.LSDOS_6_3)).to.equal("ls-dos-6.3-hard.hdv");
+        expect(completeNewDiskName(" work ", NewDiskKind.HARD_DISK)).to.equal("work.hdv");
+        expect(completeNewDiskName("work.HDV", NewDiskKind.HARD_DISK)).to.equal("work.HDV");
+        expect(completeNewDiskName(" ", NewDiskKind.DATA)).to.equal("");
     });
 });
 

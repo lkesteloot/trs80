@@ -226,6 +226,12 @@ export interface LdosPartitionOptions {
      * for floppies): it prints a message and halts.
      */
     bootSectors?: Uint8Array[] | undefined;
+
+    /**
+     * Whether the DOS's system files will go on it, which the GAT says so that no other file takes their directory
+     * entries. Defaults to a data partition.
+     */
+    systemPartition?: boolean | undefined;
 }
 
 /**
@@ -243,6 +249,7 @@ interface PartitionPlan {
     date: string;
     passwordHash: number;
     bootSectors: Uint8Array[] | undefined;
+    systemPartition: boolean;
 
     /**
      * The GAT version byte (0xCB).
@@ -395,6 +402,7 @@ function makePartitionPlan(disk: HardDisk, options: LdosPartitionOptions): Parti
         date: formatGatDate(options.date ?? new Date()),
         passwordHash,
         bootSectors,
+        systemPartition: options.systemPartition === true,
         version: dosParams.version,
         systemHashes: dosParams.systemHashes,
         directoryCylinder: cylinders >> 1,
@@ -419,8 +427,8 @@ function makePartitionGat(plan: PartitionPlan): Uint8Array {
 
     gat[GAT_END_OF_ALLOCATION] = plan.version;
     gat[GAT_CYLINDER_EXCESS_OFFSET] = plan.cylinders - PARTITION_MIN_CYLINDERS;
-    // A data partition, with the new date style, and the granules per cylinder minus one.
-    gat[GAT_DISK_TYPE_OFFSET] = 0x80 | 0x08 | (plan.granulesPerCylinder - 1);
+    // Whether it's a data partition, the new date style, and the granules per cylinder minus one.
+    gat[GAT_DISK_TYPE_OFFSET] = (plan.systemPartition ? 0 : 0x80) | 0x08 | (plan.granulesPerCylinder - 1);
     gat[GAT_PASSWORD_OFFSET] = plan.passwordHash & 0xFF;
     gat[GAT_PASSWORD_OFFSET + 1] = plan.passwordHash >> 8;
     writeText(gat, GAT_NAME_OFFSET, plan.name);

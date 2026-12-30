@@ -4,7 +4,7 @@ import {
 } from "trs80-base";
 import {
     type AddFilesResult, type AddPlanItem, type AttributeRequest, createCommandLine, type CreateFloppyRequest,
-    createMnfsCommandLine, type CreateMnfsRequest, DiskError, describeChanges, findSystemDiskTemplate, formatCommandLine,
+    createHardDiskCommandLine, type CreateHardDiskRequest, createMnfsCommandLine, type CreateMnfsRequest, DiskError, describeChanges, findSystemDiskTemplate, formatCommandLine,
     getWriteProtect, loadSystemDiskTemplate, MNFS_CLUSTER_SIZES, readDiskInfo,
 } from "trs80-disk";
 import {
@@ -13,14 +13,15 @@ import {
 import {describeAdd} from "../core/Describe.js";
 import {countOf, el, formatNumber} from "../core/Dom.js";
 import {
-    clusterSizeToString, getDosOptions, hasSystemDisk, MNFS_DOS_NAME, MNFS_OFFERED_CLUSTER_SIZES, MNFS_SUMMARY,
+    clusterSizeToString, completeNewDiskName, getDosOptions, hasSystemDisk, MNFS_DOS_NAME, MNFS_OFFERED_CLUSTER_SIZES,
+    MNFS_SUMMARY, NEW_HARD_DISK_NOTE, NEW_HARD_DISK_SHAPE, NewDiskKind, suggestNewDiskName,
 } from "../core/DosOptions.js";
 import {type ExtractOptions} from "../core/Extracting.js";
 import type {FileRow} from "../core/FileRows.js";
 import {gatDateToInputValue, getLabelLimits, inputValueToDate} from "../core/LabelLimits.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
-import {newDisk, newMnfsDisk} from "../core/Opening.js";
-import {ensureSystemDisk, TEMPLATES} from "../core/Templates.js";
+import {describeNewHardDisk, newDisk, newHardDisk, newMnfsDisk} from "../core/Opening.js";
+import {ensureSystemDisk, hasHardDiskSystem, TEMPLATES} from "../core/Templates.js";
 import {type DialogLayer, formRow, makeCheck, makeRadio, makeText} from "./Dialogs.js";
 
 // The dialogs of the commander's actions. Each one gathers the choices and then hands the action to the page,
@@ -632,7 +633,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
     let mnfsSides = 1;
     let mnfsClusterSize = MNFS_CLUSTER_SIZES[0];
     let mnfsLabel = "";
-    let system = false;
+    let kind = NewDiskKind.DATA;
     let cylinders = getDosOptions(dos).initialCylinders;
     let sides = 1;
     let model: 1 | 3 = getDosOptions(dos).defaultModel;
@@ -647,7 +648,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
         refresh();
     });
     const commandLine = el("p", "muted");
-    const shapeNote = el("p", "muted", "A system disk has the shape of the DOS's own disk.");
+    const shapeNote = el("p", "muted");
     let closed = false;
 
     /**
@@ -680,7 +681,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
      */
     function makeRequest(): CreateFloppyRequest {
         const options = getDosOptions(dos);
-        const useShape = !system;
+        const useShape = kind === NewDiskKind.DATA;
         return {
             format: {
                 dos,
@@ -691,8 +692,26 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
                 name: undefined,
                 date: undefined,
             },
-            system,
+            system: kind === NewDiskKind.SYSTEM,
             minimal: false,
+            force: false,
+        };
+    }
+
+    /**
+     * The "create" request for a hard disk that the choices equal.
+     */
+    function makeHardDiskRequest(): CreateHardDiskRequest {
+        const options = getDosOptions(dos);
+        return {
+            dos,
+            heads: undefined,
+            cylinders: undefined,
+            partitions: undefined,
+            model: options.models.length > 0 && model !== options.defaultModel ? model : undefined,
+            name: undefined,
+            date: undefined,
+            system: true,
             force: false,
         };
     }
@@ -717,9 +736,12 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
      * Show the command that the choices equal, in the form that the message area shows commands.
      */
     function updateCommandLine(): void {
+        const createLine = mnfs ? createMnfsCommandLine(makeMnfsRequest()) :
+            kind === NewDiskKind.HARD_DISK ? createHardDiskCommandLine(makeHardDiskRequest()) :
+            createCommandLine(makeRequest());
         commandLine.textContent = "Same as: " +
-            formatCommandLine(["trs80-tool", "disk", diskName() === "" ? "new.dmk" : diskName()]) + " " +
-            (mnfs ? createMnfsCommandLine(makeMnfsRequest()) : createCommandLine(makeRequest()));
+            formatCommandLine(["trs80-tool", "disk", diskName() === "" ? suggestNewDiskName(kind, dos) : diskName()]) +
+            " " + createLine;
     }
 
     /**
@@ -733,11 +755,10 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
     labelInput.placeholder = "MNFS";
 
     /**
-     * The file name, with ".dmk" added if the user left the extension off.
+     * The file name, with the extension added if the user left it off.
      */
     function diskName(): string {
-        const trimmed = name.trim();
-        return trimmed === "" ? "" : trimmed.includes(".") ? trimmed : trimmed + ".dmk";
+        return completeNewDiskName(name, kind);
     }
 
     /**
@@ -763,8 +784,9 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
     function refresh(): void {
         const options = getDosOptions(dos);
         const canSystem = hasSystemDisk(dos);
-        if (!canSystem) {
-            system = false;
+        const canHardDisk = hasHardDiskSystem(dos);
+        if ((kind === NewDiskKind.SYSTEM && !canSystem) || (kind === NewDiskKind.HARD_DISK && !canHardDisk)) {
+            kind = NewDiskKind.DATA;
         }
 
         // The names in a column, two spaces past the longest, which is MNFS's.
@@ -783,7 +805,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
             return radio.element;
         }), makeRadio("dos", MNFS_DOS_NAME.padEnd(nameWidth) + MNFS_SUMMARY, mnfs, () => {
             mnfs = true;
-            system = false;
+            kind = NewDiskKind.DATA;
             refresh();
         }).element);
 
@@ -812,26 +834,37 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
             return;
         }
 
-        const kindData = makeRadio("kind", "Data disk (empty)", !system, () => {
-            system = false;
+        const kindData = makeRadio("kind", "Data disk (empty)", kind === NewDiskKind.DATA, () => {
+            kind = NewDiskKind.DATA;
             refresh();
         });
-        const kindSystem = makeRadio("kind", "System disk (bootable, with the DOS's files)", system, () => {
-            system = true;
+        const kindSystem = makeRadio("kind", "System disk (bootable, with the DOS's files)", kind === NewDiskKind.SYSTEM, () => {
+            kind = NewDiskKind.SYSTEM;
             refresh();
         });
         kindSystem.input.disabled = !canSystem;
         if (!canSystem) {
             kindSystem.element.title = "There's no system disk for this DOS";
         }
+        const kindHardDisk = makeRadio("kind", "Hard disk (bootable, with the DOS's files)",
+            kind === NewDiskKind.HARD_DISK, () => {
+                kind = NewDiskKind.HARD_DISK;
+                refresh();
+            });
+        kindHardDisk.input.disabled = !canHardDisk;
+        if (!canHardDisk) {
+            kindHardDisk.element.title = "Hard disks are only for LDOS 5.3 and LS-DOS 6.3";
+        }
 
-        // A system disk's shape is the template's, which the choices don't change: show that shape, disabled, and
-        // keep the user's choices for when they go back to a data disk.
-        const systemShape = system ? getSystemShape() : undefined;
-        const shapeRows: Node[] = system ? [
-            ...formRow("Cylinders", makeSelect([0], 0, () => systemShape === undefined ? "…" : String(systemShape.cylinders),
+        // Only a data disk's shape is a choice: show the shape that another kind has, disabled, and keep the user's
+        // choices for when they go back to a data disk. A hard disk's heads count as its sides.
+        const shapeFixed = kind !== NewDiskKind.DATA;
+        const fixedShape = kind === NewDiskKind.SYSTEM ? getSystemShape() :
+            {cylinders: NEW_HARD_DISK_SHAPE.cylinders, sides: NEW_HARD_DISK_SHAPE.heads};
+        const shapeRows: Node[] = shapeFixed ? [
+            ...formRow("Cylinders", makeSelect([0], 0, () => fixedShape === undefined ? "…" : String(fixedShape.cylinders),
                 true, () => undefined)),
-            ...formRow("Sides", makeSelect([0], 0, () => systemShape === undefined ? "…" : String(systemShape.sides),
+            ...formRow("Sides", makeSelect([0], 0, () => fixedShape === undefined ? "…" : String(fixedShape.sides),
                 true, () => undefined)),
         ] : [
             ...formRow("Cylinders", makeSelect(options.cylinders, cylinders, String, false, value => {
@@ -851,11 +884,13 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
                 })));
         }
         shapeBox.replaceChildren(...shapeRows);
-        shapeNote.hidden = !system;
-        kindBox.replaceChildren(kindData.element, kindSystem.element);
+        shapeNote.hidden = !shapeFixed;
+        shapeNote.textContent = kind === NewDiskKind.HARD_DISK ? NEW_HARD_DISK_NOTE :
+            "A system disk has the shape of the DOS's own disk.";
+        kindBox.replaceChildren(kindData.element, kindSystem.element, kindHardDisk.element);
 
         if (!nameEdited) {
-            name = system ? trsdosFormatDosToString(dos).toLowerCase().replace(/[^a-z0-9.]+/g, "-") + "-system.dmk" : "new.dmk";
+            name = suggestNewDiskName(kind, dos);
             nameInput.value = name;
         }
         updateCommandLine();
@@ -864,7 +899,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
     const kindBox = el("div");
     host.dialogs.open({
         title: "New disk",
-        body: [el("p", "", where + ", a new DMK image:"), doseBox, el("p", ""), kindBox, shapeBox, shapeNote,
+        body: [el("p", "", where + ", a new disk image:"), doseBox, el("p", ""), kindBox, shapeBox, shapeNote,
             el("div", "grid", ...formRow("File name", nameInput)), commandLine],
         buttons: [{
             label: "Create",
@@ -877,6 +912,13 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
                     if (mnfs) {
                         const made = newMnfsDisk(makeMnfsRequest(), fileName);
                         created({disk: made.disk, commandLine: made.commandLine, description: "Made a blank MNFS data disk."});
+                    } else if (kind === NewDiskKind.HARD_DISK) {
+                        const made = await newHardDisk(makeHardDiskRequest(), fileName);
+                        created({
+                            disk: made.disk,
+                            commandLine: made.commandLine,
+                            description: describeNewHardDisk(made.result),
+                        });
                     } else {
                         const made = await newDisk(makeRequest(), fileName);
                         created({

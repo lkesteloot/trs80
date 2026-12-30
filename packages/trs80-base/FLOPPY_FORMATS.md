@@ -7122,8 +7122,9 @@ where they are).
     any partition written.
 - **Checked with Montezuma CP/M 2.2** (December 2026): the boot floppy of Set 1 works with
   `m4-mmcpm22.hdv`.
-- **Using a newly created hard disk.** None of our system disks has a hard disk driver.
-  With one copied to the boot floppy, in LDOS or LS-DOS: `SYSTEM (DRIVE=n,DRIVER="name")` for
+- **Using a newly created hard disk.** `create --system` makes one that boots, with its
+  driver set up ("CONFIG/SYS" below). For one made without it, note that none of our system
+  floppies has a hard disk driver. With one copied to the boot floppy, in LDOS or LS-DOS: `SYSTEM (DRIVE=n,DRIVER="name")` for
   each partition, answering the driver's questions with the partition's drive, heads, and
   cylinders; `FORMAT`, unless our `create` made the partition; and then `SYSTEM (SYSGEN)` in
   LDOS, or `SYSGEN` in LS-DOS, to save it in a `CONFIG/SYS`. The driver is `RSHARD1/DCT` or
@@ -7187,6 +7188,40 @@ the DOS is patched, so FreHD's boot path (above) isn't needed.
   its prompt with drive 0 empty, and copied a file to a partition (not tried on the
   Model 4 for `m3-ldos531`) that read back the same with trs80-tool. An AUTO command set with the DOS ran
   at the next boot on the first two (the second on a Model III) and `m4-lsdos631`.
+
+### CONFIG/SYS
+
+`disk create --system` makes an LDOS 5.3 or LS-DOS 6.3 hard disk that boots
+(`HardDiskSystem.ts` in trs80-disk). It rewrites the drive table in a `CONFIG/SYS` that the
+DOS saved, which the templates hold for each DOS and model, and never one from a user's
+disk. Measured (December 2026) on files that LDOS 5.3.1 (Models I and III) and LS-DOS 6.3.1
+saved with MISOSYS's `RSHARD1`, `RSHARD5`, and `RSHARD6` drivers:
+
+- **The file** is a snapshot of memory in the format of a CMD file: records of type 0x01, each a
+  length that counts the two bytes of the load address (0 to 2 mean 256 to 258), the address, and
+  the bytes; and a record of type 0x02 at the end. The DOS loads it at boot.
+- **The drive table** is the only record of 80 bytes: 8 drives of 10 bytes. Each has 0xC3 (a
+  `JP`) if the drive is enabled or 0xC9 (a `RET`) if not, the driver's address, and seven bytes
+  that describe the drive. For a hard disk partition those seven are the same as GAT bytes 0xF9
+  to 0xFF, which the driver writes when it formats, and which our format writes too. Bit 3 of the
+  first of them is set for a hard disk and clear for a floppy. LS-DOS sets bit 7 of the second for
+  whichever drive is 0, so it goes with the number and not the disk.
+- **The driver** is in the file where the hard disks' rows say. It starts with a `JR`, and at an
+  offset of 4 it has its name with the length first (0x03, `RSH`). The whole disk's cylinders (two
+  bytes) and heads follow. Nothing else that we found in it depends on
+  the partitions.
+- **What we write:** the partitions as drives 0 and up, then the template's floppies, and the
+  rest disabled. A template without one table, a hard disk's row, or that driver is an error.
+- **System files** have to be in their own directory entries: SYS0/SYS to SYS5/SYS in 0x02 to
+  0x07, and SYS6/SYS to SYS13/SYS in 0x20 to 0x27. The DOS finds them by those and not by name, and with
+  them elsewhere it starts, but says "Error 07H" for a command. `TrsdosWriter` puts them there.
+- **It goes stale.** Adding, deleting, or moving partitions afterward doesn't change
+  `CONFIG/SYS`, so the DOS keeps using the old layout until its driver is set up again.
+- **Checked:** for 840 cylinders and 6 heads in partitions of 168 cylinders, the rows and the
+  size are the same as the real drivers' on all three models. These booted, and copied a file
+  to the last partition that read back the same: LS-DOS with 5 partitions of that, and with 1,023
+  cylinders and 8 heads in 6; LDOS on the Model III with 1,023 cylinders and 8 heads in 6; and on
+  the Model I with 306 cylinders and 4 heads in 2.
 
 ## Disks worth remembering
 

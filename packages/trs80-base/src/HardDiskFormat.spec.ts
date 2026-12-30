@@ -165,6 +165,16 @@ describe("formatLdosPartition", () => {
         expect(gat[1]).to.equal(0xC0);
     });
 
+    it("says in the GAT that it's a system partition if asked", () => {
+        const disk = makeDisk(2, 80);
+        const options = {dos: TrsdosFormatDos.LSDOS_6_3, startHead: 0, cylinders: 40, heads: 2, name: "ABC"};
+        format(disk, {...options, startCylinder: 0, systemPartition: true});
+        format(disk, {...options, startCylinder: 40});
+        const flags = [0, 40].map(cylinder => read(new HardDiskPartition(disk, cylinder, 0, 40, 2), 20, 0)[0xCD]);
+        expect(flags[0] & 0x80).to.equal(0);
+        expect(flags[1]).to.equal(flags[0] | 0x80);
+    });
+
     it("writes the system information sector, GAT copy, HIT and system entries", () => {
         const disk = makeDisk(2, 60);
         format(disk, {dos: TrsdosFormatDos.LSDOS_6_3, startCylinder: 0, startHead: 0, cylinders: 60, heads: 2, name: "ABC"});

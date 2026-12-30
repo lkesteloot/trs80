@@ -1,8 +1,9 @@
 import JSZip from "jszip";
 import type {TrsdosFormatDos} from "trs80-base";
 import {
-    createCommandLine, createFloppy, type CreateFloppyRequest, type CreateFloppyResult, createMnfsCommandLine,
-    createMnfsFloppy, type CreateMnfsRequest, DiskSession, type MnfsDiskResult,
+    createCommandLine, createFloppy, type CreateFloppyRequest, type CreateFloppyResult, createHardDisk,
+    createHardDiskCommandLine, type CreateHardDiskRequest, type CreateHardDiskResult, createMnfsCommandLine,
+    createMnfsFloppy, type CreateMnfsRequest, describeHardDiskDrives, DiskError, DiskSession, type MnfsDiskResult,
 } from "trs80-disk";
 import {OpenDisk} from "./OpenDisk.js";
 import {ensureSystemDiskFor, TEMPLATES} from "./Templates.js";
@@ -301,6 +302,49 @@ export async function newDisk(request: CreateFloppyRequest, name = "untitled.dmk
     const session = DiskSession.fromBinary(name, undefined, {templates: TEMPLATES});
     const result = createFloppy(session, request);
     return {disk: new OpenDisk(session, name), result, commandLine: createCommandLine(request)};
+}
+
+/**
+ * What {@link newHardDisk} made.
+ */
+export interface NewHardDiskResult {
+    /** The new disk, not yet in any store. Its changes are unsaved. */
+    disk: OpenDisk;
+    /** What the engine did. */
+    result: CreateHardDiskResult;
+    /** The command line that the request equals. */
+    commandLine: string;
+}
+
+/**
+ * Make a new hard disk, like {@link newDisk}.
+ *
+ * @param request what to make.
+ * @param name the disk's name, which must end in ".hdv", since that's what "create" makes.
+ * @throws DiskError if the request doesn't make a disk.
+ * @throws Error if a system disk can't be loaded.
+ */
+export async function newHardDisk(request: CreateHardDiskRequest, name = "untitled.hdv"): Promise<NewHardDiskResult> {
+    if (!name.toLowerCase().endsWith(".hdv")) {
+        throw new DiskError("A hard disk's file name must end in .hdv");
+    }
+    if (request.system === true && request.dos !== undefined) {
+        await ensureSystemDiskFor(request.dos, request.model);
+    }
+
+    const session = DiskSession.fromBinary(name, undefined, {templates: TEMPLATES});
+    const result = createHardDisk(session, request);
+    return {disk: new OpenDisk(session, name), result, commandLine: createHardDiskCommandLine(request)};
+}
+
+/**
+ * Say what {@link newHardDisk} made, in a sentence or two for the message area.
+ */
+export function describeNewHardDisk(result: CreateHardDiskResult): string {
+    const install = result.systemInstall;
+    return install === undefined ? "Made a blank hard disk." :
+        "Made a hard disk with the files of the " + install.description + ". " +
+        describeHardDiskDrives(result.partitionCount, install.floppyCount);
 }
 
 /**

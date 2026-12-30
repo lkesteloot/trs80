@@ -256,6 +256,47 @@ export function reservedDecs(trsdos: Trsdos, ruleSet: TrsdosRuleSet): Set<number
 }
 
 /**
+ * The slot (DEC) where a DOS looks for one of its system files, which it finds by its place in the directory and not
+ * by its name, or undefined if any slot will do. This is for the rule sets of the DOSes that we make system disks of
+ * from their files: TRSDOS 2.x, LDOS 5, and TRSDOS 6, whose SYS0/SYS to SYS13/SYS follow BOOT/SYS and DIR/SYS in the
+ * slots that {@link systemFileDecs} gives. On a TRSDOS 6 data disk, which doesn't keep those slots free, it's undefined.
+ *
+ * @param trsdos the file system.
+ * @param ruleSet the rules the disk is written under.
+ * @param rawFilename the file's name as it is in the directory, such as "SYS6    SYS".
+ */
+export function systemFileSlot(trsdos: Trsdos, ruleSet: TrsdosRuleSet, rawFilename: string): number | undefined {
+    const match = /^SYS(\d|1[0-3]) *SYS$/.exec(rawFilename);
+    if (match === null) {
+        return undefined;
+    }
+
+    switch (ruleSet) {
+        case TrsdosRuleSet.TRSDOS_2:
+        case TrsdosRuleSet.LDOS_5:
+        case TrsdosRuleSet.TRSDOS_6: {
+            // BOOT/SYS and DIR/SYS are first.
+            const dec = systemFileDecs(trsdos)[parseInt(match[1], 10) + 2];
+            return reservedDecs(trsdos, ruleSet).has(dec) ? dec : undefined;
+        }
+
+        case TrsdosRuleSet.TRSDOS_2_3B:
+        case TrsdosRuleSet.TRSDOS_1_3:
+        case TrsdosRuleSet.TRSDOS_2_7:
+        case TrsdosRuleSet.DOSPLUS:
+        case TrsdosRuleSet.DOSPLUS_IV:
+        case TrsdosRuleSet.NEWDOS_80:
+        case TrsdosRuleSet.MULTIDOS:
+        case TrsdosRuleSet.MULTIDOS_2_10:
+        case TrsdosRuleSet.MULTIDOS_4:
+            return undefined;
+
+        default:
+            assertNever(ruleSet);
+    }
+}
+
+/**
  * The bits of a file's name hash that pick the directory sector its primary entry goes in under NEWDOS/80's rules,
  * before they're taken modulo the number of entry sectors.
  */

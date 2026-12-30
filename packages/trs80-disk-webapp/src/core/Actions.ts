@@ -14,7 +14,9 @@ import {
 // that line as its label, and returns the engine's result along with the line. The engine's DiskErrors are
 // thrown as they are, for the page to show.
 
-export {newDisk, newMnfsDisk, type NewDiskResult, type NewMnfsDiskResult} from "./Opening.js";
+export {
+    describeNewHardDisk, newDisk, newHardDisk, newMnfsDisk, type NewDiskResult, type NewHardDiskResult, type NewMnfsDiskResult,
+} from "./Opening.js";
 
 /**
  * What an action did: the command line that it equals, and what the engine returned.

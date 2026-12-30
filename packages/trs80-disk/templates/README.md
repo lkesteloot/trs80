@@ -83,7 +83,29 @@ directory cylinder at byte 2 is patched in when a partition is written, so they 
 The images are in the regression collection's `disks/hard/`, gzipped. There are none for TRSDOS 6.2, which hard
 disks don't support here.
 
+## Hard disk systems
+
+`hard-disk-systems.json` has what a new hard disk needs to boot, besides the files of the DOS's system disk, for each
+system disk above that can go on one (`disk create DOS --system` with a name ending in `.hdv`):
+
+- `driverName` and `driver`: MISOSYS's driver for Radio Shack's hard disk controller, as a hex string of the whole file.
+- `config`: a `CONFIG/SYS` that loads the driver, saved by the DOS itself. `HardDiskSystem.ts` rewrites its drive table
+  for the disk's partitions; see "CONFIG/SYS" in `FLOPPY_FORMATS.md`.
+
+| Key | Driver | Taken from |
+|---|---|---|
+| `ldos-5.3.1-model1` | `RSHARD1/DCT` | `m1-ldos531-keil.hdv.gz` |
+| `ldos-5.3.1-model3` | `RSHARD5/DCT` | `m3-ldos531.hdv.gz` |
+| `lsdos-6.3.1-model4` | `RSHARD6/DCT` | `hxchard-lsdos6-6part.hdv.gz` |
+
+trs80-tool's `tools/GenerateHardDiskSystems.ts` makes the file: it boots each system disk in the emulator, installs the
+driver as drives 4 to 7 on a hard disk of our default layout (840 cylinders, 6 heads, and partitions of 168 cylinders),
+and has the DOS save its configuration. So the tables in the file are the real driver's, which the tests compare ours with.
+
 ## Regenerating
+
+`npx tsx tools/GenerateHardDiskSystems.ts [HARD_DISK_DIR]`, from `packages/trs80-tool`, remakes `hard-disk-systems.json`.
+It's needed if the LDOS or LS-DOS system disks change. The rest comes from the next one.
 
 `npx tsx tools/ExtractTemplates.ts [SOURCE_DIR [HARD_DISK_DIR [COLLECTION_DIR [CONFIG_DIR]]]]`, from `packages/trs80-tool`, reads the
 source images (the floppies from the first directory, the hard disk partitions from the second, the

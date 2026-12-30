@@ -2,7 +2,7 @@ import {
     HARD_DISK_FORMAT_DOSES, TRSDOS_FORMAT_DOSES, type TrsdosFormatDos, trsdosFormatDosToString,
 } from "trs80-base";
 import {
-    createFloppy, createHardDisk, describeDriverSettings, DiskSession, type FormatRequest, formatFloppy,
+    createFloppy, createHardDisk, describeDriverSettings, describeHardDiskDrives, DiskSession, type FormatRequest, formatFloppy,
     formatHardDiskPartition, getSessionFormatDos, isHardDiskPathname, sessionDiskIsMnfs,
 } from "trs80-disk";
 import {pluralizeWithCount, ToolError} from "../utils.js";
@@ -124,7 +124,7 @@ function printReplaced(replaced: boolean, out: DiskOutput): void {
 
 /**
  * Do "create" on a hard disk image: make a blank HDV disk of the heads and cylinders given, and with a DOS also
- * format equal partitions, split by cylinder, in it.
+ * format equal partitions, split by cylinder, in it, and with --system put the DOS on the first one.
  *
  * @param session the session, which has had no checks yet.
  * @param command the parsed command.
@@ -133,7 +133,7 @@ function printReplaced(replaced: boolean, out: DiskOutput): void {
  */
 function createHardDiskFromCommand(session: DiskSession, command: ParsedDiskCommand, out: DiskOutput): void {
     const options = command.options;
-    for (const name of ["--sides", "--density", "--system", "--minimal"]) {
+    for (const name of ["--sides", "--density"]) {
         if (options.has(name)) {
             throw new ToolError(name + " only applies to floppy images, not hard disks");
         }
@@ -152,7 +152,7 @@ function createHardDiskFromCommand(session: DiskSession, command: ParsedDiskComm
     const heads = parseCountOption(options, "--heads");
     const requestedPartitions = parseCountOption(options, "--partitions");
     if (dos === undefined) {
-        for (const name of ["--partitions", "--model", "--name"]) {
+        for (const name of ["--partitions", "--model", "--name", "--system", "--minimal"]) {
             if (options.has(name)) {
                 throw new ToolError(name + " needs a DOS to format the partitions for. The DOSes are:\n" +
                     formatDosHelpLines(HARD_DISK_FORMAT_DOSES).join("\n"));
@@ -168,22 +168,37 @@ function createHardDiskFromCommand(session: DiskSession, command: ParsedDiskComm
         model: choices.model,
         name: choices.name,
         date: choices.date,
+        system: options.has("--system"),
+        minimal: options.has("--minimal"),
         force: options.has("--force"),
     });
     printReplaced(result.replaced, out);
 
-    out.line("Created " + session.name + ": a blank HDV hard disk, " +
+    const systemInstall = result.systemInstall;
+    out.line("Created " + session.name + ": " + (systemInstall === undefined ? "a blank" : "a bootable") + " HDV hard disk, " +
         pluralizeWithCount(result.cylinders, "cylinder") + ", " + pluralizeWithCount(result.heads, "head") + ", " +
         result.size + ", " +
         (result.partitionCount === 0 ? "no partitions; \"partition --add DOS\" makes one." :
             pluralizeWithCount(result.partitionCount, "partition") + " (" + trsdosFormatDosToString(dos!) + ")."));
-    if (result.partitionCount > 0) {
+    if (systemInstall !== undefined) {
+        out.line("Copied the DOS from the " + systemInstall.description + ", and set it up to boot from the first " +
+            "partition with the driver " + systemInstall.driverName + ". " +
+            describeHardDiskDrives(result.partitionCount, systemInstall.floppyCount));
+        if (options.has("--minimal")) {
+            out.line("Left out " + pluralizeWithCount(systemInstall.leftOutNames.length, "file") + " for --minimal: " +
+                systemInstall.leftOutNames.join(", ") + ".");
+        }
+    } else if (result.partitionCount > 0) {
         const partitions = session.getPartitions().map((partition, index) => ({number: index + 1, partition}));
         for (const line of describeDriverSettings(session.hardDisk.getGeometry(), partitions)) {
             out.line(line);
         }
     }
-    out.result({description: session.describe(), replaced: result.replaced});
+    const createResult: CreateResultJson = {description: session.describe(), replaced: result.replaced};
+    if (systemInstall !== undefined) {
+        createResult.systemDisk = {description: systemInstall.description, removed: systemInstall.leftOutNames.map(trsdosNameToJson)};
+    }
+    out.result(createResult);
 }
 
 /**
@@ -202,7 +217,8 @@ export const CREATE_COMMAND: DiskCommand = {
                 name: "--system",
                 valueName: undefined,
                 description: "make a copy of the DOS's bootable system disk, not a blank one (--model 1 picks " +
-                    "ldos-5.3's Model I disk, else its Model III disk)",
+                    "ldos-5.3's Model I disk, else its Model III disk); for a hard disk image, put the DOS and its hard " +
+                    "disk driver on the first partition, so that the emulator can boot it",
             },
             {
                 name: "--minimal",
@@ -248,9 +264,11 @@ export const CREATE_COMMAND: DiskCommand = {
             "disk is blank, with no partitions (\"partition --add\" makes them). With ldos-5.3 or lsdos-6.3 (the " +
             "only DOSes with hard disk support here) it also gets --partitions equal partitions split by cylinder, " +
             "each of 35 to 203 cylinders, named HARDA, HARDB, and so on, with any leftover cylinders free. --model " +
-            "and --date apply to all of them, and --name only when there's one. --sides, --density, and --system " +
-            "don't apply. An HDV file has no partition table, so this prints the settings that the DOS's hard disk " +
-            "driver must be configured with to find the partitions.",
+            "and --date apply to all of them, and --name only when there's one. --sides and --density don't apply. " +
+            "--system also puts the DOS on the first partition, with its hard disk driver set up for these " +
+            "partitions (6 at most), so that \"boot\" boots it; if the partitions change later, set the driver up " +
+            "again in the DOS. An HDV file has no partition table, so without --system this prints the settings that " +
+            "the DOS's hard disk driver must be configured with to find the partitions.",
         ],
     },
 

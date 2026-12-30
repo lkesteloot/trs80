@@ -1,6 +1,8 @@
 import {findSystemDiskTemplate, PrefetchedTemplateSource} from "trs80-disk";
 import type {TrsdosFormatDos} from "trs80-base";
+import {hasSystemDisk} from "./DosOptions.js";
 import bootSectors from "trs80-disk/templates/data-disk-boot-sectors.json";
+import hardDiskSystems from "trs80-disk/templates/hard-disk-systems.json";
 import ldos1Url from "trs80-disk/templates/ldos-5.3.1-model1.dmk.gz?url";
 import ldos3Url from "trs80-disk/templates/ldos-5.3.1-model3.dmk.gz?url";
 import lsdos4Url from "trs80-disk/templates/lsdos-6.3.1-model4.dmk.gz?url";
@@ -22,10 +24,17 @@ const SYSTEM_DISK_URLS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The page's one template source. The boot sectors are in it already. The system disks are put in by
+ * The page's one template source. The boot sectors and the hard disk drivers are in it already. The system disks are put in by
  * {@link ensureSystemDisk}, before a session needs one.
  */
-export const TEMPLATES = new PrefetchedTemplateSource(bootSectors);
+export const TEMPLATES = new PrefetchedTemplateSource(bootSectors, {}, hardDiskSystems);
+
+/**
+ * Whether we can make a hard disk that boots a DOS.
+ */
+export function hasHardDiskSystem(dos: TrsdosFormatDos): boolean {
+    return hasSystemDisk(dos) && TEMPLATES.hardDiskSystem(findSystemDiskTemplate(dos, undefined).name) !== undefined;
+}
 
 /**
  * Fetch one gzipped system disk from where the build put it. The browser may have unzipped it on the way in

@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {DosFamily, type DosName, makeDosName} from "./DosName.js";
 import {BYTES_PER_SECTOR} from "./FloppyDisk.js";
 import {decodeTrsdos, type Trsdos} from "./Trsdos.js";
-import {chooseDirSlots, reservedDecs} from "./TrsdosDirSlots.js";
+import {chooseDirSlots, reservedDecs, systemFileSlot} from "./TrsdosDirSlots.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
 import {makeTrsdos23TestDisk, testUserSlotDec, type TestFile} from "./TrsdosTestDisk.js";
 
@@ -135,6 +135,27 @@ describe("reservedDecs", () => {
 
     it("reserves nothing in TRSDOS 1.3, whose system files aren't in the directory", () => {
         expect(reservedDecs(makeTrsdos(), TrsdosRuleSet.TRSDOS_1_3).size).to.equal(0);
+    });
+});
+
+describe("systemFileSlot", () => {
+    it("gives the slots of SYS0/SYS to SYS13/SYS", () => {
+        const trsdos = makeTrsdos([SYS0_FILE]);
+        for (const ruleSet of [TrsdosRuleSet.TRSDOS_2, TrsdosRuleSet.LDOS_5, TrsdosRuleSet.TRSDOS_6]) {
+            expect(systemFileSlot(trsdos, ruleSet, "SYS0    SYS")).to.equal(0x02);
+            expect(systemFileSlot(trsdos, ruleSet, "SYS5    SYS")).to.equal(0x07);
+            expect(systemFileSlot(trsdos, ruleSet, "SYS6    SYS")).to.equal(0x20);
+            expect(systemFileSlot(trsdos, ruleSet, "SYS13   SYS")).to.equal(0x27);
+        }
+    });
+
+    it("gives none for other files, other DOSes, and data disks", () => {
+        const trsdos = makeTrsdos([SYS0_FILE]);
+        for (const name of ["SYS14   SYS", "SYS00   SYS", "SYS1    CMD", "CONFIG  SYS", "SYS     SYS"]) {
+            expect(systemFileSlot(trsdos, TrsdosRuleSet.LDOS_5, name), name).to.equal(undefined);
+        }
+        expect(systemFileSlot(trsdos, TrsdosRuleSet.NEWDOS_80, "SYS0    SYS")).to.equal(undefined);
+        expect(systemFileSlot(makeTrsdos([], true), TrsdosRuleSet.TRSDOS_6, "SYS0    SYS")).to.equal(undefined);
     });
 });
 
