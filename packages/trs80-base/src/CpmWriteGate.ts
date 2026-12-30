@@ -25,6 +25,12 @@ const LIFEBOAT_ATON_SYSTEM = "Lifeboat and Aton CP/M 2.2 (Model II)";
 // The system that Memory Merchant's presets were verified on.
 const SHUFFLEBOARD_SYSTEM = "Memory Merchant Shuffleboard CP/M 2.2 (Model III)";
 
+// The system that LNW's presets were verified on.
+const LNW_SYSTEM = "LNW Research CP/M 2.2 (LNW80)";
+
+// The system that the Osborne presets were verified on.
+const OSBORNE_SYSTEM = "Osborne 1 CP/M 2.2";
+
 // The versions of Montezuma Micro's BIOS that used skew 4.
 const MONTEZUMA_SKEW_4_VERSIONS = ["1.26", "1.30"];
 
@@ -80,8 +86,8 @@ export interface CpmVerifiedLayout {
  * The layouts that we'll write: the presets that --cpm-format names. Each is read with the entry of CPM_FORMATS
  * that its formatName gives, and the DSM, block size, and directory size are checked against what the decoder
  * computes, so a drift between this table and the decoder blocks writing. They're grouped by the system whose DPB
- * verified them. The first 15 are Montezuma Micro CP/M 2.2's (the first 12 from the DPBs that PROBE printed, and
- * the 3 after them from the earlier versions' formats), and the rest are the other systems' (see "CP/M
+ * verified them. The first 20 are Montezuma Micro CP/M 2.2's (the first 12 from the DPBs that PROBE printed, the
+ * 7 after them from the earlier versions' formats, and Super Data), and the rest are the other systems' (see "CP/M
  * presets" in FLOPPY_FORMATS.md). The 1.32 format, FORMAT15 there, is the same as "Standard DS system".
  */
 export const CPM_VERIFIED_LAYOUTS: readonly CpmVerifiedLayout[] = [
@@ -100,6 +106,12 @@ export const CPM_VERIFIED_LAYOUTS: readonly CpmVerifiedLayout[] = [
     {id: "mm-1.26-system", name: "Version 1.26 and 1.30 system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 4, sectorSize: 256, sectorsPerTrack: 18, sides: 1, cylinders: 40, reservedTracks: 2, dsm: 84, blockSize: 2048, dirEntries: 128},
     {id: "mm-1.26-ds-system", name: "Version 1.26 and 1.30 DS system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 4, sectorSize: 256, sectorsPerTrack: 18, sides: 2, cylinders: 40, reservedTracks: 2, dsm: 174, blockSize: 2048, dirEntries: 128},
     {id: "mm-1.42-ds-system", name: "Version 1.42 and 1.44 DS system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 2, sectorSize: 256, sectorsPerTrack: 18, sides: 2, cylinders: 40, reservedTracks: 4, dsm: 170, blockSize: 2048, dirEntries: 128},
+    // From the table of DPBs in BIOS 1.42's CONFIGURE program (CONFIG.COM), which has every mix of 35, 40, 77, and 80
+    // cylinders, one and two sides, and 128-, 256-, 512-, and 1024-byte sectors.
+    {id: "mm-1k-system", name: "1024-byte system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 3, sectorSize: 1024, sectorsPerTrack: 5, sides: 1, cylinders: 40, reservedTracks: 2, dsm: 94, blockSize: 2048, dirEntries: 128},
+    {id: "mm-1k-ds-system", name: "1024-byte DS system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 3, sectorSize: 1024, sectorsPerTrack: 5, sides: 2, cylinders: 40, reservedTracks: 4, dsm: 189, blockSize: 2048, dirEntries: 128},
+    {id: "mm-1k-80-system", name: "1024-byte 80T system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 3, sectorSize: 1024, sectorsPerTrack: 5, sides: 1, cylinders: 80, reservedTracks: 2, dsm: 194, blockSize: 2048, dirEntries: 128},
+    {id: "mm-1k-80-ds-system", name: "1024-byte 80T DS system", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 3, sectorSize: 1024, sectorsPerTrack: 5, sides: 2, cylinders: 80, reservedTracks: 4, dsm: 389, blockSize: 2048, dirEntries: 128},
     // A Montezuma BIOS 2.32 system disk carries this DPB (SPT 44, DSM 109, no reserved tracks). The double-sided
     // Super Data format (DSM 219) is left out, because its side order hasn't been checked.
     {id: "mm-superdata", name: "Super Data", formatName: MONTEZUMA_FORMAT_NAME, system: MONTEZUMA_SYSTEM, density: Density.DOUBLE, skew: 2, sectorSize: 1024, sectorsPerTrack: 6, sides: 1, cylinders: 40, reservedTracks: 0, dsm: 109, blockSize: 2048, dirEntries: 128},
@@ -117,6 +129,20 @@ export const CPM_VERIFIED_LAYOUTS: readonly CpmVerifiedLayout[] = [
     {id: "sb-system", name: "System", formatName: "Memory Merchant", system: SHUFFLEBOARD_SYSTEM, density: Density.DOUBLE, skew: 1, sectorSize: 512, sectorsPerTrack: 10, sides: 1, cylinders: 40, reservedTracks: 2, dsm: 94, blockSize: 2048, dirEntries: 128},
     // The same with DSM 194, DRM 191, and AL0 E0.
     {id: "sb-ds-system", name: "DS system", formatName: "Memory Merchant", system: SHUFFLEBOARD_SYSTEM, density: Density.DOUBLE, skew: 1, sectorSize: 512, sectorsPerTrack: 10, sides: 2, cylinders: 40, reservedTracks: 2, dsm: 194, blockSize: 2048, dirEntries: 192},
+    // The BIOS on each LNW system disk carries the DPB (SPT 36, BSH 4, EXM 1, DSM 82, DRM 63, AL0 80, OFF 3).
+    {id: "lnw-system", name: "System", formatName: "LNW Research", system: LNW_SYSTEM, density: Density.DOUBLE, skew: 5, sectorSize: 256, sectorsPerTrack: 18, sides: 1, cylinders: 40, reservedTracks: 3, dsm: 82, blockSize: 2048, dirEntries: 64},
+    // The same on two-sided system disks, whose DPB counts both sides as one track (SPT 72, DSM 170, DRM 63, OFF 2).
+    {id: "lnw-ds-system", name: "DS system", formatName: "LNW Research", system: LNW_SYSTEM, density: Density.DOUBLE, skew: 5, sectorSize: 256, sectorsPerTrack: 18, sides: 2, cylinders: 40, reservedTracks: 4, dsm: 170, blockSize: 2048, dirEntries: 64},
+    // And on an 80-cylinder one (SPT 72, EXM 0, DSM 350, DRM 127, AL0 C0, OFF 2).
+    {id: "lnw-80-ds-system", name: "80T DS system", formatName: "LNW Research", system: LNW_SYSTEM, density: Density.DOUBLE, skew: 5, sectorSize: 256, sectorsPerTrack: 18, sides: 2, cylinders: 80, reservedTracks: 4, dsm: 350, blockSize: 2048, dirEntries: 128},
+    // The DPB is on Osborne's own system disks and in Montezuma's INTERCHG (SPT 20, BSH 4, EXM 1, DSM 45, DRM 63, OFF 3).
+    {id: "osb-system", name: "Single density", formatName: "Osborne", system: OSBORNE_SYSTEM, density: Density.SINGLE, skew: 2, sectorSize: 256, sectorsPerTrack: 10, sides: 1, cylinders: 40, reservedTracks: 3, dsm: 45, blockSize: 2048, dirEntries: 64},
+    // From DISK.FDF, INTERCHG, and Memory Merchant's OSBD.COM (SPT 40, BSH 3, EXM 0, DSM 184, DRM 63, OFF 3).
+    {id: "osb-dd-system", name: "Double density", formatName: "Osborne", system: OSBORNE_SYSTEM, density: Density.DOUBLE, skew: 1, sectorSize: 1024, sectorsPerTrack: 5, sides: 1, cylinders: 40, reservedTracks: 3, dsm: 184, blockSize: 1024, dirEntries: 64},
+    // From DISK.FDF and INTERCHG (SPT 36, BSH 4, EXM 0, DSM 170, DRM 63, OFF 4). The EXM isn't the usual one.
+    {id: "tv-ds-system", name: "DS system", formatName: "TeleVideo", system: "TeleVideo 802 CP/M 2.2", density: Density.DOUBLE, skew: 1, sectorSize: 256, sectorsPerTrack: 18, sides: 2, cylinders: 40, reservedTracks: 4, dsm: 170, blockSize: 2048, dirEntries: 64},
+    // From the boot sector of two disks, and DISK.FDF (SPT 32, BSH 3, EXM 0, DSM 151, DRM 127, AL0 F0, OFF 2).
+    {id: "zenith-dd-system", name: "Double density", formatName: "Zenith", system: "Zenith H89 CP/M 2.2", density: Density.DOUBLE, skew: 1, sectorSize: 256, sectorsPerTrack: 16, sides: 1, cylinders: 40, reservedTracks: 2, dsm: 151, blockSize: 1024, dirEntries: 128},
     // Lifeboat 2.24A's STAT DSK: reports 600K, 128 entries, and 2 reserved tracks.
     {id: "lb-m2-system", name: "Lifeboat 2.24A, Aton", formatName: "Lifeboat or Aton", system: LIFEBOAT_ATON_SYSTEM, density: Density.DOUBLE, skew: 3, sectorSize: 1024, sectorsPerTrack: 8, sides: 1, cylinders: 77, reservedTracks: 2, dsm: 299, blockSize: 2048, dirEntries: 128},
     // Aton 2.25B's STAT DSK: reports 1216K, 192 entries, and 2 reserved tracks. Sides alternate track by track, as

@@ -451,13 +451,15 @@ export class CpmWriter {
             throw new CpmWriteError(`${name} is already on the disk`);
         }
 
-        // Sizes, in records and blocks. A directory entry holds a fixed number of blocks.
+        // Sizes, in records and blocks. A directory entry holds a fixed number of blocks, which on most disks fill its
+        // list of blocks. A smaller EXM than usual, as on TeleVideo's disks, leaves the rest of the list unused.
         const recordsPerBlock = cpm.recordsPerBlock;
         const recordCount = Math.ceil(contents.length/RECORD_SIZE);
         const blockCount = Math.ceil(recordCount/recordsPerBlock);
         const pointerCount = cpm.wideBlockPointers ? 8 : 16;
         const recordsPerEntry = (cpm.extentMask + 1)*128;
-        if (pointerCount*recordsPerBlock !== recordsPerEntry) {
+        const blocksPerEntry = recordsPerEntry/recordsPerBlock;
+        if (!Number.isInteger(blocksPerEntry) || blocksPerEntry > pointerCount) {
             throw new CpmWriteError("This disk's block size doesn't fit its directory entries");
         }
         const entryCount = Math.max(1, Math.ceil(recordCount/recordsPerEntry));
@@ -492,7 +494,7 @@ export class CpmWriter {
             const lastLogicalExtent = n === 0 ? 0 : Math.floor((n - 1)/128);
             const extentNumber = k*(cpm.extentMask + 1) + lastLogicalExtent;
             const entryRecordCount = n - 128*lastLogicalExtent;
-            const entryBlocks = blocks.slice(k*pointerCount, k*pointerCount + Math.ceil(n/recordsPerBlock));
+            const entryBlocks = blocks.slice(k*blocksPerEntry, k*blocksPerEntry + Math.ceil(n/recordsPerBlock));
 
             const bytes = new Uint8Array(DIR_ENTRY_SIZE);
             bytes[0] = user;

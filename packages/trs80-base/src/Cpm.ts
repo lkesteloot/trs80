@@ -86,6 +86,10 @@ const CPM_BANNERS: readonly DosBanner[] = [
     {pattern: /TPM SYSTEM FOR TRS-80 - \d+K V(\d\.\d+)/, name: m => `TPM ${m[1]}`},
     // LNW's CP/M is 2.2, so its version is the BIOS's.
     {pattern: /LNW-II ver (\d\.\d+)/, name: m => `LNW CP/M ${m[1]}`},
+    // A user's revision of the same BIOS, for 80-cylinder disks.
+    {pattern: /Bios (\d\.\d+), by RM Stiles/, name: m => `LNW CP/M ${m[1]}`},
+    // The Osborne 1's CP/M is 2.2, and the letter is Osborne's own revision.
+    {pattern: /Osborne Computer System[\s\S]{0,40}?K CP\/M (\d\.\d+[A-Z]?)/, name: m => `Osborne CP/M ${m[1]}`},
     // Lobo Systems' CP/M 2.2 for the MAX-80 ("60K CP/M VERS 2.20", with the size patched in).
     {pattern: /K CP\/M VERS (\d\.\d+)\r\n\(c\) LOBO SYSTEMS/, name: m => `Lobo CP/M ${m[1]}`},
     // Memory Merchant's Shuffleboard for the Model III. Its CP/M is 2.2, so the version is its own revision.
@@ -118,6 +122,12 @@ export interface CpmFormat {
     // The number of directory entries when the file system uses both sides, if that's different from
     // dirEntryCount.
     readonly doubleSidedDirEntryCount?: number;
+    // The number of directory entries when the file system has more than 256 blocks (so its block numbers are 16
+    // bits), if that's different from dirEntryCount, as on LNW's 80-cylinder two-sided disks.
+    readonly wideDirEntryCount?: number;
+    // The DPB's EXM, when it isn't the one that the block size and the size of the block numbers give. TeleVideo's
+    // is 0 with 2K blocks and 8-bit block numbers, so an entry holds 16K and only half of its block list is used.
+    readonly extentMask?: number;
     // The size of the last physical sector on each data track (the highest-numbered one), when
     // it's shorter than the others, as on Montezuma's "Super Data" format. Absent means all
     // sectors are the same size (the geometry's modal size).
@@ -142,6 +152,10 @@ export interface CpmFormat {
     // An image with more cylinders (imaged on a 40-track drive) is also tried with this many, and when that reads
     // every entry as well, it wins over the image's own size. Absent means the drive's size.
     readonly biosCylinderCount?: number;
+    // The most cylinders that any disk in the format has. An image with fewer isn't tried as a truncated image of a
+    // bigger disk than this. It's not implied by biosCylinderCount, since other systems can share the format, as
+    // Omikron's 40-cylinder disks do Lifeboat's. Absent means that there's no limit.
+    readonly maxCylinderCount?: number;
     // Where in the boot sector (track 0's first sector) the format's own FORMAT leaves the disk's parameter block.
     // The format is then tried only on a disk whose block is there and gives that very layout, and it wins over
     // every guess (see Cpm.provenByBootSector). Absent means that the disk doesn't say.
@@ -227,6 +241,19 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         blockSize: 2048,
         dirEntryCount: 128,
     },
+    // The 1024-byte sectors of Montezuma's BIOS 1.42, which its CONFIGURE program offers for every drive (see
+    // "Montezuma's 1.42 formats" in FLOPPY_FORMATS.md). Two-sided disks reserve 4 tracks. The one-sided 40-cylinder
+    // layout is the Morrow Micro Decision's too.
+    {
+        name: "Montezuma Micro",
+        sectorSizes: [1024],
+        sectorsPerTrack: [5],
+        firstSectorNumber: 1,
+        skew: 3,
+        reservedTrackCounts: [2, 4],
+        blockSize: 2048,
+        dirEntryCount: 128,
+    },
     // Lifeboat CP/M 1.4 for the Model I, measured on telanoc's system disk. Single density,
     // 18 sectors of 128 bytes after 3 system tracks of 10 sectors of 256 bytes.
     {
@@ -257,17 +284,19 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         reservedBlockCount: 4,
     },
     // LNW Research's CP/M 2.2 for the LNW80 (R. M. Stiles's BIOS, "LNW-II ver 2.80"), measured
-    // from the disks (see FLOPPY_FORMATS.md). Cylinder 0 is single density; the other two
-    // system tracks and the data tracks have 18 sectors of 256 bytes.
+    // from the disks, whose BIOS carries the DPB (see FLOPPY_FORMATS.md). Cylinder 0 is single density; the other
+    // system tracks and the data tracks have 18 sectors of 256 bytes. There are 3 system tracks on one side and 2
+    // cylinders (4 tracks) on two.
     {
         name: "LNW Research",
         sectorSizes: [256],
         sectorsPerTrack: [18],
         firstSectorNumber: 1,
         skew: 5,
-        reservedTrackCounts: [3],
+        reservedTrackCounts: [3, 4],
         blockSize: 2048,
         dirEntryCount: 64,
+        wideDirEntryCount: 128,
     },
     // Digital Research's CP/M Plus for the Model 4, sold by Radio Shack, measured from the
     // disks (see FLOPPY_FORMATS.md). Like Holmes, but with sectors numbered from 1. One system
@@ -379,6 +408,101 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         reservedTrackCounts: [0],
         blockSize: 2048,
         dirEntryCount: 128,
+    },
+    // Other makers' disks that TRS-80 CP/Ms could use. Montezuma has a list of their DPBs and sector orders (DISK.FDF, and
+    // the table in INTERCHG.COM), and LNW's and Memory Merchant's programs have some of them too. See "Other makers'
+    // disks" in FLOPPY_FORMATS.md. The Osborne 1's single density:
+    {
+        name: "Osborne",
+        sectorSizes: [256],
+        sectorsPerTrack: [10],
+        firstSectorNumber: 1,
+        skew: 2,
+        reservedTrackCounts: [3],
+        blockSize: 2048,
+        dirEntryCount: 64,
+        allocationSides: 1,
+        biosCylinderCount: 40,
+        maxCylinderCount: 40,
+    },
+    // The Osborne 1's and Executive's double density.
+    {
+        name: "Osborne",
+        sectorSizes: [1024],
+        sectorsPerTrack: [5],
+        firstSectorNumber: 1,
+        skew: 1,
+        reservedTrackCounts: [3],
+        blockSize: 1024,
+        dirEntryCount: 64,
+        allocationSides: 1,
+        biosCylinderCount: 40,
+        maxCylinderCount: 40,
+    },
+    // Xerox 820-I, single density.
+    {
+        name: "Xerox",
+        sectorSizes: [128],
+        sectorsPerTrack: [18],
+        firstSectorNumber: 1,
+        skew: 5,
+        reservedTrackCounts: [3],
+        blockSize: 1024,
+        dirEntryCount: 32,
+        allocationSides: 1,
+    },
+    // Zenith (Heath) H89, single density.
+    {
+        name: "Zenith",
+        sectorSizes: [256],
+        sectorsPerTrack: [10],
+        firstSectorNumber: 1,
+        skew: 1,
+        reservedTrackCounts: [3],
+        blockSize: 1024,
+        dirEntryCount: 64,
+        allocationSides: 1,
+    },
+    // TeleVideo 802, two sides.
+    {
+        name: "TeleVideo",
+        sectorSizes: [256],
+        sectorsPerTrack: [18],
+        firstSectorNumber: 1,
+        skew: 1,
+        reservedTrackCounts: [4],
+        blockSize: 2048,
+        dirEntryCount: 64,
+        extentMask: 0,
+        allocationSides: 2,
+        biosCylinderCount: 40,
+        maxCylinderCount: 40,
+    },
+    // Zenith H89 and H90, double density. The disks' boot sector has the DPB too.
+    {
+        name: "Zenith",
+        sectorSizes: [256],
+        sectorsPerTrack: [16],
+        firstSectorNumber: 1,
+        skew: 1,
+        reservedTrackCounts: [2],
+        blockSize: 1024,
+        dirEntryCount: 128,
+        allocationSides: 1,
+        biosCylinderCount: 40,
+        maxCylinderCount: 40,
+    },
+    // Chuck Sites's CBIOS for the TRS-80 ("47k CP/M version 2.2 - DD"), one disk, whose BIOS has the DPB.
+    {
+        name: "Chuck Sites",
+        sectorSizes: [256],
+        sectorsPerTrack: [18],
+        firstSectorNumber: 0,
+        skew: 1,
+        reservedTrackCounts: [3],
+        blockSize: 2048,
+        dirEntryCount: 64,
+        allocationSides: 1,
     },
 ];
 
@@ -865,7 +989,8 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     public readonly wideBlockPointers: boolean;
     // Mask of the extent number bits that count logical extents within one entry (EXM).
     public readonly extentMask: number;
-    // The number of directory entries: the format's for the sides that the file system uses.
+    // The number of directory entries: the format's for the sides that the file system uses and the size of its
+    // block numbers.
     public readonly dirEntryCount: number;
     public readonly dirBlockCount: number;
     // The first block that files can use: the format's reserved blocks, or else the directory's.
@@ -925,9 +1050,10 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         const dataTrackCount = cylinderCount*allocationSides - reservedTrackCount;
         this.blockCount = Math.floor(dataTrackCount*this.recordsPerTrack*RECORD_SIZE/format.blockSize);
         this.wideBlockPointers = this.blockCount > 256;
-        this.extentMask = format.blockSize/(this.wideBlockPointers ? 2048 : 1024) - 1;
-        this.dirEntryCount = allocationSides === 2 && format.doubleSidedDirEntryCount !== undefined ?
-            format.doubleSidedDirEntryCount : format.dirEntryCount;
+        this.extentMask = format.extentMask ?? format.blockSize/(this.wideBlockPointers ? 2048 : 1024) - 1;
+        this.dirEntryCount = (this.wideBlockPointers ? format.wideDirEntryCount : undefined) ??
+            (allocationSides === 2 ? format.doubleSidedDirEntryCount : undefined) ??
+            format.dirEntryCount;
         this.dirBlockCount = Math.ceil(this.dirEntryCount*DIR_ENTRY_SIZE/format.blockSize);
         this.firstDataBlock = format.reservedBlockCount ?? this.dirBlockCount;
         this.nameAndVersion = this.findBanner() ?? format.name + " CP/M";
@@ -1517,21 +1643,37 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
 }
 
 /**
+ * The numbers of cylinders to try a format with, on an image that has the given number.
+ */
+function cylinderCountsToTry(format: CpmFormat, imageCylinderCount: number): number[] {
+    if (format.imageCylinderCount !== undefined) {
+        return format.imageCylinderCount === imageCylinderCount ? [imageCylinderCount] : [];
+    }
+
+    // The image's own size, then each bigger drive size, in case the image is truncated. Trying a size that the format
+    // doesn't come in would cast doubt on the right one, since the two can read the same directory when every file is
+    // a single block.
+    const maxCylinderCount = format.maxCylinderCount ?? Infinity;
+    const cylinderCounts = [imageCylinderCount,
+        ... NOMINAL_CYLINDER_COUNTS.filter(count => count > imageCylinderCount && count <= maxCylinderCount)];
+
+    // A BIOS with a fixed size may have written a disk that was imaged on a bigger drive.
+    const biosCylinderCount = format.biosCylinderCount;
+    if (biosCylinderCount !== undefined && biosCylinderCount < imageCylinderCount) {
+        cylinderCounts.push(biosCylinderCount);
+    }
+    return cylinderCounts;
+}
+
+/**
  * Generate every layout to try on this disk. See decodeCpm() for wholeRecords.
  */
 function generateCpmCandidates(disk: DiskVolume, geometry: FloppyDiskGeometry, wholeRecords: boolean): Cpm[] {
     const candidates: Cpm[] = [];
 
-    // The image's own size, then each bigger drive size, in case the image is truncated.
-    const cylinderCounts = [geometry.cylinderCount,
-        ... NOMINAL_CYLINDER_COUNTS.filter(count => count > geometry.cylinderCount)];
-
     for (const format of CPM_FORMATS) {
         if (!format.sectorSizes.includes(geometry.modalDataSectorSize) ||
             !format.sectorsPerTrack.includes(geometry.modalDataSectorSpan)) {
-            continue;
-        }
-        if (format.imageCylinderCount !== undefined && format.imageCylinderCount !== geometry.cylinderCount) {
             continue;
         }
 
@@ -1539,16 +1681,12 @@ function generateCpmCandidates(disk: DiskVolume, geometry: FloppyDiskGeometry, w
         // both: a double-sided disk may have been imaged single-sided. Read with two
         // sides, its side-1 sectors are reported missing instead of read from the wrong
         // cylinder.
-        // A BIOS with a fixed size may have written a disk that was imaged on a bigger drive.
-        const biosCylinderCount = format.biosCylinderCount;
-        const formatCylinderCounts = format.imageCylinderCount !== undefined ? [format.imageCylinderCount] :
-            biosCylinderCount !== undefined && biosCylinderCount < geometry.cylinderCount ?
-                [...cylinderCounts, biosCylinderCount] : cylinderCounts;
+        const cylinderCounts = cylinderCountsToTry(format, geometry.cylinderCount);
         const allocationSideCounts = format.allocationSides === undefined ? [1, 2] :
             format.allocationSides <= geometry.sideCount ? [format.allocationSides] : [];
         for (const allocationSides of allocationSideCounts) {
             for (const reservedTrackCount of format.reservedTrackCounts) {
-                for (const cylinderCount of formatCylinderCounts) {
+                for (const cylinderCount of cylinderCounts) {
                     const candidate = new Cpm(disk, geometry, format, allocationSides, reservedTrackCount,
                         cylinderCount, wholeRecords);
                     if (format.bootSectorDpbOffset === undefined || candidate.provenByBootSector) {

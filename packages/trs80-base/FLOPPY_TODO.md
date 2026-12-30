@@ -246,6 +246,8 @@ None of these blocks anything; each disk's sidecar says more.
   - Banners not read yet: Omikron, Speed Z80, and the CP/M Plus loader.
   - CP/M 3: making or changing a label, passwords, stamps of existing files (`attrib --date`), and
     stamps on a file added without a date.
+  - Montezuma's `DISK.FDF` lists 107 makers' formats (see "Other makers' disks"). Only those with disks are in. Its
+    last field's low bits seem to say how the sides are ordered and numbered, and haven't been worked out.
   - Model II CP/M Plus's 1024-byte format with four reserved tracks; FMG CP/M 2.21 (26 × 256,
     interleave 1, 10, 19; `FMG221.IMD`).
   - Lobo MAX-80's double-sided, 80-track, and 8" layouts, which would need a block size per side

@@ -4800,8 +4800,15 @@ Two Lifeboat-layout disks are truncated images (see "Truncated images" below):
   written on 40 tracks, and the image stops at 35.
 
 **LNW Research CP/M 2.2** (LNW80, R. M. Stiles's BIOS, "LNW-II ver 2.80" and
-3.00; October 2026, from Ira's four disks, measured since there's no DPB):
+3.00; October 2026, from Ira's four disks, and December 2026, from 12 more that he read for other people):
 
+- **DPBs.** The BIOS on every system disk carries its own: one side, SPT 36, BSH 4, EXM 1, DSM 82, DRM 63, AL0 80, OFF 3;
+  two sides, SPT 72, DSM 170, DRM 63, OFF 2; and two sides of 80 cylinders, SPT 72, EXM 0, DSM 350, DRM 127, AL0 C0, OFF 2.
+  On two sides the BIOS counts both as one track, so its 2 reserved tracks are our 4. The skew is still within a side, and
+  the sides alternate. The 80-cylinder disks (three, with "Bios 3.1, by RM Stiles" and "for boosted LNW80 only" on
+  the system tracks) are the only ones with 128 entries (`CpmFormat.wideDirEntryCount`).
+- Until December 2026 two of the 80-cylinder disks read as Montezuma's with 16 bad entries, and their files were
+  scrambled.
 - Cylinder 0 is single density, 10 sectors of 256 bytes numbered 0-9. The rest
   is double density, 18 sectors of 256 bytes numbered 1-18, single-sided.
 - 3 reserved tracks: the directory is cylinder 3, sectors 1, 6, 11, ... (skew 5).
@@ -4810,6 +4817,45 @@ Two Lifeboat-layout disks are truncated images (see "Truncated images" below):
 - The sign-on is "CP/M ver 2.2", "Copyright (c), 1979 Digital Research",
   "LNW-II ver 2.80", "by R.M. Stiles"; the 3.0 disks say "ver 3.00". The 3.0
   disks boot to garbage in our emulator, which doesn't emulate the LNW80.
+
+**Montezuma's 1.42 formats.** BIOS 1.42's CONFIGURE program (`CONFIG.COM`) sets each drive's cylinders, sides, and sector
+size, and holds a table of 32 DPBs with their sector orders: 35, 40, 77, or 80 cylinders, one or two sides, and 1024-,
+512-, 256-, or 128-byte sectors. All reserve 2 tracks a side (3 with 128-byte sectors). The 256- and 512-byte ones
+have skew 2, as in the table above, and the 1024-byte ones have 5 sectors a track in the order 1, 4, 2, 5, 3 (skew 3),
+2K blocks, and 128 entries: DSM 94, 189, 194, and 389 for 40 cylinders, 40 two-sided, 80, and 80 two-sided. Three 80-cylinder
+two-sided disks (Ira, December 2026) are in the last one. The 128-byte formats and the other cylinder counts aren't in
+`CPM_FORMATS`, since we have no disks of them.
+
+**Other makers' disks.** TRS-80 CP/Ms could use other computers' disks, and people did. Montezuma's INTERCHG
+program has the DPBs and sector orders of 26 makes in its code, and BIOS 2.32 comes with a text list of 107
+(`DISK.FDF`): a name, the DPB's fields with the reserved tracks, then sectors a track, the sector size code, cylinders
+and flags, and the sector order. LNW's `LNW.COM` and Memory Merchant's `OSBS.COM` and `OSBD.COM` have some of them too.
+These are in `CPM_FORMATS` because Ira has disks of them (December 2026):
+
+| Format | Sectors | Sides | Reserved | Blocks | Entries | Order | Disks |
+|---|---|---|---|---|---|---|---|
+| Osborne 1, single density | FM 10 × 256 | 1 | 3 | 2K | 64 | skew 2 | 6 |
+| Osborne 1 and Executive, double density | MFM 5 × 1024 | 1 | 3 | 1K | 64 | plain | 4 |
+| Xerox 820-1 | FM 18 × 128 | 1 | 3 | 1K | 32 | skew 5 | 1 |
+| Zenith H89, single density | FM 10 × 256 | 1 | 3 | 1K | 64 | plain | 1 |
+| Zenith H89 and H90, double density | MFM 16 × 256 | 1 | 2 | 1K | 128 | plain | 2 |
+| TeleVideo 802 | MFM 18 × 256 | 2 | 4 | 2K | 64 | plain | 1 |
+
+- **TeleVideo's EXM is 0** where 2K blocks and 8-bit block numbers would give 1, so an entry holds 16K in 8 blocks and
+  the other 8 bytes of its list stay 0 (`CpmFormat.extentMask`). DBASEOVR.COM's 314 records take three entries.
+- Three Osborne single-density disks read as Montezuma's before, whose entry allows 10 sectors and 256 bytes each but
+  not together on any real disk. Its directory is a track earlier, so the entries looked right and the files weren't.
+- Three of the Osborne disks have a system, with "Osborne Computer System" and "60K CP/M 2.2A" in the
+  system tracks.
+- `DISK.FDF`'s DSM for the Xerox (81) and the single-density Zenith (93) isn't what fits on 40 cylinders (82 and 91), so
+  those two aren't presets.
+- One more is a TRS-80's own: "47k CP/M version 2.2 - DD (CBIOS by Chuck Sites)", one side of 18 × 256 numbered from
+  0, plain order, 3 reserved tracks, 2K blocks and 64 entries. Its DPB's DSM, 89, counts the reserved tracks as data, so
+  it isn't a preset either.
+
+How the orders were checked: in the right layout the bytes on both sides of a sector boundary inside a file are next to
+each other in a file on some other CP/M disk (MBASIC, dBASE II, WordStar, the CP/M utilities) far more often
+than in any other skew. On the disks with no such files, the text files read cleanly across boundaries.
 
 **Holmes Engineering CP/M 2.2** (Model I with Holmes's VID-80 80-column board).
 mloewen's `Holmes-Engineering-VID80/holmes-cpm.dmk` is single-sided, 40 tracks,
@@ -4980,6 +5026,13 @@ with the evidence for each:
   OFF 1).
 - `sb-system` and `sb-ds-system` (Memory Merchant's Shuffleboard CP/M 2.2, Model III): the DPB in the boot
   sector of every disk (see "Memory Merchant's Shuffleboard CP/M 2.2").
+- The four `mm-1k-` ones (Montezuma): the table in BIOS 1.42's `CONFIG.COM` (see "Montezuma's 1.42 formats"). A disk
+  was only available for `mm-1k-80-ds-system`. The table's 80-cylinder two-sided 18 × 256 format (DSM 350, OFF 4) isn't a
+  preset: we have no disk of it, and a blank `mm-80-ds-system` disk would read as either.
+- `lnw-system`, `lnw-ds-system`, and `lnw-80-ds-system` (LNW80): the DPB in the BIOS of disks in each layout (see "LNW
+  Research CP/M 2.2").
+- `osb-system`, `osb-dd-system`, `tv-ds-system`, and `zenith-dd-system`: Montezuma's list, and for the Osborne's
+  single density and the Zenith also the DPB on the disks themselves (see "Other makers' disks").
 - `lb-m2-system` (Lifeboat and Aton CP/M 2.2, Model II): Lifeboat 2.24A's `STAT DSK:`
   reports 600K, 128 entries, and 2 reserved tracks.
 - `lb-m2-ds-system` (the same, double-sided): Aton 2.25B's `STAT DSK:` reports 1216K,
@@ -5105,6 +5158,8 @@ video (October 2026, checked against the boot banners of `ira/all-dos`):
 | `48K TRS-80 CP/M  V 1.41  COPYRIGHT (C) 1979` CR `LIFEBOAT ASSOCIATES` | Lifeboat CP/M 1.41 |
 | `FMG TRS-80 48K CP/M VERS 1.5` | FMG CP/M 1.5 |
 | `TPM SYSTEM FOR TRS-80 - 00K V2.1 - 12/23/79` | TPM 2.1 |
+| `LNW-II ver 3.00`, or `Bios 3.1, by RM Stiles` | LNW CP/M 3.00 or 3.1 |
+| `Osborne Computer System` CR LF `60K CP/M 2.2A` | Osborne CP/M 2.2A |
 
 Montezuma's CP/M is always 2.2, so its version is the BIOS's. Each system track
 can hold several memory sizes' copies of the sign-on (16K, 32K, 48K, and "00K"

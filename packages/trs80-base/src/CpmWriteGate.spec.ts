@@ -154,10 +154,10 @@ class HalfDisk extends FloppyDisk {
 }
 
 describe("CPM_VERIFIED_LAYOUTS", () => {
-    it("has the 23 distinct layouts: 16 of Montezuma's and 7 of other systems'", () => {
-        expect(CPM_VERIFIED_LAYOUTS.length).to.equal(23);
-        expect(new Set(CPM_VERIFIED_LAYOUTS.map(layout => layout.id)).size).to.equal(23);
-        expect(CPM_VERIFIED_LAYOUTS.filter(isMontezumaPreset).length).to.equal(16);
+    it("has the 34 distinct layouts: 20 of Montezuma's and 14 of other systems'", () => {
+        expect(CPM_VERIFIED_LAYOUTS.length).to.equal(34);
+        expect(new Set(CPM_VERIFIED_LAYOUTS.map(layout => layout.id)).size).to.equal(34);
+        expect(CPM_VERIFIED_LAYOUTS.filter(isMontezumaPreset).length).to.equal(20);
     });
 
     it("has exactly one format for each", () => {

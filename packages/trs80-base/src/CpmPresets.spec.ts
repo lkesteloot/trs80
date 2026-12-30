@@ -15,7 +15,8 @@ import {
     makeCpmLayout,
 } from "./CpmWriteGate.js";
 import {CpmWriter} from "./CpmWriter.js";
-import {SectorPosition} from "./FloppyDisk.js";
+import {decodeDmkFloppyDisk} from "./DmkFloppyDisk.js";
+import {Density, SectorPosition} from "./FloppyDisk.js";
 import {decodeFloppyFileSystem} from "./FloppyFileSystem.js";
 import {SectorOverlay} from "./SectorOverlay.js";
 import {decodeTrsdos} from "./Trsdos.js";
@@ -52,9 +53,9 @@ describe("CP/M presets", () => {
     it("have a unique id each, in the form that --cpm-format takes", () => {
         const ids = CPM_VERIFIED_LAYOUTS.map(layout => layout.id);
         expect(new Set(ids).size).to.equal(ids.length);
-        expect(ids).to.have.length(23);
+        expect(ids).to.have.length(34);
         for (const id of ids) {
-            expect(id).to.match(/^(mm|lb|holmes|cpm3|sb)-[a-z0-9.-]+$/);
+            expect(id).to.match(/^(mm|lb|holmes|cpm3|sb|lnw|osb|tv|zenith)-[a-z0-9.-]+$/);
         }
     });
 
@@ -71,7 +72,7 @@ describe("CP/M presets", () => {
 
         // The headings, in the order of the table, each followed by its rows and then a blank line.
         const systems = Array.from(new Set(CPM_VERIFIED_LAYOUTS.map(layout => layout.system)));
-        expect(systems).to.have.length(6);
+        expect(systems).to.have.length(10);
         expect(lines.filter(line => line !== "" && !line.startsWith(" "))).to.eql(systems);
         expect(lines.filter(line => line === "")).to.have.length(systems.length);
         expect(lines).to.have.length(1 + systems.length*2 + CPM_VERIFIED_LAYOUTS.length);
@@ -244,6 +245,78 @@ describe("CP/M presets", () => {
     });
 });
 
+describe("other makers' disks", () => {
+    /**
+     * A layout that isn't a preset, for making a disk that we read and don't write.
+     */
+    const readOnlyLayout = (formatName: string, skew: number, density: Density, sectorSize: number, sectorsPerTrack: number,
+                            reservedTracks: number, dsm: number, blockSize: number, dirEntries: number): CpmVerifiedLayout =>
+        ({id: "test", name: "Test", formatName, system: "Test", density, skew, sectorSize, sectorsPerTrack, sides: 1,
+            cylinders: 40, reservedTracks, dsm, blockSize, dirEntries});
+
+    for (const layout of [
+        readOnlyLayout("Xerox", 5, Density.SINGLE, 128, 18, 3, 82, 1024, 32),
+        readOnlyLayout("Zenith", 1, Density.SINGLE, 256, 10, 3, 91, 1024, 64),
+        readOnlyLayout("Chuck Sites", 1, Density.DOUBLE, 256, 18, 3, 82, 2048, 64),
+    ]) {
+        it(`reads a ${layout.formatName} disk, ${layout.sectorsPerTrack} × ${layout.sectorSize}, and doesn't write it`, () => {
+            const files = makeFiles();
+            const cpm = decodeCpm(makeCpmTestDisk(layout, files), true)!;
+            expect(cpm.nameAndVersion).to.equal(`${layout.formatName} CP/M`);
+            expect(cpm.blockCount - 1).to.equal(layout.dsm);
+            for (const [i, entry] of cpm.getDirEntries(true).entries()) {
+                expect(entry.getFilename(".")).to.equal(files[i].name);
+                expect(cpm.readFile(entry).subarray(0, files[i].contents.length)).to.eql(files[i].contents);
+            }
+            expect(evaluateCpmWriteGate(cpm).blockers.map(blocker => blocker.kind))
+                .to.eql([CpmWriteBlockerKind.UNSUPPORTED_LAYOUT]);
+        });
+    }
+
+    it("have the parameter blocks that are on real disks", () => {
+        for (const [id, dpb] of [
+            // From the BIOS on LNW's one-sided system disks, the boot sector of the Zenith disks, Osborne's own system
+            // disks, and Montezuma's DISK.FDF.
+            ["lnw-system", [0x24, 0, 4, 0x0F, 1, 0x52, 0, 0x3F, 0, 0x80, 0, 0x10, 0, 3, 0]],
+            ["zenith-dd-system", [0x20, 0, 3, 7, 0, 0x97, 0, 0x7F, 0, 0xF0, 0, 0x20, 0, 2, 0]],
+            ["osb-system", [0x14, 0, 4, 0x0F, 1, 0x2D, 0, 0x3F, 0, 0x80, 0, 0x10, 0, 3, 0]],
+            ["osb-dd-system", [0x28, 0, 3, 7, 0, 0xB8, 0, 0x3F, 0, 0xC0, 0, 0x10, 0, 3, 0]],
+            ["tv-ds-system", [0x24, 0, 4, 0x0F, 0, 0xAA, 0, 0x3F, 0, 0x80, 0, 0x10, 0, 4, 0]],
+            // From Montezuma BIOS 1.42's CONFIG.COM.
+            ["mm-1k-80-ds-system", [0x28, 0, 4, 0x0F, 0, 0x85, 1, 0x7F, 0, 0xC0, 0, 0x20, 0, 4, 0]],
+        ] as const) {
+            const cpm = decodeCpm(makeCpmTestDisk(findCpmVerifiedLayoutById(id)!, makeFiles()), true)!;
+            expect(Array.from(cpm.getDpbBytes()), id).to.eql(dpb);
+        }
+    });
+
+    it("are writable when every file is one block, if the BIOS always uses 40 cylinders", () => {
+        // Such files read the same with the 16-bit block numbers of an 80-cylinder disk, which these systems don't have.
+        const smallFiles: CpmTestFile[] = Array.from({length: 5}, (_, i) =>
+            ({name: `F${i}.BIN`, contents: new Uint8Array(900).fill(i + 1)}));
+        for (const id of ["osb-system", "osb-dd-system", "tv-ds-system", "zenith-dd-system"]) {
+            const cpm = decodeCpm(makeCpmTestDisk(findCpmVerifiedLayoutById(id)!, smallFiles), true)!;
+            expect(findCpmVerifiedLayout(cpm)?.id).to.equal(id);
+            expect(evaluateCpmWriteGate(cpm).blockers, id).to.eql([]);
+        }
+    });
+
+    it("put 16K in each of a TeleVideo disk's directory entries, though its blocks are 2K", () => {
+        const layout = findCpmVerifiedLayoutById("tv-ds-system")!;
+        const contents = Uint8Array.from({length: 40000}, (_, i) => (i*31 + (i >> 7)*5) & 0xFF);
+        const cpm = decodeCpm(makeCpmTestDisk(layout, [{name: "BIG.DAT", contents}]), true)!;
+        const [file] = cpm.getDirEntries(true);
+        expect(file.extents.map(extent => [extent.extentNumber, extent.blocks.length])).to.eql([[0, 8], [1, 8], [2, 4]]);
+        expect(cpm.readFile(file).subarray(0, contents.length)).to.eql(contents);
+    });
+
+    it("has 128 directory entries on LNW's 80-cylinder two-sided disks, and 64 on the others", () => {
+        const dirEntryCounts = ["lnw-system", "lnw-ds-system", "lnw-80-ds-system"].map(id =>
+            decodeCpm(makeCpmTestDisk(findCpmVerifiedLayoutById(id)!, makeFiles()), true)!.dirEntryCount);
+        expect(dirEntryCounts).to.eql([64, 64, 128]);
+    });
+});
+
 describe("Lifeboat disks imaged on a 40-track drive", () => {
     const lb = findCpmVerifiedLayoutById("lb-system")!;
     const file = (name: string, size: number): CpmTestFile => ({name, contents: new Uint8Array(size).fill(0x41)});
@@ -267,6 +340,18 @@ describe("Lifeboat disks imaged on a 40-track drive", () => {
         const disk = makeCpmTestDisk(lb, [file("SMALL.TXT", 3000)], {cylinderCount: 27});
         const cpm = decodeCpm(disk)!;
         expect(cpm.cylinderCount).to.equal(27);
+    });
+
+    it("reads a truncated image of a 40-cylinder disk, which other systems made in the same format", () => {
+        // The last file is past Lifeboat's 35 cylinders, and the image is cut off before it.
+        const files = [file("BIG.DAT", 70*1024), file("LAST.DAT", 8*1024)];
+        const whole = makeCpmTestDisk(lb, files, {cylinderCount: 40});
+        const binary = whole.binary.slice(0, 16 + 36*(whole.binary.length - 16)/40);
+        binary[1] = 36;
+        const cpm = decodeCpm(decodeDmkFloppyDisk(binary, {requireBootTrack: true})!)!;
+        expect(cpm.geometry.cylinderCount).to.equal(36);
+        expect(cpm.cylinderCount).to.equal(40);
+        expect(cpm.getDirEntries(true).map(entry => entry.getFilename("."))).to.eql(["BIG.DAT", "LAST.DAT"]);
     });
 });
 

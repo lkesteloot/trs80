@@ -53,15 +53,11 @@ function testSectorSize(layout: CpmVerifiedLayout, format: CpmFormat, physicalIn
 
 /**
  * The track layout of a Montezuma layout's sectors: FORMAT's own, measured (see "Track layouts by DOS" in
- * FLOPPY_FORMATS.md).
+ * FLOPPY_FORMATS.md), or undefined if it hasn't been measured (5 × 1024).
  */
-function makeMontezumaTrackLayout(layout: CpmVerifiedLayout): TrackLayout {
-    const found = [MONTEZUMA_256_TRACK_LAYOUT, MONTEZUMA_512_TRACK_LAYOUT, MONTEZUMA_SUPER_DATA_TRACK_LAYOUT].find(
+function findMontezumaTrackLayout(layout: CpmVerifiedLayout): TrackLayout | undefined {
+    return [MONTEZUMA_256_TRACK_LAYOUT, MONTEZUMA_512_TRACK_LAYOUT, MONTEZUMA_SUPER_DATA_TRACK_LAYOUT].find(
         candidate => candidate.sectorCount === layout.sectorsPerTrack && candidate.sectorSize === layout.sectorSize);
-    if (found === undefined) {
-        throw new Error(`No Montezuma track layout of ${layout.sectorsPerTrack} sectors of ${layout.sectorSize} bytes`);
-    }
-    return found;
 }
 
 /**
@@ -254,11 +250,12 @@ export function cpmTestRecordLocation(layout: CpmVerifiedLayout, record: number)
  * @param recordCount how many 128-byte records the file has.
  * @param wide whether pointers are 16 bits.
  * @param blockSize bytes in a block.
+ * @param formatExtentMask the format's EXM, if it isn't the usual one for the block size.
  * @return the 32-byte entries, in order.
  */
 function encodeEntries(file: CpmTestFile, blocks: number[], recordCount: number, wide: boolean,
-                       blockSize: number): Uint8Array[] {
-    const extentMask = blockSize/(wide ? 2048 : 1024) - 1;
+                       blockSize: number, formatExtentMask: number | undefined): Uint8Array[] {
+    const extentMask = formatExtentMask ?? blockSize/(wide ? 2048 : 1024) - 1;
     const recordsPerEntry = (extentMask + 1)*128;
     const recordsPerBlock = blockSize/RECORD_SIZE;
     const pointerCount = wide ? 8 : 16;
@@ -335,7 +332,8 @@ export function makeCpmTestDisk(layout: CpmVerifiedLayout, files: CpmTestFile[],
     const dirBlockCount = Math.ceil(dirEntryCount*DIR_ENTRY_SIZE/blockSize);
     const cylinderCount = options.cylinderCount ?? layout.cylinders;
     const imageSideCount = options.imageSideCount ?? layout.sides;
-    const trackLayout = montezuma ? makeMontezumaTrackLayout(layout) : makePlainTrackLayout(layout, format);
+    const trackLayout = (montezuma ? findMontezumaTrackLayout(layout) : undefined) ??
+        makePlainTrackLayout(layout, format);
 
     let disk: DmkFloppyDisk | undefined;
     if (options.unformatSide1 === true) {
@@ -443,7 +441,7 @@ export function makeCpmTestDisk(layout: CpmVerifiedLayout, files: CpmTestFile[],
             throw new Error("Test files don't fit on the disk");
         }
 
-        const entries = encodeEntries(file, blocks, recordCount, wide, blockSize);
+        const entries = encodeEntries(file, blocks, recordCount, wide, blockSize, format.extentMask);
         if (nextSlot + entries.length > dirEntryCount) {
             throw new Error("Test files don't fit in the directory");
         }
