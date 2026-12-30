@@ -136,7 +136,8 @@ export function isMontezumaPreset(layout: CpmVerifiedLayout): boolean {
  * The verified layout that a decoded disk has, or undefined if it has none.
  */
 export function findCpmVerifiedLayout(cpm: Cpm): CpmVerifiedLayout | undefined {
-    return CPM_VERIFIED_LAYOUTS.find(layout =>
+    // No preset fills side 0 first: the only such disk has no file past side 0, so we don't know how side 1 continues.
+    return cpm.format.sideZeroFirst === true ? undefined : CPM_VERIFIED_LAYOUTS.find(layout =>
         layout.formatName === cpm.format.name &&
         layout.skew === cpm.format.skew &&
         layout.sectorSize === cpm.sectorSize &&
@@ -165,6 +166,7 @@ export function findPresetFormat(layout: CpmVerifiedLayout): CpmFormat | undefin
     return CPM_FORMATS.find(format =>
         format.name === layout.formatName &&
         format.skew === layout.skew &&
+        format.sideZeroFirst !== true &&
         format.sectorSizes.includes(layout.sectorSize) &&
         format.sectorsPerTrack.includes(layout.sectorsPerTrack) &&
         format.reservedTrackCounts.includes(layout.reservedTracks));
@@ -713,6 +715,9 @@ function describeDifference(cpm: Cpm, other: Cpm): string {
     if (other.allocationSides !== cpm.allocationSides) {
         parts.push(other.allocationSides === 1 ? "one side" : "two sides");
     }
+    if (other.format.sideZeroFirst === true && cpm.format.sideZeroFirst !== true) {
+        parts.push("side 0 first");
+    }
     if (other.reservedTrackCount !== cpm.reservedTrackCount) {
         parts.push(`${other.reservedTrackCount} reserved tracks`);
     }
@@ -724,9 +729,13 @@ function describeDifference(cpm: Cpm, other: Cpm): string {
 
 /**
  * A sentence suggesting --cpm-format with the presets that the disk's image can hold, starting with a space, or
- * an empty string if it can hold none.
+ * an empty string if it can hold none, or if the disk fills side 0 first, which no preset does (any of them would
+ * scramble its files).
  */
 function suggestCpmFormats(cpm: Cpm): string {
+    if (cpm.format.sideZeroFirst === true) {
+        return "";
+    }
     const ids = findCpmLayoutsForGeometry(cpm.geometry).map(layout => layout.id);
     return ids.length === 0 ? "" :
         ` If you know the disk's format, name it with --cpm-format (this image fits ${ids.join(", ")}).`;

@@ -128,6 +128,16 @@ export interface CpmFormat {
     // The number of the first sector on side 1, when it isn't firstSectorNumber, as on the Genie III's
     // disks, whose side 1 continues side 0's numbering (sectors 18 to 35 after 0 to 17).
     readonly sideOneFirstSectorNumber?: number;
+    // The sides that the format's file system uses, when it has only the one layout. The format is then tried only with
+    // that many, and only on an image that has them. Absent means that both are tried on every image.
+    readonly allocationSides?: 1 | 2;
+    // Whether a two-sided disk fills all of side 0 before side 1, as one of Montezuma's BIOS 1.32 does. Absent means
+    // that the sides alternate track by track.
+    readonly sideZeroFirst?: boolean;
+    // The cylinders that an image must have for the format to be tried on it, and then it's tried with only that many.
+    // Without this, a format with 16-bit block numbers is also tried on smaller images, as though they were cut short,
+    // and there it can't be told from one with 8-bit block numbers if every file is a single block. Absent means any.
+    readonly imageCylinderCount?: number;
     // The cylinders that the BIOS uses whatever the drive has, when it's fixed, as Lifeboat's 35 on the Model I.
     // An image with more cylinders (imaged on a 40-track drive) is also tried with this many, and when that reads
     // every entry as well, it wins over the image's own size. Absent means the drive's size.
@@ -157,6 +167,22 @@ export const CPM_FORMATS: readonly CpmFormat[] = [
         reservedTrackCounts: [0, 2, 4],
         blockSize: 2048,
         dirEntryCount: 128,
+    },
+    // An 80-cylinder two-sided disk of Montezuma Micro version 1.32, with 2 reserved tracks like the first entry's, but
+    // filling side 0 first. The directory is where the 4 reserved tracks of versions 1.42 and 1.44 put it, so only the
+    // files' contents tell them apart. See "Side order" in FLOPPY_FORMATS.md.
+    {
+        name: "Montezuma Micro",
+        sectorSizes: [256],
+        sectorsPerTrack: [18],
+        firstSectorNumber: 1,
+        skew: 2,
+        reservedTrackCounts: [2],
+        blockSize: 2048,
+        dirEntryCount: 128,
+        allocationSides: 2,
+        sideZeroFirst: true,
+        imageCylinderCount: 80,
     },
     // The format of Montezuma Micro versions 1.26 and 1.30, the same as the 170K and 350K
     // formats above but with skew 4, which was measured from the files. After the entry
@@ -855,6 +881,8 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     public readonly evaluation: CpmEvaluation;
     // Whether the boot sector has this very layout's parameter block, where the format's FORMAT leaves it.
     public readonly provenByBootSector: boolean;
+    // What countUnwrittenFileRecords() found, once it has looked.
+    private unwrittenFileRecordCount: number | undefined;
     // Whether files keep their whole 128-byte records, instead of ending text files at their Ctrl-Z.
     public readonly wholeRecords: boolean;
 
@@ -951,7 +979,8 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
      * Missing sectors are skipped.
      */
     public readReservedTracks(): Uint8Array {
-        const reservedCylinderCount = Math.ceil(this.reservedTrackCount/this.allocationSides);
+        const reservedCylinderCount = this.format.sideZeroFirst === true ? this.reservedTrackCount :
+            Math.ceil(this.reservedTrackCount/this.allocationSides);
         const positions = this.geometry.sectorInfos
             .map(sectorInfo => sectorInfo.sectorPosition)
             .filter(position => position.trackPosition.cylinderNumber < reservedCylinderCount)
@@ -1000,6 +1029,9 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
      * missing sectors don't count.
      */
     public countUnwrittenFileRecords(): number {
+        if (this.unwrittenFileRecordCount !== undefined) {
+            return this.unwrittenFileRecordCount;
+        }
         let count = 0;
         for (const file of this.files) {
             const data = this.readRecords(this.fileRecords(file.getBlocks(), file.getRecordSize()), undefined);
@@ -1009,6 +1041,7 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
                 }
             }
         }
+        this.unwrittenFileRecordCount = count;
         return count;
     }
 
@@ -1027,7 +1060,9 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
      * Short description of this layout, for debugging.
      */
     public summary(): string {
-        return `${this.format.name}, ${this.allocationSides} side(s), ${this.reservedTrackCount} reserved track(s)`;
+        const sideOrder = this.format.sideZeroFirst === true ? ", side 0 first" : "";
+        return `${this.format.name}, ${this.allocationSides} side(s)${sideOrder}, ` +
+            `${this.reservedTrackCount} reserved track(s)`;
     }
 
     /**
@@ -1056,6 +1091,19 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
         // On a double-sided image of a single-sided disk, using side 1 loses sectors.
         if (a.missingSectorCount !== b.missingSectorCount) {
             return a.missingSectorCount - b.missingSectorCount;
+        }
+        // Two readings can agree on the whole directory and still put the files in different sectors, when they differ
+        // in the skew or in the order of the sides. The wrong one takes in sectors that nothing ever wrote.
+        const unwrittenDifference = this.countUnwrittenFileRecords() - other.countUnwrittenFileRecords();
+        if (unwrittenDifference !== 0) {
+            return unwrittenDifference;
+        }
+        // An 80-cylinder disk whose files are all one block on side 0 reads the same as one-sided and as side 0 first,
+        // and one-sided is the likelier.
+        const aIsSideZeroFirst = this.format.sideZeroFirst === true;
+        const bIsSideZeroFirst = other.format.sideZeroFirst === true;
+        if (aIsSideZeroFirst !== bIsSideZeroFirst) {
+            return aIsSideZeroFirst ? 1 : -1;
         }
         // A BIOS that always uses the same number of cylinders (Lifeboat's 35) wrote a disk of that size, even if it
         // was imaged on a bigger drive, so when that reading is as good, believe it. A truncated image is left to the
@@ -1088,11 +1136,12 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     public getRecordLocation(record: number): {position: SectorPosition, offset: number} {
         const track = this.reservedTrackCount + Math.floor(record/this.recordsPerTrack);
         const location = this.recordLocations[record % this.recordsPerTrack];
-        const side = track % this.allocationSides;
+        const sideZeroFirst = this.format.sideZeroFirst === true;
+        const side = sideZeroFirst ? Math.floor(track/this.cylinderCount) : track % this.allocationSides;
+        const cylinder = sideZeroFirst ? track % this.cylinderCount : Math.floor(track/this.allocationSides);
         const sideOneOffset = side === 1 && this.format.sideOneFirstSectorNumber !== undefined ?
             this.format.sideOneFirstSectorNumber - this.format.firstSectorNumber : 0;
-        const position = SectorPosition.make(Math.floor(track/this.allocationSides), side,
-            location.sectorNumber + sideOneOffset);
+        const position = SectorPosition.make(cylinder, side, location.sectorNumber + sideOneOffset);
         return {position, offset: location.offset};
     }
 
@@ -1482,6 +1531,9 @@ function generateCpmCandidates(disk: DiskVolume, geometry: FloppyDiskGeometry, w
             !format.sectorsPerTrack.includes(geometry.modalDataSectorSpan)) {
             continue;
         }
+        if (format.imageCylinderCount !== undefined && format.imageCylinderCount !== geometry.cylinderCount) {
+            continue;
+        }
 
         // As with TRSDOS, the file system's sides are the DOS's, not the image's, so try
         // both: a double-sided disk may have been imaged single-sided. Read with two
@@ -1489,9 +1541,12 @@ function generateCpmCandidates(disk: DiskVolume, geometry: FloppyDiskGeometry, w
         // cylinder.
         // A BIOS with a fixed size may have written a disk that was imaged on a bigger drive.
         const biosCylinderCount = format.biosCylinderCount;
-        const formatCylinderCounts = biosCylinderCount !== undefined && biosCylinderCount < geometry.cylinderCount ?
-            [...cylinderCounts, biosCylinderCount] : cylinderCounts;
-        for (const allocationSides of [1, 2]) {
+        const formatCylinderCounts = format.imageCylinderCount !== undefined ? [format.imageCylinderCount] :
+            biosCylinderCount !== undefined && biosCylinderCount < geometry.cylinderCount ?
+                [...cylinderCounts, biosCylinderCount] : cylinderCounts;
+        const allocationSideCounts = format.allocationSides === undefined ? [1, 2] :
+            format.allocationSides <= geometry.sideCount ? [format.allocationSides] : [];
+        for (const allocationSides of allocationSideCounts) {
             for (const reservedTrackCount of format.reservedTrackCounts) {
                 for (const cylinderCount of formatCylinderCounts) {
                     const candidate = new Cpm(disk, geometry, format, allocationSides, reservedTrackCount,

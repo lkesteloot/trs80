@@ -4593,8 +4593,32 @@ there's no CP/M on the disk, so nothing on them names the version.
   reserved tracks, its directory looks the same but the files are garbage,
   which is how it decoded before OFF 4 was a candidate.
 - The two skews can tie: on a disk whose directory reads cleanly both ways,
-  nothing in the directory tells them apart, and the table's order picks
-  skew 2.
+  nothing in the directory tells them apart. The never-written records
+  inside the files do, and if those tie too, the table's order picks skew 2.
+
+**Side order.** Two-sided Montezuma disks alternate sides track by track, but the image doesn't say that the file
+system uses both sides, or in which order. A directory in cylinder 2 of side 0 fits three layouts: one side with 2
+reserved tracks, two sides with 4 (1.42 and 1.44), and two sides with 2 that fill side 0 first. All three read the same
+entries, so the scores tie, and only the first track of data is the same: every longer file comes out scrambled
+under the wrong one. Four disks (Ira, December 2026) read wrong that way until the tie was broken by
+`countUnwrittenFileRecords()`, the all-0xE5 records inside the files:
+
+| Disk | Layout | Unwritten records inside files, read as two sides with 4 reserved | Read right |
+|---|---|---|---|
+| `Montezuma ... BIOS v1.32 ... [Set 1][Disk 3]` (80 cylinders) | side 0 first | 810 | 0 |
+| `Ark v0.4 ... [CPM]` (BIOS 1.42 in the system tracks) | one side | 243 | 0 |
+| A raw read of someone else's disk (BIOS 2.22 in the system tracks) | one side | 85 | 0 |
+| `Turbo Pascal v3.00A ... [CPM][Kaypro][Set 4]` | one side | 20 | 0 |
+
+- On the 1.32 disk, the bytes on both sides of a sector boundary inside a file (664 places, leaving out filler) are all
+  next to each other in a file on some other CP/M disk too. Read with 4 reserved tracks, 265 of 300 are. Its system
+  tracks carry the DPB for it (SPT 36, DSM 354, OFF 2, 16-bit block numbers), so it's a two-sided file system, though no file reaches side 1 (the
+  highest block is 126 of 355). How side 1 continues, outward or back inward, isn't known, so it isn't written.
+- The other three have 40 cylinders, 8-bit block numbers, and no file past side 0. One side and side 0 first would put
+  their files in the same sectors, and the decoder says one side. It tries side 0 first only on 80 cylinders.
+- Side 1 of the Ark and Turbo Pascal disks is fully formatted, so that doesn't prove a two-sided file system. On a disk
+  with old data there in place of the 0xE5 fill (Turbo Pascal's has it in 306 of 720 sectors), nothing in the files would break the tie, and the decoder would say
+  two sides.
 
 **Montezuma's physical layout and blank disks.** Measured on FORMAT1 to FORMAT16
 (the rules that `findBlankCpmCandidates()` uses to recognize a disk with no files):

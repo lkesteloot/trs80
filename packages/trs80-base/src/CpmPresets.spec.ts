@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {decodeCpmWithLayout, Cpm, decodeCpm} from "./Cpm.js";
+import {CPM_FORMATS, type CpmLayout, decodeCpmWithLayout, Cpm, decodeCpm} from "./Cpm.js";
 import {makeCpmTestDisk, type CpmTestDiskOptions, type CpmTestFile} from "./CpmTestDisk.js";
 import {
     CPM_VERIFIED_LAYOUTS,
@@ -14,7 +14,10 @@ import {
     isMontezumaPreset,
     makeCpmLayout,
 } from "./CpmWriteGate.js";
+import {CpmWriter} from "./CpmWriter.js";
+import {SectorPosition} from "./FloppyDisk.js";
 import {decodeFloppyFileSystem} from "./FloppyFileSystem.js";
+import {SectorOverlay} from "./SectorOverlay.js";
 import {decodeTrsdos} from "./Trsdos.js";
 
 // A banner that names a BIOS that didn't use skew 4, so that detection has no skew doubt.
@@ -264,5 +267,83 @@ describe("Lifeboat disks imaged on a 40-track drive", () => {
         const disk = makeCpmTestDisk(lb, [file("SMALL.TXT", 3000)], {cylinderCount: 27});
         const cpm = decodeCpm(disk)!;
         expect(cpm.cylinderCount).to.equal(27);
+    });
+});
+
+describe("CP/M disks that don't alternate sides", () => {
+    // Bigger than the tracks that every reading of the disk agrees on.
+    const files: CpmTestFile[] = [
+        {name: "A.TXT", contents: new TextEncoder().encode("Hello, world.\r\n".repeat(400))},
+        {name: "B.BIN", contents: Uint8Array.from({length: 30000}, (_, i) => (i*31 + 3 + (i >> 7)*5) & 0xFF)},
+    ];
+
+    /**
+     * Expect the disk to read back the files.
+     */
+    const expectFiles = (cpm: Cpm): void => {
+        const entries = cpm.getDirEntries(true);
+        expect(entries.map(entry => entry.getFilename("."))).to.eql(files.map(file => file.name));
+        for (const [i, entry] of entries.entries()) {
+            expect(cpm.readFile(entry).subarray(0, files[i].contents.length)).to.eql(files[i].contents);
+        }
+    };
+
+    it("reads a one-sided file system on a two-sided disk, whose entries fit 4 reserved tracks too", () => {
+        const layout = findCpmVerifiedLayoutById("mm-system")!;
+        const disk = makeCpmTestDisk(layout, files, {imageSideCount: 2, banner: BANNER});
+        const twoSided = decodeCpmWithLayout(disk, makeCpmLayout(findCpmVerifiedLayoutById("mm-1.42-ds-system")!,
+            disk.getGeometry()) as CpmLayout, true);
+        const cpm = decodeCpm(disk, true)!;
+        expect(twoSided.evaluation).to.eql(cpm.evaluation);
+        expect(twoSided.countUnwrittenFileRecords()).to.be.greaterThan(0);
+        expect(cpm.countUnwrittenFileRecords()).to.equal(0);
+
+        expect(cpm.allocationSides).to.equal(1);
+        expect(findCpmVerifiedLayout(cpm)?.id).to.equal("mm-system");
+        expectFiles(cpm);
+        expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
+    });
+
+    it("writes a one-sided file system on a two-sided disk when every file is one block", () => {
+        // One-block files read the same with 8-bit and 16-bit block numbers, so a layout for 80 cylinders mustn't be
+        // tried on this 40-cylinder image and cast doubt on the right one.
+        const smallFiles: CpmTestFile[] = Array.from({length: 5}, (_, i) =>
+            ({name: `F${i}.BIN`, contents: new Uint8Array(2000).fill(i + 1)}));
+        const disk = makeCpmTestDisk(findCpmVerifiedLayoutById("mm-system")!, smallFiles,
+            {imageSideCount: 2, banner: BANNER});
+        const cpm = decodeCpm(disk, true)!;
+        expect(findCpmVerifiedLayout(cpm)?.id).to.equal("mm-system");
+        expect(evaluateCpmWriteGate(cpm).blockers).to.eql([]);
+    });
+
+    it("reads an 80-cylinder two-sided disk that fills side 0 first, and doesn't write it", () => {
+        // Make it from a blank two-sided disk, with the writer under the layout.
+        const disk = makeCpmTestDisk(findCpmVerifiedLayoutById("mm-80-ds-system")!, [], {banner: BANNER});
+        const format = CPM_FORMATS.find(format => format.sideZeroFirst === true)!;
+        const layout: CpmLayout = {geometry: disk.getGeometry(), format, allocationSides: 2, reservedTrackCount: 2, cylinderCount: 80};
+        const overlay = new SectorOverlay(disk);
+        const writer = new CpmWriter(overlay, decodeCpmWithLayout(overlay, layout, true));
+        for (const file of files) {
+            const [name, extension] = file.name.split(".");
+            writer.addFile({name, extension}, file.contents);
+        }
+        writer.flush();
+        overlay.commit();
+
+        const cpm = decodeCpm(disk, true)!;
+        expect(cpm.format).to.equal(format);
+        expect(cpm.blockCount - 1).to.equal(354);
+        expect(cpm.getFileSectorPositions(cpm.getDirEntries(true)[1]).every(position => position.side === 0)).to.equal(true);
+        expectFiles(cpm);
+        expect(findCpmVerifiedLayout(cpm)).to.equal(undefined);
+        expect(evaluateCpmWriteGate(cpm).blockers.map(blocker => blocker.kind))
+            .to.eql([CpmWriteBlockerKind.UNSUPPORTED_LAYOUT]);
+        // Every preset would scramble it, so the message mustn't suggest one.
+        expect(evaluateCpmWriteGate(cpm).blockers[0].message).to.contain("side 0 first").and.not.contain("this image fits");
+
+        // Track 79 is side 0's last, and track 80 is on side 1.
+        const recordsPerTrack = 18*2;
+        expect(cpm.getRecordLocation(77*recordsPerTrack).position.key()).to.equal(SectorPosition.make(79, 0, 1).key());
+        expect(cpm.getRecordLocation(78*recordsPerTrack).position.side).to.equal(1);
     });
 });

@@ -234,11 +234,13 @@ None of these blocks anything; each disk's sidecar says more.
   - Omikron CP/M on the Model I (needs the Mapper board). No disks; ask the Discord.
   - Lifeboat's parameters come from one system disk, not a DPB; check other Lifeboat disks.
   - Montezuma 1.26 and 1.30 use skew 4, which ties with skew 2 when the directory reads both ways;
-    we pick 2, and the files may be garbage. A tiebreak would need file contents.
+    the never-written records inside the files break the tie, and if they don't, we pick 2, and the files may be
+    garbage.
   - 288K and 352K Montezuma disks in archive listings match no table entry.
-  - Other side orders: the table assumes double-sided disks alternate sides track by track. Ira
-    reports a Montezuma BIOS 1.32 80-cylinder disk that runs down all of side 0 first. Add a field
-    to `CpmFormat`.
+  - How a two-sided Montezuma disk that fills side 0 first (`CpmFormat.sideZeroFirst`) continues on side 1. The one we
+    have, a BIOS 1.32 80-cylinder disk, has no file that far. Montezuma's own list of disk formats (`DISK.FDF`, with BIOS
+    2.32) has a different last byte for 1.26, 1.30, and 1.32's two-sided layouts (194) than for 1.42's (192), which may be
+    the side order. See "Side order" in `FLOPPY_FORMATS.md`.
   - Read the BIOS's DPBs (and Montezuma's and Lifeboat's skew tables) from the reserved tracks
     instead of scoring. CP/M 1.4 has no DPB.
   - Banners not read yet: Omikron, Speed Z80, and the CP/M Plus loader.

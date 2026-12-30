@@ -165,6 +165,7 @@ describe("CPM_VERIFIED_LAYOUTS", () => {
             const formats = CPM_FORMATS.filter(format =>
                 format.name === layout.formatName &&
                 format.skew === layout.skew &&
+                format.sideZeroFirst !== true &&
                 format.sectorSizes.includes(layout.sectorSize) &&
                 format.sectorsPerTrack.includes(layout.sectorsPerTrack) &&
                 format.reservedTrackCounts.includes(layout.reservedTracks));
