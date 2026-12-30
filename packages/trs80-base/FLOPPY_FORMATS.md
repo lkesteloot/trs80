@@ -5754,9 +5754,13 @@ disks in Ira's archive (six of PFS:File with the same files, and one of PFS:Repo
   `SYSTEM.PASCAL` and `SYSTEM.STARTUP` have theirs where they should. With other interleaves and skews, at most 45 do.
   PFS's own code agrees: booted in our emulator, its loader and then the p-System read the directory, all of
   `SYSTEM.INTERP` and `SYSTEM.STARTUP`, and most of `SYSTEM.PASCAL`, each segment's blocks in this order.
-- **Block 379,** the last sector that's formatted, isn't in any file and holds data that isn't filler. On two of three
-  disks that we booted, PFS rereads it forever in our emulator, printing question marks. The third has nothing formatted
-  after cylinder 36, and gets to PFS:File's main menu. It's probably a copy check, but we haven't looked into it.
+- **The disk must be write-protected** (Ira, #286), or PFS never gets to its main menu. As it starts, it writes to block
+  379 (cylinder 38, sector 5), the last sector that's formatted, which isn't in any file and holds data that isn't
+  filler. If the write works, it then reads one block forever, printing question marks: 379 on PFS:File, and 279
+  (cylinder 28, sector 5) on PFS:Report. If it fails, PFS carries on to the menu. Any failure will do: one copy of
+  PFS:File, with the same files, has nothing formatted after cylinder 36, so the seek fails and it starts even when
+  writable. Seen by logging the disk controller's commands in our emulator; we haven't read the code. It's probably a
+  copy check, which a copy on an ordinary writable disk would fail.
 - **Data disks** made by PFS have the same tracks but no directory (`SORTWORK` in PFS:Report's box), so they aren't read.
 
 ### How the p-System changes a disk
