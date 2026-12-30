@@ -4214,9 +4214,9 @@ NEWDOS/90 (Model III and Model I main disks, checked the same way on the Model I
   nothing wrong with DIRCHECK, and LISTed the file past lump 96 to its end. Ira's own system disk for that drive
   (`ira/large_dmk/nd80190.dmk`, a double-density, double-sided Percom-doubler disk whose table is on cylinder 1)
   confirms the 190 lumps: its slots 1-3 are `TI=A,TD=A,TC=190,SPT=10,TSR=3,GPL=2,DDSL=17,DDGA=2` with 190 in the
-  lump-count byte. Booted in trs80gp (`-m1 -ddp`; trs80-tool's emulator stops at "NO SYS" on Percom-doubler NEWDOS/80
-  disks) with the written copy in drive 1 and no PDRIVE command, it gave the same DIR (190 tracks, 130 free
-  granules), DIRCHECK found nothing, and the LIST ran to the end.
+  lump-count byte. Booted in trs80gp (`-m1 -ddp`; trs80-tool's emulator stopped at "NO SYS" on Percom-doubler NEWDOS/80
+  disks then, but boots this one now) with the written copy in drive 1 and no PDRIVE command, it gave the same DIR
+  (190 tracks, 130 free granules), DIRCHECK found nothing, and the LIST ran to the end.
 - **System-file slots.** The DOS finds BOOT/SYS at DEC 0x00, DIR/SYS at 0x01, SYS0-SYS5 at 0x02-0x07, SYS6-SYS13 at
   0x20-0x27, SYS14-SYS21 at 0x40-0x47 and SYS22-SYS29 at 0x60-0x67. A data disk keeps only 0x00 and 0x01 free of user
   files, as NEWDOS/80 does (62 free entries on a two-granule directory). On a system disk (some SYS0-SYS29 entry is
