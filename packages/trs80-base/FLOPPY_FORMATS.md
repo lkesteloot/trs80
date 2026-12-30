@@ -6715,8 +6715,19 @@ manual doesn't cover hard disks, but NEWDOS/80 2.5 itself, booted from
   FreHD menu, and the screen lands in `trs80-text-0.bin`). The boot runs `PDRIVE,0`. `FREE` gives 469 (744 on the Model I
   disk), 1482 and 1486 free granules on drives 0, 1 and 2-5, and 138 (212), 242
   and 246 free directory entries, exactly what we find, and `DIR 1,A` gives
-  EOFs that match the sizes we extract. The ST251 disk is a floppy-boot image
-  and wasn't booted.
+  EOFs that match the sizes we extract. The ST251 disk is a floppy-boot image,
+  checked in our own emulator instead (next).
+- **Used from a boot floppy** in our emulator (December 2026). A stock NEWDOS/80
+  2.5 floppy for the Model I or III needs no driver, only slots that match the
+  hard disk, set with NEWDOS/80's own command, for example
+  `PDRIVE,0,4,HDS=(0,840,0,1,32,0,0,26880,18,8,80,33)`, with `,A` after the last
+  one to put them into effect. The first field is the hard drive's number (a
+  second drive works as 1). "Emulating a hard disk" says what was checked.
+- **`DDSL` has to be right in the slot.** NEWDOS/80 looks for the directory where
+  the slot says, not where the partition's boot sector does. On
+  `m1-newdos80v25-floppyboot.hdv`, whose own table says 80 for heads that were
+  formatted with 35, a slot with 80 makes `DIR` say "DIRECTORY READ ERROR" and
+  `COPY` to it loop forever, on the Model I and III; with 35 both work.
 - Files on these partitions can be changed (below), but the disk session refuses to add, delete or
   format the partitions themselves (`DiskSession.checkPartitionsCanChange()`).
 
@@ -7081,6 +7092,29 @@ where they are).
   TRSDOS 6.2.1, whose `TRSFORM6` also formatted a partition. LDOS and LS-DOS read
   and write the partitions that `HardDiskFormat.ts` makes. With the write protect
   switch on, LDOS's `COPY` says "Full or write protected disk".
+- **Checked with NEWDOS/80 2.5 and DOSPLUS 3.5** (December 2026), booted from floppies in
+  our emulator. No fault was found in the controller.
+  - NEWDOS/80, on the Model I and III: `FREE` and `DIR` agree with what we read, on the
+    ST251 disks and the 8-head ones (469, 1482, and 1486 free granules on the Model III
+    8-head disk, as in trs80gp). `COPY` between partitions, `FORMAT` of a whole
+    840-cylinder head and `COPY` onto it, and `HDFMTAPP/CMD` (which uses the controller's
+    format command) all work. On the Model III, so do a 200,000-byte `COPY` each way,
+    Basic writing and reading a file, and copying between two hard drives. The Model III
+    floppy also lists and copies on a Model 4.
+  - DOSPLUS, on the Model I: `WD1/DVR` from `m1-dosplus35-keil.hdv`, copied to a DOSPLUS
+    3.5 floppy, is attached with `ASSIGN :4 WD1/DVR`, and `CONFIG :5 (CO=170)` gives a
+    second drive its partition's first cylinder. `CAT`, `FREE`, 200,000-byte `COPY`s,
+    Basic, and formatting with `WDFMT1/CMD` work, and `DIRCHECK` finds no errors.
+  - The copies read back the same with trs80-tool, whose `check` finds nothing wrong with
+    any partition written.
+- **DOSPLUS doesn't notice the write protect switch.** `WD1/DVR` never reads port 0xC0. It
+  relies on its own flag (`CONFIG`'s `WP`) and the controller's error bit, and the
+  controller reports no error when the switch suppresses a write (trs80gp agrees). So with
+  a protected disk `KILL` seems to work, but changes nothing. NEWDOS/80 says "DIRECTORY
+  WRITE ERROR".
+- **The controller's format command leaves the sectors' contents alone** in our emulator,
+  so `HDFMTAPP/CMD` completes and verifies without erasing anything. A DOS's own format
+  then writes the sectors that it needs.
 - **The driver must match the partition's granule size,** which it doesn't check.
   `TRSHD6` gives a one-head partition 2 granules of 16 sectors per cylinder, and
   `RSHARD6` 8 of 4. With the wrong one `DIR` still lists the files, with an
