@@ -1,5 +1,5 @@
 /**
- * Classes for reading UCSD Pascal diskettes for the Model I. See "UCSD Pascal" in
+ * Classes for reading UCSD Pascal diskettes for the Models I and III. See "UCSD Pascal" in
  * FLOPPY_FORMATS.md.
  *
  * UCSD Pascal runs on the UCSD Pascal, whose volume is what the disk holds. We call it
@@ -25,8 +25,11 @@ const BLOCK_SIZE = 512;
 // Block of the first directory sector.
 const DIR_FIRST_BLOCK = 2;
 
-// Block after the directory, which is where the first file can start.
+// Block after the directory, which is where the first file can start if there's no second copy of the directory.
 const DIR_NEXT_BLOCK = 6;
+
+// Block after the second copy of the directory, on the volumes that keep one (in blocks 6 to 9).
+const DUPLICATE_DIR_NEXT_BLOCK = 10;
 
 // Size of a directory entry, including the volume header (entry 0).
 const DIR_ENTRY_SIZE = 26;
@@ -86,6 +89,18 @@ export const UCSD_PASCAL_FORMATS: readonly UcsdPascalFormat[] = [
         firstTrack: 1,
         interleave: 2,
         trackSkew: 6,
+    },
+    // Software Publishing Corporation's PFS:File and PFS:Report for the Model III (1983), which boot straight into the
+    // program. Measured from their disks.
+    {
+        name: "Software Publishing",
+        sectorsPerTrack: 10,
+        sectorSize: 512,
+        density: Density.DOUBLE,
+        firstSectorNumber: 1,
+        firstTrack: 1,
+        interleave: 5,
+        trackSkew: 5,
     },
 ];
 
@@ -281,7 +296,7 @@ export class UcsdPascal implements FloppyFileSystem<UcsdPascalFile> {
     public readonly format: UcsdPascalFormat;
     public readonly nameAndVersion: string;
     public readonly volumeName: string;
-    // Number of blocks in the volume, from the volume header.
+    // Number of blocks in the volume, from the volume header. Can be more than the disk has.
     public readonly blockCount: number;
     // In directory order.
     public readonly files: UcsdPascalFile[];
@@ -462,8 +477,8 @@ function decodeUcsdPascalFormat(disk: FloppyDisk, format: UcsdPascalFormat): Ucs
     const volumeName = parsePascalName(header, 6, MAX_VOLUME_NAME_LENGTH);
     const eovBlock = readWord(header, 14);
     const fileCount = readWord(header, 16);
-    if (firstBlock !== 0 || nextBlock !== DIR_NEXT_BLOCK || fileKind !== 0 || volumeName === undefined ||
-        eovBlock <= DIR_NEXT_BLOCK || eovBlock > imageBlockCount || fileCount > MAX_FILE_COUNT) {
+    if (firstBlock !== 0 || (nextBlock !== DIR_NEXT_BLOCK && nextBlock !== DUPLICATE_DIR_NEXT_BLOCK) ||
+        fileKind !== 0 || volumeName === undefined || eovBlock <= nextBlock || fileCount > MAX_FILE_COUNT) {
 
         return undefined;
     }
@@ -474,8 +489,11 @@ function decodeUcsdPascalFormat(disk: FloppyDisk, format: UcsdPascalFormat): Ucs
         return undefined;
     }
 
+    // The volume can say that it's longer than the disk (Software Publishing's say 40 cylinders, but only 39 were
+    // formatted), but its files can't.
+    const endBlock = Math.min(eovBlock, imageBlockCount);
     const files: UcsdPascalFile[] = [];
-    let previousNextBlock = DIR_NEXT_BLOCK;
+    let previousNextBlock = nextBlock;
     for (let i = 1; i <= fileCount; i++) {
         const offset = i*DIR_ENTRY_SIZE;
         const entryFirstBlock = readWord(directory, offset);
@@ -485,7 +503,7 @@ function decodeUcsdPascalFormat(disk: FloppyDisk, format: UcsdPascalFormat): Ucs
         const lastByte = readWord(directory, offset + 22);
         const date = parseDate(readWord(directory, offset + 24));
         if (kind === undefined || name === undefined || entryFirstBlock < previousNextBlock ||
-            entryFirstBlock >= entryNextBlock || entryNextBlock > eovBlock || lastByte < 1 ||
+            entryFirstBlock >= entryNextBlock || entryNextBlock > endBlock || lastByte < 1 ||
             lastByte > BLOCK_SIZE) {
 
             return undefined;

@@ -255,8 +255,8 @@ None of these blocks anything; each disk's sidecar says more.
     (`ira/issue-175`), which stay undecoded, and need a complete image.
   - Deleted entries (user 0xE5) for `--deleted` and unkill; `checkDeletedFileContent()` could take
     their sectors as they are.
-- **UCSD Pascal.** Only FMG's mapping is known; other vendors' won't decode until added to
-  `UCSD_PASCAL_FORMATS`. The editor's text header fields aren't decoded, and `dir` shows the
+- **UCSD Pascal.** Only FMG's and Software Publishing's mappings are known; other vendors' won't decode until added
+  to `UCSD_PASCAL_FORMATS`. The editor's text header fields aren't decoded, and `dir` shows the
   on-disk size, not the converted one.
 
 ## Image formats and conversion

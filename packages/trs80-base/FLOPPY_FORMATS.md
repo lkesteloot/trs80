@@ -5700,7 +5700,7 @@ UCSD Pascal (the operating system that UCSD Pascal runs on) on a TRS-80 floppy, 
   This is the same scheme as UCSD's standard 8" layout (interleave 2, track skew 6,
   starting at track 1), adapted to 10 sectors per track.
 - **Directory:** blocks 2-5, little-endian words, 26-byte entries. Entry 0 is the
-  volume header: first block (0), next block (6, the block after the directory),
+  volume header: first block (0), next block (6, the block after the directory; 10 with a second copy),
   file kind (0), the volume name as a Pascal string (length byte 1-7, then 7
   bytes), `eovBlock` (the volume's block count), the number of files (0-77), the
   load time, the last boot date, and 4 unused bytes. `eovBlock` is 170 on all three
@@ -5732,6 +5732,32 @@ UCSD Pascal (the operating system that UCSD Pascal runs on) on a TRS-80 floppy, 
   and every free block is untouched 0xE5 fill. `READ.ME.TEXT` (text, 11 Jun 1979,
   blocks 127 up to 131; the text itself starts at block 129 with "FMG/UCSD PASCAL
   USER:") reads continuously across a track boundary only with the skew of 6.
+
+### PFS:File and PFS:Report
+
+Software Publishing Corporation's PFS:File and PFS:Report for the Model III (1983, Tandy 26-1518 and 26-1517) are
+UCSD Pascal programs, and each comes on a volume named `PFS` that boots straight into the program. Measured on seven
+disks in Ira's archive (six of PFS:File with the same files, and one of PFS:Report):
+
+- **Disk:** 39 cylinders, one side, double density (cylinder 39 was never formatted). Cylinder 0 has 18 sectors of 256
+  bytes and holds the loader, which finds `SYSTEM.INTERP` in the directory by name. The volume starts at cylinder 1,
+  with 10 sectors of 512 bytes numbered 1-10, so a block is one sector. `eovBlock` is 390, which is 39 tracks, one more
+  than the volume has, so the decoder checks the files against the disk as well as against `eovBlock`.
+- **Interleave and skew:** the logical sectors of volume track 0 are sectors 1, 6, 2, 7, 3, 8, 4, 9, 5, 10 (an
+  interleave of 5), and each track after the first is rotated by a further 5: 6, 1, 7, 2, 8, 3, 9, 4, 10, 5.
+- **Directory:** as above, but the header's next block is 10, because the volume keeps the p-System's second copy of the
+  directory in blocks 6-9. The copies agree on all seven. The five files are `SYSTEM.PASCAL`, `SYSTEM.MISCINFO`,
+  `SYSTEM.IOTABLE`, `SYSTEM.INTERP`, and `SYSTEM.STARTUP`, which is the program. Entries past the
+  file count are left from files since removed.
+- **How it was verified:** a code file's segment ends with its segment number and its count of procedures, and each
+  p-code procedure's attribute table starts with its own number. On PFS:File, 168 procedures in 11 segments of
+  `SYSTEM.PASCAL` and `SYSTEM.STARTUP` have theirs where they should. With other interleaves and skews, at most 45 do.
+  PFS's own code agrees: booted in our emulator, its loader and then the p-System read the directory, all of
+  `SYSTEM.INTERP` and `SYSTEM.STARTUP`, and most of `SYSTEM.PASCAL`, each segment's blocks in this order.
+- **Block 379,** the last sector that's formatted, isn't in any file and holds data that isn't filler. On two of three
+  disks that we booted, PFS rereads it forever in our emulator, printing question marks. The third has nothing formatted
+  after cylinder 36, and gets to PFS:File's main menu. It's probably a copy check, but we haven't looked into it.
+- **Data disks** made by PFS have the same tracks but no directory (`SORTWORK` in PFS:Report's box), so they aren't read.
 
 ### How the p-System changes a disk
 

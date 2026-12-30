@@ -23,23 +23,31 @@ const TRACK_SKEW = 6;
 class MemoryFloppyDisk extends FloppyDisk {
     public readonly className = "MemoryFloppyDisk";
     private readonly geometry: FloppyDiskGeometry;
+    private readonly density: Density;
     private readonly sectors = new Map<string, Uint8Array>();
 
     /**
-     * @param sectorsPerTrack number of sectors on each track, numbered from 0.
+     * @param sectorsPerTrack number of sectors on each track.
+     * @param cylinderCount number of cylinders.
+     * @param density density of every track.
+     * @param sectorSize bytes in each sector.
+     * @param firstSectorNumber number of the first sector on each track.
      */
-    constructor(sectorsPerTrack: number) {
+    constructor(sectorsPerTrack: number, cylinderCount = CYLINDER_COUNT, density = Density.SINGLE,
+                sectorSize = SECTOR_SIZE, firstSectorNumber = 0) {
+
         super(new Uint8Array(0), undefined, []);
+        this.density = density;
 
         const sectorInfos: SectorInfo[] = [];
-        for (let cylinder = 0; cylinder < CYLINDER_COUNT; cylinder++) {
+        for (let cylinder = 0; cylinder < cylinderCount; cylinder++) {
             for (let sector = 0; sector < sectorsPerTrack; sector++) {
-                const position = SectorPosition.make(cylinder, 0, sector);
-                sectorInfos.push(new SectorInfo(position, Density.SINGLE, SECTOR_SIZE));
-                this.sectors.set(position.key(), new Uint8Array(SECTOR_SIZE).fill(0xE5));
+                const position = SectorPosition.make(cylinder, 0, firstSectorNumber + sector);
+                sectorInfos.push(new SectorInfo(position, density, sectorSize));
+                this.sectors.set(position.key(), new Uint8Array(sectorSize).fill(0xE5));
             }
         }
-        this.geometry = FloppyDiskGeometry.make(CYLINDER_COUNT, 1, sectorInfos)!;
+        this.geometry = FloppyDiskGeometry.make(cylinderCount, 1, sectorInfos)!;
     }
 
     /**
@@ -61,7 +69,7 @@ class MemoryFloppyDisk extends FloppyDisk {
         if (data === undefined) {
             return undefined;
         }
-        return new SectorData(data, sectorPosition, Density.SINGLE);
+        return new SectorData(data, sectorPosition, this.density);
     }
 
     /**
@@ -147,9 +155,9 @@ function dateWord(year: number, month: number, day: number): number {
 /**
  * Make the directory bytes: the volume header followed by the files' entries.
  */
-function makeDirectory(volumeName: string, blockCount: number, files: TestFile[]): Uint8Array {
+function makeDirectory(volumeName: string, blockCount: number, files: TestFile[], nextBlock = 6): Uint8Array {
     const bytes = new Uint8Array((files.length + 1)*DIR_ENTRY_SIZE);
-    putWord(bytes, 2, 6);
+    putWord(bytes, 2, nextBlock);
     putName(bytes, 6, volumeName, 7);
     putWord(bytes, 14, blockCount);
     putWord(bytes, 16, files.length);
@@ -266,6 +274,33 @@ describe("decodeUcsdPascal", () => {
         }
     });
 
+    it("decodes Software Publishing's layout, with 512-byte sectors in double density", () => {
+        // The order of the sectors on the first two volume tracks, written out as on the PFS:File disk. The volume says
+        // it has 39 tracks, but the disk has only 38 after the boot track.
+        const order = [[1, 6, 2, 7, 3, 8, 4, 9, 5, 10], [6, 1, 7, 2, 8, 3, 9, 4, 10, 5]];
+        const disk = new MemoryFloppyDisk(10, 39, Density.DOUBLE, BLOCK_SIZE, 1);
+        const directory = makeDirectory("PFS", 390, [
+            {name: "SYSTEM.PASCAL", firstBlock: 10, nextBlock: 13, kind: UcsdPascalFileKind.CODE, lastByte: 200,
+                date: dateWord(1982, 11, 1)},
+        ], 10);
+        disk.getSector(SectorPosition.make(1, 0, order[0][2])).set(directory);
+        const contents = makeContents(2*BLOCK_SIZE + 200, 3);
+        for (let i = 0; i < 3; i++) {
+            disk.getSector(SectorPosition.make(2, 0, order[1][i]))
+                .set(contents.subarray(i*BLOCK_SIZE, (i + 1)*BLOCK_SIZE));
+        }
+
+        const ucsdPascal = decodeUcsdPascal(disk)!;
+        expect(ucsdPascal.nameAndVersion).to.equal("Software Publishing UCSD Pascal");
+        expect(ucsdPascal.volumeName).to.equal("PFS");
+        expect(ucsdPascal.files.map(file => file.name)).to.eql(["SYSTEM.PASCAL"]);
+        expect(Array.from(ucsdPascal.readFile(ucsdPascal.files[0]))).to.eql(Array.from(contents));
+        for (let block = 0; block < 20; block++) {
+            expect(ucsdPascal.blockSectorPositions(block).map(position => position.key()))
+                .to.eql([SectorPosition.make(1 + Math.floor(block/10), 0, order[Math.floor(block/10)][block % 10]).key()]);
+        }
+    });
+
     it("is found by decodeFloppyFileSystem()", () => {
         const fileSystem = decodeFloppyFileSystem(makeDisk());
         expect(fileSystem).to.be.instanceOf(UcsdPascal);
@@ -299,7 +334,7 @@ describe("decodeUcsdPascal", () => {
         expect(decodeUcsdPascal(makeDisk(18))).to.be.undefined;
     });
 
-    it("rejects a header whose next block is not 6", () => {
+    it("rejects a header whose next block is not 6 or 10", () => {
         const disk = makeDisk();
         writeDirectoryByte(disk, 2, 7);
         expect(decodeUcsdPascal(disk)).to.be.undefined;
@@ -330,6 +365,22 @@ describe("decodeUcsdPascal", () => {
         const disk = makeDisk();
         writeDirectoryByte(disk, DIR_ENTRY_SIZE + 22, 0);
         writeDirectoryByte(disk, DIR_ENTRY_SIZE + 23, 0);
+        expect(decodeUcsdPascal(disk)).to.be.undefined;
+    });
+
+    it("rejects a file in the second copy of the directory", () => {
+        const disk = makeDisk();
+        // The first file starts at block 6.
+        writeDirectoryByte(disk, 2, 10);
+        expect(decodeUcsdPascal(disk)).to.be.undefined;
+    });
+
+    it("rejects a file that ends past the end of the disk", () => {
+        const disk = makeDisk();
+        // The volume says 200 blocks, and the disk has 170.
+        writeDirectoryByte(disk, 14, 200);
+        expect(decodeUcsdPascal(disk)).to.not.be.undefined;
+        writeDirectoryByte(disk, 13*DIR_ENTRY_SIZE + 2, 171);
         expect(decodeUcsdPascal(disk)).to.be.undefined;
     });
 
