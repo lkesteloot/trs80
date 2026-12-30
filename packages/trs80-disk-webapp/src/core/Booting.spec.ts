@@ -114,7 +114,35 @@ describe("boot", () => {
         };
 
         const {result} = await boot(disk, [hard]);
-        expect(describeBoot(result)).to.contain("Hard drive 0 held hard.hdv, write-protected.");
+        expect(describeBoot(result)).to.contain("Hard drive 0 held hard.hdv.");
+        expect(describeBoot(result).at(-1)).to.equal("The DOS didn't change the disk.");
+    });
+
+    it("lets the DOS write to the other hard disks, as a change in each one's own history", async () => {
+        const disk = await makeDiskWithFiles();
+        const [changed, unchanged] = [makeHardDisk(), makeHardDisk()];
+        const lengthOf = (openDisk: OpenDisk): number => openDisk.session.getHistory().entries.length;
+        const [diskLength, changedLength, unchangedLength] = [disk, changed, unchanged].map(lengthOf);
+        runMachine = () => {
+            // The "DOS" writes a file to one of them.
+            changed.session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
+                writer.addFile({name: "HELLO", extension: "BAS"}, new Uint8Array(100), {});
+            });
+        };
+
+        const {result} = await boot(disk, [changed, unchanged]);
+        expect(result.writeCount).to.equal(0);
+        expect(result.changedHardDrives).to.eql(["hard.hdv"]);
+        expect(describeBoot(result).at(-2)).to.equal("The DOS didn't change the booted disk.");
+        expect(describeBoot(result).at(-1)).to.equal("The DOS changed hard.hdv, which Undo on that disk takes back.");
+        expect(lengthOf(disk)).to.equal(diskLength);
+        expect(lengthOf(unchanged)).to.equal(unchangedLength);
+        expect(lengthOf(changed)).to.equal(changedLength + 1);
+        expect(changed.session.getHistory().entries.at(-1)).to.equal("boot of " + disk.name);
+        expect(names(changed.session)).to.eql(["HELLO/BAS"]);
+
+        undo(changed.session);
+        expect(names(changed.session)).to.eql([]);
     });
 
     it("boots a hard disk that has a CONFIG/SYS, and puts the other disks after it", async () => {
@@ -145,7 +173,7 @@ describe("boot", () => {
 
         expect(bootBlocker(hard)).to.equal(undefined);
         const {result} = await boot(hard, [hard, floppy, otherHard]);
-        expect(describeBoot(result)).to.contain("Hard drive 1 held hard.hdv, write-protected.");
+        expect(describeBoot(result)).to.contain("Hard drive 1 held hard.hdv.");
         expect(result.writeCount).to.be.greaterThan(0);
         expect(names(session)).to.eql(["HELLO/BAS"]);
         undo(session);

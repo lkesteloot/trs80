@@ -337,10 +337,10 @@ None of these blocks anything; each disk's sidecar says more.
   `disk boot` have `--partition`; the others always boot from the first.
 - **FreHD's extra interface** (ports 0xC2-0xC5) isn't emulated: the clock, and `IMPORT2`, `EXPORT2`,
   and `VHDUTL`, which move files to and from the host. FreHD's own boot floppies need it too.
-- **Finer-grained undo and redo.** Each step copies the whole image, which is tens of megabytes for a
-  hard disk, and a boot in the disk web app is a single step however much the DOS did. Record the
-  sectors that changed instead, and perhaps make several steps of a boot. Until then the disk web app
-  mounts hard disks write-protected, except the one being booted.
+- **Several undo steps for a boot.** In the disk web app a boot is a single step on each disk, however
+  much the DOS did. It could be a step for each burst of writes.
+- **Other floppies are write-protected** when the disk web app boots a disk, but other hard disks aren't.
+  A change to a floppy could go in its own history the same way (`runUndoableOnAll()`).
 - **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80. Not done: partitions
   over 203 cylinders and MultiDOS (a GAT that can run into 0xCB). NEWDOS/80 and DOSPLUS partitions
   can't be added or formatted.

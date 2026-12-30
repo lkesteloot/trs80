@@ -29,8 +29,10 @@ export interface BootResult {
     otherDrives: string[];
     /** The number of the first hard drive below: 1 if the booted disk was in hard drive 0, and otherwise 0. */
     firstHardDrive: number;
-    /** The names of the other hard disks, from that hard drive, which were mounted write-protected. */
+    /** The names of the other hard disks, from that hard drive. */
     hardDrives: string[];
+    /** The names of those hard disks that the DOS changed. */
+    changedHardDrives: string[];
 }
 
 /**
@@ -83,19 +85,36 @@ function firstOtherHardDrive(disk: OpenDisk): number {
  * @param disk the disk to boot.
  * @param others the page's other open disks, in the order that they should go in the drives.
  */
-function otherHardDisks(disk: OpenDisk, others: readonly OpenDisk[]): {name: string, hardDisk: HardDisk}[] {
+function otherHardDisks(disk: OpenDisk, others: readonly OpenDisk[]): {disk: OpenDisk, hardDisk: HardDisk}[] {
     return others
         .filter(other => other !== disk && other.session.hasDisk() && other.session.isHardDisk())
         .slice(0, HARD_DRIVE_COUNT - firstOtherHardDrive(disk))
-        .map(other => ({name: other.name, hardDisk: other.session.hardDisk}));
+        .map(other => ({disk: other, hardDisk: other.session.hardDisk}));
+}
+
+/**
+ * Run something that may write to several disks, as one change in the history of each disk that it writes to.
+ *
+ * @param disks the disks.
+ * @param label the history entry's label, which is made once it's done.
+ * @param run what to run.
+ */
+async function runUndoableOnAll(disks: readonly OpenDisk[], label: string | (() => string),
+                                run: () => Promise<void>): Promise<void> {
+    if (disks.length === 0) {
+        await run();
+        return;
+    }
+    const [first, ...rest] = disks;
+    await first.session.runUndoable(label, () => runUndoableOnAll(rest, label, run));
 }
 
 /**
  * Boot a disk in the emulator, in a panel over the page, and wait until the user closes the panel. The DOS's
  * writes go to the disk in memory. Then the file system is read again, and the run is one change in the history
  * (if the DOS wrote anything), labeled with the "boot" command line that it equals. Other open floppies go in
- * drives 1 to 3, and hard disks in the hard drives, write-protected, so that they don't change outside the history.
- * A DOS needs a hard disk driver to use those.
+ * drives 1 to 3, write-protected. Other open hard disks go in the hard drives, for a DOS that has a driver for them.
+ * It can write to those too, which is a change in each one's own history.
  *
  * @param disk the disk to boot.
  * @param others the page's other open disks, in the order that they should go in the drives. The booted disk is
@@ -121,6 +140,7 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
     }
     const drives = otherFloppies(disk, others);
     const hardDrives = otherHardDisks(disk, others);
+    const hardDriveDisks = hardDrives.map(drive => drive.disk);
     const {runEmulator} = await import("./EmulatorPanel.js");
 
     // What the panel was set to, for the label, which is made once the panel is closed. The write-protected
@@ -136,10 +156,13 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
     // The two kinds of disk have dispatchers of different types.
     const unsubscribe = booted instanceof FloppyDisk ? booted.onWrite.subscribe(noteWrite) :
         booted.onWrite.subscribe(noteWrite);
+    const changedHardDrives = new Set<OpenDisk>();
+    const unsubscribeHardDrives = hardDrives.map(drive =>
+        drive.hardDisk.onWrite.subscribe(() => changedHardDrives.add(drive.disk)));
     for (const drive of drives) {
         drive.floppy.setMountedWriteProtected(true);
     }
-    await session.runUndoable(label, async () => {
+    await session.runUndoable(label, () => runUndoableOnAll(hardDriveDisks, "boot of " + disk.name, async () => {
         try {
             await runEmulator({
                 name: disk.name,
@@ -147,7 +170,7 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
                 otherFloppies: drives.map(drive => drive.floppy),
                 otherFloppyNames: drives.map(drive => drive.disk.name),
                 otherHardDisks: hardDrives.map(drive => drive.hardDisk),
-                otherHardDiskNames: hardDrives.map(drive => drive.name),
+                otherHardDiskNames: hardDriveDisks.map(hardDrive => hardDrive.name),
                 choice,
                 onSettings: (newModel, writeProtected) => {
                     model = newModel;
@@ -156,6 +179,7 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
             });
         } finally {
             unsubscribe();
+            unsubscribeHardDrives.forEach(unsubscribeHardDrive => unsubscribeHardDrive());
             if (booted instanceof FloppyDisk) {
                 booted.setMountedWriteProtected(false);
             }
@@ -164,13 +188,18 @@ export async function boot(disk: OpenDisk, others: readonly OpenDisk[]): Promise
             }
             // The DOS may have changed anything, even the layout of a track.
             session.refreshFileSystem();
+            for (const hardDrive of changedHardDrives) {
+                hardDrive.session.refreshFileSystem();
+            }
         }
-    });
+    }));
 
     return {
         commandLine: label(),
         result: {model, writeCount, otherDrives: drives.map(drive => drive.disk.name),
-            firstHardDrive: firstOtherHardDrive(disk), hardDrives: hardDrives.map(drive => drive.name)},
+            firstHardDrive: firstOtherHardDrive(disk), hardDrives: hardDriveDisks.map(hardDrive => hardDrive.name),
+            changedHardDrives: hardDriveDisks.filter(hardDrive => changedHardDrives.has(hardDrive))
+                .map(hardDrive => hardDrive.name)},
     };
 }
 
@@ -191,10 +220,15 @@ export function describeBoot(result: BootResult): string[] {
         const first = result.firstHardDrive;
         lines.push((hardCount === 1 ? "Hard drive " + first :
             "Hard drives " + first + " to " + (first + hardCount - 1)) + " held " +
-            result.hardDrives.join(", ") + ", write-protected.");
+            result.hardDrives.join(", ") + ".");
     }
-    lines.push(result.writeCount === 0 ? "The DOS didn't change the disk." :
+    lines.push(result.writeCount === 0 ?
+        "The DOS didn't change the " + (result.changedHardDrives.length === 0 ? "" : "booted ") + "disk." :
         "The DOS changed the disk (" + pluralizeWithCount(result.writeCount, "write") + "), which Undo takes back.");
+    if (result.changedHardDrives.length > 0) {
+        lines.push("The DOS changed " + result.changedHardDrives.join(", ") + ", which Undo on " +
+            (result.changedHardDrives.length === 1 ? "that disk" : "each of those disks") + " takes back.");
+    }
     return lines;
 }
 

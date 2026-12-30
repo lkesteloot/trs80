@@ -113,8 +113,10 @@ const HELP_SECTIONS: HelpSection[] = [
                 "BASIC program that needs Disk BASIC from an LDOS one, and others with no DOS. Reset starts the " +
                 "program again."],
             ["Alt-B", "Boot the disk in the active panel in the TRS-80 emulator, as [Boot] does, on the model that " +
-                "its DOS is for. A hard disk needs LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS file. The other panel's floppy goes in drive 1, write-protected. The DOS's writes stay in memory, as one change that Ctrl-Z undoes, until you " +
-                "save. The emulator's panel has the model, a write-protect switch, Reset, and Close."],
+                "its DOS is for. A hard disk needs LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS file. The other panel's " +
+                "floppy goes in drive 1, write-protected, and other open hard disks in the hard drives, which the DOS " +
+                "can write to if it has a driver. Its writes stay in memory until you save, as one change to each " +
+                "disk that Ctrl-Z undoes. The emulator's panel has the model, a write-protect switch, Reset, and Close."],
         ],
     },
     {

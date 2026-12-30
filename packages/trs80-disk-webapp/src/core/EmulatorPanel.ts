@@ -33,7 +33,7 @@ export interface EmulatorRequest {
     otherFloppies: FloppyDisk[];
     /** The names of those floppies, in drive order. */
     otherFloppyNames: string[];
-    /** The hard disks to connect, write-protected, from the first hard drive that's free. */
+    /** The hard disks to connect, from the first hard drive that's free. The DOS can write to them. */
     otherHardDisks: HardDisk[];
     /** The names of those hard disks, in drive order. */
     otherHardDiskNames: string[];
@@ -316,7 +316,7 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
     if (request.otherHardDiskNames.length > 0) {
         notes.push("Hard drives, for a DOS that has a driver: " +
             request.otherHardDiskNames.map((name, index) => (firstHardDrive + index) + " " + name)
-                .join(", ") + " (write-protected).");
+                .join(", ") + ". It can write to them, which each disk's own Undo takes back.");
     }
 
     tellSettings();
@@ -334,7 +334,7 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
                 trs80.loadHardDisk(booted, 0, writeProtected);
             }
             request.otherFloppies.forEach((disk, index) => trs80.loadFloppyDisk(disk, 1 + index));
-            request.otherHardDisks.forEach((disk, index) => trs80.loadHardDisk(disk, firstHardDrive + index, true));
+            request.otherHardDisks.forEach((disk, index) => trs80.loadHardDisk(disk, firstHardDrive + index, false));
             theMachine.reboot();
         },
         onModel: newModel => {
