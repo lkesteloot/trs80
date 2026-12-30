@@ -38,6 +38,12 @@ export const HDV_FLAGS_OFFSET = 8;
 export const HDV_F48_FLAG = 0x02;
 
 /**
+ * The header bytes with the number of cylinders.
+ */
+const CYLINDERS_HIGH_OFFSET = 27;
+const CYLINDERS_LOW_OFFSET = 28;
+
+/**
  * Whether the file starts with an HDV header of a version that we read.
  */
 export function hasHdvHeader(binary: Uint8Array): boolean {
@@ -90,6 +96,12 @@ export class HdvHardDisk extends HardDisk {
      */
     public readonly autoBootDos: number | undefined;
 
+    /**
+     * The number of cylinders that the header gives, which is often wrong, or 0 if it doesn't say. The geometry has
+     * the number that the file holds.
+     */
+    public readonly headerCylinderCount: number;
+
     private readonly geometry: HardDiskGeometry;
 
     /**
@@ -102,12 +114,13 @@ export class HdvHardDisk extends HardDisk {
      * Use decodeHdvHardDisk() to make one from a file.
      */
     constructor(binary: Uint8Array, headerVersion: number, writeProtected: boolean,
-                autoBootDos: number | undefined, geometry: HardDiskGeometry) {
+                autoBootDos: number | undefined, headerCylinderCount: number, geometry: HardDiskGeometry) {
 
         super(binary, undefined);
         this.headerVersion = headerVersion;
         this.writeProtected = writeProtected;
         this.autoBootDos = autoBootDos;
+        this.headerCylinderCount = headerCylinderCount;
         this.geometry = geometry;
         this.writesRefused = writeProtected;
     }
@@ -206,12 +219,12 @@ export class HdvHardDisk extends HardDisk {
 
 /**
  * Decode an HDV hard disk image, or return undefined if the file isn't one that we can read.
- * The header's cylinder count and checksum are ignored, because the images in circulation get them
- * wrong; the cylinder count comes from the file's length. Images in the 8-inch FreHD's "F48"
+ * The header's cylinder count and checksum aren't relied on, because the images in circulation get them
+ * wrong; the cylinder count comes from the file's length (see describeShortHardDisk() for a file that's cut short). Images in the 8-inch FreHD's "F48"
  * variant, which changes the sector size, are read by F48HardDisk.ts instead.
  */
 export function decodeHdvHardDisk(binary: Uint8Array): HdvHardDisk | undefined {
-    if (binary.length < HDV_HEADER_SIZE + TRACK_SIZE || binary[0] !== MAGIC_0 || binary[1] !== MAGIC_1) {
+    if (binary.length < HDV_HEADER_SIZE || binary[0] !== MAGIC_0 || binary[1] !== MAGIC_1) {
         return undefined;
     }
 
@@ -234,7 +247,9 @@ export function decodeHdvHardDisk(binary: Uint8Array): HdvHardDisk | undefined {
     }
 
     const dataLength = binary.length - HDV_HEADER_SIZE;
-    if (dataLength % HARD_DISK_SECTOR_SIZE !== 0) {
+    if (dataLength < TRACK_SIZE || dataLength % HARD_DISK_SECTOR_SIZE !== 0) {
+        TRS80_BASE_LOGGER.warn("HDV: the hard disk image is cut short: " + (dataLength < TRACK_SIZE ?
+            "it doesn't have a whole track" : "it ends partway through a sector"));
         return undefined;
     }
 
@@ -255,7 +270,9 @@ export function decodeHdvHardDisk(binary: Uint8Array): HdvHardDisk | undefined {
     const writeProtected = (binary[HDV_WRITE_PROTECT_OFFSET] & HDV_WRITE_PROTECT_BIT) !== 0;
     const autoBootDos = (flags & 0x01) !== 0 ? binary[11] : undefined;
 
-    return new HdvHardDisk(binary, headerVersion, writeProtected, autoBootDos, {
+    const headerCylinderCount = (binary[CYLINDERS_HIGH_OFFSET] << 8) | binary[CYLINDERS_LOW_OFFSET];
+
+    return new HdvHardDisk(binary, headerVersion, writeProtected, autoBootDos, headerCylinderCount, {
         cylinderCount,
         headCount,
         sectorsPerTrack: HARD_DISK_SECTORS_PER_TRACK,

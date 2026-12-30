@@ -10,7 +10,7 @@ import {
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
-    DatePrecision, describeMnfsSizeMismatch, TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile, RawHardDisk} from "trs80-base";
+    DatePrecision, describeMnfsSizeMismatch, describeShortHardDisk, type DecodedPartition, type HdvHardDisk, TrsdosDeletedKind, trsdosProtectionLevelToString, ucsdPascalFileKindToString, ucsdPascalTextToHost, uncompressFile, RawHardDisk} from "trs80-base";
 import {Decoder, Program, Tape, readWavFile } from "trs80-cassette";
 import {decodeWithCpmFormat, fileNameMatchesPattern, mnfsPathMatchesPattern, parseDeletedFileSpec} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -1642,6 +1642,20 @@ export function decodeNamedCpmFormat(floppy: FloppyDisk, cpmFormat: CpmVerifiedL
 }
 
 /**
+ * Log a warning if a hard disk image looks like it's missing its end, since then partitions can be missing too.
+ *
+ * @param hardDisk the hard disk.
+ * @param partitions its partitions.
+ * @param name what to call the image in the warning, or undefined if it's clear which one it's about.
+ */
+export function warnIfShortHardDisk(hardDisk: HdvHardDisk, partitions: readonly DecodedPartition[], name?: string): void {
+    const warning = describeShortHardDisk(hardDisk, partitions);
+    if (warning !== undefined) {
+        TRS80_FLOPPY_LOGGER.warn((name === undefined ? "" : name + ": ") + warning);
+    }
+}
+
+/**
  * Load the file and, if it can contain other files (floppies, hard disks, cassettes, and wav files),
  * expand it. The files of each partition of a hard disk are in a directory named for the partition,
  * usually its disk name, such as "HARDA/" (see makeDirectoryNames() in trs80-base).
@@ -1723,6 +1737,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             inFiles.push(...floppyInputFilesWithNote(fileSystem, includeSystemFiles).inFiles);
         } else if (isHardDisk(trs80File)) {
             const partitions = findHardDiskPartitions(trs80File);
+            warnIfShortHardDisk(trs80File, partitions);
             if (partitions.length === 0) {
                 throw new ToolError("Can't find a DOS directory on \"" + inFilename + "\"");
             }

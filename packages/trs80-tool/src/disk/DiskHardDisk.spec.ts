@@ -434,6 +434,19 @@ describe("disk on hard disk images", () => {
         expect(await runDisk("partition")).to.eql(["     cylinders 0-39, heads 0-1  free (40 cylinders)"]);
     });
 
+    it("warns when it opens an image that's missing its end", async () => {
+        makeImage(TWO_PARTITIONS);
+        const warnings: string[] = [];
+        openDiskSession(imagePathname, {warn: message => warnings.push(message)}).abort();
+        expect(warnings).to.eql([]);
+
+        const size = fs.statSync(imagePathname).size;
+        fs.truncateSync(imagePathname, 256 + Math.floor((size - 256)*3/4/8192)*8192);
+        openDiskSession(imagePathname, {warn: message => warnings.push(message)}).abort();
+        expect(warnings.length).to.equal(1);
+        expect(warnings[0]).to.contain("This hard disk image looks cut short");
+    });
+
     it("describes the disk and the selected partition in info", async () => {
         makeImage(TWO_PARTITIONS);
         const unselected = await runDisk("info");

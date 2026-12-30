@@ -337,9 +337,9 @@ None of these blocks anything; each disk's sidecar says more.
 - **Short images.** We take the number of cylinders from the file's length alone. Files that end before
   their last partition does (cut short, or made by a program that only writes what's used, as sdltrs's
   and xtrs's `mkdisk` do, down to a file with only a header) lose every partition that runs past the
-  end, with no warning. Cutting one of 203 cylinders off `m1-ldos531-keil.hdv` lost all four of its
-  partitions. Use the larger of the header's and the file's counts, read the missing sectors as zeros,
-  grow the file on a write (undo and saving included), and warn if the image looks truncated.
+  end. We only warn (`describeShortHardDisk()`), and not about NEWDOS/80 or MultiDOS partitions unless the
+  header gives it away. To read them, use the larger of the header's and the file's counts, read the
+  missing sectors as zeros, and grow the file on a write (undo and saving included).
 - **Making a `CONFIG/SYS` for a hard disk that has none**, such as `hxchard-ldos5-6part.hdv`, the way
   `create --system` does. Not tried. The partitions' GATs say which driver formatted them only by their
   granule size, and the disk needs its DOS's own files too.

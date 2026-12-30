@@ -10,8 +10,9 @@ import {
 import {bootModelToString, makeAutoRunDisks, makeHardDiskBootFloppyFor} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {findCursorVideoIndex} from "./cursor.js";
+import {warnIfShortHardDisk} from "./InputFile.js";
 import {canRunFile, planDrives, planRun} from "./RunModel.js";
-import {FloppyDisk, HardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
+import {findHardDiskPartitions, FloppyDisk, type HdvHardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
 import { readTrs80File, ToolError, wrapText, writeOutputFile } from "./utils.js";
@@ -692,12 +693,13 @@ function setUpFloppy(floppy: FloppyDisk, pathname: string, writable: boolean): v
  * @param writable whether the user asked for disks to be writable.
  * @returns whether to mount it write-protected.
  */
-function setUpHardDisk(hardDisk: HardDisk, pathname: string, writable: boolean): boolean {
+function setUpHardDisk(hardDisk: HdvHardDisk, pathname: string, writable: boolean): boolean {
+    const name = path.basename(pathname);
+    warnIfShortHardDisk(hardDisk, findHardDiskPartitions(hardDisk), name);
     if (!writable) {
         return true;
     }
 
-    const name = path.basename(pathname);
     if (!fileIsWritable(pathname)) {
         TRS80_FLOPPY_LOGGER.warn(name + ": file is read-only");
         return true;

@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import type {TrsdosFormatDos} from "trs80-base";
+import {describeShortHardDisk, type TrsdosFormatDos} from "trs80-base";
 import {
     createCommandLine, createFloppy, type CreateFloppyRequest, type CreateFloppyResult, createHardDisk,
     createHardDiskCommandLine, type CreateHardDiskRequest, type CreateHardDiskResult, createMnfsCommandLine,
@@ -39,6 +39,18 @@ export interface OpenResult {
     disks: OpenDisk[];
     /** The files that weren't disks. */
     unopened: UnopenedFile[];
+    /** What may be wrong with the disks that were opened, such as an image that's cut short. */
+    warnings: DiskWarning[];
+}
+
+/**
+ * Something that may be wrong with a disk that was opened.
+ */
+export interface DiskWarning {
+    /** The disk. */
+    disk: OpenDisk;
+    /** What may be wrong, for the user. */
+    message: string;
 }
 
 /**
@@ -130,7 +142,13 @@ async function openBytes(name: string, bytes: Uint8Array, lastModified: number, 
     const displayName = baseName(name);
     try {
         const session = DiskSession.fromBinary(displayName, bytes, {templates: TEMPLATES});
-        result.disks.push(new OpenDisk(session, displayName, handle));
+        const disk = new OpenDisk(session, displayName, handle);
+        result.disks.push(disk);
+        const shortWarning = session.isHardDisk() ?
+            describeShortHardDisk(session.hardDisk, session.getPartitions()) : undefined;
+        if (shortWarning !== undefined) {
+            result.warnings.push({disk, message: shortWarning});
+        }
     } catch (e: any) {
         unopened(e.message ?? String(e));
     }
@@ -146,7 +164,7 @@ async function openBytes(name: string, bytes: Uint8Array, lastModified: number, 
  * @param progress told about each file before it's opened (including each file in a ZIP), or undefined.
  */
 export async function openFiles(inputs: readonly OpenInput[], progress?: OpenProgress): Promise<OpenResult> {
-    const result: OpenResult = {disks: [], unopened: []};
+    const result: OpenResult = {disks: [], unopened: [], warnings: []};
     for (let i = 0; i < inputs.length; i++) {
         const input = inputs[i];
         if (progress !== undefined) {

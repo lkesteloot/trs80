@@ -740,6 +740,11 @@ export class Workbench implements FilesViewHost {
             this.selectFirstPartition(disk);
             this.store.add(disk);
         }
+        // Before showing the disk, which throws if it has no partitions, as one that's cut short may not.
+        if (result.warnings.length > 0) {
+            this.messages.reportError(undefined,
+                result.warnings.map(({disk, message}) => disk.name + ": " + message).join(" "));
+        }
         if (result.disks.length > 0) {
             this.showDisk(result.disks[0]);
             this.messages.toast("Opened " + countOf(result.disks.length, "disk") + ".");

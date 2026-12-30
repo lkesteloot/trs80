@@ -1655,6 +1655,11 @@ export class Commander implements ActionHost {
         if (extra.length > 0) {
             this.log.out("The file held " + result.disks.length + " disks. Opened the first, " + disk.name + ".");
         }
+        for (const warning of result.warnings) {
+            if (warning.disk === disk) {
+                this.log.error(disk.name + ": " + warning.message);
+            }
+        }
         await this.showDisk(panel, disk, key ?? "drop:" + this.nextDropId++ + "/" + disk.name);
     }
 

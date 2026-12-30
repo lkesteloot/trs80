@@ -66,6 +66,7 @@ import {
     XenixFsFile,
     uncompressFile,
 } from "trs80-base";
+import {warnIfShortHardDisk} from "./InputFile.js";
 import {LogLevel, MAIN_SINK} from "z80-logger";
 import {chooseInfoBootModel} from "trs80-disk";
 import {imagingArtifactKindToJson, type ImagingArtifactKindJson} from "./artifacts.js";
@@ -1089,7 +1090,9 @@ function reportHardDisk(disk: Trs80HardDisk, report: Omit<DiskReport, "warnings"
         headerVersion: disk.headerVersion,
     };
 
-    report.partitions = findHardDiskPartitions(disk).map(({partition, trsdos}) => {
+    const partitions = findHardDiskPartitions(disk);
+    warnIfShortHardDisk(disk, partitions);
+    report.partitions = partitions.map(({partition, trsdos}) => {
         const partitionReport: PartitionReport = {
             cylinderOffset: partition.cylinderOffset,
             headOffset: partition.headOffset,

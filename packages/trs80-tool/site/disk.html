@@ -1409,6 +1409,10 @@ Saved new.hdv.</code></pre>
             version 2 format. A write-protected HDV (its header’s flag) can be written only with <code>--force</code>,
             and the saved image keeps its flag.</p>
 
+            <p>An HDV image can be missing its end, because it was cut short or because the emulator that made it only writes
+            the part that’s in use, as xtrs and sdltrs can. Partitions that run past the end can’t be read, and the tool warns
+            when an image looks like that.</p>
+
 
             <h2 id="mnfs">MNFS disks</h2>
             <p><a href="https://github.com/jmccusker/mydos80">MyDOS/80</a>’s MNFS file system has directories

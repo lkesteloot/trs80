@@ -42,7 +42,7 @@ import {
     model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
-    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, type HardDisk, isFloppy, isHardDisk, parseBasicText,
+    type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, describeShortHardDisk, findHardDiskPartitions, type HardDisk, isFloppy, isHardDisk, parseBasicText, type Trs80File,
 } from "trs80-base";
 import {
     type BootModel, checkHardDiskBootModel, DiskError, makeAutoRunDisks, makeHardDiskBootFloppy, planHardDiskBoot,
@@ -1105,7 +1105,7 @@ TOOLS["load_program"] = {
         const programName = path.basename(args.path);
         m.trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
         m.trs80.runTrs80File(file as any);
-        return `Loaded and started ${args.path} (${(file as any).className}).`;
+        return `Loaded and started ${args.path} (${(file as any).className}).` + shortHardDiskNote(file as any);
     },
 };
 
@@ -1375,6 +1375,14 @@ TOOLS["screenshot"] = {
 };
 
 /**
+ * A sentence to add to a result if the file is a hard disk image that looks cut short, or else an empty string.
+ */
+function shortHardDiskNote(file: Trs80File): string {
+    const warning = isHardDisk(file) ? describeShortHardDisk(file, findHardDiskPartitions(file)) : undefined;
+    return warning === undefined ? "" : " " + warning;
+}
+
+/**
  * Why a hard disk can't be booted on a model, or undefined if it can.
  */
 function getHardDiskBlocker(hardDisk: HardDisk, model: BootModel): string | undefined {
@@ -1419,7 +1427,7 @@ TOOLS["mount_disk"] = {
             return `Mounted ${args.path} (${(file as any).className}) in hard drive ${drive}. ` +
                 (blocker !== undefined ? `${blocker} It can be used from a DOS booted from a floppy, with a hard disk driver.` :
                     drive !== 0 ? "Only the one in hard drive 0 can boot." :
-                        `Call "reset" to boot from it, with no floppy in drive 0.`);
+                        `Call "reset" to boot from it, with no floppy in drive 0.`) + shortHardDiskNote(file as any);
         }
         if (!isFloppy(file as any)) {
             throw new Error(`${args.path} is a ${(file as any).className}, not a floppy disk or an HDV hard disk`);

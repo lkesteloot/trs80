@@ -72,6 +72,7 @@ export function makeDirectoryNames(diskNames: string[]): string[] {
  * but is 0xF3 on DOSPLUS's system partition, and the third is the directory's cylinder, whose high
  * bit DOSPLUS can set. See "Boot sector prefixes" in FLOPPY_FORMATS.md.
  */
+const BOOT_SECTOR_MAGIC_0 = 0x00;
 const BOOT_SECTOR_MAGIC_1 = 0xFE;
 
 /**
@@ -195,24 +196,46 @@ function getMediaDataHeadCount(gat: Uint8Array, dirCylinder: number): number | u
 }
 
 /**
- * Whether a partition of the LDOS family starts at this cylinder and head, going by its boot sector, its GAT's
- * version and size, and its BOOT/SYS entry. It needn't be one that we can decode.
+ * What the start of a partition of the LDOS family says about it.
  */
-function isPartitionStart(disk: HardDisk, cylinder: number, head: number): boolean {
+export interface PartitionStart {
+    /** The directory's cylinder, from the partition's first. */
+    dirCylinder: number;
+    /** The number of cylinders, or undefined if the image ends before the directory, which has it. */
+    cylinderCount: number | undefined;
+}
+
+/**
+ * Read the start of a partition of the LDOS family, going by its boot sector, its GAT's version and size, and its
+ * BOOT/SYS entry. It needn't be one that we can decode, and can run past the end of the disk. If the directory is past
+ * the end, there's only the boot sector to go by.
+ *
+ * @return what it says, or undefined if no partition starts at this cylinder and head.
+ */
+export function readPartitionStart(disk: HardDisk, cylinder: number, head: number): PartitionStart | undefined {
     const bootSector = disk.readSector(cylinder, head, 0);
     if (bootSector === undefined || bootSector[1] !== BOOT_SECTOR_MAGIC_1) {
-        return false;
+        return undefined;
     }
     const dirCylinder = bootSector[2] & 0x7F;
     const gat = disk.readSector(cylinder + dirCylinder, head, 0);
     const firstEntrySector = disk.readSector(cylinder + dirCylinder, head, 2);
     if (gat === undefined || firstEntrySector === undefined) {
-        return false;
+        return bootSector[0] === BOOT_SECTOR_MAGIC_0 ? {dirCylinder, cylinderCount: undefined} : undefined;
     }
     const cylinderCount = gat[0xCC] + 35;
-    return (HARD_DISK_DOS_VERSIONS.includes(gat[0xCB]) || DOSPLUS_3_VERSIONS.includes(gat[0xCB])) &&
-        dirCylinder < cylinderCount && cylinder + cylinderCount <= disk.getGeometry().cylinderCount &&
-        isActiveEntryNamed(firstEntrySector, 0, BOOT_SYS_RAW_FILENAME);
+    const isStart = (HARD_DISK_DOS_VERSIONS.includes(gat[0xCB]) || DOSPLUS_3_VERSIONS.includes(gat[0xCB])) &&
+        dirCylinder < cylinderCount && isActiveEntryNamed(firstEntrySector, 0, BOOT_SYS_RAW_FILENAME);
+    return isStart ? {dirCylinder, cylinderCount} : undefined;
+}
+
+/**
+ * Whether a partition of the LDOS family starts at this cylinder and head, and fits on the disk. It needn't be one that
+ * we can decode.
+ */
+function isPartitionStart(disk: HardDisk, cylinder: number, head: number): boolean {
+    const cylinderCount = readPartitionStart(disk, cylinder, head)?.cylinderCount;
+    return cylinderCount !== undefined && cylinder + cylinderCount <= disk.getGeometry().cylinderCount;
 }
 
 /**

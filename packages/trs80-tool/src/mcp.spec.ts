@@ -73,6 +73,12 @@ describe("mcp disk image tools", () => {
         const saved = await call("save_disk", {path: savedPathname, drive: 1, hard: true});
         expect(saved.isError, saved.text).to.equal(false);
         expect(fs.readFileSync(savedPathname).equals(fs.readFileSync(hardPathname))).to.equal(true);
+
+        // One that's missing its end.
+        expect(mounted.text).not.to.contain("cut short");
+        fs.truncateSync(hardPathname, 256 + 40*32*256);
+        const short = await call("mount_disk", {path: hardPathname, drive: 2});
+        expect(short.text).to.contain("looks cut short: it ends on cylinder 39, but its header says 50 cylinders.");
     });
 
     it("returns dir --json's document", async () => {

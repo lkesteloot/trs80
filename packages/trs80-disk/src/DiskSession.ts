@@ -1,7 +1,7 @@
 import {
     BasicDialect, bootLoaderNameToString, checkMnfs, Cpm, type CpmVerifiedLayout, type CpmLayout, CpmWriteBlockerKind, CpmWriteError, CpmWriteErrorKind, type CpmWriteGate,
     CpmWriter, decodeCpmWithLayout, decodeFloppyFileSystem, decodeTrs80File, decodeTrsdosHardDiskPartitionLike,
-    decodeTrsdosWithLayout, describeCpmWithPreset, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
+    decodeTrsdosWithLayout, describeCpmWithPreset, describeShortHardDisk, evaluateCpmWriteGate, findCpmFreeBlocks, findCpmVerifiedLayout,
     describeMnfsSizeMismatch, evaluateTrsdosWriteGate, findHardDiskPartitions, findUnusableFreeGranules, FloppyDisk, hardDiskWriteProtectionMessage, type HdvHardDisk,
     compressForName, isFloppy, isHardDisk,
     type KnownFloppyFileSystem, type DecodedPartition, findMicroDosOverlap, MicroDos, microDosLayoutWriteProblem,
@@ -1000,6 +1000,10 @@ export class DiskSession {
             session.findPartitions(options.partition);
             if (options.ruleSet !== undefined && session.partitions.length === 0) {
                 throw new DiskError("--dos only applies to TRSDOS-family disks");
+            }
+            const shortWarning = describeShortHardDisk(trs80File, session.partitions);
+            if (shortWarning !== undefined) {
+                session.warn(shortWarning);
             }
             return session;
         }

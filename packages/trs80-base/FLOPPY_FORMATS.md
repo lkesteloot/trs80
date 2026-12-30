@@ -6336,6 +6336,11 @@ DREM and `.emu` images.
   - A file can end partway through a cylinder (`m4-lsdos631.hdv` stops after head
     3 of its last cylinder, and its four partitions use only heads 0-3), so
     sectors past the end of the file don't exist.
+  - **Files that are missing their end.** The header's count is never too high in our samples (when it's
+    wrong, it's too low), so one that's higher than the file's means that the end is missing.
+    `describeShortHardDisk()` warns about that. When the header doesn't settle it, it looks for an LDOS-family
+    boot sector, outside the partitions that we found, whose GAT gives more cylinders than are left in the
+    file, or whose directory is past the end. No sample sets it off.
   - The checksum (byte 3) matches the spec's formula in no sample. We ignore it.
   - Unused sectors hold filler (`E5`, `FF`, `6DB6` or `00`), so a sector's mere
     existence is no evidence of anything.

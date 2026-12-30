@@ -3,7 +3,7 @@ import * as path from "path";
 import {exceptionToString, hostFileError, jsonDate, pluralizeWithCount} from "./utils.js";
 import {infoJson} from "./report.js";
 import {pagerYield} from "./pager.js";
-import {decodeNamedCpmFormat, WavInputFile} from "./InputFile.js";
+import {decodeNamedCpmFormat, warnIfShortHardDisk, WavInputFile} from "./InputFile.js";
 import {AudioFile, Decoder, readWavFile, Tape, WAV_INFO_TAGS} from "trs80-cassette";
 import {
     bootLoaderNameToString, type BootPath, bootPathKindToString, bootPathModels, type BootPaths, findBootPaths, Cpm, type CpmVerifiedLayout, decodeFloppyFileSystem, describeCpmWithPreset, decodeTrs80File, densityToString, type FloppyDisk, type KnownFloppyFileSystem, findHardDiskPartitions, getFloppyDetails, isFloppy,
@@ -184,6 +184,7 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
                 } else if (isHardDisk(trs80File)) {
                     // Users don't care about system files, but do care about each partition.
                     const partitions = findHardDiskPartitions(trs80File);
+                    warnIfShortHardDisk(trs80File, partitions, path.basename(inFilename));
                     partitions.forEach(({partition, trsdos, diskName}, index) => {
                         const fileCount = pluralizeWithCount(trsdos.getDirEntries(false).length, "file");
                         partitionLines.push(`partition ${index + 1} (${partition.describeLocation()}): ` +
@@ -935,11 +936,13 @@ export function osToJson(fileSystem: KnownFloppyFileSystem, withDetails: boolean
  */
 function hardDiskToInfoJson(hardDisk: Trs80HardDisk, verbose: boolean): HardDiskInfoJson {
     const geometry = hardDisk.getGeometry();
+    const partitions = findHardDiskPartitions(hardDisk);
+    warnIfShortHardDisk(hardDisk, partitions);
     return {
         cylinderCount: geometry.cylinderCount,
         headCount: geometry.headCount,
         format: "HDV",
-        partitions: findHardDiskPartitions(hardDisk).map(({partition, trsdos}, index) => ({
+        partitions: partitions.map(({partition, trsdos}, index) => ({
             number: index + 1,
             cylinderOffset: partition.cylinderOffset,
             headOffset: partition.headOffset,

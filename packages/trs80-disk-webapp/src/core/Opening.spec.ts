@@ -139,6 +139,22 @@ describe("openFiles", () => {
         expect(result.disks[0].session.fileSystem?.getDirEntries(false).length).to.equal(2);
     });
 
+    it("warns about a hard disk image that's missing its end", async () => {
+        const {disk} = await newHardDisk({
+            dos: TrsdosFormatDos.LDOS_5_3, model: undefined, heads: 2, cylinders: 100, partitions: 2, name: undefined,
+            date: undefined, system: false, force: false,
+        }, "hard.hdv");
+        const bytes = new Uint8Array(disk.session.image.binary);
+        const whole = await openFiles([{file: new File([bytes as BlobPart], "hard.hdv")}]);
+        expect(whole.warnings).to.eql([]);
+
+        const short = await openFiles([{file: new File([bytes.slice(0, 256 + 80*2*8192) as BlobPart], "hard.hdv")}]);
+        expect(short.disks.length).to.equal(1);
+        expect(short.warnings.length).to.equal(1);
+        expect(short.warnings[0].disk).to.equal(short.disks[0]);
+        expect(short.warnings[0].message).to.contain("it ends on cylinder 79, but its header says 100 cylinders");
+    });
+
     it("opens each image in a ZIP, and reports what isn't a disk", async () => {
         const bytes = await makeImageBytes();
         const zip = new JSZip();

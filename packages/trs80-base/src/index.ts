@@ -20,6 +20,7 @@ export * from "./HdvHardDisk.js";
 export * from "./ImageWriteProtect.js";
 export * from "./HardDiskPartition.js";
 export * from "./LdosHardDisk.js";
+export * from "./ShortHardDisk.js";
 export * from "./Newdos80HardDisk.js";
 export * from "./MultidosHardDisk.js";
 export * from "./LdosTestHardDisk.js";
