@@ -1,4 +1,4 @@
-import {HexdumpGenerator, ProgramAnnotation, decodeTrs80File} from "trs80-base";
+import {HexdumpGenerator, ProgramAnnotation, decodeTrs80File, RawBinaryFile, TextFile, type Trs80File} from "trs80-base";
 import {escapeHtml, newCheckbox, newPreviewBody, newPreviewElement, newToolbar} from "./PreviewHtml.js";
 
 /**
@@ -76,12 +76,17 @@ function isPrefix(prefix: Uint8Array, bytes: Uint8Array): boolean {
  * The annotations to show beside a file's hex dump. The file is decoded again with disassembly, so that system
  * programs get their code annotated. The decoded binary can be the start of the file (a program padded to a
  * whole sector), and the annotations then cover that start. There are none if the decoded binary isn't the
- * bytes of the file at all, as with a text file of Basic that the decoder tokenized.
+ * bytes of the file at all, as with a text file of Basic that the decoder tokenized. Plain text and raw bytes have
+ * none, and aren't decoded again: their disk can know what they are when their bytes would mislead the decoder.
  *
  * @param binary the bytes of the file.
  * @param filename the file's name, which helps the decoder.
+ * @param trs80File the file as already decoded.
  */
-function hexAnnotations(binary: Uint8Array, filename: string): ProgramAnnotation[] {
+function hexAnnotations(binary: Uint8Array, filename: string, trs80File: Trs80File): ProgramAnnotation[] {
+    if (trs80File instanceof TextFile || trs80File instanceof RawBinaryFile) {
+        return [];
+    }
     const decoded = decodeTrs80File(binary, {filename, disassemble: true});
     return isPrefix(decoded.binary, binary) ? decoded.annotations : [];
 }
@@ -92,9 +97,10 @@ function hexAnnotations(binary: Uint8Array, filename: string): ProgramAnnotation
  *
  * @param binary the bytes of the file.
  * @param filename the file's name, which helps decode its annotations.
+ * @param trs80File the file as already decoded.
  * @return the preview element.
  */
-export function renderHexPreview(binary: Uint8Array, filename: string): HTMLElement {
+export function renderHexPreview(binary: Uint8Array, filename: string, trs80File: Trs80File): HTMLElement {
     const element = newPreviewElement("preview-hex");
     let collapse = true;
     let annotate = true;
@@ -108,7 +114,7 @@ export function renderHexPreview(binary: Uint8Array, filename: string): HTMLElem
         buildId++;
         const thisBuildId = buildId;
         if (annotate && annotations === undefined) {
-            annotations = hexAnnotations(binary, filename);
+            annotations = hexAnnotations(binary, filename, trs80File);
         }
         const generator = new HtmlStringHexdumpGenerator(binary, collapse, annotate ? (annotations ?? []) : []);
         const lines = generator.generate();

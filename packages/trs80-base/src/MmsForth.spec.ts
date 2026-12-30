@@ -116,6 +116,21 @@ describe("MMSFORTH", () => {
         expect(decodeFloppyFileSystem(disk)).to.be.instanceOf(MmsForth);
     });
 
+    it("doesn't guess what a block is from its contents", () => {
+        const disk = new MemoryFloppyDisk(makeTracks(MODEL_I, 35));
+        // Block 40, source text that could be a BASIC program.
+        const lines = ["10 PRINT 1", "20 GOTO 10"].map(line => line.padEnd(64)).join("");
+        disk.setBytes(16, 2, ascii(lines.padEnd(256)));
+        for (let sector = 3; sector <= 5; sector++) {
+            disk.setBytes(16, sector, ascii(" ".repeat(256)));
+        }
+        // Block 41, code that could be a CMD program: a byte to load at 0x5200, and a transfer address.
+        disk.setBytes(16, 6, [0x01, 0x03, 0x00, 0x52, 0xC9, 0x02, 0x02, 0x00, 0x52]);
+        const mmsForth = decodeMmsForth(disk)!;
+        expect(mmsForth.blocks.map(block => block.toTrs80File(mmsForth.readFile(block)).className)).to.eql(
+            ["TextFile", "RawBinaryFile"]);
+    });
+
     it("has the number of blocks in the manual", () => {
         expect(decodeMmsForth(new MemoryFloppyDisk(makeTracks(MODEL_I, 40)))!.blockCount).to.equal(99);
         expect(decodeMmsForth(new MemoryFloppyDisk(makeTracks(MODEL_III, 40)))!.blockCount).to.equal(179);

@@ -403,7 +403,8 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
         extension = entry.getExtension();
         dateText = entry.getFullDateString().trim();
     } else {
-        trs80File = decodeTrs80File(binary, {filename: hostName, basicDialect: context.dialect});
+        trs80File = entry instanceof MmsForthBlock ? entry.toTrs80File(binary) :
+            decodeTrs80File(binary, {filename: hostName, basicDialect: context.dialect});
         ({name, extension} = splitHostName(hostName));
         if (fileSystem instanceof Mnfs && entry instanceof MnfsEntry) {
             // Show only what the volume recorded: a month or a year isn't a day.

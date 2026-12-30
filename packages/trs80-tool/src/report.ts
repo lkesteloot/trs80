@@ -58,6 +58,7 @@ import {
     Mnfs,
     MnfsEntry,
     MmsForth,
+    MmsForthBlock,
     UcsdPascal,
     UcsdPascalFile,
     ucsdPascalFileKindToString,
@@ -453,7 +454,8 @@ function reportFileContents<T extends FloppyDirEntry>(fileSystem: FloppyFileSyst
     // Decode the contents.
     report.readSize = binary.length;
     report.sha256 = sha256(binary);
-    const trs80File = decodeTrs80File(binary, { filename: dirEntry.getFilename(".") });
+    const trs80File = dirEntry instanceof MmsForthBlock ? dirEntry.toTrs80File(binary) :
+        decodeTrs80File(binary, { filename: dirEntry.getFilename(".") });
     report.type = trs80File.className;
     report.description = trs80File.getDescription();
     if (trs80File.error !== undefined) {

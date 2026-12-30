@@ -18,6 +18,8 @@ import {Density, FloppyDisk, SectorPosition, TrackPosition} from "./FloppyDisk.j
 import type {FloppyDirEntry, FloppyFileSystem} from "./FloppyFileSystem.js";
 import {bytesToText, isPrintable} from "./DiskUtils.js";
 import {DatePrecision} from "./DatePrecision.js";
+import {RawBinaryFile} from "./RawBinaryFile.js";
+import {TextFile} from "./TextFile.js";
 
 // Bytes in a Forth block.
 const BLOCK_SIZE = 1024;
@@ -155,6 +157,16 @@ export class MmsForthBlock implements FloppyDirEntry {
      */
     public isText(): boolean {
         return this.text;
+    }
+
+    /**
+     * The block's contents as a file. Use this instead of decodeTrs80File(), which goes by the contents, and can take
+     * source text whose lines start with numbers for a BASIC program, or compiled code for a CMD program.
+     *
+     * @param binary the block's bytes.
+     */
+    public toTrs80File(binary: Uint8Array): TextFile | RawBinaryFile {
+        return this.text ? new TextFile(binary) : new RawBinaryFile(binary);
     }
 
     /**

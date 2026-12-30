@@ -6,7 +6,7 @@ import {
     FileDamage,
     Trs80File,
     BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
-    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, MmsForth, MmsForthBlock, mmsForthTextToHost, RawBinaryFile, TextFile, XenixTar, XenixTarFile, XenixFs, XenixFsFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
+    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, MmsForth, MmsForthBlock, mmsForthTextToHost, XenixTar, XenixTarFile, XenixFs, XenixFsFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
@@ -989,9 +989,7 @@ export class MmsForthInputFile extends InputFile {
      */
     constructor(mmsForth: MmsForth, block: MmsForthBlock) {
         const {binary, damage} = mmsForth.readFileWithDamage(block);
-        // Don't guess from the contents: a block has no header, and we know what it is.
-        const trs80File = block.isText() ? new TextFile(binary) : new RawBinaryFile(binary);
-        super(block.getFilename("."), binary, trs80File, damage);
+        super(block.getFilename("."), binary, block.toTrs80File(binary), damage);
         this.block = block;
     }
 

@@ -203,7 +203,7 @@ export function renderPreview(kind: PreviewKind, file: PreviewFile, options: Pre
             return renderEdtasmPreview(trs80File);
 
         case PreviewKind.HEX:
-            return renderHexPreview(file.binary, file.name);
+            return renderHexPreview(file.binary, file.name, trs80File);
 
         case PreviewKind.PICTURE:
             if (!(trs80File instanceof HiResScreen)) {
