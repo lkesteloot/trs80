@@ -2,6 +2,7 @@ import {toHexByte, toHexWord} from "z80-base";
 import {PageTab} from "./PageTab";
 import {
     CMD_CHUNK_TYPE_NAME,
+    cmdChunkTypeToLabel,
     CmdLoadBlockChunk,
     CmdLoadModuleHeaderChunk,
     CmdProgram,
@@ -109,13 +110,15 @@ export class CmdTab extends PageTab {
                     add(line, chunk.filename, "cmd-hex");
                     break;
 
+                case "CmdCopyrightChunk":
+                    add(line, "Notice: ", "cmd-opcodes");
+                    add(line, chunk.getDisplayText(), "cmd-hex");
+                    break;
+
                 default:
-                    add(line, "Unknown type: ", "cmd-error");
+                    add(line, cmdChunkTypeToLabel(chunk.type) + ": ",
+                        CMD_CHUNK_TYPE_NAME.has(chunk.type) ? "cmd-opcodes" : "cmd-error");
                     addBinarySnippet(line, chunk.rawData);
-                    const name = CMD_CHUNK_TYPE_NAME.get(chunk.type);
-                    if (name !== undefined) {
-                        add(line, " (" + name + ")", "cmd-error");
-                    }
                     break;
             }
         }

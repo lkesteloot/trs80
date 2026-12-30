@@ -78,6 +78,14 @@ export const CMD_CHUNK_TYPE_NAME = new Map<number, string>([
 ]);
 
 /**
+ * The name of a block type to start a line with, such as "Yanked load block", or "Unknown type" if we don't know it.
+ */
+export function cmdChunkTypeToLabel(type: number): string {
+    const name = CMD_CHUNK_TYPE_NAME.get(type);
+    return name === undefined ? "Unknown type" : name.charAt(0).toUpperCase() + name.substring(1);
+}
+
+/**
  * Decode the name inside a chunk.
  */
 function decodeName(data: Uint8Array): string {
@@ -225,6 +233,13 @@ export class CmdCopyrightChunk extends CmdAbstractChunk {
     public static fromText(text: string): CmdCopyrightChunk {
         const data = new Uint8Array([...text.substring(0, MAX_CMD_COPYRIGHT_SIZE)].map(c => c.charCodeAt(0) & 0xFF));
         return new CmdCopyrightChunk(0, data);
+    }
+
+    /**
+     * The notice on one line, with a space for each run of characters that aren't printable ASCII.
+     */
+    public getDisplayText(): string {
+        return this.text.replace(/[^\x20-\x7E]+/g, " ").trim();
     }
 
     public override fillAnnotations(annotations: ProgramAnnotation[], addr: number): void {

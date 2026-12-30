@@ -1,7 +1,7 @@
 import jss from './Jss'
 import {toHexByte, toHexWord} from "z80-base";
 import {Highlightable} from "./Highlighter";
-import {CmdProgram, disasmForTrs80Program} from "trs80-base";
+import {CMD_CHUNK_TYPE_NAME, cmdChunkTypeToLabel, CmdProgram, disasmForTrs80Program} from "trs80-base";
 import {ProgramAnnotation} from "trs80-base";
 
 /**
@@ -144,8 +144,13 @@ export function toDiv(cmdProgram: CmdProgram, out: HTMLElement): [Highlightable[
                 add(line, "Load module header: ", classes.opcodes);
                 add(line, chunk.filename, classes.hex);
                 break;
+            case "CmdCopyrightChunk":
+                add(line, "Notice: ", classes.opcodes);
+                add(line, chunk.getDisplayText(), classes.hex);
+                break;
             default:
-                add(line, "Unknown type: ", classes.error);
+                add(line, cmdChunkTypeToLabel(chunk.type) + ": ",
+                    CMD_CHUNK_TYPE_NAME.has(chunk.type) ? classes.opcodes : classes.error);
                 const bytes = chunk.rawData.slice(0, Math.min(3, chunk.rawData.length));
                 const text = Array.from(bytes).map(toHexByte).join(" ") + (bytes.length < chunk.rawData.length ? " ..." : "");
                 add(line, text, classes.hex);

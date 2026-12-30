@@ -1,5 +1,5 @@
 import {
-    BootSector, CMD_CHUNK_TYPE_NAME, CmdProgram, Level1Program, SystemProgram, disasmForTrs80Program,
+    BootSector, CMD_CHUNK_TYPE_NAME, cmdChunkTypeToLabel, CmdProgram, Level1Program, SystemProgram, disasmForTrs80Program,
 } from "trs80-base";
 import {toHexByte, toHexWord} from "z80-base";
 import {newPreviewBody, newPreviewElement, spanHtml} from "./PreviewHtml.js";
@@ -70,15 +70,18 @@ function cmdChunkLines(cmdProgram: CmdProgram): string[] {
                 lines.push(line);
                 break;
 
-            default: {
-                line += spanHtml("Unknown type: ", "preview-error") + binarySnippetHtml(chunk.rawData);
-                const name = CMD_CHUNK_TYPE_NAME.get(chunk.type);
-                if (name !== undefined) {
-                    line += spanHtml(" (" + name + ")", "preview-error");
-                }
+            case "CmdCopyrightChunk":
+                line += spanHtml("Notice: ", "preview-dis-opcodes") +
+                    spanHtml(chunk.getDisplayText(), "preview-dis-hex");
                 lines.push(line);
                 break;
-            }
+
+            default:
+                line += spanHtml(cmdChunkTypeToLabel(chunk.type) + ": ",
+                    CMD_CHUNK_TYPE_NAME.has(chunk.type) ? "preview-dis-opcodes" : "preview-error") +
+                    binarySnippetHtml(chunk.rawData);
+                lines.push(line);
+                break;
         }
     }
 
