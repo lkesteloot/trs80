@@ -1,8 +1,7 @@
 import {PageTab} from "./PageTab";
 import {Context} from "./Context";
-import {ensureHardDiskTemplate} from "./DiskTemplates";
-import {FloppyDisk, isHardDisk, Trs80File} from "trs80-base";
-import {FLOPPY_DRIVE_COUNT, HARD_DRIVE_COUNT} from "trs80-emulator";
+import {FloppyDisk, Trs80File} from "trs80-base";
+import {FLOPPY_DRIVE_COUNT} from "trs80-emulator";
 
 const SELECTED_CSS_CLASS = "mount-radio-button-selected";
 
@@ -30,9 +29,8 @@ export function makeRadioButton(label: string, clickCallback: (() => void)): HTM
 
     return button;
 }
-
 /**
- * Tab to allow mounting a floppy disk, or a hard disk, which has drives of its own.
+ * Tab to allow mounting a floppy disk.
  */
 export class MountTab extends PageTab {
     private readonly context: Context;
@@ -61,9 +59,8 @@ export class MountTab extends PageTab {
         });
         buttons.append(this.unmountedButton);
 
-        const labelPrefix = isHardDisk(this.trs80File) ? "Hard Drive " : "Drive ";
-        for (let drive = 0; drive < this.getDriveCount(); drive++) {
-            this.driveButtons.push(makeRadioButton(labelPrefix + drive, () => {
+        for (let drive = 0; drive < FLOPPY_DRIVE_COUNT; drive++) {
+            this.driveButtons.push(makeRadioButton("Drive " + drive, () => {
                 this.mount(drive);
             }));
         }
@@ -76,13 +73,15 @@ export class MountTab extends PageTab {
      * Mount the file on the given drive, unmounting it first if necessary.
      */
     private mount(drive: number | undefined) {
-        const mountedDrive = this.getMountDrive();
-        if (mountedDrive !== drive) {
-            if (mountedDrive !== undefined) {
-                this.loadDrive(undefined, mountedDrive);
-            }
-            if (drive !== undefined) {
-                this.loadDrive(this.trs80File, drive);
+        if (this.trs80File instanceof FloppyDisk) {
+            const mountedDrive = this.getMountDrive();
+            if (mountedDrive !== drive) {
+                if (mountedDrive !== undefined) {
+                    this.context.trs80.loadFloppyDisk(undefined, mountedDrive);
+                }
+                if (drive !== undefined) {
+                    this.context.trs80.loadFloppyDisk(this.trs80File, drive);
+                }
             }
         }
 
@@ -90,37 +89,11 @@ export class MountTab extends PageTab {
     }
 
     /**
-     * Put a file in one of the drives of the kind that this tab's file goes in, or empty the drive.
-     */
-    private loadDrive(trs80File: Trs80File | undefined, drive: number): void {
-        if (isHardDisk(this.trs80File)) {
-            const hardDisk = trs80File !== undefined && isHardDisk(trs80File) ? trs80File : undefined;
-            this.context.trs80.loadHardDisk(hardDisk, drive);
-            if (hardDisk !== undefined) {
-                // So that the next reset can boot it.
-                ensureHardDiskTemplate(hardDisk)
-                    .catch(error => console.error("Can't load the system disk for the hard disk", error));
-            }
-        } else {
-            this.context.trs80.loadFloppyDisk(trs80File instanceof FloppyDisk ? trs80File : undefined, drive);
-        }
-    }
-
-    /**
-     * The number of drives of the kind that this tab's file goes in.
-     */
-    private getDriveCount(): number {
-        return isHardDisk(this.trs80File) ? HARD_DRIVE_COUNT : FLOPPY_DRIVE_COUNT;
-    }
-
-    /**
      * Get the drive that this file is currently mounted on.
      */
     private getMountDrive(): number | undefined {
-        const trs80 = this.context.trs80;
-        for (let drive = 0; drive < this.getDriveCount(); drive++) {
-            const mounted = isHardDisk(this.trs80File) ? trs80.getHardDisk(drive) : trs80.getFloppyDisk(drive);
-            if (mounted === this.trs80File) {
+        for (let drive = 0; drive < FLOPPY_DRIVE_COUNT; drive++) {
+            if (this.context.trs80.getFloppyDisk(drive) === this.trs80File) {
                 return drive;
             }
         }

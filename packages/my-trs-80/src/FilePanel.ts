@@ -79,10 +79,6 @@ export class FilePanel extends TabbedPanel implements IFilePanel {
                 this.pageTabs.addTab(new MountTab(this.context, trs80File));
                 break;
 
-            case "HdvHardDisk":
-                this.pageTabs.addTab(new MountTab(this.context, trs80File));
-                break;
-
             case "BasicProgram":
                 this.pageTabs.addTab(new BasicTab(trs80File));
                 break;

@@ -1,7 +1,7 @@
 import {Analytics, logEvent} from "firebase/analytics";
 import {BasicLevel, ModelType, Trs80} from "trs80-emulator";
-import {makeAutoRunDisks, makeHardDiskBootFloppyFor} from "trs80-disk";
-import {ensureHardDiskTemplate, ensureModel4Template, TEMPLATES} from "./DiskTemplates";
+import {makeAutoRunDisks} from "trs80-disk";
+import {ensureModel4Template, TEMPLATES} from "./DiskTemplates";
 import {PanelManager} from "./PanelManager";
 import {Library, LibraryModifyEvent, LibraryRemoveEvent} from "./Library";
 import {File} from "./File";
@@ -51,9 +51,6 @@ export class Context {
         // Model 4 programs run from an LS-DOS disk, which we make.
         this.trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(TEMPLATES, program, this.runningFilename));
 
-        // Hard disks boot from a floppy with their DOS, which we make.
-        this.trs80.setHardDiskBootDiskMaker((hardDisk, model) => makeHardDiskBootFloppyFor(TEMPLATES, hardDisk, model));
-
         // Listen for changes to the file we're running.
         this.library.onEvent.subscribe(event => {
             if (this._runningFile !== undefined) {
@@ -78,6 +75,9 @@ export class Context {
         if (trs80File.error !== undefined) {
             // TODO
             console.error("Error in TRS-80 file: " + trs80File.error);
+        } else if (isHardDisk(trs80File)) {
+            // They're over the size limit of a file here. See "Hard disks" in trs80-base's FLOPPY_TODO.md.
+            alert("Hard disks aren't supported here. Boot them in the Disk Workbench or Disk Commander.");
         } else {
             this.runningFile = file;
 
@@ -117,8 +117,8 @@ export class Context {
 
     /**
      * Run the file on the emulator as it's configured now. Cassettes are mounted in the player (skipped to
-     * the second file) and their first file is run. A Model 4 program needs the LS-DOS system disk, and a
-     * hard disk needs its DOS's, which is fetched first if we don't have it yet.
+     * the second file) and their first file is run. A Model 4 program needs the LS-DOS system disk, which
+     * is fetched first if we don't have it yet.
      *
      * @param trs80File the file to run.
      * @param filename the file's host name, if known, which a Model 4 program's name on its disk comes from.
@@ -142,10 +142,6 @@ export class Context {
             ensureModel4Template()
                 .then(() => this.trs80.runTrs80File(toRun))
                 .catch(error => console.error("Can't run the Model 4 program", error));
-        } else if (isHardDisk(toRun)) {
-            ensureHardDiskTemplate(toRun)
-                .then(() => this.trs80.runTrs80File(toRun))
-                .catch(error => console.error("Can't boot the hard disk", error));
         } else {
             this.trs80.runTrs80File(toRun);
         }
