@@ -1103,6 +1103,26 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-30">December 30, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v6.0.0:
+                    <ul>
+                        <li><a href="#run"><code>run</code></a>, <a href="disk.html#boot"><code>disk boot</code></a>,
+                            and <a href="#mcp"><code>mcp</code></a> can use HDV hard disks, and
+                            can <a href="#hard-disk-boot">boot</a> LDOS 5.3 and LS-DOS 6.3 hard disks without
+                            needing a floppy.</li>
+                        <li><a href="disk.html#hard-disk-system"><code>create --system</code></a> makes hard disks that
+                            boot.</li>
+                        <li><a href="#run"><code>run</code></a> automatically picks the model that the disk is for,
+                            unless you specify <code>--model</code>, and shows the Model 4’s inverse video.</li>
+                    </ul>
+                </li>
+                <li><a href="/disk/">Disk workbench</a> and <a href="/commander/">Commander</a>: Make and boot LDOS 5.3
+                    and LS-DOS 6.3 hard disks. A booted DOS can also use the other open hard disks, and write to the
+                    other open floppies.</li>
+                <li>The emulator boots double-sided floppies on the Model&nbsp;I.</li>
+            </ul>
+
             <h3 id="2026-12-29">December 29, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v5.16.1:
