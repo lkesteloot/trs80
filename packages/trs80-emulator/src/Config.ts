@@ -8,6 +8,7 @@ export {
     ModelType,
     modelTypeAsmConstants,
     modelTypeFromString,
+    modelTypeFromNumber,
     modelTypeToNumber,
 } from "./ModelType.js";
 

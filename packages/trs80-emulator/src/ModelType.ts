@@ -56,6 +56,25 @@ export function modelTypeToNumber(modelType: ModelType): 1 | 3 | 4 {
 }
 
 /**
+ * Convert a model number (1, 3, or 4) to its type.
+ */
+export function modelTypeFromNumber(model: 1 | 3 | 4): ModelType {
+    switch (model) {
+        case 1:
+            return ModelType.MODEL1;
+
+        case 3:
+            return ModelType.MODEL3;
+
+        case 4:
+            return ModelType.MODEL4;
+
+        default:
+            assertNever(model);
+    }
+}
+
+/**
  * The constants the assembler predefines so that source can test the target model, e.g.,
  * "if __MODEL__ == __MODEL_1__". There is one constant per model (__MODEL_1__, __MODEL_3__,
  * __MODEL_4__), each set to that model's number, plus __MODEL__ set to the number of the given

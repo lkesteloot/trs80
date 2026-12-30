@@ -1,28 +1,11 @@
-import {BasicLevel, Config, getDefaultRamSize, ModelType} from "trs80-emulator";
+import {BasicLevel, Config, getDefaultRamSize, modelTypeFromNumber} from "trs80-emulator";
 import {densityToString, type FloppyDisk, type HardDisk} from "trs80-base";
 import {
     type BootModel, type BootModelChoice, checkHardDiskBootModel, chooseBootModel, type DiskSession, planHardDiskBoot,
 } from "trs80-disk";
-import {assertNever} from "z80-base";
 import {runInTerminal} from "../run.js";
 import {pluralizeWithCount, ToolError} from "../utils.js";
 import type {DiskCommand} from "./DiskCommands.js";
-
-/**
- * The models of the emulator, by number.
- */
-function bootModelToModelType(model: BootModel): ModelType {
-    switch (model) {
-        case 1:
-            return ModelType.MODEL1;
-        case 3:
-            return ModelType.MODEL3;
-        case 4:
-            return ModelType.MODEL4;
-        default:
-            assertNever(model);
-    }
-}
 
 /**
  * What "boot" needs from the world outside the disk, which a test can replace.
@@ -156,9 +139,9 @@ export const BOOT_COMMAND: DiskCommand = {
 
         const choice = chooseModel(session, modelText === undefined ? undefined : Number(modelText) as BootModel);
         const config = Config.makeDefault().edit()
-            .withModelType(bootModelToModelType(choice.model))
+            .withModelType(modelTypeFromNumber(choice.model))
             .withBasicLevel(BasicLevel.LEVEL2)
-            .withRamSize(getDefaultRamSize(bootModelToModelType(choice.model)))
+            .withRamSize(getDefaultRamSize(modelTypeFromNumber(choice.model)))
             .build();
         if (!config.isValid()) {
             throw new ToolError("Can't make a Model " + choice.model + " to boot on");

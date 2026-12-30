@@ -1,11 +1,10 @@
 import {FloppyDisk, type HardDisk, type Trs80File} from "trs80-base";
 import {type AutoRunDisks, type BootModel, type BootModelChoice, makeHardDiskBootFloppyFor} from "trs80-disk";
-import {BasicLevel, CassettePlayer, Config, DisplayType, getDefaultRamSize, ModelType, RunningState, Trs80} from "trs80-emulator";
+import {BasicLevel, CassettePlayer, Config, DisplayType, getDefaultRamSize, modelTypeFromNumber, modelTypeToNumber, RunningState, Trs80} from "trs80-emulator";
 import {
     Bezel, CanvasScreen, ControlPanel, DriveIndicators, FlipCard, loadTrs80Config, saveTrs80Config,
     SettingsPanel, WebKeyboard, WebSoundPlayer,
 } from "trs80-emulator-web";
-import {assertNever} from "z80-base";
 import {modelName} from "./Booting.js";
 import {el, makeButton, makeCheckbox} from "./Dom.js";
 import {TEMPLATES} from "./Templates.js";
@@ -65,38 +64,6 @@ export interface ProgramRequest {
     noDosNote: string;
     /** Called when the user changes the model. */
     onModel(model: BootModel): void;
-}
-
-/**
- * The emulator's model type for a model number.
- */
-function bootModelToModelType(model: BootModel): ModelType {
-    switch (model) {
-        case 1:
-            return ModelType.MODEL1;
-        case 3:
-            return ModelType.MODEL3;
-        case 4:
-            return ModelType.MODEL4;
-        default:
-            assertNever(model);
-    }
-}
-
-/**
- * The model number of the emulator's model type.
- */
-function modelTypeToBootModel(modelType: ModelType): BootModel {
-    switch (modelType) {
-        case ModelType.MODEL1:
-            return 1;
-        case ModelType.MODEL3:
-            return 3;
-        case ModelType.MODEL4:
-            return 4;
-        default:
-            assertNever(modelType);
-    }
 }
 
 /**
@@ -162,7 +129,7 @@ class Machine {
      * The model that the machine is now.
      */
     public getModel(): BootModel {
-        return modelTypeToBootModel(this.trs80.getConfig().modelType);
+        return modelTypeToNumber(this.trs80.getConfig().modelType);
     }
 
     /**
@@ -170,9 +137,9 @@ class Machine {
      */
     public setModel(model: BootModel): void {
         const config = this.trs80.getConfig().edit()
-            .withModelType(bootModelToModelType(model))
+            .withModelType(modelTypeFromNumber(model))
             .withBasicLevel(BasicLevel.LEVEL2)
-            .withRamSize(getDefaultRamSize(bootModelToModelType(model)))
+            .withRamSize(getDefaultRamSize(modelTypeFromNumber(model)))
             .build();
         if (!config.isValid()) {
             throw new Error("Can't make a Model " + modelName(model) + " to run on");

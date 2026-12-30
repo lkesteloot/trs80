@@ -3,13 +3,14 @@ import path from "path";
 import util from "util";
 import {colors} from "./colors.js";
 import {
-    BasicLevel, Config, FLOPPY_DRIVE_COUNT, HARD_DRIVE_COUNT, Keyboard,
-    LinePrinter, ModelType, modelTypeToNumber, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
+    BasicLevel, Config, FLOPPY_DRIVE_COUNT, getDefaultRamSize, HARD_DRIVE_COUNT, Keyboard,
+    LinePrinter, ModelType, modelTypeFromNumber, modelTypeToNumber, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
-import {checkHardDiskBootModel, makeAutoRunDisks, makeHardDiskBootFloppyFor, planHardDiskBoot} from "trs80-disk";
+import {bootModelToString, checkHardDiskBootModel, makeAutoRunDisks, makeHardDiskBootFloppyFor, planHardDiskBoot} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {findCursorVideoIndex} from "./cursor.js";
+import {chooseRunModel} from "./RunModel.js";
 import {FloppyDisk, HardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
 import { AudioFileCassettePlayer } from "trs80-cassette-player";
 import { AudioFile } from "trs80-cassette";
@@ -738,10 +739,9 @@ export function setUpHardDiskBoot(trs80: Trs80): void {
  * Read the program that the "run" command was given.
  *
  * @param filename the program's file.
- * @param config the machine that will run it.
  * @throws ToolError if the file can't be read, or isn't something that the emulator can run.
  */
-function readProgram(filename: string, config: Config): Trs80File {
+function readProgram(filename: string): Trs80File {
     const program = readTrs80File(filename);
     if (typeof program === "string") {
         throw new ToolError(program);
@@ -750,11 +750,42 @@ function readProgram(filename: string, config: Config): Trs80File {
         // TODO I don't see why not.
         throw new ToolError("Can't run WAV files directly");
     }
-    if (isHardDisk(program)) {
-        // This throws if it can't be booted.
-        checkHardDiskBootModel(planHardDiskBoot(program), modelTypeToNumber(config.modelType));
-    }
     return program;
+}
+
+/**
+ * Read a file that the "run" command was asked to mount.
+ *
+ * @throws ToolError if the file can't be read.
+ */
+function readMountedFile(filename: string): Trs80File | AudioFile {
+    const file = readTrs80File(filename);
+    if (typeof file === "string") {
+        throw new ToolError(file);
+    }
+    return file;
+}
+
+/**
+ * Make the machine configuration for the "run" command.
+ *
+ * @throws ToolError if there's no such machine.
+ */
+function makeRunConfig(modelType: ModelType, basicLevel: BasicLevel): Config {
+    if (basicLevel === BasicLevel.LEVEL1 && modelType !== ModelType.MODEL1) {
+        throw new ToolError("Can only run Level 1 Basic with Model I");
+    }
+    const config = Config.makeDefault()
+        .edit()
+        .withModelType(modelType)
+        .withBasicLevel(basicLevel)
+        .withRamSize(getDefaultRamSize(modelType))
+        .build();
+    if (!config.isValid()) {
+        // Kinda generic!
+        throw new ToolError("Invalid model and Basic level configuration");
+    }
+    return config;
 }
 
 /**
@@ -764,17 +795,33 @@ function readProgram(filename: string, config: Config): Trs80File {
  * @param mountedFilenames optional cassette, floppy, or hard disk files to mount
  * @param writable make floppies and hard disks writable and save their changes to their files,
  * rather than write-protecting them.
- * @param config machine configuration
+ * @param requestedModelType the model, or undefined to go by the disk that will boot, or if there's none, a Model III.
+ * @param basicLevel the Basic level.
  * @param printerPathname file to write printer output to, or undefined to write to the console.
  */
 export function run(programFilename: string | undefined,
                     mountedFilenames: string[],
                     writable: boolean,
-                    config: Config,
+                    requestedModelType: ModelType | undefined,
+                    basicLevel: BasicLevel,
                     printerPathname: string | undefined) {
 
-    // Before the screen starts, which would cover up an error.
-    const program = programFilename === undefined ? undefined : readProgram(programFilename, config);
+    // All this is before the screen starts, which would cover up an error.
+    const program = programFilename === undefined ? undefined : readProgram(programFilename);
+    const mountedFiles = mountedFilenames.map(filename => ({filename, file: readMountedFile(filename)}));
+
+    const choice = requestedModelType === undefined ?
+        chooseRunModel(program, mountedFiles.map(({file}) => file)) : undefined;
+    const modelType = requestedModelType ??
+        (choice === undefined ? ModelType.MODEL3 : modelTypeFromNumber(choice.model));
+    const config = makeRunConfig(modelType, basicLevel);
+    if (requestedModelType !== undefined && program !== undefined && isHardDisk(program)) {
+        // This throws if it can't be booted.
+        checkHardDiskBootModel(planHardDiskBoot(program), modelTypeToNumber(requestedModelType));
+    }
+    if (choice !== undefined) {
+        console.log("Booting on a " + bootModelToString(choice.model) + " (" + choice.reason + ").");
+    }
 
     const screen = new TtyScreen(getTrs80, config);
     const keyboard = new TtyKeyboard(screen, () => {
@@ -834,13 +881,7 @@ export function run(programFilename: string | undefined,
     let driveNumber = bootDiskMounted || hardDiskBooted ? 1 : 0;
     let hardDriveNumber = hardDiskBooted ? 1 : 0;
     let mountedCassette = false;
-    for (const mountedFilename of mountedFilenames) {
-        const program = readTrs80File(mountedFilename);
-        if (typeof program === "string") {
-            console.log(program);
-            return;
-        }
-
+    for (const {filename: mountedFilename, file: program} of mountedFiles) {
         if (program instanceof AudioFile) {
             if (mountedCassette) {
                 console.log("Can only mount a single cassette");

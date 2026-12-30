@@ -4,7 +4,7 @@ import {version} from "./version.js";
 import {HexFormat} from "z80-disasm";
 import {colors, honorNoColor, setColorLevel} from "./colors.js";
 import {HELP_OUTPUT_COLORS, HELP_STYLE} from "./helpStyle.js";
-import {BasicLevel, basicLevelFromString, Config, getDefaultRamSize, ModelType, modelTypeFromString,} from "trs80-emulator";
+import {basicLevelFromString, ModelType, modelTypeFromString} from "trs80-emulator";
 import {dir} from "./dir.js";
 import {info} from "./info.js";
 import {convert} from "./convert.js";
@@ -412,18 +412,19 @@ async function main(): Promise<void> {
         .description("run a TRS-80 emulator", {
             program: "optional program file to run"
         })
-        .option("--model <model>", "which model (1, 3, or 4), defaults to 3")
+        .option("--model <model>", "which model (1, 3, or 4), defaults to the one that the booted disk is for, or 3")
         .option("--level <level>", "which level (1 or 2), defaults to 2")
         .option("--mount <files...>", "cassettes, floppies, or hard disks to mount")
         .option("--writable", "let the emulator write to disks, saving changes to their files")
         .option("--printer <file>", "send printer output to the specified file")
         .action((program, options) => {
-            const modelName = options.model ?? "3";
+            const modelName = options.model;
             const levelName = options.level ?? "2";
             const printerPathname = options.printer ?? undefined;
 
-            const modelType = modelTypeFromString(modelName);
-            if (modelType === undefined) {
+            // Undefined to choose it by the disk.
+            const modelType = modelName === undefined ? undefined : modelTypeFromString(modelName);
+            if (modelName !== undefined && modelType === undefined) {
                 throw new ToolError("Invalid model: " + modelName);
             }
             const basicLevel = basicLevelFromString(levelName);
@@ -431,23 +432,8 @@ async function main(): Promise<void> {
                 throw new ToolError("Invalid Basic level: " + levelName);
             }
 
-            if (basicLevel === BasicLevel.LEVEL1 && modelType !== ModelType.MODEL1) {
-                throw new ToolError("Can only run Level 1 Basic with Model I");
-            }
-
-            const config = Config.makeDefault()
-                .edit()
-                .withModelType(modelType)
-                .withBasicLevel(basicLevel)
-                .withRamSize(getDefaultRamSize(modelType))
-                .build();
-            if (!config.isValid()) {
-                // Kinda generic!
-                throw new ToolError("Invalid model and Basic level configuration");
-            }
-
             run(program === undefined ? undefined : expandInputPattern(program),
-                expandInputPatterns(options.mount ?? []), options.writable ?? false, config, printerPathname);
+                expandInputPatterns(options.mount ?? []), options.writable ?? false, modelType, basicLevel, printerPathname);
         });
     program
         .command("repl")
