@@ -5800,6 +5800,8 @@ section 2.1:
 - **Blocks:** counting sectors from the start of the disk, 0 and 1 are the boot section, and block *k* is 2 + 4*k* to
   5 + 4*k*, on both models. That's 87 blocks on 35 Model I tracks, 99 on 40, and 179 on a 40-track Model III
   disk. The numbers are right: the menu in block 40 of a 2.0 system disk says that UTILITIES is in 64, and it is.
+- **Drives:** MMSFORTH numbers the blocks of all its drives in one row, so on a Model III drive 1's block 0 is 179. We
+  number each disk's from 0.
 - **Source blocks** are 16 lines of 64 characters, with no line ends. The first line is a comment that says what the
   block is.
 - **Formatted sectors** are 208 bytes of 0xE5, then ` MMSFORTH (c) 1981 Miller Microcomputer Services` (or 1984). A
@@ -5808,7 +5810,8 @@ section 2.1:
   address and sector to load from, and the number of sectors to load, which is the compiled system at the
   start of the disk. The banner, `MMSFORTH SYSTEM`, then the version, is in the first two sectors.
 - **In our emulator** a 2.0 system disk for each model boots to its menu, and `42 LIST` on the Model I shows the block
-  that we call `BLOCK042.FTH`.
+  that we call `BLOCK042.FTH`. The Model III one's FORMAT and COPIES make a data disk that reads correctly, with the
+  FORMAT fill in its boot section like the Model I's (Ira, #283). We have no Model III data disk from a real drive.
 
 Not read: the 2.4 and Expert-2 disks of 1985, which have a single-density cylinder 0, then five 1,024-byte
 double-density sectors a track. On the one we have, block *k* is sector 1 + *k* mod 5 of cylinder 1 + *k*/5.
