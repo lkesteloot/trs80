@@ -512,6 +512,8 @@ export class Trs80 implements Hal, Machine, Configurable {
     public pressResetButton(): void {
         switch (this.config.modelType) {
             case ModelType.MODEL1:
+                // The button also resets the double-density adapter, so that the ROM can read the boot sector.
+                this.fdc.resetAdapter();
                 // The NMI is taken (and the button released) in the next step().
                 this.resetButtonInterrupt(true);
                 break;
@@ -1150,7 +1152,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                         case 0x37E1:
                         case 0x37E2:
                         case 0x37E3:
-                            this.fdc.writeSelect(value & 0x0F);
+                            this.fdc.writeModel1Select(value);
                             return;
 
                         case 0x37E4:

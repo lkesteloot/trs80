@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {decodeBasicProgram, parseBasicText} from "trs80-base";
+import {decodeBasicProgram, Density, parseBasicText} from "trs80-base";
 import {CassettePlayer} from "./CassettePlayer.js";
 import {BasicLevel, CGChip, Config, ModelType, RamSize} from "./Config.js";
 import {Keyboard} from "./Keyboard.js";
@@ -276,6 +276,30 @@ describe("Model I floppy interrupt", () => {
     });
 });
 
+describe("floppy side select", () => {
+    it("is drive 3's bit with another drive's on the Model I", () => {
+        const trs80 = makeModel1();
+        for (const address of [0x37E0, 0x37E1, 0x37E2, 0x37E3]) {
+            trs80.writeMemory(address, 0x0A);
+            expect(trs80.getFdcState().currentDrive).to.equal(1);
+            expect(trs80.getFdcState().side).to.equal(1);
+            trs80.writeMemory(address, 0x08);
+            expect(trs80.getFdcState().currentDrive).to.equal(3);
+            expect(trs80.getFdcState().side).to.equal(0);
+        }
+    });
+    it("is its own bit on the Model III", () => {
+        const trs80 = makeMachine();
+        trs80.writePort(0xF4, 0x12);
+        expect(trs80.getFdcState().currentDrive).to.equal(1);
+        expect(trs80.getFdcState().side).to.equal(1);
+        // Two drives, which logs a warning.
+        trs80.writePort(0xF4, 0x0A);
+        expect(trs80.getFdcState().currentDrive).to.equal(1);
+        expect(trs80.getFdcState().side).to.equal(0);
+    });
+});
+
 describe("HALT and the reset button", () => {
     const HALT = 0x76;
 
@@ -298,6 +322,14 @@ describe("HALT and the reset button", () => {
         }
         expect(trs80.z80.regs.halted).to.not.equal(0);
         expect(trs80.z80.regs.pc).to.not.equal(0x0066);
+    });
+    it("resets the double-density adapter on the Model I reset button", () => {
+        const trs80 = makeModel1();
+        trs80.reset();
+        trs80.writeMemory(0x37EC, 0xFF);
+        expect(trs80.getFdcState().adapterDensity).to.equal(Density.DOUBLE);
+        trs80.pressResetButton();
+        expect(trs80.getFdcState().adapterDensity).to.equal(undefined);
     });
     it("raises an NMI on the Model I reset button", () => {
         const trs80 = makeModel1();
