@@ -9,7 +9,7 @@ import {
     clusterSizeToString, completeNewDiskName, type DosOptions, getDosOptions, hasSystemDisk, MNFS_DOS_NAME,
     MNFS_OFFERED_CLUSTER_SIZES, MNFS_SUMMARY, NEW_HARD_DISK_NOTE, NEW_HARD_DISK_SHAPE, NewDiskKind, suggestNewDiskName,
 } from "../core/DosOptions.js";
-import {ensureSystemDisk, hasHardDiskSystem, TEMPLATES} from "../core/Templates.js";
+import {ensureSystemDisk, hasHardDiskSystem, newDiskSummary, TEMPLATES} from "../core/Templates.js";
 
 /**
  * The shape of a system disk template.
@@ -115,7 +115,7 @@ export class NewDiskPanel {
 
         for (const dos of TRSDOS_FORMAT_DOSES) {
             const card = el("button", "doscard", el("b", "", trsdosFormatDosToString(dos)),
-                el("span", "", getDosOptions(dos).summary));
+                el("span", "", newDiskSummary(dos)));
             card.type = "button";
             card.dataset.dos = String(dos);
             card.addEventListener("click", () => this.chooseDos(dos));

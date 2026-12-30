@@ -21,7 +21,7 @@ import type {FileRow} from "../core/FileRows.js";
 import {gatDateToInputValue, getLabelLimits, inputValueToDate} from "../core/LabelLimits.js";
 import type {OpenDisk} from "../core/OpenDisk.js";
 import {describeNewHardDisk, newDisk, newHardDisk, newMnfsDisk} from "../core/Opening.js";
-import {ensureSystemDisk, hasHardDiskSystem, TEMPLATES} from "../core/Templates.js";
+import {ensureSystemDisk, hasHardDiskSystem, newDiskSummary, TEMPLATES} from "../core/Templates.js";
 import {type DialogLayer, formRow, makeCheck, makeRadio, makeText} from "./Dialogs.js";
 
 // The dialogs of the commander's actions. Each one gathers the choices and then hands the action to the page,
@@ -792,7 +792,7 @@ export function openNewDiskDialog(host: ActionHost, where: string, created: (mad
         // The names in a column, two spaces past the longest, which is MNFS's.
         const nameWidth = MNFS_DOS_NAME.length + 2;
         doseBox.replaceChildren(...TRSDOS_FORMAT_DOSES.map(candidate => {
-            const radio = makeRadio("dos", trsdosFormatDosToString(candidate).padEnd(nameWidth) + getDosOptions(candidate).summary,
+            const radio = makeRadio("dos", trsdosFormatDosToString(candidate).padEnd(nameWidth) + newDiskSummary(candidate),
                 !mnfs && candidate === dos, () => {
                     mnfs = false;
                     dos = candidate;

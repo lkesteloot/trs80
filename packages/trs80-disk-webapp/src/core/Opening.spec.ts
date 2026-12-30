@@ -10,7 +10,7 @@ import {DiskStore} from "./DiskStore.js";
 import {OpenDisk, SaveKind, saveKindToString} from "./OpenDisk.js";
 import {describeNewHardDisk, newHardDisk, newMnfsDisk, openFiles} from "./Opening.js";
 import {saveDisk} from "./Saving.js";
-import {ensureSystemDisk, hasHardDiskSystem} from "./Templates.js";
+import {ensureSystemDisk, hasHardDiskSystem, newDiskSummary} from "./Templates.js";
 import {makeBlankDisk, makeDiskWithFiles, textFile} from "./TestHelpers.js";
 
 /**
@@ -92,6 +92,8 @@ describe("newHardDisk", () => {
         expect(hasHardDiskSystem(TrsdosFormatDos.LSDOS_6_3)).to.equal(true);
         expect(hasHardDiskSystem(TrsdosFormatDos.TRSDOS_6_2)).to.equal(false);
         expect(hasHardDiskSystem(TrsdosFormatDos.TRSDOS_1_3)).to.equal(false);
+        expect(newDiskSummary(TrsdosFormatDos.LSDOS_6_3)).to.equal("Model 4 · double density floppy, or hard disk");
+        expect(newDiskSummary(TrsdosFormatDos.TRSDOS_6_2)).to.equal("Model 4 · double density");
     });
 
     it("has names to suggest, and completes the user's", () => {

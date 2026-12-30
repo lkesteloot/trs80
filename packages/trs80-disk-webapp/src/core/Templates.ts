@@ -1,6 +1,6 @@
 import {findSystemDiskTemplate, PrefetchedTemplateSource} from "trs80-disk";
 import type {TrsdosFormatDos} from "trs80-base";
-import {hasSystemDisk} from "./DosOptions.js";
+import {getDosOptions, hasSystemDisk} from "./DosOptions.js";
 import bootSectors from "trs80-disk/templates/data-disk-boot-sectors.json";
 import hardDiskSystems from "trs80-disk/templates/hard-disk-systems.json";
 import ldos1Url from "trs80-disk/templates/ldos-5.3.1-model1.dmk.gz?url";
@@ -34,6 +34,13 @@ export const TEMPLATES = new PrefetchedTemplateSource(bootSectors, {}, hardDiskS
  */
 export function hasHardDiskSystem(dos: TrsdosFormatDos): boolean {
     return hasSystemDisk(dos) && TEMPLATES.hardDiskSystem(findSystemDiskTemplate(dos, undefined).name) !== undefined;
+}
+
+/**
+ * What to say about a DOS as a choice for a new disk: its {@link DosOptions.summary}, and whether it can be a hard disk.
+ */
+export function newDiskSummary(dos: TrsdosFormatDos): string {
+    return getDosOptions(dos).summary + (hasHardDiskSystem(dos) ? " floppy, or hard disk" : "");
 }
 
 /**
