@@ -7215,8 +7215,9 @@ saved with MISOSYS's `RSHARD1`, `RSHARD5`, and `RSHARD6` drivers:
 - **System files** have to be in their own directory entries: SYS0/SYS to SYS5/SYS in 0x02 to
   0x07, and SYS6/SYS to SYS13/SYS in 0x20 to 0x27. The DOS finds them by those and not by name, and with
   them elsewhere it starts, but says "Error 07H" for a command. `TrsdosWriter` puts them there.
-- **It goes stale.** Adding, deleting, or moving partitions afterward doesn't change
-  `CONFIG/SYS`, so the DOS keeps using the old layout until its driver is set up again.
+- **When partitions change,** a `CONFIG/SYS` with the old layout would have the DOS use, and write to, the wrong
+  places. So `partition --add` and `--delete` (`changePartitions()`) rewrite it, if it's just what we'd have made
+  for the partitions as they were. Any other, such as one that the DOS has saved since, is left alone, with a warning.
 - **Checked:** for 840 cylinders and 6 heads in partitions of 168 cylinders, the rows and the
   size are the same as the real drivers' on all three models. These booted, and copied a file
   to the last partition that read back the same: LS-DOS with 5 partitions of that, and with 1,023

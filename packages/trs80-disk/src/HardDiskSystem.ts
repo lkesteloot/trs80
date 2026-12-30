@@ -1,13 +1,14 @@
 import {
-    type DecodedPartition, findHardDiskPartitions, GAT_MEDIA_BLOCK_OFFSET, type HdvHardDisk, SectorPosition, Trsdos,
-    type TrsdosFilename, TrsdosFormatDos,
+    type DecodedPartition, decodeTrsdosWithLayout, evaluateTrsdosWriteGate, findHardDiskPartitions,
+    GAT_MEDIA_BLOCK_OFFSET, type HdvHardDisk, SectorOverlay, SectorPosition, Trsdos, type TrsdosFilename, TrsdosFormatDos,
+    TrsdosWriteError, TrsdosWriter,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 import {DiskError} from "./DiskError.js";
-import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
+import {DiskSession, DiskWritePurpose, type PartitionLocation} from "./DiskSession.js";
 import {
     describeSystemDiskTemplate, type DiskTemplateSource, findSystemDiskTemplate, getHardDiskSystem,
-    loadSystemDiskTemplate,
+    loadSystemDiskTemplate, SYSTEM_DISK_TEMPLATES,
 } from "./DiskTemplates.js";
 
 // Putting a DOS on a new hard disk so that it boots: the files of the DOS's system disk, its hard disk driver, and a
@@ -114,6 +115,15 @@ function parseConfig(config: Uint8Array): {fileOffsets: Map<number, number>, tab
 }
 
 /**
+ * Get the bytes at the end of a partition's GAT that say where it is, which are also what the drive table has for it, or
+ * undefined if the GAT can't be read.
+ */
+function readPartitionRow({partition, trsdos}: DecodedPartition): Uint8Array | undefined {
+    return partition.readSector(trsdos.getGatPosition())?.data
+        .slice(GAT_ROW_OFFSET, GAT_ROW_OFFSET + DRIVE_ROW_LENGTH - ROW_FLAGS_OFFSET);
+}
+
+/**
  * Rewrite a CONFIG/SYS for a hard disk: make its partitions drives 0 and up, and the floppies the drives after them.
  *
  * @param config one of the templates', which has a hard disk drive and its driver. It isn't changed.
@@ -158,13 +168,13 @@ export function configureDrives(config: Uint8Array, cylinders: number, heads: nu
     newConfig[driverByte(DRIVER_SIZE_OFFSET + 2)] = heads;
 
     // The table. The end of each partition's GAT has its row, except for the driver's address.
-    const newRows = partitions.map(({partition, trsdos}) => {
-        const gat = partition.readSector(trsdos.getGatPosition())?.data;
-        if (gat === undefined) {
-            throw new Error("Can't read a new partition's GAT");
+    const newRows = partitions.map(partition => {
+        const partitionRow = readPartitionRow(partition);
+        if (partitionRow === undefined) {
+            throw new Error("Can't read a partition's GAT");
         }
         const row = hardDiskRow.slice();
-        row.set(gat.subarray(GAT_ROW_OFFSET, GAT_ROW_OFFSET + DRIVE_ROW_LENGTH - ROW_FLAGS_OFFSET), ROW_FLAGS_OFFSET);
+        row.set(partitionRow, ROW_FLAGS_OFFSET);
         return row;
     });
     newRows.push(...floppyRows.map(row => row.slice()));
@@ -322,4 +332,134 @@ export function describeHardDiskDrives(partitionCount: number, floppyCount: numb
         first + (count === 2 ? " and " : " to ") + (first + count - 1);
     return (partitionCount === 1 ? "Drive 0 is its partition" : "Drives " + range(0, partitionCount) + " are its partitions") +
         ", and " + range(partitionCount, floppyCount) + (floppyCount === 1 ? " is a floppy." : " are floppies.");
+}
+
+/**
+ * Read a partition's CONFIG/SYS, or return undefined if it has none.
+ */
+function readConfig({trsdos}: DecodedPartition): Uint8Array | undefined {
+    const dirEntry = trsdos.getDirEntries(true).find(entry => entry.getFilename("/") === CONFIG_FILENAME);
+    return dirEntry === undefined ? undefined : trsdos.readFile(dirEntry);
+}
+
+/**
+ * Whether two files are the same.
+ */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+    return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+/**
+ * Make the CONFIG/SYS that {@link installHardDiskSystem} would for a disk, whose partitions past the first
+ * {@link MAX_BOOTABLE_PARTITIONS} get no drives.
+ */
+function configureDisk(config: Uint8Array, hardDisk: HdvHardDisk,
+                       partitions: readonly DecodedPartition[]): {config: Uint8Array, floppyCount: number} {
+
+    const {cylinderCount, headCount} = hardDisk.getGeometry();
+    return configureDrives(config, cylinderCount, headCount, partitions.slice(0, MAX_BOOTABLE_PARTITIONS));
+}
+
+/**
+ * Find the template of the CONFIG/SYS on a disk's first partition, if the file is just what {@link installHardDiskSystem}
+ * makes for the disk as it is. One that the user has saved from the DOS since, or that another driver is in, has none.
+ *
+ * @return the template's CONFIG/SYS, or undefined if the file isn't ours or there's none.
+ */
+function findOwnConfig(templates: DiskTemplateSource, hardDisk: HdvHardDisk,
+                       partitions: readonly DecodedPartition[]): Uint8Array | undefined {
+
+    const config = partitions.length === 0 ? undefined : readConfig(partitions[0]);
+    if (config === undefined || partitions.some(partition => readPartitionRow(partition) === undefined)) {
+        return undefined;
+    }
+    return SYSTEM_DISK_TEMPLATES
+        .filter(template => templates.hardDiskSystem(template.name) !== undefined)
+        .map(template => getHardDiskSystem(templates, template).config)
+        .find(templateConfig => sameBytes(configureDisk(templateConfig, hardDisk, partitions).config, config));
+}
+
+/**
+ * Replace the CONFIG/SYS on a partition.
+ *
+ * @return whether it could be. If not, nothing was written.
+ */
+function replaceConfig({partition, trsdos}: DecodedPartition, config: Uint8Array): boolean {
+    const overlay = new SectorOverlay(partition);
+    const overlayTrsdos = decodeTrsdosWithLayout(overlay, trsdos);
+    const ruleSet = evaluateTrsdosWriteGate(trsdos).ruleSet;
+    if (overlayTrsdos === undefined || ruleSet === undefined) {
+        return false;
+    }
+    try {
+        const writer = new TrsdosWriter(overlayTrsdos, ruleSet);
+        const dirEntry = writer.findFile(CONFIG_FILENAME);
+        if (dirEntry === undefined) {
+            return false;
+        }
+        writer.replaceFile(dirEntry, config);
+        writer.flush();
+        overlay.commit();
+        return true;
+    } catch (e) {
+        overlay.discard();
+        if (e instanceof TrsdosWriteError) {
+            return false;
+        }
+        throw e;
+    }
+}
+
+/**
+ * Change a hard disk's partitions, as {@link DiskSession.changeHardDisk} does, and then make the CONFIG/SYS that the DOS
+ * boots with match, if it's one that we made. If it isn't, it's left alone, and the session warns that the DOS still has
+ * the old partitions.
+ *
+ * @param session the session, whose disk is a hard disk.
+ * @param change makes the change to the disk. It can throw a DiskError.
+ * @param select where the partition to select afterward starts, or undefined to select none.
+ * @param force whether the command was given --force.
+ * @return what the DOS's drives are now, for the user, or undefined if no CONFIG/SYS was changed.
+ * @throws DiskError if the disk can't be written, or whatever change() throws.
+ */
+export function changePartitions(session: DiskSession, change: (hardDisk: HdvHardDisk) => void,
+                                 select: PartitionLocation | undefined, force: boolean): string | undefined {
+
+    let drives: string | undefined = undefined;
+    let staleNumbers: number[] = [];
+    session.changeHardDisk(hardDisk => {
+        const oldPartitions = session.getPartitions();
+        const oldRows = oldPartitions.map(readPartitionRow);
+        const ownConfig = findOwnConfig(session.templates, hardDisk, oldPartitions);
+
+        change(hardDisk);
+
+        const partitions = findHardDiskPartitions(hardDisk);
+        const rows = partitions.map(readPartitionRow);
+        if (String(rows) === String(oldRows)) {
+            // Such as when a partition is formatted again.
+            return;
+        }
+        staleNumbers = partitions.flatMap((partition, i) => readConfig(partition) === undefined ? [] : [i + 1]);
+        // Deleting the first partition takes our file with it.
+        if (ownConfig === undefined || staleNumbers[0] !== 1 || rows.includes(undefined)) {
+            return;
+        }
+        const {config, floppyCount} = configureDisk(ownConfig, hardDisk, partitions);
+        const replaced = replaceConfig(partitions[0], config);
+        if (replaced) {
+            staleNumbers.shift();
+            const withDrives = Math.min(partitions.length, MAX_BOOTABLE_PARTITIONS);
+            drives = describeHardDiskDrives(withDrives, floppyCount) + (withDrives === partitions.length ? "" :
+                " The partitions after the first " + withDrives + " have no drives, because the DOS has only " +
+                DRIVE_COUNT + ".");
+        }
+    }, select, force);
+
+    for (const number of staleNumbers) {
+        session.warn("The " + CONFIG_FILENAME + " on partition " + number + " still has the old partitions, and isn't one " +
+            "that we can update. Before the DOS writes to this disk, set up its hard disk driver again, and save that " +
+            "with SYSTEM (SYSGEN) in LDOS or SYSGEN in LS-DOS.");
+    }
+    return drives;
 }

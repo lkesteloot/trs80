@@ -12,7 +12,7 @@ import {
     describeSystemDiskTemplate, findSystemDiskTemplate, getDataDiskBootSectors, getHardDiskBootSectors,
     loadSystemDiskTemplate,
 } from "./DiskTemplates.js";
-import {type HardDiskSystemInstall, installHardDiskSystem, MAX_BOOTABLE_PARTITIONS} from "./HardDiskSystem.js";
+import {changePartitions, type HardDiskSystemInstall, installHardDiskSystem, MAX_BOOTABLE_PARTITIONS} from "./HardDiskSystem.js";
 import {pluralizeWithCount} from "./Plural.js";
 
 // The operations behind the "create" and "format" commands: making blank or system floppies, making HDV
@@ -653,6 +653,8 @@ export interface FormatHardDiskResult {
     label: string;
     /** Where the partition is on the disk, such as "cylinders 0-39, heads 0-5". */
     location: string;
+    /** What the DOS's drives are now, if its CONFIG/SYS was updated (see {@link changePartitions}). */
+    drives: string | undefined;
 }
 
 /**
@@ -705,7 +707,7 @@ export function formatHardDiskPartition(session: DiskSession, request: FormatHar
     const partition = selected.partition;
     checkHeadCountCertain(partition, label);
     const location = {cylinderOffset: partition.cylinderOffset, headOffset: partition.headOffset};
-    session.changeHardDisk(hardDisk => {
+    const drives = changePartitions(session, hardDisk => {
         const message = formatLdosPartition(hardDisk, {
             dos,
             startCylinder: partition.cylinderOffset,
@@ -722,5 +724,5 @@ export function formatHardDiskPartition(session: DiskSession, request: FormatHar
         }
     }, location, request.force);
 
-    return {label, location: partition.describeLocation()};
+    return {label, location: partition.describeLocation(), drives};
 }

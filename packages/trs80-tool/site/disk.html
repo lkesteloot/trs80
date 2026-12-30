@@ -644,12 +644,14 @@ partition --delete [N|NAME] [--force]</code></pre>
                     <td><code>--add</code></td>
                     <td>Make a partition for the DOS given as the argument (<code>ldos-5.3</code> or
                         <code>lsdos-6.3</code>) in free space, format it as an empty data partition, and choose it.
-                        Then print the settings that the hard disk driver needs.</td>
+                        Then print the settings that the hard disk driver needs, or if the disk boots with our
+                        <code>CONFIG/SYS</code>, <a href="#hard-disk-system">update that</a>.</td>
                 </tr>
                 <tr>
                     <td><code>--delete</code></td>
                     <td>Erase the partition named by the argument, or the chosen one, so that its space is free.
-                        The partitions after it are renumbered.</td>
+                        The partitions after it are renumbered. A disk that boots with our <code>CONFIG/SYS</code> gets it
+                        <a href="#hard-disk-system">updated</a>.</td>
                 </tr>
                 <tr>
                     <td><code>--cylinders N</code></td>
@@ -1364,8 +1366,10 @@ Saved new.hdv.</code></pre>
             <code>RSHARD1/DCT</code> with <code>--model 1</code>, or <code>RSHARD6/DCT</code> for LS-DOS), and a
             <code>CONFIG/SYS</code> that sets the driver up for the disk’s partitions. They are drives 0 and up, and the
             floppies are the drives after them. The disk can have at most 6 partitions, since the DOS has 8 drives.
-            <code>CONFIG/SYS</code> doesn’t follow later changes: if you add or delete partitions, set up the driver again
-            in the DOS and save that with <code>SYSTEM (SYSGEN)</code> in LDOS or <code>SYSGEN</code> in LS-DOS. The
+            If you add or delete partitions later, <code>partition</code> updates <code>CONFIG/SYS</code> to match, which can
+            give the partitions after them other drive numbers. But if you’ve saved the DOS’s configuration since, it’s yours,
+            so <code>partition</code> leaves it alone and warns you to set up the driver again in the DOS, and save that with
+            <code>SYSTEM (SYSGEN)</code> in LDOS or <code>SYSGEN</code> in LS-DOS. The
             <a href="/disk/">disk</a> and <a href="/commander/">commander</a> web pages can make these disks too, in the
             default size.</p>
             <p>This, in one line, makes the six 140-cylinder partitions of a common LS-DOS layout:</p>

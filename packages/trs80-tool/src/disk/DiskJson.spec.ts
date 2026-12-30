@@ -561,7 +561,8 @@ describe("disk --json", () => {
         expect(added.added.number).to.equal(1);
         expect(added.added.diskName).to.equal("HARDA");
         expect(added.added.location.cylinderCount).to.equal(40);
-        expect(run.commands[2].result).to.eql({deleted: {number: 1, label: "partition 1 (HARDA)"}, renumbered: false});
+        expect(run.commands[2].result).to.eql({deleted: {number: 1, label: "partition 1 (HARDA)"}, renumbered: false,
+            configUpdated: false});
         expect(run.saved).to.equal(hdv);
     });
 

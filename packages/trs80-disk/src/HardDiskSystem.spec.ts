@@ -4,9 +4,12 @@ import {fileURLToPath} from "url";
 import {findHardDiskPartitions, type Trsdos, TrsdosFormatDos} from "trs80-base";
 import {beforeAll, describe, expect, it} from "vitest";
 import {createHardDiskCommandLine} from "./DiskCommandLine.js";
-import {createHardDisk, type CreateHardDiskRequest, type CreateHardDiskResult} from "./DiskCreate.js";
+import {
+    createHardDisk, type CreateHardDiskRequest, type CreateHardDiskResult, formatHardDiskPartition,
+} from "./DiskCreate.js";
 import {DiskError} from "./DiskError.js";
-import {DiskSession} from "./DiskSession.js";
+import {addPartition, deletePartition} from "./DiskPartition.js";
+import {DiskSession, DiskWritePurpose} from "./DiskSession.js";
 import {findSystemDiskTemplate, getHardDiskSystem} from "./DiskTemplates.js";
 import {hardDiskBootBlocker, planHardDiskBoot} from "./HardDiskBoot.js";
 import {CONFIG_FILENAME, configureDrives, describeHardDiskDrives} from "./HardDiskSystem.js";
@@ -186,6 +189,113 @@ describe("createHardDisk with a system", () => {
         const request = {dos: TrsdosFormatDos.LDOS_5_3, model: 1 as const, heads: undefined, cylinders: undefined,
             partitions: 6, name: undefined, date: undefined, system: true, minimal: true, force: false};
         expect(createHardDiskCommandLine(request)).to.equal("create ldos-5.3 --model 1 --system --minimal --partitions 6");
+    });
+});
+
+describe("changing the partitions of a hard disk that boots", () => {
+    /**
+     * Make a hard disk that boots, and a list that gets the session's warnings.
+     */
+    function makeWithWarnings(dos: TrsdosFormatDos, model: 1 | 3 | 4, partitions: number, system = true):
+        {session: DiskSession, warnings: string[]} {
+
+        const warnings: string[] = [];
+        const session = DiskSession.fromBinary("hard.hdv", undefined,
+            {templates: TEMPLATES, warn: message => warnings.push(message)});
+        createHardDisk(session, {dos, model, heads: 4, cylinders: 420, partitions, name: undefined, date: undefined,
+            system, force: false});
+        return {session, warnings};
+    }
+
+    /**
+     * Add a partition of this many cylinders in the first free space.
+     */
+    function add(session: DiskSession, dos: TrsdosFormatDos, cylinders: number) {
+        return addPartition(session, {dos, model: undefined, name: undefined, date: undefined, granulesPerCylinder: undefined,
+            placement: {cylinders, heads: undefined, startCylinder: undefined, startHead: undefined}, force: false});
+    }
+
+    /**
+     * Expect the CONFIG/SYS to be just what a new disk with these partitions would have.
+     */
+    function expectConfigMatches(session: DiskSession, dos: TrsdosFormatDos, model: 1 | 3 | 4): void {
+        const template = getHardDiskSystem(TEMPLATES, findSystemDiskTemplate(dos, model)).config;
+        const expected = configureDrives(template, 420, 4, findHardDiskPartitions(session.hardDisk).slice(0, 6)).config;
+        expect(readFile(session, CONFIG_FILENAME)).to.eql(expected);
+    }
+
+    it.each(SYSTEMS)("updates our CONFIG/SYS for DOS %s on model %s", (dos, model) => {
+        const {session, warnings} = makeWithWarnings(dos, model, 4);
+        const original = readFile(session, CONFIG_FILENAME);
+
+        // The ones after it move down a drive.
+        const deleted = deletePartition(session, "2", false);
+        expect(deleted.drives).to.contain("Drives 0 to 2 are its partitions");
+        expectConfigMatches(session, dos, model);
+        expect(driveRows(readFile(session, CONFIG_FILENAME))[1]).to.eql(driveRows(original)[2]);
+
+        // Two smaller ones in its place.
+        expect(add(session, dos, 50).drives).to.contain("Drives 0 to 3 are its partitions");
+        expect(add(session, dos, 55).drives).to.contain("Drives 0 to 4 are its partitions");
+        expectConfigMatches(session, dos, model);
+        expect(session.selectedPartitionNumber).to.equal(3);
+
+        // And back to how it was.
+        deletePartition(session, "3", false);
+        deletePartition(session, "2", false);
+        add(session, dos, 105);
+        expect(readFile(session, CONFIG_FILENAME)).to.eql(original);
+        expect(warnings).to.eql([]);
+        expect(hardDiskBootBlocker(session.hardDisk)).to.equal(undefined);
+    });
+
+    it("leaves partitions past the sixth without drives", () => {
+        const {session} = makeWithWarnings(TrsdosFormatDos.LSDOS_6_3, 4, 6);
+        // Make room at the end for two.
+        deletePartition(session, "6", false);
+        add(session, TrsdosFormatDos.LSDOS_6_3, 35);
+        const original = readFile(session, CONFIG_FILENAME);
+        const {number, drives} = add(session, TrsdosFormatDos.LSDOS_6_3, 35);
+        expect(number).to.equal(7);
+        expect(drives).to.contain("Drives 0 to 5 are its partitions");
+        expect(drives).to.contain("The partitions after the first 6 have no drives");
+        expect(readFile(session, CONFIG_FILENAME)).to.eql(original);
+        // It's still ours.
+        expect(deletePartition(session, "7", false).drives).to.contain("0 to 5");
+    });
+
+    it("leaves a CONFIG/SYS that isn't ours alone, and warns", () => {
+        const {session, warnings} = makeWithWarnings(TrsdosFormatDos.LDOS_5_3, 3, 4);
+        const changed = readFile(session, CONFIG_FILENAME);
+        // Something other than the drive table, as if the user had saved other settings.
+        changed[10] ^= 0x01;
+        session.selectPartition("1");
+        session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
+            writer.replaceFile(writer.findFile(CONFIG_FILENAME)!, changed);
+        });
+        expect(deletePartition(session, "4", false).drives).to.equal(undefined);
+        expect(readFile(session, CONFIG_FILENAME)).to.eql(changed);
+        expect(warnings.length).to.equal(1);
+        expect(warnings[0]).to.contain("The CONFIG/SYS on partition 1 still has the old partitions");
+    });
+
+    it("says nothing when there's nothing to update", () => {
+        // Formatting a partition again doesn't move it.
+        const {session, warnings} = makeWithWarnings(TrsdosFormatDos.LDOS_5_3, 3, 4);
+        const original = readFile(session, CONFIG_FILENAME);
+        session.selectPartition("3");
+        const formatted = formatHardDiskPartition(session, {dos: TrsdosFormatDos.LDOS_5_3, model: undefined,
+            name: undefined, date: undefined, force: false});
+        expect(formatted.drives).to.equal(undefined);
+        expect(readFile(session, CONFIG_FILENAME)).to.eql(original);
+
+        // The file goes with its partition.
+        expect(deletePartition(session, "1", true).drives).to.equal(undefined);
+        expect(warnings).to.eql([]);
+
+        const data = makeWithWarnings(TrsdosFormatDos.LDOS_5_3, 3, 4, false);
+        expect(deletePartition(data.session, "2", false).drives).to.equal(undefined);
+        expect(data.warnings).to.eql([]);
     });
 });
 

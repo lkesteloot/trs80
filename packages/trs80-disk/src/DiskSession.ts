@@ -811,7 +811,7 @@ export class DiskSession {
     /** Whether saving is pretended (--dry-run). */
     private readonly dryRunOption: boolean;
     /** Shows a warning to the user. Does nothing if the options gave none. */
-    private readonly warn: (message: string) => void;
+    public readonly warn: (message: string) => void;
     /** Whether the floppy has been written since the last save. */
     private changed = false;
     /** Whether abort() was called, so that nothing is saved. */

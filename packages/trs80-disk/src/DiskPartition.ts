@@ -10,6 +10,7 @@ import {
 import {DiskError} from "./DiskError.js";
 import {DiskSession, type PartitionLocation} from "./DiskSession.js";
 import {getHardDiskBootSectors} from "./DiskTemplates.js";
+import {changePartitions} from "./HardDiskSystem.js";
 import {pluralizeWithCount} from "./Plural.js";
 
 // The operations behind the "partition" command on a hard disk: choosing where a new partition goes, adding one,
@@ -227,6 +228,8 @@ export interface AddPartitionResult {
     number: number;
     /** The new partition, as found on the disk afterward. */
     partition: DecodedPartition;
+    /** What the DOS's drives are now, if its CONFIG/SYS was updated (see {@link changePartitions}). */
+    drives: string | undefined;
 }
 
 /**
@@ -265,7 +268,7 @@ export function addPartition(session: DiskSession, request: AddPartitionRequest)
 
     const bootSectors = getHardDiskBootSectors(session.templates, dos, request.model);
     const location = {cylinderOffset: block.cylinderOffset, headOffset: block.headOffset};
-    session.changeHardDisk(disk => {
+    const drives = changePartitions(session, disk => {
         const message = formatLdosPartition(disk, {
             dos,
             startCylinder: block.cylinderOffset,
@@ -289,7 +292,7 @@ export function addPartition(session: DiskSession, request: AddPartitionRequest)
         throw new DiskError("The partition was written but isn't found on the disk afterward, so something is wrong; " +
             "use \"undo\" to take it back");
     }
-    return {number: index + 1, partition: partitions[index]};
+    return {number: index + 1, partition: partitions[index], drives};
 }
 
 /**
@@ -304,6 +307,8 @@ export interface DeletePartitionResult {
     location: string;
     /** Whether there were partitions after it, which are now numbered one lower. */
     renumbered: boolean;
+    /** What the DOS's drives are now, if its CONFIG/SYS was updated (see {@link changePartitions}). */
+    drives: string | undefined;
 }
 
 /**
@@ -343,7 +348,7 @@ export function deletePartition(session: DiskSession, wanted: string | undefined
 
     // Keep the selection unless it's the partition that goes away.
     const keep = session.selectedPartitionNumber === number ? undefined : selectedLocation(session);
-    session.changeHardDisk(() => {
+    const drives = changePartitions(session, () => {
         try {
             erasePartition(target.partition);
         } catch (e) {
@@ -352,5 +357,5 @@ export function deletePartition(session: DiskSession, wanted: string | undefined
     }, keep, force);
 
     const renumbered = number <= session.getPartitions().length;
-    return {number, label, location: target.partition.describeLocation(), renumbered};
+    return {number, label, location: target.partition.describeLocation(), renumbered, drives};
 }

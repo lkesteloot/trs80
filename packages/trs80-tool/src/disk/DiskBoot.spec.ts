@@ -552,6 +552,11 @@ describe("boot", () => {
         imagePathname = path.join(dir, "test.hdv");
         const session = await makeSession(dos, "--model", String(model), "--system", "--cylinders", "306", "--heads", "4",
             "--partitions", String(partitions));
+        // The last partition in a smaller size, which its CONFIG/SYS follows.
+        await run(session, "partition --delete " + partitions);
+        const added = await run(session, "partition --add " + dos + " --cylinders 40");
+        expect(added.join("\n")).to.contain("Updated CONFIG/SYS to match, so the disk still boots. Drive");
+        expect(added.join("\n")).not.to.contain("Configure the hard disk driver");
         vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
         let screenText = "";
         vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (config, hardDisk) => {

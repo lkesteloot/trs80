@@ -9,6 +9,7 @@ import {pluralizeWithCount, ToolError} from "../utils.js";
 import type {DiskCommand} from "./DiskCommands.js";
 import {type CreateResultJson, trsdosNameToJson} from "./DiskJson.js";
 import type {DiskOutput} from "./DiskOutput.js";
+import {describeConfigUpdate} from "./DiskPartition.js";
 import {
     DiskOptionSpec, parseAddDate, parseCountOption, parseDensityOption, parseModelOption, type ParsedDiskCommand,
     parseSidesOption,
@@ -394,6 +395,9 @@ function formatHardDiskFromCommand(session: DiskSession, command: ParsedDiskComm
     });
     out.line("Formatted " + result.label + " as an empty " + trsdosFormatDosToString(dos) + " partition (" +
         result.location + "); nothing is saved until quit.");
+    if (result.drives !== undefined) {
+        out.line(describeConfigUpdate(result.drives));
+    }
     out.result({description: session.describe(), replaced: true});
 }
 

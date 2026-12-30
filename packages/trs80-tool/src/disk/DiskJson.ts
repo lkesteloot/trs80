@@ -675,6 +675,8 @@ export interface PartitionAddResultJson {
         /** Where it is. */
         location: PartitionLocationJson;
     };
+    /** Whether the CONFIG/SYS that the disk boots with was updated to match. */
+    configUpdated: boolean;
 }
 
 /**
@@ -690,6 +692,8 @@ export interface PartitionDeleteResultJson {
     };
     /** Whether there were partitions after it, which now have numbers one lower. */
     renumbered: boolean;
+    /** Whether the CONFIG/SYS that the disk boots with was updated to match. */
+    configUpdated: boolean;
 }
 
 /**

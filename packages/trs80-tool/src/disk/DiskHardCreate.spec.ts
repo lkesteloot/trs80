@@ -511,6 +511,22 @@ describe("disk create, partition --add and --delete, and format on hard disks", 
             expect(partitionsOnDisk()).to.eql(["HARDA at 0/0 70x2", "HARDB at 70/0 70x2", "HARDC at 140/0 70x2"]);
         });
 
+        it("updates CONFIG/SYS on a disk that boots, and undo takes that back too", async () => {
+            const session = openDiskSession(imagePathname);
+            await runLine(session, "create lsdos-6.3 --system --heads 2 --cylinders 210 --partitions 3");
+            const before = new Uint8Array(session.hardDisk.binary);
+            const lines = await runLine(session, "partition --delete 3");
+            expect(lines[1]).to.equal("Updated CONFIG/SYS to match, so the disk still boots. Drives 0 and 1 are its " +
+                "partitions, and 2 and 3 are floppies.");
+            await runLine(session, "undo");
+            expect(Buffer.compare(session.hardDisk.binary, before)).to.equal(0);
+            session.abort();
+
+            await runDisk("create", "lsdos-6.3", "--system", "--heads", "2", "--cylinders", "210", "--partitions", "3");
+            const json = JSON.parse((await runDisk("--json", "partition", "--delete", "3")).join("\n"));
+            expect(json.commands[0].result.configUpdated).to.equal(true);
+        });
+
         it("deletes by name, ignoring case, and the last partition makes the disk empty", async () => {
             await runDisk("create", "ldos-5.3", "--heads", "2", "--cylinders", "70");
             const lines = await runDisk("partition", "--delete", "harda");

@@ -340,8 +340,6 @@ None of these blocks anything; each disk's sidecar says more.
   end, with no warning. Cutting one of 203 cylinders off `m1-ldos531-keil.hdv` lost all four of its
   partitions. Use the larger of the header's and the file's counts, read the missing sectors as zeros,
   grow the file on a write (undo and saving included), and warn if the image looks truncated.
-- **`CONFIG/SYS` goes stale** when `partition --add` or `--delete` changes a hard disk that boots. We
-  could rewrite its table ("CONFIG/SYS" in `FLOPPY_FORMATS.md`), if it's one of ours, or at least warn.
 - **Making a `CONFIG/SYS` for a hard disk that has none**, such as `hxchard-ldos5-6part.hdv`, the way
   `create --system` does. Not tried. The partitions' GATs say which driver formatted them only by their
   granule size, and the disk needs its DOS's own files too.

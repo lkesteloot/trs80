@@ -17,6 +17,15 @@ const ADD_ONLY_OPTIONS = [
 ];
 
 /**
+ * Say that the DOS's configuration was updated for a change to the partitions.
+ *
+ * @param drives what its drives are now.
+ */
+export function describeConfigUpdate(drives: string): string {
+    return "Updated CONFIG/SYS to match, so the disk still boots. " + drives;
+}
+
+/**
  * Do "partition --add DOS": find room for a partition, format it, and select it.
  *
  * @param session the session.
@@ -51,11 +60,16 @@ function addPartitionFromCommand(session: DiskSession, command: ParsedDiskComman
     const added = result.partition;
     out.line("Added partition " + result.number + ", " + added.diskName + ": " + added.partition.describeLocation() +
         ", " + added.trsdos.nameAndVersion + ", directory on cylinder " + added.trsdos.dirLumpNumber + ".");
-    for (const line of describeDriverSettings(session.hardDisk.getGeometry(), [{number: result.number, partition: added}])) {
-        out.line(line);
+    if (result.drives === undefined) {
+        for (const line of describeDriverSettings(session.hardDisk.getGeometry(), [{number: result.number, partition: added}])) {
+            out.line(line);
+        }
+    } else {
+        out.line(describeConfigUpdate(result.drives));
     }
     out.result({
         added: {number: result.number, diskName: added.diskName, location: partitionLocationToJson(added)},
+        configUpdated: result.drives !== undefined,
     });
 }
 
@@ -76,7 +90,14 @@ function deletePartitionFromCommand(session: DiskSession, command: ParsedDiskCom
     const result = deletePartition(session, command.args[0], command.options.has("--force"));
     const renumbered = result.renumbered ? " The partitions after it are renumbered." : "";
     out.line("Deleted " + result.label + ". Its space (" + result.location + ") is free." + renumbered);
-    out.result({deleted: {number: result.number, label: result.label}, renumbered: result.renumbered});
+    if (result.drives !== undefined) {
+        out.line(describeConfigUpdate(result.drives));
+    }
+    out.result({
+        deleted: {number: result.number, label: result.label},
+        renumbered: result.renumbered,
+        configUpdated: result.drives !== undefined,
+    });
 }
 
 /**
@@ -167,7 +188,9 @@ export const PARTITION_COMMAND: DiskCommand = {
                 "--start-head, asks for it). The two can't be mixed. A partition that uses the whole disk is " +
                 "alone on it.",
             "An HDV file has no partition table, so a DOS finds only the partitions that its hard disk driver " +
-                "was configured for. After --add, this prints the settings to configure the driver with.",
+                "was configured for. After --add, this prints the settings to configure the driver with. But if the disk " +
+                "boots with a CONFIG/SYS that \"create --system\" made, --add and --delete update that instead. " +
+                "One that the DOS has saved since is left alone, with a warning.",
             "--delete erases the partition, so its space is free and the partitions after it are renumbered. " +
                 "Like the other changes to the disk, it can be taken back with undo until the disk is saved.",
             "This works on hard disks only.",
