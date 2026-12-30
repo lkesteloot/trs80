@@ -205,6 +205,22 @@ const TRSDOS13_BANNERS: readonly SystemFileBanner[] = [
 ];
 
 /**
+ * The code at 0x4D00 in NEWDOS/80 2.x's SYS0/SYS that sets the top of memory, for system disks whose owner
+ * wrote over the banner. 2.0 looks for the top of memory; 2.5, which keeps code of its own from 0xF900 up, sets it
+ * to 0xF8FF. Each ends with an LD (nn),HL, whose address is 0x43A9 on the Model I and 0x42C9 on the Model III, and
+ * the first byte of the next one. (NEWDOS/86 and /90 store it elsewhere.) See "NEWDOS/80 2.x system disks without a
+ * banner" in FLOPPY_FORMATS.md.
+ */
+const NEWDOS_80_2_CODE: readonly SystemFileBanner[] = [
+    // IM 1; LD HL,0FFFFH; LD A,(HL); CPL; LD (HL),A; CP (HL); DEC HL; JR NZ,$-5; CPL; INC HL; LD (HL),A.
+    {pattern: /\xA5\xED\x56\x21\xFF\xFF\x7E\x2F\x77\xBE\x2B\x20\xF9\x2F\x23\x77\x22(?:\xA9\x43|\xC9\x42)\x22/,
+        name: () => makeDosName(DosFamily.NEWDOS_80, "2.0"), file: /^SYS0\/SYS$/i},
+    // IM 1; LD HL,0FF45H; LD B,0B9H; LD (HL),0; INC HL; DJNZ $-3; LD HL,0F8FFH.
+    {pattern: /\xA5\xED\x56\x21\x45\xFF\x06\xB9\x36\x00\x23\x10\xFB\x21\xFF\xF8\x22(?:\xA9\x43|\xC9\x42)\x22/,
+        name: () => makeDosName(DosFamily.NEWDOS_80, "2.5"), file: /^SYS0\/SYS$/i},
+];
+
+/**
  * Whether the DOS's disks can have lumps that aren't whole cylinders: NEWDOS/80's (and so NEWDOS/86's
  * and /90's), MultiDOS's (and so Z'DOS's and Esoteric's) and DoubleDOS's. A banner of another DOS on
  * such a disk isn't the DOS that wrote it.
@@ -4662,8 +4678,10 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
                 case 0x80:
                     return makeDosName(DosFamily.NEWDOS_80, "1.0");
                 case 0x82:
-                    // 2.0, 2.5 and 2.74 write the same data disk, and 3.0 has its own boot sector.
-                    return bootSectorDos === BootSectorDos.NEWDOS_80_3 ? makeDosName(DosFamily.NEWDOS_80, "3.0") : makeDosName(DosFamily.NEWDOS_80, "2.0", "2.5", "2.74");
+                    // 2.0, 2.5, and 2.74 write the same data disk, and 3.0 has its own boot sector. A system
+                    // disk whose banner was written over still has its release's code.
+                    return bootSectorDos === BootSectorDos.NEWDOS_80_3 ? makeDosName(DosFamily.NEWDOS_80, "3.0") :
+                        this.findSystemBanner(NEWDOS_80_2_CODE) ?? makeDosName(DosFamily.NEWDOS_80, "2.0", "2.5", "2.74");
                 case 0xFC:
                     return makeDosName(DosFamily.TRSDOS, "3.0");
                 default:

@@ -1200,3 +1200,44 @@ describe("NEWDOS/80 system disks that another DOS formatted", () => {
         expect(newdos80LayoutProblem(trsdos)).to.contain("existence table");
     });
 });
+
+describe("NEWDOS/80 2.x system disks without a banner", () => {
+    /** The code at 0x4D00 of SYS0/SYS, up to the first byte after the address it stores. */
+    const CODE_2_0 = [0xA5, 0xED, 0x56, 0x21, 0xFF, 0xFF, 0x7E, 0x2F, 0x77, 0xBE, 0x2B, 0x20, 0xF9, 0x2F, 0x23, 0x77, 0x22];
+    const CODE_2_5 = [0xA5, 0xED, 0x56, 0x21, 0x45, 0xFF, 0x06, 0xB9, 0x36, 0x00, 0x23, 0x10, 0xFB, 0x21, 0xFF, 0xF8, 0x22];
+    const MODEL_1 = [0xA9, 0x43, 0x22];
+    const MODEL_3 = [0xC9, 0x42, 0x22];
+    const RELEASES = "NEWDOS/80 v2.0, v2.5 or v2.74";
+
+    /** The name of a disk with GAT byte 0xCB of 0x82 and a file that holds the bytes. */
+    function nameWith(contents: number[], filename = "SYS0/SYS", dosVersion = 0x82): string {
+        const disk = makeTrsdos23TestDisk([
+            {name: filename, dec: 2, extents: [{lump: 2, granuleOffset: 0, granuleCount: 1}], system: true,
+                invisible: true, size: 256, data: 0x20, contents: new Uint8Array(contents)},
+        ], {dosVersion});
+        return decodeTrsdos(new SectorOverlay(disk))!.nameAndVersion;
+    }
+
+    it("names the release from SYS0/SYS's code, on both models", () => {
+        expect(nameWith([...CODE_2_0, ...MODEL_1])).to.equal("NEWDOS/80 v2.0");
+        expect(nameWith([...CODE_2_0, ...MODEL_3])).to.equal("NEWDOS/80 v2.0");
+        expect(nameWith([...CODE_2_5, ...MODEL_1])).to.equal("NEWDOS/80 v2.5");
+        expect(nameWith([...CODE_2_5, ...MODEL_3])).to.equal("NEWDOS/80 v2.5");
+    });
+
+    it("goes by the banner when there is one", () => {
+        const banner = [..."APPARAT, INC. VERSION 2.4 "].map(c => c.charCodeAt(0));
+        expect(nameWith([...banner, ...CODE_2_0, ...MODEL_1])).to.equal("NEWDOS/80 v2.4");
+    });
+
+    it("keeps the list of releases without the code, or with it in another file", () => {
+        expect(nameWith([0x20])).to.equal(RELEASES);
+        // NEWDOS/86's, which stores the address elsewhere.
+        expect(nameWith([...CODE_2_0, 0x11, 0x44, 0x21])).to.equal(RELEASES);
+        expect(nameWith([...CODE_2_0, ...MODEL_1], "SYS7/SYS")).to.equal(RELEASES);
+    });
+
+    it("doesn't rename a disk that another DOS formatted", () => {
+        expect(nameWith([...CODE_2_0, ...MODEL_1], "SYS0/SYS", 0x21)).to.equal("TRSDOS 2.x");
+    });
+});

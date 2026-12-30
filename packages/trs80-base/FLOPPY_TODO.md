@@ -128,10 +128,9 @@ item outright; git history keeps what was done. Choices not to do something are 
 ## Naming the DOS
 
 - **What `dosName` can't tell yet** (see "Identifying the DOS" and "Boot sector code by DOS"):
-  - Which NEWDOS/80 v2 release: banners say "2.X" or "2/4", which fall back to "v2.0, v2.5 or
-    v2.74", as do its data disks. Ira suggests matching the system files' CRC-32s against each
-    release's File Manifest (2.0 and 2.5 differ in SYS0, SYS3, SYS16, SYS17, SYS21 and the
-    utilities).
+  - Which NEWDOS/80 v2 release wrote a data disk, or a system disk whose SYS0/SYS isn't NEWDOS/80's: they're
+    named "v2.0, v2.5 or v2.74". Where there are other system files, Ira suggests matching their CRC-32s against
+    each release's File Manifest (2.0 and 2.5 differ in SYS0, SYS3, SYS16, SYS17, SYS21, and the utilities).
   - What wrote GAT byte 0x53 on TRSDOS 2.x-boot-sector disks (named "NEWDOS 3.0", though NEWDOS
     3.0's FORMAT writes 0x21).
   - Kim Watt's 0x50 disks and the Planet Makruk disks ("Unknown DOS").

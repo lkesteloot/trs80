@@ -2162,6 +2162,18 @@ boot track text and GAT 0xCB, as above):
   stubs name "MultiDOS".
 - **NEWDOS/80 2.x data disks** are "NEWDOS/80 v2.0, v2.5 or v2.74", since 2.0, 2.5 and 2.74 write
   the same disk (Ira), and 3.0's Model III boot sector (`CD 47 43`) makes "NEWDOS/80 v3.0".
+- **NEWDOS/80 2.x system disks without a banner.** The banner in SYS0/SYS is text that owners wrote over with
+  their own (Infocom's `Infocom Game Disk`, names and addresses, `90 zaps 40p..`), often with no version left. The
+  code around it is still the release's. At 0x4D00, after the A5, 2.0 looks for the top of memory (`ED 56 21 FF FF 7E
+  2F 77 BE 2B 20 F9 2F 23 77 22`) and 2.5 sets it to 0xF8FF, below the code it keeps from 0xF900 up (`ED 56 21 45 FF
+  06 B9 36 00 23 10 FB 21 FF F8 22`). Then comes the address, `A9 43` on the Model I and `C9 42` on the Model III. In
+  Ira's archive that names 59 of the 73 system disks that had only the list of releases, all of them 2.0, and agrees
+  with the banner on all 21 disks that say 2.5 and all 155 that say 2.0. The disks that say 2.052, 2.06, 2.1, 2.3,
+  2.4, 2.52, 2.74, and 2.81 have 2.0's code too, so one of those whose banner is gone is named 2.0. The two 2.74s'
+  SYS0/SYS differ from a 2.0's only in the 12 bytes at 0x5003-0x500E, in the banner. NEWDOS/80 1.0 has `31 FC 41` after
+  the A5, and NEWDOS/86 and /90 store the address elsewhere, so none of those match. The 14 disks left have no SYS0/SYS
+  (8), TRSDOS 2.3's (3), or a file-transfer program's (3). In the regression suite it names 20 disks, one of them 2.5
+  (its SYS3, SYS8, SYS16, and SYS17 match only 2.5's too), and never disagrees with a banner's 2.0 or 2.5.
 - **Boot loaders** (Big Five's BFLOADER, FreHD's boot floppy) aren't DOSes, and aren't in the table
   above: see "Boot loaders" below.
 - **DOSPLUS 3.4 with 0x40 at 0xCB** (DOSPLUS 3.4a): its own boot sector. The empty
