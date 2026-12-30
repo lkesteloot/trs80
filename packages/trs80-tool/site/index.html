@@ -1121,6 +1121,19 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                             unless you specify <code>--model</code>, and shows the Model 4’s inverse video.</li>
                     </ul>
                 </li>
+                <li><code>trs80-tool</code> v6.1.0:
+                    <ul>
+                        <li>Reads MMSFORTH disks, showing each block as a file, and the Model&nbsp;III’s PFS:File and
+                            PFS:Report disks.</li>
+                        <li>Reads and writes <a href="disk.html#cpm-formats">CP/M disks</a> from LNW Research, the
+                            Osborne 1, the TeleVideo 802, and the Zenith H89, and Montezuma Micro’s with 1024-byte
+                            sectors. Reads the Xerox 820’s.</li>
+                        <li>Fixes scrambled files on some two-sided CP/M disks.</li>
+                        <li>Identifies plain text files as text instead of as unknown files. Their <code>--json</code>
+                            content type is now <code>text</code>, not <code>binary</code>.</li>
+                        <li>Tells NEWDOS/80 2.0 and 2.5 system disks apart more often.</li>
+                    </ul>
+                </li>
                 <li><a href="/disk/">Disk workbench</a> and <a href="/commander/">Commander</a>: Make and boot LDOS 5.3
                     and LS-DOS 6.3 hard disks. A booted DOS can also use the other open hard disks, and write to the
                     other open floppies.</li>
