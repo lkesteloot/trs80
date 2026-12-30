@@ -10,6 +10,7 @@ import {
 } from "./Keyboard.js";
 import {ScreenMode, Trs80Screen, Trs80ScreenState} from "./Trs80Screen.js";
 import {Config, Configurable, ModelType} from "./Config.js";
+import {modelTypeToNumber} from "./ModelType.js";
 import {
     BASIC_HEADER_BYTE,
     BasicProgram,
@@ -19,6 +20,7 @@ import {
     FloppyDisk,
     HardDisk,
     isFloppy,
+    isHardDisk,
     isModel4CmdProgram,
     Level1Program,
     Level1Type,
@@ -33,6 +35,7 @@ import {
 import {TRS80_EMULATOR_LOGGER} from "z80-logger";
 import {FdcChip, FdcState, FLOPPY_DRIVE_COUNT, FloppyDiskController} from "./FloppyDiskController.js";
 import {
+    HARD_DISK_COMMAND_PORT,
     HARD_DISK_FIRST_PORT,
     HARD_DRIVE_COUNT,
     HARD_DISK_LAST_PORT,
@@ -103,6 +106,12 @@ const PRINTER_STATUS = 0x30;
  * runs the program from the disk for drive 1.
  */
 export type AutoRunDiskMaker = (program: CmdProgram) => {systemDisk: FloppyDisk, programDisk: FloppyDisk};
+
+/**
+ * Makes the floppy that starts the DOS on a hard disk, for the model given (1, 3, or 4), or returns undefined if
+ * the hard disk can't be booted on that model. It must be a new floppy each time, since the hard disk may have changed.
+ */
+export type HardDiskBootDiskMaker = (hardDisk: HardDisk, model: 1 | 3 | 4) => FloppyDisk | undefined;
 
 /**
  * How the CPU sees memory and various peripherals (printer, keyboard, and screen).
@@ -239,6 +248,13 @@ export class Trs80 implements Hal, Machine, Configurable {
 
     // Makes the disks that run a Model 4 CMD program, or undefined if the app didn't give us one.
     private autoRunDiskMaker: AutoRunDiskMaker | undefined = undefined;
+
+    // Makes the floppy that boots a hard disk, or undefined if the app didn't give us one.
+    private hardDiskBootDiskMaker: HardDiskBootDiskMaker | undefined = undefined;
+    // The floppy that's booting the hard disk, from when the ROM looks for a disk to when the DOS uses the hard disk.
+    private hardDiskBootDisk: FloppyDisk | undefined = undefined;
+    // Whether the ROM may boot the hard disk. Off while we're using the ROM to start a program.
+    private hardDiskBootAllowed = true;
     private readonly cassettePlayer: CassettePlayer;
     /** This represents RAM chips. The index is into all the RAM we have and doesn't necessarily equal
      * the address the CPU uses. */
@@ -506,6 +522,9 @@ export class Trs80 implements Hal, Machine, Configurable {
         this.keyboard.clearKeyboard();
         this.setTimerInterrupt(false);
         this.eventScheduler.cancelAll();
+        // If it's still there, the boot was interrupted. The ROM will ask for another.
+        this.ejectHardDiskBootDisk();
+        this.hardDiskBootAllowed = true;
         this.fdc.reset();
         this.hardDiskController.reset();
         if (this.config.modelType === ModelType.MODEL1) {
@@ -519,6 +538,14 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     /**
+     * Reset the machine to start a program that isn't on a disk, so that the ROM doesn't boot the hard disk instead.
+     */
+    private resetForProgram(): void {
+        this.reset();
+        this.hardDiskBootAllowed = false;
+    }
+
+    /**
      * Press the machine's reset button. On a Model I that only raises a non-maskable interrupt: the
      * ROM's handler at 0x0066 reboots from disk if the expansion interface shows a controller,
      * and otherwise warm-starts Basic with memory intact. The Model III and 4 have a real reset
@@ -527,6 +554,7 @@ export class Trs80 implements Hal, Machine, Configurable {
     public pressResetButton(): void {
         switch (this.config.modelType) {
             case ModelType.MODEL1:
+                this.hardDiskBootAllowed = true;
                 // The NMI is taken (and the button released) in the next step().
                 this.resetButtonInterrupt(true);
                 break;
@@ -795,7 +823,7 @@ export class Trs80 implements Hal, Machine, Configurable {
                             return this.interruptLatchRead();
 
                         case 0x37EC:
-                            return this.fdc.readStatus();
+                            return this.readFloppyStatus();
 
                         case 0x37ED:
                             return this.fdc.readTrack();
@@ -904,7 +932,7 @@ export class Trs80 implements Hal, Machine, Configurable {
             // these ports (0xF0 to 0xFB) are unconnected and read as 0xFF.
             case 0xF0:
                 if (this.config.modelType !== ModelType.MODEL1) {
-                    value = this.fdc.readStatus();
+                    value = this.readFloppyStatus();
                 }
                 break;
 
@@ -964,6 +992,56 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     /**
+     * Whether the CPU is running code in the ROM.
+     */
+    private isRunningRom(): boolean {
+        return this.getMemoryMap() === MemoryMap.MODEL_III && this.z80.regs.pc < this.config.rom.length;
+    }
+
+    /**
+     * Read the floppy controller's status register. The ROM does this to see whether there's a disk to boot, so if
+     * there's no floppy but there's a hard disk, this is when to put in the floppy that boots it.
+     */
+    private readFloppyStatus(): number {
+        const fromRom = this.isRunningRom();
+        if (fromRom && this.fdc.getFloppyDisk(0) === undefined) {
+            this.insertHardDiskBootDisk();
+        }
+        return this.fdc.readStatus(fromRom);
+    }
+
+    /**
+     * Put the floppy that boots hard drive 0 in floppy drive 0, if we can make one. It's write-protected, since
+     * it's thrown away when the DOS has started.
+     */
+    private insertHardDiskBootDisk(): void {
+        const hardDisk = this.getHardDisk(0);
+        if (hardDisk === undefined || this.hardDiskBootDiskMaker === undefined || !this.hardDiskBootAllowed) {
+            return;
+        }
+
+        const bootDisk = this.hardDiskBootDiskMaker(hardDisk, modelTypeToNumber(this.config.modelType));
+        if (bootDisk !== undefined) {
+            bootDisk.setMountedWriteProtected(true);
+            this.hardDiskBootDisk = bootDisk;
+            this.loadFloppyDisk(bootDisk, 0);
+        }
+    }
+
+    /**
+     * Take the floppy that boots the hard disk out of its drive, if it's there.
+     */
+    private ejectHardDiskBootDisk(): void {
+        if (this.hardDiskBootDisk !== undefined) {
+            // The user may have put another disk in the drive.
+            if (this.getFloppyDisk(0) === this.hardDiskBootDisk) {
+                this.loadFloppyDisk(undefined, 0);
+            }
+            this.hardDiskBootDisk = undefined;
+        }
+    }
+
+    /**
      * Whether a port belongs to the hard disk controller. If no hard disk is loaded then the machine
      * doesn't have one, and on a Model III or 4 it's only connected while the external bus is.
      */
@@ -979,6 +1057,10 @@ export class Trs80 implements Hal, Machine, Configurable {
         const port = address & 0xFF;
 
         if (this.isHardDiskPort(port)) {
+            if (port === HARD_DISK_COMMAND_PORT) {
+                // The DOS has loaded its hard disk driver, so it's done with the floppy.
+                this.ejectHardDiskBootDisk();
+            }
             this.hardDiskController.writePort(port, value);
             return;
         }
@@ -1778,13 +1860,17 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     /**
-     * Run a TRS-80 program. The exact behavior depends on the type of program.
+     * Run a TRS-80 program. The exact behavior depends on the type of program. A hard disk needs a maker of boot disks
+     * (see {@link setHardDiskBootDiskMaker}).
      */
     public runTrs80File(trs80File: Trs80File): void {
         this.ejectAllFloppyDisks();
 
         if (isFloppy(trs80File)) {
             this.runFloppyDisk(trs80File);
+        } else if (isHardDisk(trs80File)) {
+            this.loadHardDisk(trs80File, 0);
+            this.reset();
         } else {
             switch (trs80File.className) {
                 case "CmdProgram":
@@ -1819,7 +1905,7 @@ export class Trs80 implements Hal, Machine, Configurable {
             return;
         }
 
-        this.reset();
+        this.resetForProgram();
         this.eventScheduler.add(undefined, this.tStateCount + this.clockHz*0.1, () => {
             this.cls();
 
@@ -1869,10 +1955,22 @@ export class Trs80 implements Hal, Machine, Configurable {
     }
 
     /**
+     * Set the function that makes the floppies that boot hard disks. With it, whenever the ROM looks for a disk to
+     * boot (at power-on, after a reset, or for the DOS's own BOOT command) and there's a hard disk in hard drive 0 but
+     * no floppy in drive 0, the machine boots from the hard disk. The floppy is there only while the DOS starts. The
+     * emulator can't make it itself without depending on the disk code, so the app that has it passes it in.
+     *
+     * @param maker the function, or undefined for none, which leaves the ROM without a disk.
+     */
+    public setHardDiskBootDiskMaker(maker: HardDiskBootDiskMaker | undefined): void {
+        this.hardDiskBootDiskMaker = maker;
+    }
+
+    /**
      * Load a system program into memory and run it.
      */
     public runSystemProgram(systemProgram: SystemProgram): void {
-        this.reset();
+        this.resetForProgram();
         this.eventScheduler.add(undefined, this.tStateCount + this.clockHz*0.1, () => {
             this.cls();
 
@@ -1920,7 +2018,7 @@ export class Trs80 implements Hal, Machine, Configurable {
      * Load a Level 1 Basic program into memory the way CLOAD does, then type RUN.
      */
     private runLevel1BasicProgram(level1Program: Level1Program): void {
-        this.reset();
+        this.resetForProgram();
 
         // Level 1 asks no startup questions, so just wait for its prompt. Clear the screen first,
         // or the prompt from before the reset would count, and the ROM's startup would then
@@ -1942,7 +2040,7 @@ export class Trs80 implements Hal, Machine, Configurable {
      * Load a Level 1 machine language program into memory and jump to it, as SYSTEM does.
      */
     private runLevel1SystemProgram(level1Program: Level1Program): void {
-        this.reset();
+        this.resetForProgram();
         this.eventScheduler.add(undefined, this.tStateCount + this.clockHz*0.1, () => {
             this.cls();
 
@@ -1961,7 +2059,7 @@ export class Trs80 implements Hal, Machine, Configurable {
      * Load a Basic program into memory and run it.
      */
     public runBasicProgram(basicProgram: BasicProgram): void {
-        this.reset();
+        this.resetForProgram();
 
         // Wait for Cass? (Model III and 4 only) and Memory Size?
         this.eventScheduler.add(undefined, this.tStateCount + this.clockHz*0.1, () => {
@@ -2111,7 +2209,8 @@ export class Trs80 implements Hal, Machine, Configurable {
 
     /**
      * Connect a hard disk to the specified hard drive. The stock ROMs can't boot from one, so it's used from
-     * a DOS that was booted from a floppy and that has a hard disk driver.
+     * a DOS that was booted from a floppy and that has a hard disk driver, unless we can make a floppy to boot it
+     * (see {@link setHardDiskBootDiskMaker}).
      *
      * @param hardDisk the hard disk, or undefined to disconnect it.
      * @param driveNumber the hard drive number, 0-based, up to HARD_DRIVE_COUNT - 1. These are separate from
@@ -2119,6 +2218,10 @@ export class Trs80 implements Hal, Machine, Configurable {
      * @param writeProtected whether the drive's write protect switch is on, so that writes do nothing.
      */
     public loadHardDisk(hardDisk: HardDisk | undefined, driveNumber: number, writeProtected: boolean = false): void {
+        if (driveNumber === 0 && hardDisk !== this.getHardDisk(0)) {
+            // It was for the previous disk.
+            this.ejectHardDiskBootDisk();
+        }
         this.hardDiskController.loadHardDisk(hardDisk, driveNumber, writeProtected);
     }
 

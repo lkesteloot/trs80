@@ -2,19 +2,23 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
-    BootSectorDos, BootTrackDos, Density, DosFamily, type DosName, dosNameToString, type FloppyDisk, type KnownFloppyFileSystem, makeDosName,
-    MicroDos, MicroDosLayout, SectorData, SectorPosition, Trsdos, TrsdosVersion, UNKNOWN_DOS_NAME,
+    BootSectorDos, BootTrackDos, CmdLoadBlockChunk, CmdTransferAddressChunk, Density, DosFamily, type DosName, dosNameToString, encodeCmdProgram, type FloppyDisk, type HardDisk, type KnownFloppyFileSystem, makeDosName,
+    MicroDos, MicroDosLayout, SectorData, SectorPosition, Trsdos, TrsdosFormatDos, TrsdosVersion, UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
     BasicLevel, CassettePlayer, Config, getScreenModeDimensions, Keyboard, ModelType, model1ScreenCodeToModel3, SilentSoundPlayer, Trs80, Trs80Screen,
 } from "trs80-emulator";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import {pressTerminalKey} from "../run.js";
+import {pressTerminalKey, setUpHardDiskBoot} from "../run.js";
 import {ToolError} from "../utils.js";
 import {BOOT_COMMAND, type BootEnvironment, bootEnvironment} from "./DiskBoot.js";
 import {disk} from "./disk.js";
 import {DiskOptionValues} from "./DiskCommandParser.js";
-import {chooseBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, isModelIIDos} from "trs80-disk";
+import {
+    chooseBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, DiskWritePurpose, findSystemDiskTemplate,
+    isModelIIDos, loadSystemDiskTemplate,
+} from "trs80-disk";
+import {NODE_TEMPLATES} from "./NodeTemplates.js";
 import {runDiskLine} from "./DiskShell.js";
 import {openDiskSession, saveAndReport, sessionInputFiles} from "./DiskFiles.js";
 
@@ -54,11 +58,13 @@ class TestMachine {
     public readonly keyboard = new Keyboard();
 
     /**
-     * Make the machine and boot the floppy in drive 0.
+     * Make the machine and boot the floppy in drive 0, or if there's none, the hard disk in hard drive 0.
      */
-    constructor(public readonly config: Config, floppy: FloppyDisk) {
+    constructor(public readonly config: Config, floppy: FloppyDisk | undefined, hardDisk?: HardDisk) {
         this.trs80 = new Trs80(config, this.screen, this.keyboard, new CassettePlayer(), new SilentSoundPlayer());
+        setUpHardDiskBoot(this.trs80);
         this.trs80.loadFloppyDisk(floppy, 0);
+        this.trs80.loadHardDisk(hardDisk, 0);
         this.trs80.reset();
     }
 
@@ -462,6 +468,96 @@ describe("boot", () => {
 
         fs.rmSync(imagePathname);
         await expect(runDisk("boot")).rejects.toThrow("doesn't exist");
+    });
+
+    /**
+     * Make a session on a new hard disk whose CONFIG/SYS is a program.
+     *
+     * @param program the program, or undefined for no CONFIG/SYS.
+     * @param dos the DOS.
+     * @param model the model that the DOS is for.
+     */
+    async function makeHardSession(program: Uint8Array | undefined, dos: TrsdosFormatDos,
+                                   model: 1 | 3 | 4): Promise<DiskSession> {
+
+        const createWords = [dos === TrsdosFormatDos.LDOS_5_3 ? "ldos-5.3" : "lsdos-6.3", "--model", String(model)];
+        imagePathname = path.join(dir, "test.hdv");
+        const session = await makeSession(...createWords, "--heads", "2", "--cylinders", "100");
+        if (program !== undefined) {
+            session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
+                writer.addFile({name: "CONFIG", extension: "SYS"}, program, {system: true});
+            });
+            // The DOS's settings, whose second byte says that there's a CONFIG/SYS.
+            const systemDisk = loadSystemDiskTemplate(NODE_TEMPLATES, findSystemDiskTemplate(dos, model));
+            const settings = new Uint8Array(systemDisk.readSector(SectorPosition.make(0, 0, 2))!.data);
+            settings[1] = 0x00;
+            session.hardDisk.writeSector(0, 0, 2, settings);
+        }
+        return session;
+    }
+
+    it("boots a hard disk's DOS, which loads its CONFIG/SYS", async () => {
+        // In place of a driver, it leaves a mark in memory.
+        const markAddress = 0x9000;
+        const mark = [0x12, 0x34, 0x56, 0x78];
+        const program = encodeCmdProgram([
+            CmdLoadBlockChunk.fromData(markAddress, new Uint8Array(mark)),
+            CmdTransferAddressChunk.fromEntryPointAddress(markAddress),
+        ]);
+        const cases: [TrsdosFormatDos, 1 | 3 | 4][] = [
+            [TrsdosFormatDos.LDOS_5_3, 1], [TrsdosFormatDos.LDOS_5_3, 3], [TrsdosFormatDos.LSDOS_6_3, 4],
+        ];
+        for (const [dos, model] of cases) {
+            const session = await makeHardSession(program, dos, model);
+            let bytes: number[] = [];
+            vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+            vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (config, hardDisk) => {
+                expect(modelNumber(config)).to.equal(model);
+                expect(hardDisk).to.equal(session.hardDisk);
+                const machine = new TestMachine(config, undefined, hardDisk);
+                // Some ask for the date, and then maybe the time, first.
+                if (machine.runUntilScreen("Date", 6)) {
+                    machine.type("12/29/86\n");
+                    machine.runCycles(2*machine.trs80.clockHz);
+                    machine.type("\n");
+                }
+                machine.runCycles(4*machine.trs80.clockHz);
+                bytes = mark.map((_, i) => machine.trs80.readMemory(markAddress + i));
+            });
+            const lines = await run(session, "boot");
+            expect(bytes, "Model " + model).to.eql(mark);
+            expect(lines[0]).to.contain("Booting on a Model " + model);
+            vi.restoreAllMocks();
+            fs.rmSync(imagePathname, {force: true});
+        }
+    });
+
+    it("mounts a hard disk writable or not, and undo takes back what the DOS wrote", async () => {
+        const session = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LDOS_5_3, 3);
+        const protections: boolean[] = [];
+        vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+        vi.spyOn(bootEnvironment, "runHardDiskMachine").mockImplementation(async (_config, hardDisk, writeProtected) => {
+            protections.push(writeProtected);
+            if (!writeProtected) {
+                hardDisk.writeSector(50, 1, 3, new Uint8Array(256).fill(0xA5));
+            }
+        });
+        await run(session, "boot --write-protected");
+        const lines = await run(session, "boot");
+        expect(protections).to.eql([true, false]);
+        expect(lines.at(-1)).to.contain("changed");
+        expect(session.hardDisk.readSector(50, 1, 3)![0]).to.equal(0xA5);
+        await run(session, "undo");
+        expect(session.hardDisk.readSector(50, 1, 3)![0]).not.to.equal(0xA5);
+    });
+
+    it("says why it can't boot a hard disk", async () => {
+        vi.spyOn(bootEnvironment, "isTerminal").mockReturnValue(true);
+        const noConfig = await makeHardSession(undefined, TrsdosFormatDos.LDOS_5_3, 3);
+        await expect(run(noConfig, "boot")).rejects.toThrow("no CONFIG/SYS");
+        fs.rmSync(imagePathname, {force: true});
+        const model4 = await makeHardSession(new Uint8Array(10), TrsdosFormatDos.LSDOS_6_3, 4);
+        await expect(run(model4, "boot --model 3")).rejects.toThrow("on a Model III: LS-DOS 6.3 is a Model 4 DOS");
     });
 
     it("has a --model option, a write-protected option and the alias run", () => {

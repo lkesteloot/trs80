@@ -1036,6 +1036,19 @@ export class DiskSession {
     }
 
     /**
+     * Find the partitions of the hard disk after its contents changed. The partitions are normally where they were, so
+     * keep the user's choice of one.
+     */
+    private findPartitionsAgain(): void {
+        const selected = this.selectedPartitionIndex;
+        this.findPartitions(undefined);
+        if (selected !== undefined && selected < this.partitions.length) {
+            this.selectedPartitionIndex = selected;
+            this.currentFileSystem = this.partitions[selected].trsdos;
+        }
+    }
+
+    /**
      * Whether the session's disk is a hard disk.
      */
     public isHardDisk(): boolean {
@@ -1451,11 +1464,15 @@ export class DiskSession {
 
     /**
      * Decode the file system again, and start the caches over, after something other than a command
-     * wrote to the floppy in place (such as a DOS running in the emulator, which can change anything,
+     * wrote to the disk in place (such as a DOS running in the emulator, which can change anything,
      * even the layout of a track). The writes have already counted as changes to the disk.
      */
     public refreshFileSystem(): void {
-        this.currentFileSystem = decodeFloppyFileSystem(this.floppy);
+        if (this.isHardDisk()) {
+            this.findPartitionsAgain();
+        } else {
+            this.currentFileSystem = decodeFloppyFileSystem(this.floppy);
+        }
         this.layoutSettled = false;
         // Detection chose the layout again, so it's no longer the one the user named.
         this.namedCpmFormat = undefined;
@@ -1734,17 +1751,7 @@ export class DiskSession {
         if (isHardDisk(trs80File)) {
             this.currentImage = trs80File;
             this.layoutSettled = false;
-            // The partitions are where they were, so keep the user's choice of one.
-            const selected = this.selectedPartitionIndex;
-            this.findPartitions(undefined);
-            if (selected !== undefined && selected < this.partitions.length) {
-                this.selectedPartitionIndex = selected;
-                this.currentFileSystem = this.partitions[selected].trsdos;
-            } else {
-                this.selectedPartitionIndex = this.partitions.length === 1 ? 0 : undefined;
-                this.currentFileSystem = this.selectedPartitionIndex === undefined ? undefined :
-                    this.partitions[this.selectedPartitionIndex].trsdos;
-            }
+            this.findPartitionsAgain();
         } else if (isFloppy(trs80File)) {
             this.currentImage = trs80File;
             this.partitions = [];

@@ -903,7 +903,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 
             <p>Run a TRS-80 emulator in the shell. This is experimental and
             does not currently work well with games, and may not work at all in
-            a Microsoft Windows shell. Specify a program or floppy to load and
+            a Microsoft Windows shell. Specify a program, floppy, or hard disk to load and
             run directly:</p>
 
             <div><pre><code>% trs80-tool run
@@ -911,6 +911,7 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
 % trs80-tool run frogger.cmd
 % trs80-tool run --model 1 --level 1
 % trs80-tool run --mount in.cas in1.dmk in2.dmk in3.dmk
+% trs80-tool run --model 4 hard.hdv
 % trs80-tool run --model 4 boot.dmk --mount hard.hdv</code></pre>
             </div>
 
@@ -918,8 +919,10 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
             <p>Disks, including one given as the program to run, are
             write-protected unless you specify <code>--writable</code>.</p>
 
-            <p>HDV hard disks can be mounted but not booted. Boot from a floppy whose DOS has a driver for
-            Radio Shack’s hard disk controller, such as <code>RSHARD5/DCT</code> for LDOS or
+            <p id="hard-disk-boot">An HDV hard disk boots if its first partition has LDOS 5.3 or LS-DOS 6.3 and a
+            <code>CONFIG/SYS</code> file, which holds the hard disk driver. The DOS starts from a temporary floppy
+            that the emulator makes and then ejects, leaving floppy drive 0 empty. To use any other hard disk, mount
+            it, and boot from a floppy whose DOS has a driver for Radio Shack’s hard disk controller, such as <code>RSHARD5/DCT</code> for LDOS or
             <code>RSHARD6/DCT</code> for LS-DOS. Use the driver that the disk was formatted with, since another may
             write files in the wrong place.</p>
 
@@ -1073,7 +1076,8 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                     whose file system the tool doesn’t recognize, though <a href="#sectors"><code>sectors</code></a>
                     still shows a floppy’s sectors.</li>
                 <li>The emulator (<a href="#run"><code>run</code></a>
-                    and <a href="#mcp"><code>mcp</code></a>) mounts only HDV hard disks, and can’t boot from them. The
+                    and <a href="#mcp"><code>mcp</code></a>) mounts only HDV hard disks, and boots only
+                    <a href="#hard-disk-boot">some of them</a>. The
                     <a href="#sectors"><code>sectors</code></a> command shows only floppies.</li>
             </ul>
 

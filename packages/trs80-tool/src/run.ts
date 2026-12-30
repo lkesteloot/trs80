@@ -4,10 +4,10 @@ import util from "util";
 import {colors} from "./colors.js";
 import {
     BasicLevel, Config, FLOPPY_DRIVE_COUNT, HARD_DRIVE_COUNT, Keyboard,
-    LinePrinter, ModelType, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
+    LinePrinter, ModelType, modelTypeToNumber, RunningState, SilentSoundPlayer, Trs80, Trs80Screen,
     ScreenMode, model1ScreenCodeToModel3, VIDEO_MEMORY_SIZE,
 } from "trs80-emulator";
-import {makeAutoRunDisks} from "trs80-disk";
+import {checkHardDiskBootModel, makeAutoRunDisks, makeHardDiskBootFloppyFor, planHardDiskBoot} from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {findCursorVideoIndex} from "./cursor.js";
 import {FloppyDisk, HardDisk, isFloppy, isGzipName, isHardDisk, Trs80File } from "trs80-base";
@@ -728,12 +728,20 @@ function patchFile(pathname: string, data: Uint8Array, offset: number): void {
 }
 
 /**
+ * Let a machine boot from its hard disk when it has no floppy in drive 0.
+ */
+export function setUpHardDiskBoot(trs80: Trs80): void {
+    trs80.setHardDiskBootDiskMaker((hardDisk, model) => makeHardDiskBootFloppyFor(NODE_TEMPLATES, hardDisk, model));
+}
+
+/**
  * Read the program that the "run" command was given.
  *
  * @param filename the program's file.
+ * @param config the machine that will run it.
  * @throws ToolError if the file can't be read, or isn't something that the emulator can run.
  */
-function readProgram(filename: string): Trs80File {
+function readProgram(filename: string, config: Config): Trs80File {
     const program = readTrs80File(filename);
     if (typeof program === "string") {
         throw new ToolError(program);
@@ -743,8 +751,8 @@ function readProgram(filename: string): Trs80File {
         throw new ToolError("Can't run WAV files directly");
     }
     if (isHardDisk(program)) {
-        throw new ToolError("Can't boot a hard disk. Boot a floppy whose DOS has a hard disk driver, " +
-            "and use --mount for the hard disk");
+        // This throws if it can't be booted.
+        checkHardDiskBootModel(planHardDiskBoot(program), modelTypeToNumber(config.modelType));
     }
     return program;
 }
@@ -766,7 +774,7 @@ export function run(programFilename: string | undefined,
                     printerPathname: string | undefined) {
 
     // Before the screen starts, which would cover up an error.
-    const program = programFilename === undefined ? undefined : readProgram(programFilename);
+    const program = programFilename === undefined ? undefined : readProgram(programFilename, config);
 
     const screen = new TtyScreen(getTrs80, config);
     const keyboard = new TtyKeyboard(screen, () => {
@@ -782,6 +790,7 @@ export function run(programFilename: string | undefined,
     // A Model 4 program runs from an LS-DOS disk that we make, named after the program's file.
     const programName = programFilename === undefined ? undefined : path.basename(programFilename);
     trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
+    setUpHardDiskBoot(trs80);
     if (printerPathname !== undefined) {
         trs80.setPrinter(new FilePrinter(printerPathname, msg => {
             screen.exit();
@@ -806,17 +815,24 @@ export function run(programFilename: string | undefined,
 
     // Run the program if specified.
     if (program !== undefined && programFilename !== undefined) {
-        if (isFloppy(program)) {
-            setUpFloppy(program, programFilename, writable);
+        if (isHardDisk(program)) {
+            // The machine has just been reset, so it boots this.
+            trs80.loadHardDisk(program, 0, setUpHardDisk(program, programFilename, writable));
+        } else {
+            if (isFloppy(program)) {
+                setUpFloppy(program, programFilename, writable);
+            }
+            trs80.runTrs80File(program);
         }
-        trs80.runTrs80File(program);
     }
 
     // Mount floppies, hard disks, or cassettes. If the program was a floppy, it's the boot disk in drive 0,
-    // so the mounted floppies go in the next drives. Hard drives are numbered separately.
+    // so the mounted floppies go in the next drives. If it was a hard disk, then drive 0 must stay empty, or the
+    // machine would boot the floppy. Hard drives are numbered separately.
+    const hardDiskBooted = program !== undefined && isHardDisk(program);
     const bootDiskMounted = trs80.getFloppyDisk(0) !== undefined;
-    let driveNumber = bootDiskMounted ? 1 : 0;
-    let hardDriveNumber = 0;
+    let driveNumber = bootDiskMounted || hardDiskBooted ? 1 : 0;
+    let hardDriveNumber = hardDiskBooted ? 1 : 0;
     let mountedCassette = false;
     for (const mountedFilename of mountedFilenames) {
         const program = readTrs80File(mountedFilename);
@@ -865,8 +881,8 @@ export function run(programFilename: string | undefined,
  * cursor below it. The caller must not be reading stdin while this runs.
  *
  * @param config the machine configuration.
- * @param setUp mounts floppies on the new machine. The machine is reset after this returns, so that a
- * mounted floppy boots, and then started.
+ * @param setUp mounts disks on the new machine. The machine is reset after this returns, so that a
+ * mounted floppy or hard disk boots, and then started.
  * @returns a promise that resolves after the user presses Ctrl-C and the terminal is back, or rejects
  * (also after the terminal is back) if setUp throws.
  */
@@ -908,6 +924,7 @@ export function runInTerminal(config: Config, setUp: (trs80: Trs80) => void): Pr
             const machine = new Trs80(config, screen, keyboard, new AudioFileCassettePlayer(),
                 new SilentSoundPlayer());
             trs80 = machine;
+            setUpHardDiskBoot(machine);
             machine.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, undefined));
             machine.setPrinter(screen.printer);
             unsubscribeMotor = machine.onMotorOn.subscribe(drive => screen.showDrive(drive));

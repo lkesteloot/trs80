@@ -169,8 +169,10 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   its `Trsdos` has `newdos80Partition` set; its files can be written, but it
   can't be formatted. `FLOPPY_FORMATS.md` ("Hard disk images") has the facts, and
   `FLOPPY_TODO.md` ("Hard disks") the gaps. The emulator mounts HDV images
-  (`Trs80.loadHardDisk()`, in drives numbered apart from the floppies'), but
-  boots only from floppies.
+  (`Trs80.loadHardDisk()`, in drives numbered apart from the floppies'). It boots
+  LDOS 5.3 and LS-DOS 6.3 ones from a floppy that trs80-disk's `HardDiskBoot.ts`
+  makes from the hard disk's `CONFIG/SYS`; each program that has an emulator passes
+  it in with `Trs80.setHardDiskBootDiskMaker()`.
 - **CP/M** has its own decoder, `trs80-base/src/Cpm.ts`, with a table of known
   formats, because CP/M disks don't record their layout. `decodeFloppyFileSystem()`
   tries the strict decoders (MNFS first) before TRSDOS, then CP/M; call it rather

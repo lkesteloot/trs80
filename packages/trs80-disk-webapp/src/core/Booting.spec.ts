@@ -1,12 +1,13 @@
+import fs from "fs";
 import {TrsdosFormatDos} from "trs80-base";
-import {createHardDisk, DiskSession, killFiles} from "trs80-disk";
+import {createHardDisk, DiskSession, DiskWritePurpose, killFiles} from "trs80-disk";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {undo} from "./Actions.js";
 import {boot, bootBlocker, describeBoot} from "./Booting.js";
 import type {EmulatorRequest} from "./EmulatorPanel.js";
 import {getFileRows} from "./FileRows.js";
 import {OpenDisk} from "./OpenDisk.js";
-import {TEMPLATES} from "./Templates.js";
+import {ensureSystemDisk, TEMPLATES} from "./Templates.js";
 import {makeBlankDisk, makeDiskWithFiles} from "./TestHelpers.js";
 
 /** What the mocked emulator does while its panel is "open", set by each test. */
@@ -44,7 +45,8 @@ describe("boot", () => {
         const session = disk.session;
         const historyLength = session.getHistory().entries.length;
         runMachine = request => {
-            expect(request.floppies).to.eql([session.floppy]);
+            expect(request.booted).to.equal(session.floppy);
+            expect(request.otherFloppies).to.eql([]);
             request.onSettings(request.choice.model, false);
             // The "DOS" deletes a file, writing to the floppy in place.
             killFiles(session, ["HELLO/BAS"]);
@@ -90,9 +92,9 @@ describe("boot", () => {
         const others = [await makeBlankDisk(), await makeBlankDisk(), await makeBlankDisk(), await makeBlankDisk()];
         const hard = makeHardDisk();
         runMachine = request => {
-            expect(request.floppies).to.have.length(4);
-            expect(request.floppies[0]).to.equal(disk.session.floppy);
-            expect(request.floppies.slice(1).every(floppy => floppy.isWriteProtected())).to.equal(true);
+            expect(request.booted).to.equal(disk.session.floppy);
+            expect(request.otherFloppies).to.have.length(3);
+            expect(request.otherFloppies.every(floppy => floppy.isWriteProtected())).to.equal(true);
         };
 
         const {result} = await boot(disk, [disk, hard, ...others]);
@@ -105,18 +107,54 @@ describe("boot", () => {
         const disk = await makeDiskWithFiles();
         const hard = makeHardDisk();
         runMachine = request => {
-            expect(request.floppies).to.eql([disk.session.floppy]);
-            expect(request.hardDisks).to.eql([hard.session.hardDisk]);
-            expect(request.hardDriveNames).to.eql(["hard.hdv"]);
+            expect(request.booted).to.equal(disk.session.floppy);
+            expect(request.otherFloppies).to.eql([]);
+            expect(request.otherHardDisks).to.eql([hard.session.hardDisk]);
+            expect(request.otherHardDiskNames).to.eql(["hard.hdv"]);
         };
 
         const {result} = await boot(disk, [hard]);
         expect(describeBoot(result)).to.contain("Hard drive 0 held hard.hdv, write-protected.");
     });
 
-    it("boots only floppies", async () => {
+    it("boots a hard disk that has a CONFIG/SYS, and puts the other disks after it", async () => {
+        await ensureSystemDisk("ldos-5.3.1-model3", async name => new Uint8Array(fs.readFileSync(
+            new URL("../../../trs80-disk/templates/" + name + ".dmk.gz", import.meta.url))));
         const hard = makeHardDisk();
-        expect(bootBlocker(hard)).to.equal("Only a floppy can be booted, not a hard disk.");
-        await expect(boot(hard, [])).rejects.toThrow("Only a floppy");
+        const session = hard.session;
+        const addFile = (name: string, extension: string): void =>
+            session.changeTrsdos(DiskWritePurpose.CHANGE, writer => {
+                writer.addFile({name, extension}, new Uint8Array(100), {system: name === "CONFIG"});
+            });
+        addFile("CONFIG", "SYS");
+        // The settings byte that says that the DOS loads it.
+        const settings = new Uint8Array(session.hardDisk.readSector(0, 0, 2)!);
+        settings[1] = 0;
+        session.hardDisk.writeSector(0, 0, 2, settings);
+        const floppy = await makeBlankDisk();
+        const otherHard = makeHardDisk();
+        runMachine = request => {
+            expect(request.booted).to.equal(session.hardDisk);
+            expect(request.otherFloppies).to.eql([floppy.session.floppy]);
+            expect(request.otherHardDisks).to.eql([otherHard.session.hardDisk]);
+            expect(request.choice.model).to.equal(3);
+            request.onSettings(3, false);
+            // The "DOS" writes a file.
+            addFile("HELLO", "BAS");
+        };
+
+        expect(bootBlocker(hard)).to.equal(undefined);
+        const {result} = await boot(hard, [hard, floppy, otherHard]);
+        expect(describeBoot(result)).to.contain("Hard drive 1 held hard.hdv, write-protected.");
+        expect(result.writeCount).to.be.greaterThan(0);
+        expect(names(session)).to.eql(["HELLO/BAS"]);
+        undo(session);
+        expect(names(session)).to.eql([]);
+    });
+
+    it("says why it can't boot a hard disk", async () => {
+        const hard = makeHardDisk();
+        expect(bootBlocker(hard)).to.contain("no CONFIG/SYS");
+        await expect(boot(hard, [])).rejects.toThrow("no CONFIG/SYS");
     });
 });

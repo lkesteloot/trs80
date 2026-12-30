@@ -329,16 +329,16 @@ None of these blocks anything; each disk's sidecar says more.
 
 ## Hard disks
 
-- **Booting from a hard disk.** The emulator has the controller, but a DOS must be booted from a
-  floppy, and its driver set up by hand. To boot the "Auto Boot" images directly we need our own
-  loader and our own patches for each DOS (FreHD's are GPL). "Emulating a hard disk" in
-  `FLOPPY_FORMATS.md` says what they do and which DOSes FreHD covers.
+- **Booting other hard disks.** LDOS 5.3 and LS-DOS 6.3 boot if their first partition has a
+  `CONFIG/SYS` ("Booting a hard disk" in `FLOPPY_FORMATS.md`). Not done: those without one, which would
+  need us to install a driver (which one depends on how the disk was formatted), and NEWDOS/80, DOSPLUS,
+  MultiDOS, TRSDOS 6.2, and CP/M, which have to be booted from a floppy of the user's.
 - **FreHD's extra interface** (ports 0xC2-0xC5) isn't emulated: the clock, and `IMPORT2`, `EXPORT2`,
   and `VHDUTL`, which move files to and from the host. FreHD's own boot floppies need it too.
 - **Finer-grained undo and redo.** Each step copies the whole image, which is tens of megabytes for a
   hard disk, and a boot in the disk web app is a single step however much the DOS did. Record the
   sectors that changed instead, and perhaps make several steps of a boot. Until then the disk web app
-  mounts hard disks write-protected.
+  mounts hard disks write-protected, except the one being booted.
 - **Writing partitions** works for LDOS 5, LS-DOS 6, DOSPLUS 3, and NEWDOS/80. Not done: partitions
   over 203 cylinders and MultiDOS (a GAT that can run into 0xCB). NEWDOS/80 and DOSPLUS partitions
   can't be added or formatted.

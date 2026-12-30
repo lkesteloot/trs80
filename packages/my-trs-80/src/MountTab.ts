@@ -1,5 +1,6 @@
 import {PageTab} from "./PageTab";
 import {Context} from "./Context";
+import {ensureHardDiskTemplate} from "./DiskTemplates";
 import {FloppyDisk, isHardDisk, Trs80File} from "trs80-base";
 import {FLOPPY_DRIVE_COUNT, HARD_DRIVE_COUNT} from "trs80-emulator";
 
@@ -93,8 +94,13 @@ export class MountTab extends PageTab {
      */
     private loadDrive(trs80File: Trs80File | undefined, drive: number): void {
         if (isHardDisk(this.trs80File)) {
-            this.context.trs80.loadHardDisk(
-                trs80File !== undefined && isHardDisk(trs80File) ? trs80File : undefined, drive);
+            const hardDisk = trs80File !== undefined && isHardDisk(trs80File) ? trs80File : undefined;
+            this.context.trs80.loadHardDisk(hardDisk, drive);
+            if (hardDisk !== undefined) {
+                // So that the next reset can boot it.
+                ensureHardDiskTemplate(hardDisk)
+                    .catch(error => console.error("Can't load the system disk for the hard disk", error));
+            }
         } else {
             this.context.trs80.loadFloppyDisk(trs80File instanceof FloppyDisk ? trs80File : undefined, drive);
         }

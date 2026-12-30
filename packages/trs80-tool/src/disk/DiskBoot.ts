@@ -1,6 +1,8 @@
 import {BasicLevel, Config, getDefaultRamSize, ModelType} from "trs80-emulator";
-import {densityToString, type FloppyDisk} from "trs80-base";
-import {type BootModel, type BootModelChoice, chooseBootModel} from "trs80-disk";
+import {densityToString, type FloppyDisk, type HardDisk} from "trs80-base";
+import {
+    type BootModel, type BootModelChoice, checkHardDiskBootModel, chooseBootModel, type DiskSession, planHardDiskBoot,
+} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {runInTerminal} from "../run.js";
 import {pluralizeWithCount, ToolError} from "../utils.js";
@@ -40,6 +42,16 @@ export interface BootEnvironment {
      * @returns a promise that resolves when the user has stopped the machine and the terminal is back.
      */
     runMachine(config: Config, floppy: FloppyDisk): Promise<void>;
+
+    /**
+     * Run a machine with the hard disk in hard drive 0, and no floppies, until the user stops it.
+     *
+     * @param config the machine to run.
+     * @param hardDisk the hard disk to boot from, which the machine writes to in place.
+     * @param writeProtected whether to mount it write-protected, so that the machine doesn't.
+     * @returns a promise that resolves when the user has stopped the machine and the terminal is back.
+     */
+    runHardDiskMachine(config: Config, hardDisk: HardDisk, writeProtected: boolean): Promise<void>;
 }
 
 /**
@@ -59,7 +71,33 @@ export const bootEnvironment: BootEnvironment = {
     runMachine(config, floppy) {
         return runInTerminal(config, trs80 => trs80.loadFloppyDisk(floppy, 0));
     },
+
+    /**
+     * Run the machine in the terminal until the user presses Ctrl-C.
+     */
+    runHardDiskMachine(config, hardDisk, writeProtected) {
+        return runInTerminal(config, trs80 => trs80.loadHardDisk(hardDisk, 0, writeProtected));
+    },
 };
+
+/**
+ * Choose the model to boot the session's disk on.
+ *
+ * @param session the session.
+ * @param model the model that the user asked for, or undefined to go by the disk.
+ * @throws ToolError if it's a hard disk that can't be booted, or not on that model.
+ */
+function chooseModel(session: DiskSession, model: BootModel | undefined): BootModelChoice {
+    const askedFor: BootModelChoice | undefined = model === undefined ? undefined :
+        { model, reason: "--model says so", guessed: false };
+    if (session.isHardDisk()) {
+        const plan = planHardDiskBoot(session.hardDisk, session.getPartitions());
+        const choice = askedFor ?? plan.choice;
+        checkHardDiskBootModel(plan, choice.model);
+        return choice;
+    }
+    return askedFor ?? chooseBootModel(session.fileSystem, session.floppy);
+}
 
 /**
  * The "boot" command: run the disk in the emulator.
@@ -86,13 +124,14 @@ export const BOOT_COMMAND: DiskCommand = {
             "The default model: 1 for TRSDOS 2.x, 3 for TRSDOS 1.3, and 4 for TRSDOS 6 and LS-DOS 6. Other disks " +
             "get a 1 if only a Model I can boot them (as on a Model I double-density disk, whose track 0 is single " +
             "density) or if they're single density, and otherwise a 3.",
+            "A hard disk boots if its first partition has LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS, which holds the " +
+            "DOS's hard disk driver. (SYSTEM (SYSGEN) makes one.)",
             "The DOS can write to the disk, but only in memory: it's one change that \"undo\" takes back, and " +
             "\"save\" or \"quit\" saves. A disk whose image is marked write-protected stays so.",
         ],
     },
 
     endsSession: false,
-    floppyOnly: true,
 
     /**
      * Boot the session's disk, as it is in memory, in a machine drawn in the terminal, and wait until the
@@ -115,10 +154,7 @@ export const BOOT_COMMAND: DiskCommand = {
             throw new ToolError("boot needs a terminal");
         }
 
-        const floppy = session.floppy;
-        const choice: BootModelChoice = modelText === undefined ?
-            chooseBootModel(session.fileSystem, floppy) :
-            { model: Number(modelText) as BootModel, reason: "--model says so", guessed: false };
+        const choice = chooseModel(session, modelText === undefined ? undefined : Number(modelText) as BootModel);
         const config = Config.makeDefault().edit()
             .withModelType(bootModelToModelType(choice.model))
             .withBasicLevel(BasicLevel.LEVEL2)
@@ -130,13 +166,16 @@ export const BOOT_COMMAND: DiskCommand = {
 
         // The disk's own write-protect flag (or a format that can't be written) wins over our wanting to
         // write, so check what the mount came to.
-        floppy.setMountedWriteProtected(writeProtected);
-        const mountedWriteProtected = floppy.isWriteProtected();
+        const floppy = session.isHardDisk() ? undefined : session.floppy;
+        floppy?.setMountedWriteProtected(writeProtected);
+        const mountedWriteProtected = floppy === undefined ?
+            writeProtected || session.hardDisk.isWriteProtected() : floppy.isWriteProtected();
 
         const shellTerminal = session.shellTerminal;
         // Short lines, since the reason can be long.
         out.line("Booting on a Model " + choice.model + " (" + choice.reason + ").");
-        out.line("The disk is " + densityToString(floppy.getGeometry().modalDataDensity) + " density and " +
+        out.line("The disk is " +
+            (floppy === undefined ? "" : densityToString(floppy.getGeometry().modalDataDensity) + " density and ") +
             (mountedWriteProtected ? "write-protected" : "writable") + ".");
         if (mountedWriteProtected && !writeProtected) {
             out.line("The image is marked write-protected, or its format can't be written.");
@@ -144,13 +183,21 @@ export const BOOT_COMMAND: DiskCommand = {
         out.line(shellTerminal === undefined ? "Ctrl-C stops it." : "Ctrl-C returns to the disk shell.");
 
         let writeCount = 0;
-        const unsubscribe = floppy.onWrite.subscribe(() => writeCount++);
+        const noteWrite = (): void => {
+            writeCount++;
+        };
+        const unsubscribe = floppy === undefined ? session.hardDisk.onWrite.subscribe(noteWrite) :
+            floppy.onWrite.subscribe(noteWrite);
         shellTerminal?.release();
         try {
-            await bootEnvironment.runMachine(config, floppy);
+            if (floppy === undefined) {
+                await bootEnvironment.runHardDiskMachine(config, session.hardDisk, mountedWriteProtected);
+            } else {
+                await bootEnvironment.runMachine(config, floppy);
+            }
         } finally {
             unsubscribe();
-            floppy.setMountedWriteProtected(false);
+            floppy?.setMountedWriteProtected(false);
             shellTerminal?.reacquire();
             // The DOS may have changed anything, even the layout of a track.
             session.refreshFileSystem();

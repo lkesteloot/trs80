@@ -37,14 +37,17 @@ import path from "path";
 import zlib from "zlib";
 import {spawnSync} from "child_process";
 import {
-    BasicLevel, CassettePlayer, Config, getDefaultRamSize, getRamSizes, Keyboard, ModelType, RamSize, ramSizeToKb,
+    BasicLevel, CassettePlayer, Config, getDefaultRamSize, getRamSizes, Keyboard, ModelType, modelTypeToNumber, RamSize, ramSizeToKb,
     SilentSoundPlayer, Trs80, Trs80Screen,
     model1ScreenCodeToModel3,
 } from "trs80-emulator";
 import {
     type CpmVerifiedLayout, decodeBasicProgram, decodeTrs80File, isFloppy, isHardDisk, parseBasicText,
 } from "trs80-base";
-import {DiskError, makeAutoRunDisks, resolveCpmFormat} from "trs80-disk";
+import {
+    checkHardDiskBootModel, DiskError, hardDiskBootBlocker, makeAutoRunDisks, planHardDiskBoot, resolveCpmFormat,
+} from "trs80-disk";
+import {setUpHardDiskBoot} from "./run.js";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
 import {Disasm} from "z80-disasm";
 import {setColorLevel} from "./colors.js";
@@ -347,6 +350,7 @@ class Machine {
         this.rst8IsSyntaxCheck = customRom === undefined && basicLevel === BasicLevel.LEVEL2;
         this.trs80 = new Trs80(config, this.screen, this.keyboard,
             new CassettePlayer(), new SilentSoundPlayer());
+        setUpHardDiskBoot(this.trs80);
         this.trs80.reset();
         for (const block of ramBlocks) {
             for (let i = 0; i < block.data.length; i++) {
@@ -1073,7 +1077,8 @@ TOOLS["load_program"] = {
     description: "Load and start a program file (.cmd, .cas, .bas and so on) on the running " +
         "machine, the way \"trs80-tool run <program>\" does. For a program that replaces the ROM, " +
         "use \"boot\" instead. On a Model 4, a TRSDOS 6 program (one that loads below 0x3C00) is " +
-        "run by booting LS-DOS 6.3.1 with the program on a disk in drive 1.",
+        "run by booting LS-DOS 6.3.1 with the program on a disk in drive 1. A disk image, floppy or hard " +
+        "disk, is mounted and booted.",
     inputSchema: {
         type: "object",
         properties: {path: {type: "string", description: "Path to the program file"}},
@@ -1084,6 +1089,10 @@ TOOLS["load_program"] = {
         const file = decodeTrs80File(new Uint8Array(fs.readFileSync(args.path)), {filename: args.path});
         if ((file as any).error !== undefined) {
             throw new Error(`Can't read ${args.path}: ${(file as any).error}`);
+        }
+        if (isHardDisk(file as any)) {
+            // This throws if it can't be booted.
+            checkHardDiskBootModel(planHardDiskBoot(file as any), modelTypeToNumber(m.trs80.getConfig().modelType));
         }
         const programName = path.basename(args.path);
         m.trs80.setAutoRunDiskMaker(program => makeAutoRunDisks(NODE_TEMPLATES, program, programName));
@@ -1362,8 +1371,10 @@ TOOLS["mount_disk"] = {
         "rebooting. Use this when a program needs more than one disk, for instance a DOS in " +
         "drive 0 and an application in drive 1: mount them all, then call \"reset\" to boot " +
         "from drive 0. For the single-disk case, \"load_program\" mounts and boots in one step. " +
-        "Also mounts an HDV hard disk image, in one of four hard drives with their own numbers. The machine " +
-        "can't boot from it: boot a floppy whose DOS has a driver for Radio Shack's hard disk controller.",
+        "Also mounts an HDV hard disk image, in one of four hard drives with their own numbers. With no floppy in " +
+        "drive 0, the machine boots from hard drive 0 if its first partition has LDOS 5.3 or LS-DOS 6.3 with a " +
+        "CONFIG/SYS (its saved hard disk driver). Otherwise boot a floppy whose DOS has a driver for Radio " +
+        "Shack's hard disk controller.",
     inputSchema: {
         type: "object",
         properties: {
@@ -1381,8 +1392,11 @@ TOOLS["mount_disk"] = {
         }
         if (isHardDisk(file as any)) {
             m.trs80.loadHardDisk(file as any, drive);
+            const blocker = hardDiskBootBlocker(file as any);
             return `Mounted ${args.path} (${(file as any).className}) in hard drive ${drive}. ` +
-                `It needs a DOS booted from a floppy, with a hard disk driver.`;
+                (blocker === undefined ?
+                    `Call "reset" to boot from hard drive 0, with no floppy in drive 0.` :
+                    `${blocker} It needs a DOS booted from a floppy, with a hard disk driver.`);
         }
         if (!isFloppy(file as any)) {
             throw new Error(`${args.path} is a ${(file as any).className}, not a floppy disk or an HDV hard disk`);

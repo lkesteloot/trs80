@@ -299,9 +299,7 @@ describe("disk on hard disk images", () => {
 
     it("refuses the floppy-only commands on a hard disk", async () => {
         makeImage([{}]);
-        for (const command of ["trim", "boot"]) {
-            await expect(runDisk(command), command).rejects.toThrow(command + " works on floppy images, not hard disks");
-        }
+        await expect(runDisk("trim")).rejects.toThrow("trim works on floppy images, not hard disks");
         const session = openDiskSession(imagePathname);
         expect(() => session.floppy).toThrow("works on floppy images, not hard disks");
     });

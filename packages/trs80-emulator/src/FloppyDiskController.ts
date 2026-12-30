@@ -676,7 +676,8 @@ export class FdcState {
         public readonly stepDirection: number,
         // Where each drive's head is.
         public readonly physicalTracks: number[],
-        public readonly chip: FdcChip) {
+        public readonly chip: FdcChip,
+        public readonly diskSeen: boolean) {
     }
 
     /**
@@ -721,6 +722,8 @@ export class FloppyDiskController {
     private motorOn = false;
     // Index, into the track's sectors, of the ID field last returned by COMMAND_READ_ADDRESS.
     private lastReadAddress: number | undefined = undefined;
+    // Whether drive 0 has had a disk since the reset, so that whatever is running knows that we exist.
+    private diskSeen = false;
     // Direction of the last step: 1 for in (toward higher tracks), -1 for out.
     private stepDirection = 1;
     // Force Interrupt conditions (MASK_READY_INTERRUPTS) waiting to happen.
@@ -764,6 +767,7 @@ export class FloppyDiskController {
         this.sectorData = undefined;
         this.trackWriter = undefined;
         this.interruptConditions = 0;
+        this.diskSeen = false;
         this.motorOffTimeoutHandle = undefined;
         this.machine.diskIntrqInterrupt(false);
         this.machine.diskDrqInterrupt(false);
@@ -805,7 +809,7 @@ export class FloppyDiskController {
         return new FdcState(this.status, this.track, this.sector, this.data, this.currentCommand, this.side,
             this.doubleDensity, this.currentDrive, this.motorOn, this.lastReadAddress,
             this.dataIndex, this.sectorData, this.stepDirection,
-            this.drives.map(drive => drive.physicalTrack), this.chip);
+            this.drives.map(drive => drive.physicalTrack), this.chip, this.diskSeen);
     }
 
     /**
@@ -826,6 +830,7 @@ export class FloppyDiskController {
         this.sectorData = fdcState.sectorData;
         this.stepDirection = fdcState.stepDirection;
         this.chip = fdcState.chip;
+        this.diskSeen = fdcState.diskSeen;
         for (let i = 0; i < this.drives.length; i++) {
             this.drives[i].physicalTrack = fdcState.physicalTracks[i] ?? 0;
         }
@@ -835,14 +840,22 @@ export class FloppyDiskController {
 
     /**
      * Read the status register, which also clears the interrupt request.
+     *
+     * @param fromRom whether it's the ROM that's reading it, to see if there's a disk to boot.
      */
-    public readStatus(): number {
+    public readStatus(fromRom: boolean): number {
         let status;
 
         // If no disk was loaded into drive 0, just pretend that we don't
         // have a disk system. Otherwise we have to hold down Break while
-        // booting (to get to cassette BASIC) and that's annoying.
-        if (this.drives[0].floppyDisk === undefined) {
+        // booting (to get to cassette BASIC) and that's annoying. But a DOS
+        // that has booted would wait forever for us to answer, so once
+        // there's been a disk, only the ROM is told that.
+        const driveZeroEmpty = this.drives[0].floppyDisk === undefined;
+        if (!driveZeroEmpty) {
+            this.diskSeen = true;
+        }
+        if (driveZeroEmpty && (fromRom || !this.diskSeen)) {
             status = 0xFF;
         } else {
             this.updateStatus();

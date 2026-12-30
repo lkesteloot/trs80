@@ -16,6 +16,9 @@ export const HARD_DRIVE_COUNT = 4;
 export const HARD_DISK_FIRST_PORT = 0xC0;
 export const HARD_DISK_LAST_PORT = 0xCF;
 
+/** The port that starts a command, when written. */
+export const HARD_DISK_COMMAND_PORT = 0xCF;
+
 // Radio Shack's own ports. 0xC2 to 0xC7 are unconnected on these models.
 const PORT_WRITE_PROTECT = 0xC0;
 const PORT_CONTROL = 0xC1;
@@ -28,7 +31,7 @@ const PORT_SECTOR_NUMBER = 0xCB;
 const PORT_CYLINDER_LOW = 0xCC;
 const PORT_CYLINDER_HIGH = 0xCD;
 const PORT_SIZE_DRIVE_HEAD = 0xCE;
-const PORT_STATUS = 0xCF; // Command, when written.
+const PORT_STATUS = HARD_DISK_COMMAND_PORT; // Command, when written.
 
 // Write protect port: bit 7 is drive 0's write protect switch, down to bit 4 for drive 3's.
 const WRITE_PROTECT_DRIVE_0 = 0x80;

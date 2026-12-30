@@ -112,8 +112,8 @@ const HELP_SECTIONS: HelpSection[] = [
                 "This works for hard disks too. A Model 4 program runs from an LS-DOS disk made for it, a " +
                 "BASIC program that needs Disk BASIC from an LDOS one, and others with no DOS. Reset starts the " +
                 "program again."],
-            ["Alt-B", "Boot the floppy in the active panel in the TRS-80 emulator, as [Boot] does, on the model that " +
-                "its DOS is for. The other panel's floppy goes in drive 1, write-protected. The DOS's writes stay in memory, as one change that Ctrl-Z undoes, until you " +
+            ["Alt-B", "Boot the disk in the active panel in the TRS-80 emulator, as [Boot] does, on the model that " +
+                "its DOS is for. A hard disk needs LDOS 5.3 or LS-DOS 6.3 with a CONFIG/SYS file. The other panel's floppy goes in drive 1, write-protected. The DOS's writes stay in memory, as one change that Ctrl-Z undoes, until you " +
                 "save. The emulator's panel has the model, a write-protect switch, Reset, and Close."],
         ],
     },
@@ -1229,7 +1229,7 @@ export class Commander implements ActionHost {
     }
 
     /**
-     * Alt-B and [Boot]: boot the floppy in the active panel in the emulator, and wait until the user closes it. The
+     * Alt-B and [Boot]: boot the disk in the active panel in the emulator, and wait until the user closes it. The
      * other panel's disk goes in drive 1, and the other open disks after it. Hard disks go in the hard drives.
      */
     private async bootActive(): Promise<void> {

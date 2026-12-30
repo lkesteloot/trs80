@@ -7020,9 +7020,9 @@ Measured on `m4-mmcpm22.hdv` and three more images from the FreHD CD
 ### Emulating a hard disk
 
 trs80-emulator's `HardDiskController.ts` is the Tandy-compatible controller,
-which a DOS booted from a floppy uses through its hard disk driver. Booting from
-the hard disk and FreHD's extra interface aren't done; `FLOPPY_TODO.md` tracks
-them. The facts are from FreHD's source, Tandy's LS-DOS drivers and trs80gp's
+which a DOS uses through its hard disk driver. How we boot from a hard disk is in
+"Booting a hard disk" below. FreHD's extra interface isn't done; `FLOPPY_TODO.md`
+tracks it. The facts are from FreHD's source, Tandy's LS-DOS drivers and trs80gp's
 `mx_hdc.cpp`, `wd1010.cpp` and `frehd.cpp` (see "Hard disk images" above for
 where they are).
 
@@ -7088,6 +7088,41 @@ where they are).
 - **`RSHARD5` crashes on some wrong answers** to its setup questions, with or
   without a hard disk, by pushing on the stack until it wraps. It isn't our
   controller.
+
+### Booting a hard disk
+
+We boot LDOS 5.3 and LS-DOS 6.3 hard disks the way their owners did, from a
+floppy that loads the hard disk driver, but we make the floppy ourselves, in
+memory, from the hard disk (`HardDiskBoot.ts` in trs80-disk). Neither the ROM nor
+the DOS is patched, so FreHD's boot path (above) isn't needed.
+
+- **What's on the floppy.** It starts as our system disk for the same DOS and
+  model, with only the system files. From the hard disk's first partition it gets:
+  - `CONFIG/SYS`, which SYSGEN wrote. It holds the installed drivers, with the hard
+    disk's, and the drive tables that make the hard disk drive 0;
+  - `SYS0/SYS`, so that the resident DOS is the one `CONFIG/SYS` was saved from;
+  - cylinder 0, head 0, sector 2, the DOS's settings. Byte 1 says whether to load
+    `CONFIG/SYS` at boot: 0x00 to load it, 0xC9 (a `RET`) not to. LS-DOS's name,
+    date, and AUTO command are in this sector too;
+  - for LDOS, the end of the GAT from 0xD0: the name, date, and AUTO command, which
+    it reads from the floppy.
+- **When it's in the drive.** It's inserted, write-protected, when the ROM looks for
+  a disk in an empty floppy drive 0 and hard drive 0 has a disk. It's ejected at the
+  first command to the hard disk controller (a write to 0xCF): by then `CONFIG/SYS`
+  is in memory and the DOS reads everything else from the hard disk. Both DOSes
+  carry on with drive 0 empty, and a `BOOT` or a reset inserts a new one, made from
+  the hard disk as it is then. If the DOS asks for the date and time, it does so
+  before it loads `CONFIG/SYS`, so the floppy is still in then.
+- **Which model.** LS-DOS needs a Model 4. LDOS's boot sector says whether it's for
+  the Model I or III, and a Model 4 also boots the Model III's.
+- **What can't be booted this way:** a disk whose first partition has no
+  `CONFIG/SYS` (`hxchard-ldos5-6part.hdv`) or whose settings say not to load it, and
+  other DOSes.
+- **Checked** (December 2026) with `m1-ldos531-keil`, `m3-ldos531` (also on a Model
+  4), `m4-lsdos631`, `m4-lsdos631-st251`, and `hxchard-lsdos6-6part`: each reached
+  its prompt with drive 0 empty, and copied a file to a partition (not tried on the
+  Model 4 for `m3-ldos531`) that read back the same with trs80-tool. An AUTO command set with the DOS ran
+  at the next boot on the first two (the second on a Model III) and `m4-lsdos631`.
 
 ## Disks worth remembering
 

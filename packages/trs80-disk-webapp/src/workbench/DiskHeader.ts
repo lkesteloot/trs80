@@ -99,7 +99,7 @@ export class DiskHeader {
     }
 
     /**
-     * Make the Boot button, which is disabled, with the reason, for a hard disk.
+     * Make the Boot button, which is disabled, with the reason, for a disk that can't be booted.
      */
     private makeBoot(disk: OpenDisk): HTMLElement {
         const button = makeButton("Boot", () => this.host.boot(disk));

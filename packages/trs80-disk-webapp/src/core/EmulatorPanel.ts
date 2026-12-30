@@ -1,5 +1,5 @@
-import type {FloppyDisk, HardDisk, Trs80File} from "trs80-base";
-import type {AutoRunDisks, BootModel, BootModelChoice} from "trs80-disk";
+import {FloppyDisk, type HardDisk, type Trs80File} from "trs80-base";
+import {type AutoRunDisks, type BootModel, type BootModelChoice, makeHardDiskBootFloppyFor} from "trs80-disk";
 import {BasicLevel, CassettePlayer, Config, DisplayType, getDefaultRamSize, ModelType, RunningState, Trs80} from "trs80-emulator";
 import {
     Bezel, CanvasScreen, ControlPanel, DriveIndicators, FlipCard, loadTrs80Config, saveTrs80Config,
@@ -8,6 +8,7 @@ import {
 import {assertNever} from "z80-base";
 import {modelName} from "./Booting.js";
 import {el, makeButton, makeCheckbox} from "./Dom.js";
+import {TEMPLATES} from "./Templates.js";
 import "./emulator.css";
 
 // The emulator's panel, which slides over the page while a disk is booted or a program is run. This module pulls in
@@ -24,14 +25,19 @@ const CONFIG_KEY = "trs80-disk-emulator-config";
 export interface EmulatorRequest {
     /** The booted disk's name, for the panel's title. */
     name: string;
-    /** The floppies to mount, from drive 0, which holds the booted disk. At most four. */
-    floppies: FloppyDisk[];
-    /** The names of the disks in drives 1 and up, in drive order. */
-    driveNames: string[];
-    /** The hard disks to connect, write-protected, from hard drive 0. At most four. */
-    hardDisks: HardDisk[];
-    /** The names of the hard disks, in drive order. */
-    hardDriveNames: string[];
+    /**
+     * The disk to boot, which goes in drive 0, or in hard drive 0 if it's a hard disk. {@link TEMPLATES} must already
+     * have the system disk of a hard disk's DOS.
+     */
+    booted: FloppyDisk | HardDisk;
+    /** The floppies to mount in drives 1 and up. At most three. */
+    otherFloppies: FloppyDisk[];
+    /** The names of those floppies, in drive order. */
+    otherFloppyNames: string[];
+    /** The hard disks to connect, write-protected, from the first hard drive that's free. */
+    otherHardDisks: HardDisk[];
+    /** The names of those hard disks, in drive order. */
+    otherHardDiskNames: string[];
     /** The model that the disk's DOS is for, and why. The machine starts as this model. */
     choice: BootModelChoice;
     /**
@@ -120,6 +126,7 @@ class Machine {
         const keyboard = new WebKeyboard();
         const soundPlayer = new WebSoundPlayer();
         this.trs80 = new Trs80(config, screen, keyboard, new CassettePlayer(), soundPlayer);
+        this.trs80.setHardDiskBootDiskMaker((hardDisk, model) => makeHardDiskBootFloppyFor(TEMPLATES, hardDisk, model));
         keyboard.configureKeyboard();
         this.trs80.onConfig.subscribe(change => saveTrs80Config(change.newConfig, CONFIG_KEY));
 
@@ -297,17 +304,20 @@ function openPanel(contents: PanelContents): Promise<void> {
 }
 
 /**
- * Open the emulator's panel over the page, boot the first floppy, and wait until the user closes the panel.
+ * Open the emulator's panel over the page, boot the disk, and wait until the user closes the panel.
  *
  * @param request what to boot.
  * @returns a promise that resolves when the panel has closed.
  */
 export function runEmulator(request: EmulatorRequest): Promise<void> {
-    const floppy = request.floppies[0];
+    const booted = request.booted;
+    const firstHardDrive = booted instanceof FloppyDisk ? 0 : 1;
 
     // Whether the image itself is write-protected, or can't be written, which the switch can't change.
-    floppy.setMountedWriteProtected(false);
-    const imageWriteProtected = floppy.isWriteProtected();
+    if (booted instanceof FloppyDisk) {
+        booted.setMountedWriteProtected(false);
+    }
+    const imageWriteProtected = booted.isWriteProtected();
 
     let model = request.choice.model;
     let writeProtected = imageWriteProtected;
@@ -315,7 +325,12 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
 
     const protect = makeCheckbox("Write-protected", writeProtected, checked => {
         writeProtected = checked;
-        floppy.setMountedWriteProtected(checked);
+        if (booted instanceof FloppyDisk) {
+            booted.setMountedWriteProtected(checked);
+        } else {
+            // A hard disk's switch is on its drive.
+            machine?.trs80.loadHardDisk(booted, 0, checked);
+        }
         tellSettings();
         blurFocus();
     });
@@ -325,13 +340,16 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
 
     const notes = [request.choice.reason + ".",
         "The DOS's writes go to the disk on this page; closing shows them, as one change that Undo takes back."];
-    if (request.driveNames.length > 0) {
-        notes.push("Other drives: " + request.driveNames.map((name, index) => ":" + (index + 1) + " " + name)
+    if (request.otherFloppyNames.length > 0) {
+        // A DOS that's booted from a hard disk may number the floppy drives after the hard disk's partitions.
+        const [label, prefix] = booted instanceof FloppyDisk ? ["Other drives: ", ":"] : ["Floppy drives: ", ""];
+        notes.push(label + request.otherFloppyNames.map((name, index) => prefix + (index + 1) + " " + name)
             .join(", ") + " (write-protected).");
     }
-    if (request.hardDriveNames.length > 0) {
+    if (request.otherHardDiskNames.length > 0) {
         notes.push("Hard drives, for a DOS that has a driver: " +
-            request.hardDriveNames.map((name, index) => index + " " + name).join(", ") + " (write-protected).");
+            request.otherHardDiskNames.map((name, index) => (firstHardDrive + index) + " " + name)
+                .join(", ") + " (write-protected).");
     }
 
     tellSettings();
@@ -342,8 +360,14 @@ export function runEmulator(request: EmulatorRequest): Promise<void> {
         closeTitle: "Stop the machine and go back to the disk.",
         getNotes: () => notes,
         start: theMachine => {
-            request.floppies.forEach((disk, drive) => theMachine.trs80.loadFloppyDisk(disk, drive));
-            request.hardDisks.forEach((disk, drive) => theMachine.trs80.loadHardDisk(disk, drive, true));
+            const trs80 = theMachine.trs80;
+            if (booted instanceof FloppyDisk) {
+                trs80.loadFloppyDisk(booted, 0);
+            } else {
+                trs80.loadHardDisk(booted, 0, writeProtected);
+            }
+            request.otherFloppies.forEach((disk, index) => trs80.loadFloppyDisk(disk, 1 + index));
+            request.otherHardDisks.forEach((disk, index) => trs80.loadHardDisk(disk, firstHardDrive + index, true));
             theMachine.reboot();
         },
         onModel: newModel => {

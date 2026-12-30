@@ -668,7 +668,7 @@ describe("force interrupt and drive select", () => {
         expect(setup.machine.intrq).to.be.false;
         setup.machine.run(setup.machine.clockHz/5);
         expect(setup.machine.intrq).to.be.true;
-        setup.fdc.readStatus();
+        setup.fdc.readStatus(false);
         expect(setup.machine.intrq).to.be.false;
         setup.machine.run(setup.machine.clockHz/5);
         expect(setup.machine.intrq).to.be.true;

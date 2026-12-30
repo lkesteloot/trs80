@@ -39,7 +39,7 @@ export function modelTypeFromString(modelName: string): ModelType | undefined {
 /**
  * Convert a model type to its number (1, 3, or 4).
  */
-export function modelTypeToNumber(modelType: ModelType): number {
+export function modelTypeToNumber(modelType: ModelType): 1 | 3 | 4 {
     switch (modelType) {
         case ModelType.MODEL1:
             return 1;
