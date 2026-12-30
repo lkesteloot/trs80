@@ -14,6 +14,7 @@ import {assertNever} from "z80-base";
 import {decodeWithCpmFormat} from "./CpmFormatOption.js";
 import {DiskError, DiskErrorKind} from "./DiskError.js";
 import type {DiskTemplateSource} from "./DiskTemplates.js";
+import {ImageSnapshot} from "./ImageSnapshot.js";
 import {pluralizeWithCount} from "./Plural.js";
 
 /**
@@ -598,16 +599,11 @@ export interface DiskSessionOptions {
 export const MAX_UNDO_STATES = 100;
 
 /**
- * The most bytes of disk images to keep in the undo and redo stacks together (not counting the one most
- * recent state, which is always kept). Large images, such as HFE ones, would otherwise use a lot of memory.
+ * The most bytes of changed blocks to keep in the undo and redo stacks together, not counting one whole copy of the
+ * image. The most recent state is always kept. States share the blocks that didn't change, so only repeatedly
+ * replacing most of a large image, such as by formatting a hard disk, reaches this.
  */
-export const MAX_UNDO_BYTES = 64*1024*1024;
-
-/**
- * The same limit for a hard disk, whose every undo state is a copy of the whole image, which can be
- * tens of megabytes. A 64 MB image leaves room for about three states.
- */
-export const MAX_HARD_DISK_UNDO_BYTES = 256*1024*1024;
+export const MAX_UNDO_BYTES = 256*1024*1024;
 
 /**
  * The file name extension that makes decodeTrs80File() decode a hard disk image.
@@ -699,9 +695,9 @@ const FLOPPY_CLASS_EXTENSIONS: { [className: string]: string } = {
  * version of the disk it is, for working out whether the disk differs from what was last saved.
  */
 interface DiskState {
-    /** A private copy of the floppy's bytes, or undefined if the session had no disk. */
-    binary: Uint8Array | undefined;
-    /** The file name extension that selects the decoder for the binary, or undefined if there's no disk. */
+    /** The image's bytes, or undefined if the session had no disk. */
+    snapshot: ImageSnapshot | undefined;
+    /** The file name extension that selects the decoder for the bytes, or undefined if there's no disk. */
     extension: string | undefined;
     /** The revision number of this version of the disk. */
     revision: number;
@@ -840,6 +836,8 @@ export class DiskSession {
     private savedRevision = 0;
     /** The disk as last saved or as opened, which {@link revert} goes back to. */
     private savedState: DiskState;
+    /** The snapshot of the disk that was last captured or restored, which the next one shares its blocks with. */
+    private latestSnapshot: ImageSnapshot | undefined = undefined;
     /** The states that {@link undo} goes back to, oldest first. */
     private undoStack: DiskHistoryEntry[] = [];
     /** The states that {@link redo} goes forward to, most recently undone last. */
@@ -1709,13 +1707,16 @@ export class DiskSession {
     }
 
     /**
-     * Capture the current disk, with a private copy of its bytes.
+     * Capture the current disk, with a snapshot of its bytes.
      */
     private captureState(): DiskState {
         const image = this.currentImage;
+        const snapshot = image === undefined ? undefined : ImageSnapshot.capture(image.binary, this.latestSnapshot);
+        if (snapshot !== undefined) {
+            this.latestSnapshot = snapshot;
+        }
         return {
-            // Not binary.slice(): the binary can be a Node Buffer, whose slice() shares memory with the original.
-            binary: image === undefined ? undefined : new Uint8Array(image.binary),
+            snapshot,
             extension: image === undefined ? undefined : DiskSession.extensionForImage(image),
             revision: this.currentRevision,
             cpmLayout: this.currentFileSystem instanceof Cpm ? this.currentFileSystem.getLayout() : undefined,
@@ -1800,19 +1801,20 @@ export class DiskSession {
     }
 
     /**
-     * Put the session back to a captured state: decode its image again (from a copy, since the floppy writes
+     * Put the session back to a captured state: decode its image again (from a copy, since the disk writes
      * into its own bytes), as {@link fromBinary} does for a file, and start the caches over. Whether the disk
      * counts as changed depends on whether it is the saved version.
      */
     private restoreState(state: DiskState): void {
-        if (state.binary === undefined || state.extension === undefined) {
+        if (state.snapshot === undefined || state.extension === undefined) {
             this.currentImage = undefined;
             this.currentFileSystem = undefined;
             this.layoutSettled = false;
             this.partitions = [];
             this.selectedPartitionIndex = undefined;
         } else {
-            this.loadImage(new Uint8Array(state.binary), state.extension, state.cpmLayout);
+            this.latestSnapshot = state.snapshot;
+            this.loadImage(state.snapshot.toBytes(), state.extension, state.cpmLayout);
         }
         this.granuleMap = null;
         this.writeGate = null;
@@ -1866,10 +1868,9 @@ export class DiskSession {
      * The newest state is always kept. The first time that states are dropped for their size, say so.
      */
     private trimUndoHistory(): void {
-        const maxBytes = this.isHardDisk() ? MAX_HARD_DISK_UNDO_BYTES : MAX_UNDO_BYTES;
         for (;;) {
             const tooMany = this.undoStack.length > MAX_UNDO_STATES;
-            const tooBig = this.undoStack.length > 1 && this.historyByteCount() > maxBytes;
+            const tooBig = this.undoStack.length > 1 && this.historyByteCount() > MAX_UNDO_BYTES;
             if (!tooMany && !tooBig) {
                 break;
             }
@@ -1878,22 +1879,26 @@ export class DiskSession {
             if (!tooMany && !this.undoDropWarningShown) {
                 // Say so once, since losing the ability to undo is a surprise.
                 this.undoDropWarningShown = true;
-                this.warn("Each undo step holds a copy of the whole disk image, so the " +
-                    "oldest changes can no longer be undone.");
+                this.warn("The changes to the disk take a lot of memory, so the oldest ones can no longer be undone.");
             }
         }
     }
 
     /**
-     * The number of bytes of disk images in the undo and redo stacks.
+     * The number of bytes that the undo and redo stacks take, not counting one whole copy of the image.
      */
     private historyByteCount(): number {
-        let byteCount = 0;
-        for (const entry of this.undoStack) {
-            byteCount += entry.state.binary?.length ?? 0;
+        // States can have the same snapshot, such as when a command writes the bytes that were already there.
+        const snapshots = new Set<ImageSnapshot>();
+        for (const entry of [...this.undoStack, ...this.redoStack]) {
+            if (entry.state.snapshot !== undefined) {
+                snapshots.add(entry.state.snapshot);
+            }
         }
-        for (const entry of this.redoStack) {
-            byteCount += entry.state.binary?.length ?? 0;
+
+        let byteCount = 0;
+        for (const snapshot of snapshots) {
+            byteCount += snapshot.addedByteCount;
         }
 
         return byteCount;
