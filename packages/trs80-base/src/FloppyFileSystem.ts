@@ -11,6 +11,7 @@ import {decodeMicroDos, MicroDos} from "./MicroDos.js";
 import {decodeModelIITrsdos, ModelIITrsdos} from "./ModelIITrsdos.js";
 import {decodeTrsdosII, TrsdosII} from "./TrsdosII.js";
 import {decodeUcsdPascal, UcsdPascal} from "./UcsdPascal.js";
+import {decodeMmsForth, MmsForth} from "./MmsForth.js";
 import {decodeXenixTar, XenixTar} from "./XenixTar.js";
 import {decodeXenixFs, XenixFs} from "./XenixFs.js";
 import {decodeMnfs, Mnfs} from "./Mnfs.js";
@@ -98,8 +99,8 @@ export interface FloppyFileSystem<T extends FloppyDirEntry = FloppyDirEntry> {
 /**
  * One of the floppy file systems that decodeFloppyFileSystem() recognizes.
  */
-export type KnownFloppyFileSystem = Trsdos | Cpm | MicroDos | ModelIITrsdos | TrsdosII | UcsdPascal | XenixTar |
-    XenixFs | Mnfs | BootTrackDos;
+export type KnownFloppyFileSystem = Trsdos | Cpm | MicroDos | ModelIITrsdos | TrsdosII | UcsdPascal | MmsForth |
+    XenixTar | XenixFs | Mnfs | BootTrackDos;
 
 /**
  * What a caller of decodeFloppyFileSystem() can tell it about the disk.
@@ -142,11 +143,11 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
     // rely on their decoders being strict. The Xenix file system before tar, because a file system disk can have a
     // stale tar header in its boot block, which the tar decoder takes for a one-member archive when a zero block
     // follows its data. A tar disk doesn't pass for a file system, whose root directory must start with "." and
-    // "..", both inode 2. Then the stale MNFS backup. Then a disk that we know only from its boot
-    // track, which has no files. A CP/M
-    // disk with a blank directory goes after all of them. Its only evidence
-    // is that nothing else fits (a blank directory is just 0xE5, which every operating system's formatted
-    // disk has), so it must never win over a decoder that found something.
+    // "..", both inode 2. Then MMSFORTH, which has no directory, and goes by its name in the boot section. Then the
+    // stale MNFS backup. Then a disk that we know only from its boot track, which has no files. A CP/M disk with a
+    // blank directory goes after all of them. Its only evidence is that nothing else fits (a blank directory is just
+    // 0xE5, which every operating system's formatted disk has), so it must never win over a decoder that found
+    // something.
     return decodeMnfs(disk) ??
         decodeTrsdosII(disk) ??
         decodeModelIITrsdos(disk) ??
@@ -156,6 +157,7 @@ export function decodeFloppyFileSystem(disk: FloppyDisk, cpmWholeRecords = false
         decodeXenixTar(disk) ??
         decodeMicroDos(disk) ??
         decodeUcsdPascal(disk) ??
+        decodeMmsForth(disk) ??
         decodeMnfs(disk, true) ??
         decodeBootTrackDos(disk) ??
         decodeBlankCpm(disk, cpmWholeRecords);

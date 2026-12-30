@@ -445,6 +445,20 @@ export interface UcsdPascalFileJson {
 }
 
 /**
+ * The attributes of a block of an MMSFORTH floppy, which we show as a file.
+ */
+export interface MmsForthBlockJson {
+    /** Whether the block is part of the compiled system (what "--system" includes). */
+    osFile: boolean;
+    /** Always false: MMSFORTH has no hidden blocks. */
+    hidden: boolean;
+    /** The block's number. */
+    block: number;
+    /** The first line of a block of source text, which says what it is. Empty if the block isn't text. */
+    title: string;
+}
+
+/**
  * The attributes of a file that came from a Model II TRSDOS 1.x or 2.0 floppy.
  */
 export interface ModelIITrsdosFileJson {
@@ -587,6 +601,8 @@ export interface ContainerJson {
     microDos?: MicroDosFileJson;
     /** The file came from a UCSD Pascal floppy. */
     ucsdPascal?: UcsdPascalFileJson;
+    /** The file is a block of an MMSFORTH floppy. */
+    mmsForth?: MmsForthBlockJson;
     /** The file came from a Model II TRSDOS 1.x or 2.0 floppy. */
     modelIITrsdos?: ModelIITrsdosFileJson;
     /** The file came from a TRSDOS-II 4.x floppy or hard disk. */

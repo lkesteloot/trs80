@@ -18,6 +18,7 @@ import {
     decodeTrs80File,
     decodeTrsdos,
     decodeTrsdosII,
+    decodeMmsForth,
     decodeMnfs,
     decodeUcsdPascal,
     decodeXenixTar,
@@ -56,6 +57,7 @@ import {
     trsdosWriteBlockerKindToString,
     Mnfs,
     MnfsEntry,
+    MmsForth,
     UcsdPascal,
     UcsdPascalFile,
     ucsdPascalFileKindToString,
@@ -823,6 +825,12 @@ function reportFloppyFileSystem(disk: FloppyDisk, report: Omit<DiskReport, "warn
         return ucsdPascal;
     }
 
+    const mmsForth = decodeMmsForth(disk);
+    if (mmsForth !== undefined) {
+        reportMmsForth(mmsForth, report);
+        return mmsForth;
+    }
+
     // A disk that only has an MNFS backup superblock, which an older volume may have left.
     const staleMnfs = decodeMnfs(disk, true);
     if (staleMnfs !== undefined) {
@@ -990,6 +998,36 @@ function reportUcsdPascal(ucsdPascal: UcsdPascal, report: Omit<DiskReport, "warn
     };
 
     report.files = ucsdPascal.getDirEntries(true).map(file => reportUcsdPascalFile(ucsdPascal, file));
+}
+
+/**
+ * Report on an MMSFORTH disk, with a file for each block in use.
+ */
+function reportMmsForth(mmsForth: MmsForth, report: Omit<DiskReport, "warnings">): void {
+    report.os = {
+        name: mmsForth.nameAndVersion,
+        sideCount: 1,
+        sectorsPerTrack: mmsForth.layout.sectorsPerTrack,
+    };
+
+    report.files = mmsForth.getDirEntries(true).map(block => {
+        const fileReport: FileReport = {
+            filename: block.getFilename("."),
+            size: block.getSize(),
+            date: "",
+            protection: "",
+            flags: "",
+            isSystem: block.isSystemFile(),
+            isHidden: block.isHidden(),
+            blockRange: [block.blockNumber, block.blockNumber + 1],
+        };
+        try {
+            reportFileContents(mmsForth, block, fileReport);
+        } catch (e) {
+            fileReport.exception = exceptionToString(e);
+        }
+        return fileReport;
+    });
 }
 
 /**

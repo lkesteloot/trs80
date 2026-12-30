@@ -8,6 +8,7 @@ import {pdriveSettingsSourceToString, pdriveSettingsToString} from "./Pdrive.js"
 import {Cpm} from "./Cpm.js";
 import {MicroDos} from "./MicroDos.js";
 import {UcsdPascal} from "./UcsdPascal.js";
+import {MmsForth} from "./MmsForth.js";
 import {ModelIITrsdos, modelIITrsdosLayoutToString} from "./ModelIITrsdos.js";
 import {TrsdosII} from "./TrsdosII.js";
 import {XenixTar} from "./XenixTar.js";
@@ -218,6 +219,10 @@ export function getFloppyDetails(floppy: FloppyDisk, fileSystem: FloppyFileSyste
         add("Interleave", ucsdPascal.format.interleave.toString());
         add("Track skew", ucsdPascal.format.trackSkew.toString());
         add("Blocks", withCommas(ucsdPascal.blockCount));
+    } else if (fileSystem instanceof MmsForth) {
+        add("Disk type", fileSystem.systemVersion === undefined ? "Data" : "System");
+        add("Blocks", withCommas(fileSystem.blockCount));
+        add("Blocks in use", withCommas(fileSystem.blocks.length));
     } else if (fileSystem instanceof ModelIITrsdos) {
         const modelIITrsdos = fileSystem;
         add("Floppy name", modelIITrsdos.diskName ?? "");

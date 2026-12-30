@@ -255,6 +255,9 @@ None of these blocks anything; each disk's sidecar says more.
     (`ira/issue-175`), which stay undecoded, and need a complete image.
   - Deleted entries (user 0xE5) for `--deleted` and unkill; `checkDeletedFileContent()` could take
     their sectors as they are.
+- **MMSFORTH.** The 1985 layout, with a single-density cylinder 0 and then five 1,024-byte double-density sectors a
+  track, isn't read (see `FLOPPY_FORMATS.md`). Its boot sector doesn't name MMSFORTH, so something else would have to
+  identify it. MMSFORTH disks can't be written.
 - **UCSD Pascal.** Only FMG's and Software Publishing's mappings are known; other vendors' won't decode until added
   to `UCSD_PASCAL_FORMATS`. The editor's text header fields aren't decoded, and `dir` shows the
   on-disk size, not the converted one.

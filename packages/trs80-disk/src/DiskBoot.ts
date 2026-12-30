@@ -1,5 +1,5 @@
 import {
-    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, MicroDosLayout, Mnfs, Trsdos, TrsdosVersion,
+    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, MicroDosLayout, MmsForth, Mnfs, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -255,6 +255,7 @@ function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
  *   Model III's if double.
  * - Percom MicroDOS is a Model I DOS (10 single-density sectors), and Percom OS/80 III, its port, a Model III
  *   DOS (18 double-density sectors); a DOS known only from its boot track runs on the model that its kind says.
+ * - An MMSFORTH disk is a Model I's if it's single density and a Model III's if it's double.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
  * - A disk with another kind of file system, or none we recognize, gets a Model I if only its Model I boot sector
  *   is a loader (a self-booting Model I disk) or if it has no loader and is single density, and otherwise a
@@ -271,6 +272,11 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     if (fileSystem instanceof MicroDos) {
         const model = modelOfMicroDosLayout(fileSystem.layout);
         return { model, reason: fileSystem.nameAndVersion + " is a " + bootModelToString(model) + " DOS",
+            guessed: false };
+    }
+    if (fileSystem instanceof MmsForth) {
+        const model = fileSystem.layout.model;
+        return { model, reason: fileSystem.nameAndVersion + " with this layout is for a " + bootModelToString(model),
             guessed: false };
     }
     if (fileSystem instanceof Mnfs) {
@@ -351,6 +357,6 @@ export function chooseInfoBootModel(fileSystem: KnownFloppyFileSystem | undefine
 
     const trsdosForBoot = fileSystem instanceof Trsdos && !isModelIIDos(fileSystem.dosName);
     const hasModel = trsdosForBoot || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
-        fileSystem instanceof Mnfs || fileSystem === undefined;
+        fileSystem instanceof MmsForth || fileSystem instanceof Mnfs || fileSystem === undefined;
     return hasModel ? chooseBootModel(fileSystem, floppy) : undefined;
 }

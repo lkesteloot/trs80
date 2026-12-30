@@ -1,4 +1,6 @@
-import {FloppyDirEntry, FloppyFileSystem, UcsdPascalFile, ucsdPascalTextToHost} from "trs80-base";
+import {
+    FloppyDirEntry, FloppyFileSystem, MmsForthBlock, mmsForthTextToHost, UcsdPascalFile, ucsdPascalTextToHost,
+} from "trs80-base";
 import JSZip from "jszip";
 import {downloadBlob} from "trs80-emulator-web";
 import {makeTextButton} from "./Utils";
@@ -28,6 +30,8 @@ export function makeExportZipButton<T extends FloppyDirEntry>(diskFilename: stri
             let contents = fileSystem.readFile(dirEntry);
             if (dirEntry instanceof UcsdPascalFile && dirEntry.isText()) {
                 contents = ucsdPascalTextToHost(contents);
+            } else if (dirEntry instanceof MmsForthBlock && dirEntry.isText()) {
+                contents = mmsForthTextToHost(contents);
             }
             zip.file(dirEntry.getFilename("."), contents, options);
         }

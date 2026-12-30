@@ -10,7 +10,7 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, RawHardDiskFormat, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    MmsForth, UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, RawHardDiskFormat, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
 import {type BootModel, chooseInfoBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
@@ -368,6 +368,16 @@ export interface MicroDosInfoJson {
 }
 
 /**
+ * Details of an MMSFORTH disk, for "info --json --verbose".
+ */
+export interface MmsForthInfoJson {
+    /** Number of 1,024-byte blocks on the disk. */
+    blockCount: number;
+    /** How many of them are in use. */
+    usedBlockCount: number;
+}
+
+/**
  * Details of a UCSD Pascal file system, for "info --json --verbose".
  */
 export interface UcsdPascalInfoJson {
@@ -521,6 +531,8 @@ export interface OsInfoJson {
     microDos?: MicroDosInfoJson;
     /** See trsdos. */
     ucsdPascal?: UcsdPascalInfoJson;
+    /** See trsdos. */
+    mmsForth?: MmsForthInfoJson;
     /** See trsdos. */
     modelIITrsdos?: ModelIITrsdosInfoJson;
     /** See trsdos. */
@@ -731,8 +743,8 @@ function trackGeometryToJson(trackGeometry: TrackGeometry): TrackGeometryInfoJso
  * @param fileSystem the file system.
  */
 function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
-    Pick<OsInfoJson, "trsdos" | "cpm" | "microDos" | "ucsdPascal" | "modelIITrsdos" | "trsdosII" | "xenixTar" |
-        "xenix" | "mnfs" | "bootTrackDos"> {
+    Pick<OsInfoJson, "trsdos" | "cpm" | "microDos" | "ucsdPascal" | "mmsForth" | "modelIITrsdos" | "trsdosII" |
+        "xenixTar" | "xenix" | "mnfs" | "bootTrackDos"> {
 
     if (fileSystem instanceof Trsdos) {
         const gatInfo = fileSystem.getGatInfo();
@@ -802,6 +814,8 @@ function fileSystemDetailsToJson(fileSystem: KnownFloppyFileSystem):
                 blockCount: fileSystem.blockCount,
             },
         };
+    } else if (fileSystem instanceof MmsForth) {
+        return { mmsForth: { blockCount: fileSystem.blockCount, usedBlockCount: fileSystem.blocks.length } };
     } else if (fileSystem instanceof ModelIITrsdos) {
         const modelIITrsdos: ModelIITrsdosInfoJson = {
             layout: modelIITrsdosLayoutToString(fileSystem.layout),

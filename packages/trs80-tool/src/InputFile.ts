@@ -6,7 +6,7 @@ import {
     FileDamage,
     Trs80File,
     BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
-    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, XenixTar, XenixTarFile, XenixFs, XenixFsFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
+    TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, MmsForth, MmsForthBlock, mmsForthTextToHost, RawBinaryFile, TextFile, XenixTar, XenixTarFile, XenixFs, XenixFsFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
     decodeTrs80CassetteFile, decodeTrs80File, findHardDiskPartitions, guessBasicDialect, getTrs80FileExtension, isFloppy, isHardDisk, knownTrsdosPassword, microDosFileTypeToString, trsdosIIProtectionLevelToString,
     trsdosAccessPasswordHoldsTimeStamp, trsdosBasicDialect, trsdosDateFormHasTimes, deletedFileEvidenceToJsonName, deletedFileStatusToJsonName,
     findTrsdosDeletedFiles, identifyTrsdosRuleSet, isDeletedFileExtractable, whyDeletedFileCantBeRestored, type DeletedFileStatusJsonName, type SectorPosition, type TrsdosDeletedFile,
@@ -978,6 +978,60 @@ export class UcsdPascalInputFile extends InputFile {
 }
 
 /**
+ * A block of an MMSFORTH floppy.
+ */
+export class MmsForthInputFile extends InputFile {
+    public readonly block: MmsForthBlock;
+
+    /**
+     * @param mmsForth the disk that the block is on.
+     * @param block the block.
+     */
+    constructor(mmsForth: MmsForth, block: MmsForthBlock) {
+        const {binary, damage} = mmsForth.readFileWithDamage(block);
+        // Don't guess from the contents: a block has no header, and we know what it is.
+        const trs80File = block.isText() ? new TextFile(binary) : new RawBinaryFile(binary);
+        super(block.getFilename("."), binary, trs80File, damage);
+        this.block = block;
+    }
+
+    /**
+     * Whether the block is part of the compiled system.
+     */
+    public override isSystemFile(): boolean {
+        return this.block.isSystemFile();
+    }
+
+    /**
+     * The first line of a source block, which says what it is.
+     */
+    public override getDirExtras(): string[] {
+        return [this.block.title];
+    }
+
+    /**
+     * The number and title of the block.
+     */
+    public override getJsonContainer(): ContainerJson {
+        return {
+            mmsForth: {
+                osFile: this.block.isSystemFile(),
+                hidden: this.block.isHidden(),
+                block: this.block.blockNumber,
+                title: this.block.title,
+            },
+        };
+    }
+
+    /**
+     * For a block of source text, its lines (see mmsForthTextToHost()). Other blocks have none.
+     */
+    public override getHostText(): Uint8Array | undefined {
+        return this.block.isText() ? mmsForthTextToHost(this.binary) : undefined;
+    }
+}
+
+/**
  * Input file that came from a Tandy Model II TRSDOS 1.x or 2.0 floppy.
  */
 export class ModelIITrsdosInputFile extends InputFile {
@@ -1495,6 +1549,10 @@ export function floppyInputFilesWithNote(fileSystem: KnownFloppyFileSystem, incl
     } else if (fileSystem instanceof UcsdPascal) {
         for (const file of fileSystem.getDirEntries(includeSystemFiles)) {
             inFiles.push(new UcsdPascalInputFile(fileSystem, file));
+        }
+    } else if (fileSystem instanceof MmsForth) {
+        for (const block of fileSystem.getDirEntries(includeSystemFiles)) {
+            inFiles.push(new MmsForthInputFile(fileSystem, block));
         }
     } else if (fileSystem instanceof XenixTar) {
         for (const file of fileSystem.getDirEntries(includeSystemFiles)) {

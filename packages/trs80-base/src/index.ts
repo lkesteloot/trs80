@@ -58,6 +58,7 @@ export * from "./MicroDosWriter.js";
 export * from "./ModelIITrsdos.js";
 export * from "./TrsdosII.js";
 export * from "./UcsdPascal.js";
+export * from "./MmsForth.js";
 export * from "./XenixTar.js";
 export * from "./XenixFs.js";
 export * from "./XenixHardDisk.js";

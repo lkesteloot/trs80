@@ -1,9 +1,9 @@
 import {
     type BasicDialect, decodeTrs80File, DeletedFileEvidence, DeletedFileStatus, deletedFileStatusToString, type FileDamage, type FloppyDirEntry, type FloppyFileSystem,
     findTrsdosDeletedFiles, guessBasicDialect, isDeletedFileExtractable, type KnownFloppyFileSystem, looksLikeText,
-    TrsdosDirEntry, type Trs80File, Trsdos, type TrsdosDeletedFile, trsdosBasicDialect, TrsdosDeletedKind,
-    TrsdosProtectionLevel, trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile, ucsdPascalTextToHost,
-    whyDeletedFileCantBeRestored, Mnfs, MnfsEntry, MnfsEntryType, XenixTar, XenixFs,
+    MmsForthBlock, mmsForthTextToHost, TrsdosDirEntry, type Trs80File, Trsdos, type TrsdosDeletedFile,
+    trsdosBasicDialect, TrsdosDeletedKind, TrsdosProtectionLevel, trsdosProtectionLevelToString, UcsdPascal, UcsdPascalFile,
+    ucsdPascalTextToHost, whyDeletedFileCantBeRestored, Mnfs, MnfsEntry, MnfsEntryType, XenixTar, XenixFs,
 } from "trs80-base";
 import {formatYmd, type DiskSession, selectByPatterns, trsdosPasswordIsSet} from "trs80-disk";
 import {assertNever} from "z80-base";
@@ -429,6 +429,8 @@ function makeRow(context: RowContext, entry: FloppyDirEntry, binary: Uint8Array,
     let extractBytes = binary;
     if (fileSystem instanceof UcsdPascal && entry instanceof UcsdPascalFile && entry.isText()) {
         extractBytes = ucsdPascalTextToHost(binary);
+    } else if (entry instanceof MmsForthBlock && entry.isText()) {
+        extractBytes = mmsForthTextToHost(binary);
     }
 
     return {

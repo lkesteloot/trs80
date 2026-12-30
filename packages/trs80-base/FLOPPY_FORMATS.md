@@ -5788,6 +5788,31 @@ second copy, the order, the kinds, and the leftover entries) on sample disks of 
 - **Names** are in upper case with no spaces. The Filer's manual rules out `$`, `:`, `=`, `?`, and the comma, and the
   system takes `[` as the start of a size and a leading `*` as the boot volume (33).
 
+## MMSFORTH
+
+Miller Microcomputer Services' MMSFORTH (1979 to 1985) has no directory and no files. A disk is a row of 1,024-byte
+Forth blocks, used by number. `MmsForth.ts` shows each block in use as a file. Measured on 50 disks from Ira's
+archive (45 Model I, 5 Model III; versions 1.5 to 2.0), and in agreement with the *MMSFORTH Users Manual* v2.0,
+section 2.1:
+
+- **Sectors:** Model I, 10 single-density sectors of 256 bytes, 0 to 9. Model III, 18 double-density, 1 to 18. One
+  side, no skew.
+- **Blocks:** counting sectors from the start of the disk, 0 and 1 are the boot section, and block *k* is 2 + 4*k* to
+  5 + 4*k*, on both models. That's 87 blocks on 35 Model I tracks, 99 on 40, and 179 on a 40-track Model III
+  disk. The numbers are right: the menu in block 40 of a 2.0 system disk says that UTILITIES is in 64, and it is.
+- **Source blocks** are 16 lines of 64 characters, with no line ends. The first line is a comment that says what the
+  block is.
+- **Formatted sectors** are 208 bytes of 0xE5, then ` MMSFORTH (c) 1981 Miller Microcomputer Services` (or 1984). A
+  block of four of them is free. A data disk has this in its boot section too, so it's how we recognize one.
+- **System disks** start `C3 7C 42 00 43 00 01 nn` (Model I) or `C3 B4 43 00 44 00 02 nn` (Model III): a jump, the
+  address and sector to load from, and the number of sectors to load, which is the compiled system at the
+  start of the disk. The banner, `MMSFORTH SYSTEM`, then the version, is in the first two sectors.
+- **In our emulator** a 2.0 system disk for each model boots to its menu, and `42 LIST` on the Model I shows the block
+  that we call `BLOCK042.FTH`.
+
+Not read: the 2.4 and Expert-2 disks of 1985, which have a single-density cylinder 0, then five 1,024-byte
+double-density sectors a track. On the one we have, block *k* is sector 1 + *k* mod 5 of cylinder 1 + *k*/5.
+
 ## Image formats
 
 **JV1** is fixed by definition: 256-byte sectors, 10 per track numbered 0-9, one
