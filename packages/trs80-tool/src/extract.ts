@@ -1,12 +1,14 @@
 import * as fs from "fs";
 import * as path from "path";
-import { type CpmVerifiedLayout, type XenixTarExtent } from "trs80-base";
+import { type CpmVerifiedLayout, type Trs80File, type XenixTarExtent } from "trs80-base";
 import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, deletedFileSkipReason, type InputFile, liveFileNames, loadInputFile,
     notContainerError, patternMatchesDirectory, selectDeletedInputFiles, selectEmptyDirectories, selectInputFiles,
     XenixTarInputFile,
 } from "./InputFile.js";
-import {hostLineEnding, type LineEnding, lineEndingToString, textForHost, textHint} from "./hostText.js";
+import {
+    extractedTextForHost, hostLineEnding, type LineEnding, lineEndingToString, textForHost, textHint,
+} from "./hostText.js";
 import { filesInfileJson, printInfilesJson } from "./json.js";
 import {
     DAMAGED_SUFFIX, outputPathComponents, pluralizeWithCount, renamedDeviceNames, renamedForbiddenNames, safeOutputPath, systemWildcardHint, ToolError, ToolErrorKind,
@@ -218,6 +220,7 @@ function appendExtent(infile: InputFile, extent: XenixTarExtent, filename: strin
 /**
  * What to write for a file, given what --text asks for.
  *
+ * @param trs80File the decoded file.
  * @param extractedBinary the file's bytes as extraction would write them without --text.
  * @param textLineEnding the line ending for --text, or undefined without it.
  * @param isSplitPart whether the file is the first part of one that's split across Xenix disks, which is never
@@ -226,14 +229,14 @@ function appendExtent(infile: InputFile, extent: XenixTarExtent, filename: strin
  * whether the file wasn't converted but looks like text whose line endings --text would change here (so that
  * the tool mentions --text).
  */
-function chooseOutputBytes(extractedBinary: Uint8Array, textLineEnding: LineEnding | undefined,
+function chooseOutputBytes(trs80File: Trs80File, extractedBinary: Uint8Array, textLineEnding: LineEnding | undefined,
                            isSplitPart: boolean): { binary: Uint8Array, textConverted: boolean, hintable: boolean } {
 
     if (isSplitPart) {
         return { binary: extractedBinary, textConverted: false, hintable: false };
     }
     if (textLineEnding !== undefined) {
-        const text = textForHost(extractedBinary, textLineEnding);
+        const text = extractedTextForHost(trs80File, extractedBinary, textLineEnding);
         if (text !== undefined) {
             return { binary: text, textConverted: true, hintable: false };
         }
@@ -434,7 +437,7 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
         makeUniquePath(components, usedPaths);
         const outpath = path.join(outDirname, ... components);
         const extractedBinary = infile.getExtractedBinary(!ucsdPascalRawText);
-        const { binary, textConverted, hintable } = chooseOutputBytes(extractedBinary, textLineEnding,
+        const { binary, textConverted, hintable } = chooseOutputBytes(infile.trs80File, extractedBinary, textLineEnding,
             extent !== undefined);
         try {
             fs.mkdirSync(path.dirname(outpath), { recursive: true });
@@ -539,7 +542,7 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
 
     const infile = inFiles[0];
     const extractedBinary = infile.getExtractedBinary(!ucsdPascalRawText);
-    const { binary, textConverted, hintable } = chooseOutputBytes(extractedBinary, textLineEnding,
+    const { binary, textConverted, hintable } = chooseOutputBytes(infile.trs80File, extractedBinary, textLineEnding,
         infile instanceof XenixTarInputFile && infile.file.extent !== undefined);
     const outStat = fs.statSync(outPathname, { throwIfNoEntry: false });
     if (outStat !== undefined && outStat.isDirectory()) {

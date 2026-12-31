@@ -18,6 +18,7 @@ import {decodeImdFloppyDisk, ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {decodeLevel1Program, Level1Program} from "./Level1Program.js";
 import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
 import {decodeZeusFile, ZeusFile} from "./ZeusFile.js";
+import {decodeScripsitFile, ScripsitFile} from "./ScripsitFile.js";
 import {decodeTextFile, TextFile} from "./TextFile.js";
 import {decodeBootSector, BootSector} from "./BootSector.js";
 import {decodeTrsdosDirectoryFile, TrsdosDirectoryFile} from "./TrsdosDirectoryFile.js";
@@ -58,6 +59,7 @@ export type Trs80File = BasicProgram |
     Level1Program |
     EdtasmFile |
     ZeusFile |
+    ScripsitFile |
     TextFile |
     BootSector |
     TrsdosDirectoryFile |
@@ -82,6 +84,7 @@ const CLASS_NAME_TO_EXTENSION = {
     Level1Program: ".L1",
     EdtasmFile: ".ASM",
     ZeusFile: ".ASM",
+    ScripsitFile: ".SCR",
     TextFile: ".TXT",
     BootSector: ".SYS",
     TrsdosDirectoryFile: ".SYS",
@@ -238,9 +241,9 @@ function decodeEmptyDmk(binary: Uint8Array): RawBinaryFile | undefined {
  * Decode a file that's in no format of its own: plain text if it looks like it, whatever its extension, and raw bytes
  * otherwise. A .BIN or .ROM file is always raw bytes, since that's what its name says.
  */
-function decodeTextOrRaw(binary: Uint8Array, extension: string): TextFile | RawBinaryFile {
+function decodeTextOrRaw(binary: Uint8Array, extension: string): ScripsitFile | TextFile | RawBinaryFile {
     const namedRaw = extension === ".BIN" || extension === ".ROM";
-    return (namedRaw ? undefined : decodeTextFile(binary)) ?? new RawBinaryFile(binary);
+    return (namedRaw ? undefined : decodeScripsitFile(binary) ?? decodeTextFile(binary)) ?? new RawBinaryFile(binary);
 }
 
 /**

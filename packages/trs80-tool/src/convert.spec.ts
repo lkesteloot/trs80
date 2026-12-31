@@ -7,6 +7,8 @@ import {
 } from "trs80-base";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {convert} from "./convert.js";
+import {LineEnding} from "./hostText.js";
+import {text} from "./text.js";
 import {ToolError} from "./utils.js";
 
 describe("convert a floppy image", () => {
@@ -258,5 +260,44 @@ describe("convert a hi-res screen", () => {
         expect((error as ToolError).message).to.equal("Can't convert FONT.HR to PNG: a hi-res screen in a " +
             ".HR file is 19,200 bytes (Model 4) or 12,288 bytes (Model III), but this file is 1,024 bytes");
         expect(fs.existsSync(path.join(dir, "font.png"))).to.be.false;
+    });
+});
+
+describe("convert a Scripsit document", () => {
+    const DOCUMENT = Uint8Array.from(">LM=5\x8DIt was a dark and stormy night.\x8EThe end.\x8E\0", ch => ch.charCodeAt(0));
+    let dir = "";
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "trs80-tool-convert-"));
+        fs.writeFileSync(path.join(dir, "letter"), DOCUMENT);
+        vi.spyOn(console, "log").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /**
+     * Run "convert" on the document, with an output file of this extension, and return the output's pathname.
+     */
+    function run(extension: string): string {
+        const outFilename = path.join(dir, "out" + extension);
+        convert([path.join(dir, "letter")], outFilename, undefined, undefined, false, false, false);
+        return outFilename;
+    }
+
+    it("writes its text", () => {
+        const text = fs.readFileSync(run(".txt"), "latin1");
+        expect(text.replaceAll("\r\n", "\n")).to.equal("It was a dark and stormy night.\nThe end.\n");
+    });
+
+    it("can't make a program of it", () => {
+        expect(() => run(".cmd")).to.throw(ToolError, "Can't convert a Scripsit document to .CMD");
+    });
+
+    it("is what the text command says to do", () => {
+        expect(() => text(path.join(dir, "letter"), path.join(dir, "out.txt"), LineEnding.LF))
+            .to.throw(ToolError, "convert");
     });
 });

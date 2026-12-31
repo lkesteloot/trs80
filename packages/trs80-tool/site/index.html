@@ -371,6 +371,10 @@
             <p>Text (<code>.txt</code> or <code>.asc</code>) is written with this computer’s line endings: CRLF on
             Windows, LF elsewhere. For other line endings, use <a href="#text"><code>text</code></a> on the
             result.</p>
+            <p>A Scripsit, SuperSCRIPSIT, or SCRIPSIT Pro document is converted to text with one paragraph on each line,
+            without its formatting:</p>
+            <div><pre><code>% trs80-tool convert letter.scr letter.txt</code></pre>
+            </div>
             <p>Several files can be put into an archive:</p>
             <div><pre><code>% trs80-tool convert in1.bas in2.3bn in3.cmd out.wav</code></pre>
             </div>
@@ -534,8 +538,8 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             </div>
             <p>The input can have any line endings, and the output can be the same file as the input. Trailing
             Ctrl-Z and NUL padding is dropped, and nothing else changes. A file that doesn’t look like text (see
-            <a href="#extract"><code>extract --text</code></a>) is an error. To turn a tokenized Basic program, or
-            source saved by EDTASM or Zeus, into text, use <a href="#convert"><code>convert</code></a>.</p>
+            <a href="#extract"><code>extract --text</code></a>) is an error. To turn a tokenized Basic program, a
+            Scripsit document, or source saved by EDTASM or Zeus into text, use <a href="#convert"><code>convert</code></a>.</p>
             <table class="flags">
                 <tr>
                     <td><code>--cr</code></td>
@@ -630,8 +634,9 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
                     <td>Write text files with this computer’s line endings (CRLF on Windows, LF elsewhere), in
                         place of the carriage returns that the TRS-80 uses, and drop their trailing Ctrl-Z and NUL
                         padding. A file counts as text if it has no NUL bytes and almost all of its bytes are
-                        printable characters, as <code>disk list</code> decides. Other files are written as they
-                        are, and so are files split across Xenix disks. Without <code>--text</code>, the tool
+                        printable characters, as <code>disk list</code> decides. Scripsit, SuperSCRIPSIT, and
+                        SCRIPSIT Pro documents become text too, with one paragraph on each line. Other files are
+                        written as they are, and so are files split across Xenix disks. Without <code>--text</code>, the tool
                         mentions the files that look like text.</td>
                 </tr>
                 <tr>

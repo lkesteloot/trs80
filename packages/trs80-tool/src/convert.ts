@@ -372,6 +372,22 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                         throw new ToolError("Can't convert Zeus source to " + outExt.toUpperCase());
                 }
                 break;
+
+            case "ScripsitFile": {
+                const scripsitFile = infile.trs80File;
+                switch (outExt) {
+                    case ".asc":
+                    case ".txt":
+                        outBinary = textToBytes(scripsitFile.asAscii(), "latin1");
+                        description = scripsitFile.getDescription() + " (plain text)";
+                        break;
+
+                    default:
+                        throw new ToolError("Can't convert a " + scripsitFile.getDescription() + " to " +
+                            outExt.toUpperCase());
+                }
+                break;
+            }
         }
 
         writeOutputFile(outFilename, outBinary);
@@ -389,6 +405,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                 switch (inFile.trs80File.className) {
                     case "RawBinaryFile":
                     case "TextFile":
+                    case "ScripsitFile":
                     case "SystemProgram":
                     case "EdtasmFile":
                     case "HiResScreen":

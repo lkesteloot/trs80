@@ -1,11 +1,11 @@
 import * as crypto from "crypto";
 import {
-    type CpmVerifiedLayout, FileDamage, HARD_DISK_SECTORS_PER_TRACK, type HardDiskPartition, SectorPosition, Trs80File,
-    Trs80Floppy,
+    type CpmVerifiedLayout, FileDamage, HARD_DISK_SECTORS_PER_TRACK, type HardDiskPartition, ScripsitKind, SectorPosition,
+    Trs80File, Trs80Floppy,
 } from "trs80-base";
 import {LogLevel, MAIN_SINK} from "z80-logger";
 import {assertNever} from "z80-base";
-import {type LineEnding, lineEndingToString, textForHost} from "./hostText.js";
+import {extractedTextForHost, type LineEnding, lineEndingToString} from "./hostText.js";
 import {
     deletedFileIsExtractable, deletedFileNeedsSuffix, type InputFile, liveFileNames, loadInputFile,
     notContainerError, patternMatchesDirectory, selectDeletedInputFiles, selectEmptyDirectories, selectInputFiles,
@@ -127,6 +127,12 @@ export type ContentType =
     "edtasm" |
     /** Assembly source saved by Zeus, with its keywords as one-byte codes. */
     "zeus" |
+    /** A document of the original Scripsit word processor. */
+    "scripsit" |
+    /** A SuperSCRIPSIT document. */
+    "superScripsit" |
+    /** A SCRIPSIT Pro document. */
+    "scripsitPro" |
     /** The first sector of a floppy, as a file. */
     "bootSector" |
     /** The directory of a TRSDOS-family disk, as its own file (DIR/SYS). */
@@ -145,6 +151,18 @@ export type ContentType =
     "hardDisk";
 
 /**
+ * The content type of a document of one of the Scripsit word processors.
+ */
+function scripsitKindToContentType(kind: ScripsitKind): ContentType {
+    switch (kind) {
+        case ScripsitKind.SCRIPSIT: return "scripsit";
+        case ScripsitKind.SUPERSCRIPSIT: return "superScripsit";
+        case ScripsitKind.SCRIPSIT_PRO: return "scripsitPro";
+        default: assertNever(kind);
+    }
+}
+
+/**
  * Which kind of content a decoded file is.
  */
 export function contentTypeOf(trs80File: Trs80File): ContentType {
@@ -155,6 +173,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "Level1Program": return "level1Program";
         case "EdtasmFile": return "edtasm";
         case "ZeusFile": return "zeus";
+        case "ScripsitFile": return scripsitKindToContentType(trs80File.kind);
         case "BootSector": return "bootSector";
         case "TrsdosDirectoryFile": return "directory";
         case "HiResScreen": return "hiResScreen";
@@ -772,7 +791,7 @@ export interface FileJson extends ContainerJson {
     /** UCSD Pascal text files only. */
     hostText?: HostTextJson;
     /**
-     * Only with "extract --json --text", and only on files that look like text (and that aren't a part of a file
+     * Only with "extract --json --text", and only on Scripsit documents and files that look like text (and that aren't a part of a file
      * split across Xenix disks): the contents converted to the chosen line ending. The raw "contents" are still there.
      */
     text?: TextJson;
@@ -893,7 +912,8 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
         json.contents = toBase64(inFile.binary);
         const isSplitPart = inFile instanceof XenixTarInputFile && inFile.file.extent !== undefined;
         if (forExtract.textLineEnding !== undefined && !isSplitPart) {
-            const text = textForHost(inFile.getExtractedBinary(true), forExtract.textLineEnding);
+            const text = extractedTextForHost(inFile.trs80File, inFile.getExtractedBinary(true),
+                forExtract.textLineEnding);
             if (text !== undefined) {
                 json.text = {
                     lineEnding: lineEndingToString(forExtract.textLineEnding),

@@ -1,5 +1,5 @@
 import {program} from "commander";
-import {BasicDialect, BasicProgram, decodeTrs80File, looksLikeText, textLengthWithoutPadding, ZeusFile} from "trs80-base";
+import {BasicDialect, BasicProgram, decodeTrs80File, looksLikeText, ScripsitFile, textLengthWithoutPadding, ZeusFile} from "trs80-base";
 import {assertNever} from "z80-base";
 import {colors} from "../colors.js";
 import {hexdumpLines} from "../hexdump.js";
@@ -82,8 +82,9 @@ function chooseListKind(inFile: InputFile, forceHex: boolean): { kind: ListKind,
         return { kind: ListKind.BASIC, textBytes: inFile.binary };
     }
 
-    // Zeus saves source with its keywords as one-byte codes, so show the text it stands for.
-    if (inFile.trs80File instanceof ZeusFile) {
+    // Zeus saves source with its keywords as one-byte codes, and the Scripsits have codes for the ends of lines and
+    // for formatting, so show the text that these stand for.
+    if (inFile.trs80File instanceof ZeusFile || inFile.trs80File instanceof ScripsitFile) {
         const text = inFile.trs80File.asAscii();
         return { kind: ListKind.TEXT, textBytes: Uint8Array.from(text, c => c.charCodeAt(0)) };
     }

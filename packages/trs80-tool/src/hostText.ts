@@ -1,4 +1,4 @@
-import {looksLikeText, textLengthWithoutPadding} from "trs80-base";
+import {looksLikeText, ScripsitFile, textLengthWithoutPadding, type Trs80File} from "trs80-base";
 import {assertNever} from "z80-base";
 import {ToolError} from "./utils.js";
 
@@ -95,6 +95,22 @@ export function textForHost(binary: Uint8Array, lineEnding: LineEnding): Uint8Ar
         return undefined;
     }
     return convertTextLineEndings(binary, lineEnding);
+}
+
+/**
+ * The bytes that "extract --text" writes for a file: the text of a Scripsit document, or what {@link textForHost}
+ * makes of any other file, which is undefined if it isn't text.
+ *
+ * @param trs80File the decoded file.
+ * @param extractedBinary the bytes that "extract" writes for the file without --text.
+ * @param lineEnding the line ending to write.
+ */
+export function extractedTextForHost(trs80File: Trs80File, extractedBinary: Uint8Array,
+                                     lineEnding: LineEnding): Uint8Array | undefined {
+
+    return trs80File instanceof ScripsitFile ?
+        convertTextLineEndings(new TextEncoder().encode(trs80File.asAscii()), lineEnding) :
+        textForHost(extractedBinary, lineEnding);
 }
 
 /**

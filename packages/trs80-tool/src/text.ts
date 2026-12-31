@@ -15,7 +15,9 @@ function notTextMessage(filename: string, binary: Uint8Array): string {
     // The decoder tokenizes a Basic listing, so the class alone doesn't say that the file is tokenized.
     const isTokenizedBasic = trs80File.className === "BasicProgram" &&
         (binary[0] === BASIC_HEADER_BYTE || binary[0] === BASIC_TAPE_HEADER_BYTE);
-    if (isTokenizedBasic || trs80File.className === "EdtasmFile" || trs80File.className === "ZeusFile") {
+    if (isTokenizedBasic || trs80File.className === "EdtasmFile" || trs80File.className === "ZeusFile" ||
+        trs80File.className === "ScripsitFile") {
+
         return filename + " isn't plain text (" + trs80File.getDescription() +
             "); use \"trs80-tool convert\" to turn it into a .TXT file";
     }

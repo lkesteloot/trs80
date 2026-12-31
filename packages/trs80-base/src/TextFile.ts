@@ -1,4 +1,5 @@
 import {AbstractTrs80File} from "./Trs80File.js";
+import {isOriginalScripsitDocument} from "./ScripsitFile.js";
 import {isZeusSource} from "./ZeusFile.js";
 
 /**
@@ -32,7 +33,7 @@ export function textLengthWithoutPadding(binary: Uint8Array): number {
  * character (0x20 to 0x7E), tab, CR, or LF. Tokenized Basic, CMD programs, and data files all have NULs, and they
  * have far more than one odd byte in twenty. An empty file counts as text (it lists as nothing), but a file of
  * nothing but padding does not. Source saved by Zeus isn't text either, even in the rare file with no NUL: its CR
- * and LF bytes aren't all line endings.
+ * and LF bytes aren't all line endings. Nor is a Scripsit document, which has its own bytes for them.
  *
  * This only looks at the bytes, so it's also true of formats that are stored as text, such as a Basic program saved
  * in ASCII, which {@link decodeTrs80File} decodes as a Basic program. A {@link TextFile} is text that's nothing else.
@@ -40,7 +41,7 @@ export function textLengthWithoutPadding(binary: Uint8Array): number {
  * @param binary the bytes of the file.
  */
 export function looksLikeText(binary: Uint8Array): boolean {
-    if (isZeusSource(binary)) {
+    if (isZeusSource(binary) || isOriginalScripsitDocument(binary)) {
         return false;
     }
     const length = textLengthWithoutPadding(binary);

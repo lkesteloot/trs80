@@ -1,6 +1,6 @@
 import {
     BASIC_HEADER_BYTE, BASIC_TAPE_HEADER_BYTE, BasicDialect, basicDialectToString, BasicProgram, decodeBasicProgram,
-    decodeTrs80File, guessBasicDialect, isZeusSource, parseBasicText, type Trs80File,
+    decodeScripsitFile, decodeTrs80File, guessBasicDialect, isZeusSource, parseBasicText, type Trs80File,
 } from "trs80-base";
 import {concatByteArrays} from "teamten-ts-utils";
 import {assertNever} from "z80-base";
@@ -11,8 +11,7 @@ import {pluralizeWithCount} from "./Plural.js";
  * Host file extensions (lower case, with the period) whose files are text, so that the "disk add"
  * command converts their line endings (LF or CRLF on the host) to the CR that TRS-80 text files use.
  * Any other extension (other than .bas, .cas, and .3bn, which have their own conversions) is copied
- * as it is. So is source saved by Zeus, whatever its extension, since its records hold bytes such as 0Ah
- * that aren't line endings.
+ * as it is. So are files that only have the name of a text file (see {@link isTextByName}).
  */
 export const TEXT_FILE_EXTENSIONS: readonly string[] =
     [".txt", ".asm", ".jcl", ".doc", ".hlp", ".lst", ".fix", ".src"];
@@ -132,6 +131,17 @@ function makeImportResult(contents: Uint8Array, extension: string | undefined, n
 }
 
 /**
+ * Whether a host file is text, going by its extension. Source saved by Zeus and the documents of the Scripsit word
+ * processors aren't, whatever their extensions, since they hold bytes such as 0Ah that aren't line endings.
+ *
+ * @param hostExtension the file's extension, in lower case, with the period.
+ * @param bytes the file's contents.
+ */
+function isTextByName(hostExtension: string, bytes: Uint8Array): boolean {
+    return TEXT_FILE_EXTENSIONS.includes(hostExtension) && !isZeusSource(bytes) && decodeScripsitFile(bytes) === undefined;
+}
+
+/**
  * Convert a host file's bytes into what the disk should hold, depending on what kind of file it
  * is (see the "add" command in the site's documentation): BASIC text is tokenized, system programs
  * become CMD programs, text files get CR line endings, and everything else is unchanged.
@@ -161,7 +171,7 @@ export function importHostFile(hostName: string, bytes: Uint8Array, options: Imp
         return importCassetteFile(hostName, bytes, options.ascii, options.basic);
     } else if (hostExtension === ".3bn") {
         return importSystemProgramFile(hostName, bytes);
-    } else if (TEXT_FILE_EXTENSIONS.includes(hostExtension) && !isZeusSource(bytes)) {
+    } else if (isTextByName(hostExtension, bytes)) {
         return importTextFile(hostName, bytes);
     } else {
         return makeImportResult(bytes, undefined, []);
@@ -200,7 +210,7 @@ export function importCpmHostFile(hostName: string, bytes: Uint8Array, options: 
             // Tokenized MBASIC starts with 0xFF.
             isText = bytes.length === 0 || bytes[0] !== BASIC_HEADER_BYTE;
         } else {
-            isText = TEXT_FILE_EXTENSIONS.includes(hostExtension) && !isZeusSource(bytes);
+            isText = isTextByName(hostExtension, bytes);
         }
     }
     // A file of no bytes stays one: a lone Ctrl-Z would make it a record.
@@ -578,6 +588,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "Level1Program":
         case "EdtasmFile":
         case "ZeusFile":
+        case "ScripsitFile":
         case "TextFile":
         case "RawBinaryFile":
         case "Cassette":

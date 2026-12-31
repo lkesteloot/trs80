@@ -87,6 +87,7 @@ export * from "./ProgramBuilder.js";
 export * from "./Level1Program.js";
 export * from "./EdtasmFile.js";
 export * from "./ZeusFile.js";
+export * from "./ScripsitFile.js";
 export * from "./Disasm.js";
 export * from "./IntelHexFile.js";
 export * from "./BootSector.js";

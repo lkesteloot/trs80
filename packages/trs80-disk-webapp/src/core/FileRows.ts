@@ -24,6 +24,8 @@ export enum FileKind {
     EDTASM,
     /** Zeus assembly source, saved in Zeus's own form. */
     ZEUS,
+    /** A Scripsit, SuperSCRIPSIT, or SCRIPSIT Pro document. */
+    SCRIPSIT,
     /** A hi-res screen dump. */
     HI_RES_SCREEN,
     /** Anything else. */
@@ -51,6 +53,8 @@ export function fileKindToString(kind: FileKind): string {
             return "EDTASM source";
         case FileKind.ZEUS:
             return "Zeus source";
+        case FileKind.SCRIPSIT:
+            return "Scripsit document";
         case FileKind.HI_RES_SCREEN:
             return "Hi-res screen";
         case FileKind.DATA:
@@ -206,6 +210,8 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
             return FileKind.EDTASM;
         case "ZeusFile":
             return FileKind.ZEUS;
+        case "ScripsitFile":
+            return FileKind.SCRIPSIT;
         case "HiResScreen":
             return FileKind.HI_RES_SCREEN;
         case "TextFile":

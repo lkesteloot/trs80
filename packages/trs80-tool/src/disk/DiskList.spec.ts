@@ -39,6 +39,18 @@ const ZEUS_SOURCE = Uint8Array.from([
     ...zeusRecord(0x01, [0x23], ["\t", 0xB6, "\t", 0x8A]),
 ]);
 
+/**
+ * A SuperSCRIPSIT document of one block. The length of the block, 0Ah, looks like a line ending.
+ */
+function makeSuperScripsit(): Uint8Array {
+    const text = [0, 0, 0, 0, 0, 0xEF, ...bytesOf("Hi"), 0xFC, 0xFF];
+    const binary = new Uint8Array(256*10);
+    binary.set([0xE0, ...new Uint8Array(24).fill(0x84)]);
+    binary.set([1, 0, text.length, 0, 1, 0x80, 0xFF], 256);
+    binary.set([text.length, 0, 0, 0, 0, 0, 0, ...text], 256*6);
+    return binary;
+}
+
 describe("textLines", () => {
     it("splits on CR, CRLF, and LF, dropping the padding and the empty line after the last terminator", () => {
         expect(textLines(bytesOf("A\rB\r\nC\nD\r\x1A\x1A"))).to.eql(["A", "B", "C", "D"]);
@@ -138,6 +150,20 @@ describe("disk list", () => {
         expect(added.some(line => line.includes("Converted"))).to.be.false;
         expect(await runDisk("list", "ZEUS/ASM")).to.eql(["Z80E\tNOP", "\tLD\tBC,WORD", "\tINC\tHL"]);
         expect([...(await runDiskFull("list", "--raw", "ZEUS/ASM")).written]).to.eql([...ZEUS_SOURCE]);
+    });
+
+    it("lists a SuperSCRIPSIT document as text, and extracts it as text with --text, after adding it as it is", async () => {
+        makeImage([DATA, SYSTEM]);
+        const document = makeSuperScripsit();
+        await runDisk("add", makeHostFile("letter.doc", document));
+        expect(await runDisk("list", "LETTER/DOC")).to.eql(["Hi"]);
+        expect([...(await runDiskFull("list", "--raw", "LETTER/DOC")).written]).to.eql([...document]);
+
+        const outDir = path.join(dir, "out");
+        await runDisk("extract", "LETTER/DOC", "--out-dir", outDir);
+        expect([...fs.readFileSync(path.join(outDir, "LETTER.DOC"))]).to.eql([...document]);
+        await runDisk("extract", "LETTER/DOC", "--out-dir", outDir, "--text", "--crlf");
+        expect(fs.readFileSync(path.join(outDir, "LETTER.DOC"), "latin1")).to.equal("Hi\r\n");
     });
 
     it("dumps a binary file in hex", async () => {
