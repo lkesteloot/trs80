@@ -205,6 +205,8 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "TrsdosIIHardDisk":
             case "Cassette":
             case "ArcArchive":
+            case "LbrArchive":
+            case "CpmCompressedFile":
             case "BootSector":
             case "TrsdosDirectoryFile":
                 throw new ToolError("Files of type \"" + infile.trs80File.getDescription() + "\" are not yet supported");
@@ -433,6 +435,8 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "TrsdosIIHardDisk":
                     case "Cassette":
                     case "ArcArchive":
+                    case "LbrArchive":
+                    case "CpmCompressedFile":
                     case "BootSector":
                     case "TrsdosDirectoryFile":
                         // Shouldn't happen, we split up archives.

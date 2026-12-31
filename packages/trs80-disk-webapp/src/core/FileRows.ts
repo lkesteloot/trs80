@@ -26,7 +26,7 @@ export enum FileKind {
     ZEUS,
     /** A Scripsit, SuperSCRIPSIT, or SCRIPSIT Pro document. */
     SCRIPSIT,
-    /** An archive of other files. */
+    /** An archive of other files, or a compressed file. */
     ARCHIVE,
     /** A hi-res screen dump. */
     HI_RES_SCREEN,
@@ -217,6 +217,8 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
         case "ScripsitFile":
             return FileKind.SCRIPSIT;
         case "ArcArchive":
+        case "LbrArchive":
+        case "CpmCompressedFile":
             return FileKind.ARCHIVE;
         case "HiResScreen":
             return FileKind.HI_RES_SCREEN;

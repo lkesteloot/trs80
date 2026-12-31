@@ -1,7 +1,10 @@
 import path from "path";
 import {BasicDialect, Cpm, trsdosBasicDialect} from "trs80-base";
 import {type AddFileSource, type AddOptions, type DiskSession, planAdd} from "trs80-disk";
-import {ArcInputFile, CasInputFile, type InputFile, loadInputFile, selectInputFiles, TrsdosInputFile, WavInputFile} from "../InputFile.js";
+import {
+    ArcInputFile, CasInputFile, CpmCompressedInputFile, type InputFile, LbrInputFile, loadInputFile, selectInputFiles,
+    TrsdosInputFile, WavInputFile,
+} from "../InputFile.js";
 import {pluralizeWithCount, systemWildcardHint, ToolError, ToolErrorKind} from "../utils.js";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
 import type {DiskCommand} from "./DiskCommands.js";
@@ -38,7 +41,9 @@ function nameWithoutDirectories(filename: string): string {
  */
 function basicToConvertFrom(inFile: InputFile, targetBasic: BasicDialect): BasicDialect | undefined {
     const isBas = path.posix.extname(inFile.filename).toUpperCase() === ".BAS";
-    if (!isBas || inFile instanceof ArcInputFile) {
+    const fromArchive = inFile instanceof ArcInputFile || inFile instanceof LbrInputFile ||
+        inFile instanceof CpmCompressedInputFile;
+    if (!isBas || fromArchive) {
         return undefined;
     }
     const sourceBasic = inFile instanceof TrsdosInputFile ? trsdosBasicDialect(inFile.trsdos) : BasicDialect.MODEL_III;

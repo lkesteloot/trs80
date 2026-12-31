@@ -3,8 +3,12 @@ import * as path from "path";
 import {
     type ArcFile, BasicDialect, CassetteFile,
     CassetteSpeed,
+    type CpmCompressedFile,
+    cpmCompressionToString,
+    type LbrFile,
     type DecompressedContents,
     FileDamage,
+    findCpmTextEnd,
     Trs80File,
     BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
     TrsdosIIFile, TrsdosIIFileType, TrsdosIIRecordType, UcsdPascal, UcsdPascalFile, MmsForth, MmsForthBlock, mmsForthTextToHost, XenixTar, XenixTarFile, XenixFs, XenixFsFile, Mnfs, MnfsEntry, decodeFloppyFileSystem, type FloppyDisk, type KnownFloppyFileSystem,
@@ -358,11 +362,11 @@ export class InputFile {
     }
 
     /**
-     * The size to show in a directory listing. A subclass overrides this if its container records the size of files that
-     * are unreadable.
+     * The size to show in a directory listing, or undefined if the file is unreadable and nothing records its size. A
+     * subclass overrides this if its container does.
      */
-    public getListedSize(): number {
-        return this.binary.length;
+    public getListedSize(): number | undefined {
+        return this.unreadable === undefined ? this.binary.length : undefined;
     }
 
     /**
@@ -549,6 +553,11 @@ export class CasInputFile extends InputFile {
 }
 
 /**
+ * The size of a CP/M record, in bytes.
+ */
+const CPM_RECORD_SIZE = 128;
+
+/**
  * What's wrong with the contents of a file from an archive, if anything.
  *
  * @param contents the decompressed contents, or undefined if they couldn't be decompressed at all.
@@ -636,6 +645,120 @@ export class ArcInputFile extends InputFile {
                 originalSize: this.arcFile.originalSize,
             },
         };
+    }
+}
+
+/**
+ * End a text file that's stored as whole CP/M records at its Ctrl-Z, as is done for the files on a CP/M disk.
+ *
+ * @param binary the contents of the file.
+ * @param filename the name of the file, whose extension helps decide whether it's text.
+ */
+function trimCpmText(binary: Uint8Array, filename: string): Uint8Array {
+    const wholeRecords = binary.length % CPM_RECORD_SIZE === 0;
+    return wholeRecords ? binary.subarray(0, findCpmTextEnd(binary, path.extname(filename).substring(1))) : binary;
+}
+
+/**
+ * Input file that came from an LBR library.
+ */
+export class LbrInputFile extends InputFile {
+    public readonly lbrFile: LbrFile;
+    /** Whether to list dates, which some libraries have none of. */
+    private readonly showDate: boolean;
+
+    /**
+     * @param lbrFile the file.
+     * @param showDate whether to list dates.
+     * @param cpmWholeRecords whether to keep whole 128-byte records instead of ending text files at Ctrl-Z.
+     */
+    constructor(lbrFile: LbrFile, showDate: boolean, cpmWholeRecords: boolean) {
+        const filename = lbrFile.filename;
+        // A file whose exact size the library has is never trimmed.
+        const binary = lbrFile.wholeRecords && !cpmWholeRecords ? trimCpmText(lbrFile.binary, filename) :
+            lbrFile.binary;
+        const damage = new FileDamage();
+        if (lbrFile.cutShort) {
+            damage.contentErrors.push("the library ends before the file does");
+        } else if (lbrFile.crcIsValid === false) {
+            damage.contentErrors.push("bad CRC");
+        }
+        super(filename, binary, decodeTrs80File(binary, { filename }), damage);
+        this.lbrFile = lbrFile;
+        this.showDate = showDate;
+    }
+
+    /**
+     * The date and time if they're shown, blank for a file that has none, padded to line up.
+     */
+    public override getDirExtras(): string[] {
+        const date = this.getDate();
+        return this.showDate ?
+            [colorDate((date === undefined ? "" : formatDate(date, false, true)).padEnd(16, " "))] : [];
+    }
+
+    /**
+     * When the file was last changed, or else created.
+     */
+    public override getDate(): Date | undefined {
+        return this.lbrFile.updated ?? this.lbrFile.created;
+    }
+
+    /**
+     * The library has a date and time with no time zone.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return DatePrecision.MINUTE;
+    }
+
+    /**
+     * The date and time.
+     */
+    public override getJsonDate(): string | undefined {
+        const date = this.getDate();
+        return date === undefined ? undefined : jsonDate(date, false, true);
+    }
+
+    /**
+     * Both dates.
+     */
+    public override getJsonContainer(): ContainerJson {
+        return {
+            lbr: {
+                ...stampJson("created", this.lbrFile.created),
+                ...stampJson("updated", this.lbrFile.updated),
+            },
+        };
+    }
+}
+
+/**
+ * The file that was squeezed, crunched, or compressed by CRLZH, which has its original name.
+ */
+export class CpmCompressedInputFile extends InputFile {
+    public readonly compressedFile: CpmCompressedFile;
+
+    /**
+     * @param compressedFile the compressed file.
+     * @param cpmWholeRecords whether to keep whole 128-byte records instead of ending text files at Ctrl-Z.
+     */
+    constructor(compressedFile: CpmCompressedFile, cpmWholeRecords: boolean) {
+        const filename = compressedFile.originalFilename;
+        const contents = compressedFile.decompress();
+        const records = contents?.binary ?? new Uint8Array(0);
+        const binary = cpmWholeRecords ? records : trimCpmText(records, filename);
+        super(filename, binary, decodeTrs80File(binary, { filename }), decompressionDamage(contents, "bad checksum"));
+        this.compressedFile = compressedFile;
+        if (contents === undefined) {
+            this.unreadable = unsupportedCompressionMessage(cpmCompressionToString(compressedFile.compression));
+        }
+    }
+
+    /**
+     * How the file is compressed.
+     */
+    public override getJsonContainer(): ContainerJson {
+        return { cpmCompressed: { method: cpmCompressionToString(this.compressedFile.compression) } };
     }
 }
 
@@ -1937,6 +2060,11 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             if (warning !== undefined) {
                 TRS80_FLOPPY_LOGGER.warn(warning);
             }
+        } else if (trs80File.className === "LbrArchive") {
+            const showDate = trs80File.files.some(lbrFile => (lbrFile.updated ?? lbrFile.created) !== undefined);
+            inFiles.push(...trs80File.files.map(lbrFile => new LbrInputFile(lbrFile, showDate, cpmWholeRecords)));
+        } else if (trs80File.className === "CpmCompressedFile") {
+            inFiles.push(new CpmCompressedInputFile(trs80File, cpmWholeRecords));
         } else {
             isContainer = false;
             inFiles.push(new InputFile(base, buffer, trs80File));

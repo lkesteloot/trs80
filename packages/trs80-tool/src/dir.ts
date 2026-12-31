@@ -149,7 +149,7 @@ function fileLines(inFiles: InputFile[]): string[] {
             // Pad separately, since the color codes would throw off padEnd().
             colorFilename(filename, inFile.trs80File) + slotSuffix +
                 " ".repeat(maxFilenameLength - filename.length - slotSuffix.length),
-            colorSize(size.toLocaleString().padStart(8), size) + " ",
+            colorSize((size === undefined ? "" : size.toLocaleString()).padStart(8), size ?? 0) + " ",
             ... inFile.getDirExtras(),
         ];
         if (inFile.unreadable !== undefined) {

@@ -20,6 +20,8 @@ import {decodeEdtasmFile, EdtasmFile} from "./EdtasmFile.js";
 import {decodeZeusFile, ZeusFile} from "./ZeusFile.js";
 import {decodeScripsitFile, ScripsitFile} from "./ScripsitFile.js";
 import {ArcArchive, decodeArcArchive} from "./ArcArchive.js";
+import {decodeLbrArchive, LbrArchive} from "./LbrArchive.js";
+import {CpmCompressedFile, decodeCpmCompressedFile} from "./CpmCompressedFile.js";
 import {decodeTextFile, TextFile} from "./TextFile.js";
 import {decodeBootSector, BootSector} from "./BootSector.js";
 import {decodeTrsdosDirectoryFile, TrsdosDirectoryFile} from "./TrsdosDirectoryFile.js";
@@ -62,6 +64,8 @@ export type Trs80File = BasicProgram |
     ZeusFile |
     ScripsitFile |
     ArcArchive |
+    LbrArchive |
+    CpmCompressedFile |
     TextFile |
     BootSector |
     TrsdosDirectoryFile |
@@ -88,6 +92,9 @@ const CLASS_NAME_TO_EXTENSION = {
     ZeusFile: ".ASM",
     ScripsitFile: ".SCR",
     ArcArchive: ".ARC",
+    LbrArchive: ".LBR",
+    // These have the extension of the original file with its second letter changed, so there's no one extension.
+    CpmCompressedFile: ".BIN",
     TextFile: ".TXT",
     BootSector: ".SYS",
     TrsdosDirectoryFile: ".SYS",
@@ -241,15 +248,24 @@ function decodeEmptyDmk(binary: Uint8Array): RawBinaryFile | undefined {
 }
 
 /**
- * Decode a file that's in no format of its own: plain text if it looks like it, whatever its extension, and raw bytes
- * otherwise. A .BIN or .ROM file is always raw bytes, since that's what its name says.
+ * Whether a file's name says that it's raw bytes, whatever they look like.
+ *
+ * @param extension the extension, from getFilenameExtension().
+ */
+function isRawByName(extension: string): boolean {
+    return extension === ".BIN" || extension === ".ROM";
+}
+
+/**
+ * Decode a file that isn't what its extension says, or has an extension that says nothing: an archive or a compressed
+ * file, a Scripsit document, plain text if it looks like it, and raw bytes otherwise.
  */
 function decodeTextOrRaw(binary: Uint8Array, extension: string):
-    ArcArchive | ScripsitFile | TextFile | RawBinaryFile {
+    ArcArchive | LbrArchive | CpmCompressedFile | ScripsitFile | TextFile | RawBinaryFile {
 
-    const namedRaw = extension === ".BIN" || extension === ".ROM";
-    const decoded = namedRaw ? undefined :
-        decodeArcArchive(binary) ?? decodeScripsitFile(binary) ?? decodeTextFile(binary);
+    const decoded = isRawByName(extension) ? undefined :
+        decodeArcArchive(binary) ?? decodeLbrArchive(binary) ?? decodeCpmCompressedFile(binary) ??
+        decodeScripsitFile(binary) ?? decodeTextFile(binary);
     return decoded ?? new RawBinaryFile(binary);
 }
 
@@ -414,6 +430,12 @@ function decodeUncompressedFile(binary: Uint8Array, filename: string, disassembl
 
     // Zeus's records also come before Level 1. They're checked end to end, so other files don't pass.
     trs80File = decodeZeusFile(binary);
+    if (trs80File !== undefined) {
+        return trs80File;
+    }
+
+    // A file compressed on CP/M can pass the Level 1 test too, if the sum in its header happens to fit its length.
+    trs80File = isRawByName(extension) ? undefined : decodeCpmCompressedFile(binary);
     if (trs80File !== undefined) {
         return trs80File;
     }

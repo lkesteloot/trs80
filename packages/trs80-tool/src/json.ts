@@ -147,6 +147,10 @@ export type ContentType =
     "cassette" |
     /** An ARC archive. */
     "arcArchive" |
+    /** An LBR library. */
+    "lbrArchive" |
+    /** A file compressed on CP/M: squeezed, crunched, or CrLZH. */
+    "cpmCompressed" |
     /** A floppy disk image. */
     "floppy" |
     /** A hard disk image. */
@@ -183,6 +187,8 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "RawBinaryFile": return "binary";
         case "Cassette": return "cassette";
         case "ArcArchive": return "arcArchive";
+        case "LbrArchive": return "lbrArchive";
+        case "CpmCompressedFile": return "cpmCompressed";
         case "Jv1FloppyDisk":
         case "Jv3FloppyDisk":
         case "DmkFloppyDisk":
@@ -654,6 +660,24 @@ export interface ArcFileJson {
 }
 
 /**
+ * The attributes of a file that came from an LBR library.
+ */
+export interface LbrFileJson {
+    /** When the file was created, as "YYYY-MM-DDTHH:MM", if the library says. */
+    created?: string;
+    /** When the file was last changed, as "YYYY-MM-DDTHH:MM", if the library says. */
+    updated?: string;
+}
+
+/**
+ * The attributes of a file that was compressed by itself on CP/M.
+ */
+export interface CpmCompressedFileJson {
+    /** How the file is compressed: "squeezed", or "crunched" or "CrLZH", which we can't read. */
+    method: string;
+}
+
+/**
  * The attributes that depend on the container that a file came from. At most one is present,
  * named after the container, and none is for a file that wasn't in a container.
  */
@@ -682,6 +706,10 @@ export interface ContainerJson {
     mnfs?: MnfsFileJson;
     /** The file came from an ARC archive. */
     arc?: ArcFileJson;
+    /** The file came from an LBR library. */
+    lbr?: LbrFileJson;
+    /** The file is what a squeezed, crunched, or CrLZH file was before it was compressed. */
+    cpmCompressed?: CpmCompressedFileJson;
 }
 
 /**
