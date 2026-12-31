@@ -1,6 +1,7 @@
 
 export * from "./Basic.js";
 export * from "./CmdProgram.js";
+export * from "./CmdLoadMap.js";
 export * from "./Cassette.js";
 export * from "./SystemProgram.js";
 export * from "./RawBinaryFile.js";

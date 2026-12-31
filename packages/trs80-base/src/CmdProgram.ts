@@ -353,14 +353,18 @@ export class CmdProgram extends AbstractTrs80File {
     public chunks: CmdChunk[];
     public filename: string | undefined;
     public entryPointAddress: number | undefined;
+    /** The offset in the file of the record that the error is about, or undefined if there's no error. */
+    public readonly errorOffset: number | undefined;
 
     constructor(binary: Uint8Array, error: string | undefined, annotations: ProgramAnnotation[],
-                chunks: CmdChunk[], filename: string | undefined, entryPointAddress: number | undefined) {
+                chunks: CmdChunk[], filename: string | undefined, entryPointAddress: number | undefined,
+                errorOffset: number | undefined = undefined) {
 
         super(binary, error, annotations);
         this.chunks = chunks;
         this.filename = filename;
         this.entryPointAddress = entryPointAddress;
+        this.errorOffset = errorOffset;
     }
 
     public getDescription(): string {
@@ -583,12 +587,15 @@ export function decodeCmdProgram(binary: Uint8Array): CmdProgram | undefined {
     const chunks: CmdChunk[] = [];
     let filename: string | undefined;
     let entryPointAddress: number | undefined;
+    // Where the latest chunk starts, which is the one that any error is about.
+    let chunkOffset = 0;
     const b = new ByteReader(binary);
 
     // Read each chunk.
     while (error === undefined) {
         // Offset into the file.
         const offset = b.addr();
+        chunkOffset = offset;
 
         // First byte is type of chunk.
         const type = b.read();
@@ -704,7 +711,8 @@ export function decodeCmdProgram(binary: Uint8Array): CmdProgram | undefined {
         // Not a CMD file.
         return undefined;
     }
-    return new CmdProgram(binary.subarray(0, b.addr()), error, annotations, chunks, filename, entryPointAddress);
+    return new CmdProgram(binary.subarray(0, b.addr()), error, annotations, chunks, filename, entryPointAddress,
+        error === undefined ? undefined : chunkOffset);
 }
 
 /**

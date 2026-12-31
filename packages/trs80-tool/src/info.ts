@@ -10,9 +10,9 @@ import {
     identifyTrsdosRuleSet, isHardDisk, knownTrsdosPassword, MicroDos, trsdosHasCreatedAndModifiedBits,
     TrsdosProtectionLevel, trsdosProtectionLevelToString,
     modelIITrsdosLayoutToString, ModelIITrsdos, type PdriveSettings, pdriveSettingsToString, pdriveSourceToString, TrackGeometry, Trs80Floppy, Trs80HardDisk, Trsdos, TrsdosII,
-    MmsForth, UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, RawHardDiskFormat, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString} from "trs80-base";
+    MmsForth, UcsdPascal, uncompressFile, XenixTar, XenixFs, RawHardDisk, RawHardDiskFormat, getRawHardDiskDetails, Mnfs, MnfsEntryType, identifyMnfs, MnfsIdentifyKind, isMnfsBootable, mnfsSuperblockUsedToString, dosFamilyToString, BootTrackDos, bootTrackDosKindToString, CMD_CHUNK_TYPE_NAME, type CmdProgram, getCmdLoadMap} from "trs80-base";
 import {type BootModel, chooseInfoBootModel} from "trs80-disk";
-import {assertNever} from "z80-base";
+import {assertNever, toHexByte, toHexWord} from "z80-base";
 import {
     captureLogs, type ContentType, contentTypeOf, floppyFormatOf, type FloppyFormat, type InfileJson,
     infileErrorJson, printInfilesJson, type SectorRunJson, sectorRunToJson, sha256,
@@ -100,6 +100,36 @@ function decodeInfoFileSystem(floppy: FloppyDisk, cpmFormat: CpmVerifiedLayout |
 }
 
 /**
+ * Lines that say what a CMD program loads, for "info --verbose".
+ *
+ * @param program the program.
+ * @param fileSize the size of its file in bytes.
+ */
+export function cmdProgramDetailLines(program: CmdProgram, fileSize: number): string[] {
+    const map = getCmdLoadMap(program);
+    const lines = [
+        "Entry point: " + (map.entryPointAddress === undefined ? "None" : "0x" + toHexWord(map.entryPointAddress)),
+    ];
+
+    for (const {address, length} of map.loadRanges) {
+        lines.push("Loads 0x" + toHexWord(address) + (length === 1 ? "" : "-0x" + toHexWord(address + length - 1)) +
+            " (" + pluralizeWithCount(length, "byte") + ")");
+    }
+
+    lines.push("Records: " + [...map.recordCounts].map(([type, count]) =>
+        count + " " + (CMD_CHUNK_TYPE_NAME.get(type) ?? "type 0x" + toHexByte(type))).join(", "));
+
+    if (program.errorOffset !== undefined) {
+        lines.push("Error in the record at offset " + program.errorOffset);
+    }
+    const bytesAfterEnd = fileSize - map.endOffset;
+    if (bytesAfterEnd > 0) {
+        lines.push(pluralizeWithCount(bytesAfterEnd, "byte") + " after the end of the program");
+    }
+    return lines;
+}
+
+/**
  * Print one-line string description of the input file, and more if verbose.
  *
  * @param cpmFormat the CP/M layout to read floppies with (--cpm-format), or undefined to detect it.
@@ -147,6 +177,10 @@ function printInfoForFile(inFilename: string, verbose: boolean, cpmFormat: CpmVe
         try {
             const trs80File = decodeTrs80File(buffer, { filename });
             description = trs80File.getDescription();
+            if (verbose && trs80File.className === "CmdProgram") {
+                // Even with an error, since what comes before it can be read.
+                verboseLines.push(...cmdProgramDetailLines(trs80File, buffer.length));
+            }
             if (trs80File.error !== undefined) {
                 description += " (" + trs80File.error + ")";
             } else {
@@ -710,6 +744,92 @@ interface CassetteInfoJson {
 }
 
 /**
+ * A stretch of memory that a CMD program loads.
+ */
+interface CmdLoadRangeJson {
+    /** The address of its first byte. */
+    address: number;
+    /** Its number of bytes. It never goes past address 65535. */
+    length: number;
+}
+
+/**
+ * How many records of one type a CMD program has.
+ */
+interface CmdRecordTypeJson {
+    /** The record's type byte. */
+    type: number;
+    /** The name that "hexdump" shows for the type, such as "data". Missing if we don't know the type. */
+    name?: string;
+    /** The number of records of this type. */
+    count: number;
+}
+
+/**
+ * What "info --json" says about a CMD program. For a file with an error, this is what comes before the error.
+ */
+interface CmdProgramInfoJson {
+    /** The name in the file's header record. Missing if there isn't one. */
+    name?: string;
+    /** The address that the program starts at. Null if the file doesn't give one. */
+    entryPoint: number | null;
+    /**
+     * The memory that the program loads, in the order of the file. Records that follow one another both in the file and
+     * in memory are one range. Ranges can overlap, since a later record can load over an earlier one.
+     */
+    loadRanges: CmdLoadRangeJson[];
+    /** The number of records that load something. Yanked ones (type 16) don't. */
+    loadRecordCount: number;
+    /** The number of bytes in those records, counting memory that's loaded twice both times. */
+    loadedByteCount: number;
+    /** The lowest address that's loaded. Missing if nothing is. */
+    lowestAddress?: number;
+    /** The highest address that's loaded. Missing if nothing is. */
+    highestAddress?: number;
+    /** How many records of each type there are, in the order that the types first appear. */
+    recordTypes: CmdRecordTypeJson[];
+    /**
+     * The number of bytes in the file after the entry point's address, where the DOSes stop reading, or after the last
+     * record if there's no entry point.
+     */
+    bytesAfterEnd: number;
+    /** The offset in the file of the record that the infile's "error" is about. Missing if there's no error. */
+    errorOffset?: number;
+}
+
+/**
+ * Convert what a CMD program loads to JSON.
+ *
+ * @param program the program.
+ * @param fileSize the size of its file in bytes.
+ */
+export function cmdProgramToInfoJson(program: CmdProgram, fileSize: number): CmdProgramInfoJson {
+    const map = getCmdLoadMap(program);
+    const json: CmdProgramInfoJson = {
+        entryPoint: map.entryPointAddress ?? null,
+        loadRanges: map.loadRanges.map(({address, length}) => ({address, length})),
+        loadRecordCount: map.loadRecordCount,
+        loadedByteCount: map.loadedByteCount,
+        recordTypes: [...map.recordCounts].map(([type, count]) => {
+            const name = CMD_CHUNK_TYPE_NAME.get(type);
+            return name === undefined ? {type, count} : {type, name, count};
+        }),
+        bytesAfterEnd: fileSize - map.endOffset,
+    };
+    if (program.filename !== undefined) {
+        json.name = program.filename;
+    }
+    if (map.loadRanges.length > 0) {
+        json.lowestAddress = Math.min(...map.loadRanges.map(range => range.address));
+        json.highestAddress = Math.max(...map.loadRanges.map(range => range.address + range.length - 1));
+    }
+    if (program.errorOffset !== undefined) {
+        json.errorOffset = program.errorOffset;
+    }
+    return json;
+}
+
+/**
  * The JSON for one input file of "info --json".
  */
 export interface InfoJson extends InfileJson {
@@ -727,6 +847,8 @@ export interface InfoJson extends InfileJson {
     hardDisk?: HardDiskInfoJson;
     /** CAS and WAV files only. */
     cassette?: CassetteInfoJson;
+    /** CMD programs only, including ones with an error. */
+    cmdProgram?: CmdProgramInfoJson;
 }
 
 /**
@@ -1052,6 +1174,9 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
             const trs80File = decodeTrs80File(buffer, { filename });
             json.contentType = contentTypeOf(trs80File);
             json.description = trs80File.getDescription();
+            if (trs80File.className === "CmdProgram") {
+                json.cmdProgram = cmdProgramToInfoJson(trs80File, buffer.length);
+            }
             if (trs80File.error !== undefined) {
                 json.error = trs80File.error;
             } else if (trs80File.className === "Cassette") {

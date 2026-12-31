@@ -1,12 +1,12 @@
 import {describe, expect, it} from "vitest";
 import {
-    type DmkFloppyDisk, formatTrsdosDataDisk, TRSDOS_FORMAT_DOSES, trsdosFormatDosToString,
+    type CmdProgram, decodeCmdProgram, type DmkFloppyDisk, formatTrsdosDataDisk, TRSDOS_FORMAT_DOSES, trsdosFormatDosToString,
 } from "trs80-base";
 import {
     type BootModel, loadMontezumaSystemDisk, loadSystemDiskTemplate, SYSTEM_DISK_TEMPLATES,
 } from "trs80-disk";
 import {NODE_TEMPLATES} from "./disk/NodeTemplates.js";
-import {floppyToInfoJson} from "./info.js";
+import {cmdProgramDetailLines, cmdProgramToInfoJson, floppyToInfoJson} from "./info.js";
 
 /**
  * Make the JSON that "info --json" gives for a floppy, with no details.
@@ -75,5 +75,50 @@ describe("info --json for system disk templates", () => {
         expect(json.os!.systemDisk).to.be.undefined;
         expect(json.model!.number).to.equal(4);
         expect(json.model!.guessed).to.equal(false);
+    });
+});
+
+describe("info for CMD programs", () => {
+    // A name, two load records, an entry point, and four bytes after the end.
+    const FILE = Uint8Array.of(
+        0x05, 0x06, 0x54, 0x45, 0x53, 0x54, 0x50, 0x47,
+        0x01, 0x04, 0x00, 0x80, 0xC9, 0x00,
+        0x01, 0x03, 0x00, 0x90, 0x00,
+        0x02, 0x02, 0x00, 0x80,
+        0xE5, 0xE5, 0xE5, 0xE5);
+    // Its last load record says that it has 16 bytes.
+    const CUT_SHORT = Uint8Array.of(0x01, 0x03, 0x00, 0x80, 0xC9, 0x01, 0x10, 0x00, 0x90, 0x11, 0x22);
+
+    it("gives the load map as JSON", () => {
+        expect(cmdProgramToInfoJson(decodeCmdProgram(FILE) as CmdProgram, FILE.length)).to.eql({
+            name: "TESTPG",
+            entryPoint: 0x8000,
+            loadRanges: [{address: 0x8000, length: 2}, {address: 0x9000, length: 1}],
+            loadRecordCount: 2,
+            loadedByteCount: 3,
+            lowestAddress: 0x8000,
+            highestAddress: 0x9000,
+            recordTypes: [{type: 5, name: "header", count: 1}, {type: 1, name: "data", count: 2},
+                {type: 2, name: "jump address", count: 1}],
+            bytesAfterEnd: 4,
+        });
+    });
+
+    it("gives what comes before an error, and where the error is", () => {
+        const json = cmdProgramToInfoJson(decodeCmdProgram(CUT_SHORT) as CmdProgram, CUT_SHORT.length);
+        expect(json.entryPoint).to.equal(null);
+        expect(json.loadedByteCount).to.equal(3);
+        expect(json.errorOffset).to.equal(5);
+        expect(json.bytesAfterEnd).to.equal(0);
+    });
+
+    it("prints the load map", () => {
+        expect(cmdProgramDetailLines(decodeCmdProgram(FILE) as CmdProgram, FILE.length)).to.eql([
+            "Entry point: 0x8000",
+            "Loads 0x8000-0x8001 (2 bytes)",
+            "Loads 0x9000 (1 byte)",
+            "Records: 1 header, 2 data, 1 jump address",
+            "4 bytes after the end of the program",
+        ]);
     });
 });
