@@ -2576,6 +2576,21 @@ opinion (FreHD and Kim Watt's boot loader, so the disk stays an unknown DOS and 
 (BFLOADER, whatever the DOS). `ruleSetForDisk()` in
 `TrsdosRuleSet.ts` is the one function that applies this.
 
+### Programs outside files
+
+Some self-booting disks have a DOS's GAT and directory but keep their program in no file, and the GAT marks it free. The
+loader reads it from fixed sectors. Infocom's Model I originals (Enchanter, Infidel, Planetfall, Sorcerer) are like this,
+and so are RSM-2D, ACCEL3, Sea Dragon and Super Utility 1.3. Their GATs name a DOS (TRSDOS 2.x on most), so they were
+written like that DOS's data disks, and a new file went over the program.
+
+`countSectorsOutsideFiles()` finds them: a boot sector that is no DOS's and that a ROM can start, no transfer program of
+its own (SuperMOVE and the like keep theirs in files or on the boot track), nothing in the directory but BOOT/SYS and
+DIR/SYS, and sectors in free granules that aren't filler. The write gate then wants `--force`. Of the 7,367
+TRSDOS-family images in Ira's archive that were writable (December 2026), 30 fit. In our emulator all 30 start as
+archived. After files were added, 29 of them fail, 18 of those from a single file of 12,000 bytes; Flight Simulator T80-FS1
+Set 2 still reached its cockpit. The files matter to the test: 64 other disks with their own loader and data in free
+granules list files, and none that took new files failed to start, since there the data is left from deleted files.
+
 ### Booting as ground truth
 
 The banner a system disk shows when it boots is the most direct evidence of its

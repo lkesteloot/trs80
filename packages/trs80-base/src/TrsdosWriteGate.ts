@@ -19,7 +19,8 @@ import {
     analyzeFloppyTail, describeTailKeepReason, isFillerSector, TailKeepReason,
 } from "./FloppyTail.js";
 import {readPdriveTable} from "./Pdrive.js";
-import {type BootLoaderName, bootLoaderNameToString} from "./BootLoader.js";
+import {BootLoader, type BootLoaderName, bootLoaderNameToString} from "./BootLoader.js";
+import {bootPathModels, findBootPaths} from "./BootPaths.js";
 import {DosFamily, type DosName, dosNameToString, isUnknownDosName} from "./DosName.js";
 import {
     checkTrsdos,
@@ -27,6 +28,7 @@ import {
     TrsdosFindingSeverity,
     trsdosFindingKindSeverity,
 } from "./TrsdosCheck.js";
+import {type TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {
     identifyTrsdosRuleSet,
     loaderThatDecidesRules,
@@ -150,6 +152,12 @@ export enum TrsdosWriteBlockerKind {
     DIRECTORY_SIZE_UNPROVEN,
 
     /**
+     * The disk boots a program that isn't in any file, and the GAT doesn't mark where it is, so a new file could
+     * overwrite it. See {@link countSectorsOutsideFiles}.
+     */
+    PROGRAM_OUTSIDE_FILES,
+
+    /**
      * The file system is damaged (the layout is fine). Only a repair should write.
      */
     DAMAGE,
@@ -180,6 +188,8 @@ export function trsdosWriteBlockerKindToString(kind: TrsdosWriteBlockerKind): st
             return "sides-unproven";
         case TrsdosWriteBlockerKind.DIRECTORY_SIZE_UNPROVEN:
             return "directory-size-unproven";
+        case TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES:
+            return "program-outside-files";
         case TrsdosWriteBlockerKind.DAMAGE:
             return "damage";
         default:
@@ -244,6 +254,7 @@ export function trsdosWriteBlockerKindAccess(kind: TrsdosWriteBlockerKind): Trsd
         case TrsdosWriteBlockerKind.LAYOUT_DOUBT:
         case TrsdosWriteBlockerKind.SIDES_UNPROVEN:
         case TrsdosWriteBlockerKind.DIRECTORY_SIZE_UNPROVEN:
+        case TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES:
             return TrsdosWriteAccess.READ_ONLY;
         case TrsdosWriteBlockerKind.DAMAGE:
             return TrsdosWriteAccess.REPAIR_ONLY;
@@ -875,6 +886,40 @@ function problems(count: number): string {
 }
 
 /**
+ * On a disk that boots its own program without keeping it in a file, how many sectors in granules that the GAT says are
+ * free hold something other than filler. Zero for every other disk.
+ *
+ * Such a disk has a boot sector that is no DOS's, which a ROM can start, and a directory that lists nothing but BOOT/SYS
+ * and DIR/SYS. The loader reads the program from fixed sectors. With files on the disk, the same data is far more likely
+ * to be left from deleted ones. See "Programs outside files" in FLOPPY_FORMATS.md.
+ */
+export function countSectorsOutsideFiles(trsdos: Trsdos, granuleMap: TrsdosGranuleMap | undefined): number {
+    const disk = volumeOf(trsdos);
+    const loader = trsdos.bootLoader?.loader;
+    if (granuleMap === undefined || !(disk instanceof FloppyDisk) || trsdos.getBootSectorDos() !== undefined ||
+        (loader !== undefined && loader !== BootLoader.KIM_WATT_BOOT) ||
+        bootPathModels(findBootPaths(disk)).length === 0) {
+
+        return 0;
+    }
+
+    const hasFiles = trsdos.getDirEntries(true).some(entry =>
+        !["BOOT/SYS", "DIR/SYS"].includes(entry.getFilename("/").toUpperCase()));
+    if (hasFiles) {
+        return 0;
+    }
+
+    return granuleMap.granules
+        .filter(granule => granule.isFree())
+        .flatMap(granule => trsdos.getGranuleSectorPositions(granule.lump, granule.granule))
+        .filter(position => trsdos.disk.hasSectorData(position))
+        .filter(position => {
+            const sector = trsdos.disk.readSector(position);
+            return sector !== undefined && !isFillerSector(sector.data);
+        }).length;
+}
+
+/**
  * Decide whether a decoded TRSDOS-family floppy is safe to write, and if not, why. Writing on a
  * wrong guess of the layout destroys the disk, so a disk with any doubt about its layout is
  * read-only; a disk whose layout is sound but whose file system is damaged may be repaired but not
@@ -968,6 +1013,18 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
                 forceable: true,
             });
         }
+    }
+
+    const outsideFilesCount = countSectorsOutsideFiles(trsdos, check.granuleMap);
+    if (outsideFilesCount > 0) {
+        blockers.push({
+            kind: TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES,
+            message: `This disk boots a program that isn't in any of its files, and ` +
+                `${outsideFilesCount === 1 ? "1 sector" : outsideFilesCount + " sectors"} of the space that the ` +
+                `directory calls free ${outsideFilesCount === 1 ? "holds" : "hold"} data, so a new file could overwrite ` +
+                `the program.`,
+            forceable: true,
+        });
     }
 
     const damageCount = check.findings.filter(finding =>

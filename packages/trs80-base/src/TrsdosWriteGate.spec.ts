@@ -10,6 +10,7 @@ import {BootLoader, type BootLoaderName, makeBootLoaderName} from "./BootLoader.
 import {DosFamily, type DosName, makeDosName, UNKNOWN_DOS_NAME} from "./DosName.js";
 import {makeTrsdos23TestDisk, type TestDiskOptions, type TestFile} from "./TrsdosTestDisk.js";
 import {
+    countSectorsOutsideFiles,
     directorySizesTried,
     dirSysCoversDirectory,
     evaluateDosRules,
@@ -664,6 +665,7 @@ describe("write access", () => {
             [TrsdosWriteBlockerKind.LAYOUT_DOUBT, TrsdosWriteAccess.READ_ONLY],
             [TrsdosWriteBlockerKind.SIDES_UNPROVEN, TrsdosWriteAccess.READ_ONLY],
             [TrsdosWriteBlockerKind.DIRECTORY_SIZE_UNPROVEN, TrsdosWriteAccess.READ_ONLY],
+            [TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES, TrsdosWriteAccess.READ_ONLY],
             [TrsdosWriteBlockerKind.DAMAGE, TrsdosWriteAccess.REPAIR_ONLY],
         ]);
 
@@ -817,5 +819,55 @@ describe("secondSideShowsOneSidedUse", () => {
         const trsdos = decodeOneSided(disk);
         expect(secondSideShowsOneSidedUse(trsdos)).to.equal(false);
         expect(sidesBlocked(trsdos)).to.equal(true);
+    });
+});
+
+describe("countSectorsOutsideFiles", () => {
+    // Starts the Model I's disk controller (LD HL,37ECh; LD (HL),03h), which no DOS's boot sector does at this offset.
+    const LOADER = Uint8Array.of(0x21, 0xEC, 0x37, 0x36, 0x03);
+
+    /**
+     * Make a test disk, put something other than filler in two sectors of cylinder 5, and decode it.
+     */
+    function decodeWithData(files: TestFile[], options: TestDiskOptions): Trsdos {
+        const disk = makeTrsdos23TestDisk(files, options);
+        for (let i = 0; i < 2*256; i++) {
+            disk.binary[(5*10 + 2)*256 + i] = i % 251;
+        }
+        const trsdos = decodeTrsdos(disk);
+        if (trsdos === undefined) {
+            throw new Error("Test disk didn't decode as TRSDOS");
+        }
+        return trsdos;
+    }
+
+    /**
+     * The kinds of blockers that the gate gives.
+     */
+    function gateKinds(trsdos: Trsdos): TrsdosWriteBlockerKind[] {
+        return evaluateTrsdosWriteGate(trsdos).blockers.map(blocker => blocker.kind);
+    }
+
+    it("blocks a self-booting disk whose program is in no file", () => {
+        const gate = evaluateTrsdosWriteGate(decodeWithData([], {bootCode: LOADER}));
+        const blocker = gate.blockers.find(b => b.kind === TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+        expect(blocker?.forceable).to.equal(true);
+        expect(blocker?.message).to.contain("2 sectors of the space that the directory calls free hold data");
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+    });
+
+    it("leaves alone a disk with files, whose free space can hold deleted ones", () => {
+        const files = [{name: "GAME/CMD", extents: [{lump: 1, granuleOffset: 0, granuleCount: 1}]}];
+        expect(gateKinds(decodeWithData(files, {bootCode: LOADER})))
+            .not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+    });
+
+    it("leaves alone a disk that doesn't boot, and one whose free space is filler", () => {
+        expect(gateKinds(decodeWithData([], {}))).not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+        expect(gateKinds(decode([], {bootCode: LOADER}))).not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+    });
+
+    it("counts nothing without a granule map", () => {
+        expect(countSectorsOutsideFiles(decodeWithData([], {bootCode: LOADER}), undefined)).to.equal(0);
     });
 });

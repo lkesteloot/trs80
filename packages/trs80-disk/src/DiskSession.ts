@@ -279,6 +279,7 @@ function writeBlockerErrorKind(kind: TrsdosWriteBlockerKind): DiskErrorKind {
         case TrsdosWriteBlockerKind.LAYOUT_DOUBT:
         case TrsdosWriteBlockerKind.SIDES_UNPROVEN:
         case TrsdosWriteBlockerKind.DIRECTORY_SIZE_UNPROVEN:
+        case TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES:
             return DiskErrorKind.READ_ONLY;
         default:
             assertNever(kind);
