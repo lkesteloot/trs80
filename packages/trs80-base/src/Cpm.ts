@@ -1075,6 +1075,16 @@ export class Cpm implements FloppyFileSystem<CpmFile> {
     }
 
     /**
+     * Whether the reserved tracks hold a CP/M system, so that the disk can boot: a banner in CPM_BANNERS, or the
+     * copyright that Digital Research put in every CCP and CP/M 3 loader. A data disk has filler there, or no reserved
+     * tracks, though its boot sector may still hold the loader that FORMAT wrote.
+     */
+    public hasSystem(): boolean {
+        const text = bytesToText(this.readReservedTracks());
+        return findDosBanner(CPM_BANNERS, [text]) !== undefined || /digital research/i.test(text);
+    }
+
+    /**
      * Whether the boot sector has this layout's disk parameter block at the format's bootSectorDpbOffset.
      */
     private hasBootSectorDpb(): boolean {

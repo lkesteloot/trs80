@@ -73,6 +73,7 @@ describe("info --json for system disk templates", () => {
         expect(json.os!.family).to.be.undefined;
         expect(json.os!.versions).to.be.undefined;
         expect(json.os!.systemDisk).to.be.undefined;
-        expect(json.model).to.be.undefined;
+        expect(json.model!.number).to.equal(4);
+        expect(json.model!.guessed).to.equal(false);
     });
 });

@@ -302,6 +302,17 @@ listing the models whose sector is a loader.
   disk 1, December 2026). Their single-density sector 0 has a good CRC but is rotated by three bytes:
   its first three bytes (`00 FE 11`) are at its end, so every address in the code is three bytes off.
   Their Model III sectors are fine.
+- **CP/M disks have a model only if they boot a TRS-80.** Any machine with the right BIOS reads a CP/M data disk, so
+  those have none. A loader isn't enough to tell: Montezuma's FORMAT leaves one on data disks (29 of Ira's). It takes
+  a loader that the ROM finds and a system on the reserved tracks (a banner, or Digital Research's copyright), and for
+  CP/M Plus, whose reserved tracks have only a loader, the file `CPM3.SYS`. Then Montezuma Micro's CP/M and Digital
+  Research's CP/M Plus are a Model 4's, though their loader is in the sector that a Model III reads, and Lifeboat's,
+  FMG's, and TPM are a Model I's. Checked in our emulator on Ira's archive (December 2026): all 301 disks that this
+  gives a Model 4 start on one and none starts on a Model III, all 26 that it gives a Model I start on that, and the
+  10 CP/M Plus disks with the loader but no `CPM3.SYS` don't start. Omikron's and Speed Z80's system disks need those
+  companies' boards and have no loader for the stock ROM, so they get none, and neither do the CP/M disks of the LNW,
+  the Genie III, and Le Guepard. A Montezuma data disk's loader says "There is NO CP/M on this disk!" on a Model 4
+  and shows a blank screen on a Model III, so `run` starts those on a Model 4, though `info` gives them no model.
 
 ## System disks and data disks
 

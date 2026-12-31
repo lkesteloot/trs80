@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
-    BootSectorDos, BootTrackDos, CmdLoadBlockChunk, CmdTransferAddressChunk, Density, DosFamily, type DosName, dosNameToString, encodeCmdProgram, type FloppyDisk, type HardDisk, type KnownFloppyFileSystem, makeDosName,
+    BootSectorDos, BootTrackDos, CmdLoadBlockChunk, CmdTransferAddressChunk, Cpm, Density, DosFamily, type DosName, dosNameToString, encodeCmdProgram, type FloppyDisk, type HardDisk, type KnownFloppyFileSystem, makeDosName,
     MicroDos, MicroDosLayout, SectorData, SectorPosition, Trsdos, TrsdosFormatDos, TrsdosVersion, UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
@@ -15,7 +15,7 @@ import {BOOT_COMMAND, type BootEnvironment, bootEnvironment} from "./DiskBoot.js
 import {disk} from "./disk.js";
 import {DiskOptionValues} from "./DiskCommandParser.js";
 import {
-    type BootModel, bootModelToString, chooseBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, DiskWritePurpose,
+    type BootModel, bootModelToString, chooseBootModel, chooseInfoBootModel, chooseProgramModel, DiskSession, type DiskShellTerminal, DiskWritePurpose,
     findSystemDiskTemplate,
     isModelIIDos, loadSystemDiskTemplate,
 } from "trs80-disk";
@@ -214,6 +214,61 @@ describe("chooseBootModel", () => {
         expect(os80IIIChoice.model).to.equal(3);
         expect(os80IIIChoice.guessed).to.equal(false);
         expect(os80IIIChoice.reason).to.equal("Percom OS/80 III 2.10 is a Model III DOS");
+    });
+
+    /**
+     * Make a fake floppy whose only boot sector is a loader. The Model I's addresses the controller at 37ECh, and the
+     * Model III's and 4's use its ports.
+     */
+    function floppyWithLoader(forModelI: boolean): FloppyDisk {
+        const density = forModelI ? Density.SINGLE : Density.DOUBLE;
+        const data = new Uint8Array(256).map((_, i) => i);
+        data.set(forModelI ? [0x21, 0xEC, 0x37, 0x36, 0x03] : [0x3E, 0x81, 0xD3, 0xF4, 0xDB, 0xF0]);
+        return {
+            getGeometry: () => ({ modalDataDensity: density }),
+            readSector: (position: SectorPosition, wanted?: Density) =>
+                position.sectorNumber === (forModelI ? 0 : 1) && (wanted ?? density) === density ?
+                    { data, density, crcError: false } : undefined,
+        } as unknown as FloppyDisk;
+    }
+
+    /**
+     * Make a fake CP/M disk in the named format, with or without a system on its reserved tracks, and with one file.
+     */
+    function fakeCpm(name: string, hasSystem: boolean, filename = "CPM3.SYS"): Cpm {
+        return Object.assign(Object.create(Cpm.prototype), {
+            nameAndVersion: name + " CP/M", format: { name }, hasSystem: () => hasSystem,
+            getDirEntries: () => [{ getFilename: () => filename }] }) as Cpm;
+    }
+
+    it("picks the model that a CP/M disk boots, and shows none for one that doesn't boot", () => {
+
+        for (const [name, forModelI, model] of [["Montezuma Micro", false, 4], ["Digital Research", false, 4],
+            ["Lifeboat", true, 1]] as const) {
+
+            const floppy = floppyWithLoader(forModelI);
+            const choice = chooseBootModel(fakeCpm(name, true), floppy);
+            expect(choice.model, name).to.equal(model);
+            expect(choice.guessed, name).to.equal(false);
+            expect(chooseInfoBootModel(fakeCpm(name, true), floppy)?.model, name).to.equal(model);
+            // A data disk, though its FORMAT left a loader.
+            expect(chooseInfoBootModel(fakeCpm(name, false), floppy), name).to.be.undefined;
+        }
+
+        // CP/M Plus's loader without the system that it loads.
+        expect(chooseInfoBootModel(fakeCpm("Digital Research", true, "BOOT.ASM"), floppyWithLoader(false))).to.be.undefined;
+        // A system disk whose loader isn't one that the ROM finds, and one of another machine.
+        expect(chooseInfoBootModel(fakeCpm("Montezuma Micro", true), floppyWithLoader(true))).to.be.undefined;
+        expect(chooseInfoBootModel(fakeCpm("LNW Research", true), floppyWithLoader(true))).to.be.undefined;
+    });
+
+    it("guesses a Model 4 for a Montezuma Micro data disk with a loader, which says there that it has no CP/M", () => {
+        const choice = chooseBootModel(fakeCpm("Montezuma Micro", false), floppyWithLoader(false));
+        expect(choice.model).to.equal(4);
+        expect(choice.guessed).to.equal(true);
+        expect(chooseInfoBootModel(fakeCpm("Montezuma Micro", false), floppyWithLoader(false))).to.be.undefined;
+        // Without a loader for the Model 4, it goes by its boot sectors.
+        expect(chooseBootModel(fakeCpm("Montezuma Micro", false), floppyWithLoader(true)).model).to.equal(1);
     });
 
     it("picks the Model III for TRSDOS 1.3", () => {

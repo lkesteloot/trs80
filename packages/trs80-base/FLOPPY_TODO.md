@@ -146,8 +146,7 @@ item outright; git history keeps what was done. Choices not to do something are 
   `chooseBootModel()`. `BootModel` has no 4P.
 - **Boot-screen models that aren't facts yet.** 31 `[M4]`/`[M4P]` disks of Model III-mode DOSes
   (TRSDOS 1.3 with MODELA/III, MultiDOS's Model 4 releases, NEWDOS/80 2.0, LDOS 5.3.1) were
-  booted in trs80gp as a 4 or 4P and get a Model III, which may be right. 65 CP/M disks
-  (Montezuma, Lifeboat, LNW, FMG, TPM) get no model from `info`, so there's nothing to check.
+  booted in trs80gp as a 4 or 4P and get a Model III, which may be right.
 - **Percom disks with no directory** are named but list no files: the hacked MicroDOS 1.12's
   directory (another format, two entries whose sector numbers are unclear), the four Model I
   turnkey disks (programs at fixed sectors), and the Model III disks (addressed by sector from

@@ -1,5 +1,5 @@
 import {
-    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, MicroDosLayout, MmsForth, Mnfs, Trsdos, TrsdosVersion,
+    type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Cpm, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, MicroDosLayout, MmsForth, Mnfs, Trsdos, TrsdosVersion,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -241,6 +241,43 @@ function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
 }
 
 /**
+ * The model that a CP/M disk boots: a Model 4 for Montezuma Micro's CP/M and Digital Research's CP/M Plus, and a
+ * Model I for Lifeboat's, FMG's, and TPM. Undefined for a disk that doesn't boot, such as a data disk, which any
+ * machine with the right BIOS can read, and for the CP/M of other machines (LNW, Genie III, Le Guepard, and so on).
+ *
+ * It takes both a system on the reserved tracks and a loader that the model's ROM finds, since Montezuma's FORMAT
+ * leaves a loader on data disks too. A Model 4's ROM looks where a Model III's does.
+ */
+function modelOfCpm(cpm: Cpm, paths: BootPaths): BootModel | undefined {
+    const models = bootPathModels(paths);
+    switch (cpm.format.name) {
+        case "Montezuma Micro":
+            return models.includes(3) && cpm.hasSystem() ? 4 : undefined;
+
+        // The reserved tracks have only CP/M 3's loader, which reads the system from a file.
+        case "Digital Research":
+            return models.includes(3) && cpm.hasSystem() &&
+                cpm.getDirEntries(true).some(file => file.getFilename(".").toUpperCase() === "CPM3.SYS") ?
+                4 : undefined;
+
+        // FMG's CP/M and TPM have Lifeboat's layout.
+        case "Lifeboat":
+            return models.includes(1) && cpm.hasSystem() ? 1 : undefined;
+
+        default:
+            return undefined;
+    }
+}
+
+/**
+ * Whether a CP/M disk is a Montezuma Micro data disk with the loader that its FORMAT writes. The disk doesn't boot,
+ * but on a Model 4 the loader says that there's no CP/M on the disk, where a Model III shows only a blank screen.
+ */
+function isMontezumaDataDiskWithLoader(cpm: Cpm, paths: BootPaths): boolean {
+    return cpm.format.name === "Montezuma Micro" && bootPathModels(paths).includes(3) && !cpm.hasSystem();
+}
+
+/**
  * Choose the TRS-80 model to boot a disk on, from the DOS that the disk has:
  *
  * - DOSPLUS II is a Model II DOS, which we can't emulate, so it gets the default, a Model III.
@@ -257,6 +294,8 @@ function modelOfMicroDosLayout(layout: MicroDosLayout): BootModel {
  *   DOS (18 double-density sectors); a DOS known only from its boot track runs on the model that its kind says.
  * - An MMSFORTH disk is a Model I's if it's single density and a Model III's if it's double.
  * - An MNFS disk is a Model III disk: MNFS is MyDOS/80's file system, and MyDOS/80 runs on the Model III.
+ * - A CP/M disk that boots a TRS-80 gets the model it boots (see modelOfCpm()), and a Montezuma Micro data disk with
+ *   a loader gets a Model 4, where the loader says that the disk has no CP/M.
  * - A disk with another kind of file system, or none we recognize, gets a Model I if only its Model I boot sector
  *   is a loader (a self-booting Model I disk) or if it has no loader and is single density, and otherwise a
  *   Model III, the most common.
@@ -281,6 +320,17 @@ export function chooseBootModel(fileSystem: KnownFloppyFileSystem | undefined, f
     }
     if (fileSystem instanceof Mnfs) {
         return { model: 3, reason: "MNFS is MyDOS/80's file system, a Model III DOS", guessed: false };
+    }
+    if (fileSystem instanceof Cpm) {
+        const model = modelOfCpm(fileSystem, findBootPaths(floppy));
+        if (model !== undefined) {
+            return { model, reason: fileSystem.nameAndVersion + "'s system is on the disk, and it boots a " +
+                bootModelToString(model), guessed: false };
+        }
+        if (isMontezumaDataDiskWithLoader(fileSystem, findBootPaths(floppy))) {
+            return { model: 4, reason: fileSystem.nameAndVersion + " has no system on this disk, but its loader is " +
+                "for a Model 4", guessed: true };
+        }
     }
     if (!(fileSystem instanceof Trsdos)) {
         const what = fileSystem === undefined ? "No DOS was recognized on the disk" :
@@ -347,7 +397,8 @@ export function chooseProgramModel(fileSystem: KnownFloppyFileSystem | undefined
 
 /**
  * The model that "info" shows for a disk: chooseBootModel()'s, for a disk of the TRS-80 Models I, III, and 4's own
- * DOSes or with no file system we recognize, and undefined for the others, such as a Model II DOS, CP/M, or Xenix.
+ * DOSes or with no file system we recognize, or a CP/M disk that boots one of them, and undefined for the others,
+ * such as a Model II DOS, a CP/M data disk, or Xenix.
  *
  * @param fileSystem the disk's file system, or undefined if none was recognized.
  * @param floppy the disk, for its density and its boot sectors.
@@ -357,6 +408,7 @@ export function chooseInfoBootModel(fileSystem: KnownFloppyFileSystem | undefine
 
     const trsdosForBoot = fileSystem instanceof Trsdos && !isModelIIDos(fileSystem.dosName);
     const hasModel = trsdosForBoot || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
-        fileSystem instanceof MmsForth || fileSystem instanceof Mnfs || fileSystem === undefined;
+        fileSystem instanceof MmsForth || fileSystem instanceof Mnfs || fileSystem === undefined ||
+        (fileSystem instanceof Cpm && modelOfCpm(fileSystem, findBootPaths(floppy)) !== undefined);
     return hasModel ? chooseBootModel(fileSystem, floppy) : undefined;
 }
