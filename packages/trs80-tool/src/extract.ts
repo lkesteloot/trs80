@@ -281,7 +281,7 @@ function checkOutputDirectory(outDirname: string): void {
 
 /**
  * Handle the "extract" command: write the files inside a container (a floppy image,
- * CAS file, or cassette WAV file) to a directory, creating the directory if needed. Existing
+ * CAS file, cassette WAV file, or archive) to a directory, creating the directory if needed. Existing
  * host files with the same names are overwritten. See extractInputFiles() for the details.
  *
  * @param inFilename the container to extract from.
@@ -421,6 +421,11 @@ export function extractInputFiles(allFiles: InputFile[], containerName: string, 
             continue;
         }
 
+        if (infile.unreadable !== undefined) {
+            line("Skipped " + infile.filename + ": " + infile.unreadable);
+            continue;
+        }
+
         const damage = infile.damage;
         const filename = lowercase ? infile.filename.toLowerCase() : infile.filename;
         const extent = infile instanceof XenixTarInputFile ? infile.file.extent : undefined;
@@ -541,6 +546,9 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
     }
 
     const infile = inFiles[0];
+    if (infile.unreadable !== undefined) {
+        throw new ToolError("Can't extract " + infile.filename + ": " + infile.unreadable);
+    }
     const extractedBinary = infile.getExtractedBinary(!ucsdPascalRawText);
     const { binary, textConverted, hintable } = chooseOutputBytes(infile.trs80File, extractedBinary, textLineEnding,
         infile instanceof XenixTarInputFile && infile.file.extent !== undefined);
@@ -566,7 +574,7 @@ export function extractOneInputFile(allFiles: InputFile[], containerName: string
 
 /**
  * Handle the "extract" command with "--json": print the files inside a container (a floppy image,
- * CAS file, or cassette audio file) as one JSON object, including their contents in base64, instead
+ * CAS file, cassette audio file, or archive) as one JSON object, including their contents in base64, instead
  * of writing them to a directory. Nothing is written to disk. A part of a file that's split across
  * disks is reported as it is, with its extent, and isn't appended to the earlier parts. A pattern
  * that matches no file is reported as the entry's error.

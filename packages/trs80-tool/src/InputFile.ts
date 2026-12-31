@@ -1,8 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
 import {
-    BasicDialect, CassetteFile,
+    type ArcFile, BasicDialect, CassetteFile,
     CassetteSpeed,
+    type DecompressedContents,
     FileDamage,
     Trs80File,
     BootTrackDos, Cpm, CpmFile, type CpmVerifiedLayout, MicroDos, MicroDosFile, ModelIITrsdos, ModelIITrsdosDirEntry, Trsdos, TrsdosDirEntry, TrsdosII,
@@ -299,6 +300,8 @@ export class InputFile {
     public trs80File: Trs80File;
     // What's wrong with the file, or undefined if nothing is, or if the file didn't come from a floppy.
     public damage: FileDamage | undefined;
+    // Why the file's contents can't be read, in which case the binary is empty, or undefined if they can.
+    public unreadable: string | undefined = undefined;
     // Set for a deleted file (listed only on request), undefined for a live one.
     public deleted: DeletedFileInfo | undefined = undefined;
 
@@ -352,6 +355,14 @@ export class InputFile {
      */
     public getJsonDate(): string | undefined {
         return undefined;
+    }
+
+    /**
+     * The size to show in a directory listing. A subclass overrides this if its container records the size of files that
+     * are unreadable.
+     */
+    public getListedSize(): number {
+        return this.binary.length;
     }
 
     /**
@@ -532,6 +543,97 @@ export class CasInputFile extends InputFile {
             cassette: {
                 baud: this.cassetteFile.speed.nominalBaud,
                 ...cassetteContentsJson(this.trs80File),
+            },
+        };
+    }
+}
+
+/**
+ * What's wrong with the contents of a file from an archive, if anything.
+ *
+ * @param contents the decompressed contents, or undefined if they couldn't be decompressed at all.
+ * @param problem what it means for the contents not to be valid.
+ */
+function decompressionDamage(contents: DecompressedContents | undefined, problem: string): FileDamage {
+    const damage = new FileDamage();
+    if (contents !== undefined && !contents.isValid) {
+        damage.contentErrors.push(problem);
+    }
+    return damage;
+}
+
+/**
+ * Why a file is unreadable that's compressed in a way that we can't undo.
+ *
+ * @param compression the name of the compression, such as "crushed".
+ */
+function unsupportedCompressionMessage(compression: string): string {
+    return "compressed in a way that isn't supported (" + compression + ")";
+}
+
+/**
+ * Input file that came from an ARC archive.
+ */
+export class ArcInputFile extends InputFile {
+    public readonly arcFile: ArcFile;
+
+    constructor(arcFile: ArcFile) {
+        const contents = arcFile.decompress();
+        const binary = contents?.binary ?? new Uint8Array(0);
+        super(arcFile.filename, binary, decodeTrs80File(binary, { filename: arcFile.filename }),
+            decompressionDamage(contents, "bad CRC, or it has a password"));
+        this.arcFile = arcFile;
+        if (contents === undefined) {
+            this.unreadable = unsupportedCompressionMessage(arcFile.getMethodName());
+        }
+    }
+
+    /**
+     * The original size that the archive records.
+     */
+    public override getListedSize(): number {
+        return this.arcFile.originalSize;
+    }
+
+    /**
+     * The date and time, blank for a file that has none, padded to line up.
+     */
+    public override getDirExtras(): string[] {
+        const date = this.arcFile.date;
+        return [colorDate((date === undefined ? "" : formatDate(date, false, true)).padEnd(16, " "))];
+    }
+
+    /**
+     * When the file was last written.
+     */
+    public override getDate(): Date | undefined {
+        return this.arcFile.date;
+    }
+
+    /**
+     * The archive has a date and time with no time zone.
+     */
+    public override getDatePrecision(): DatePrecision {
+        return DatePrecision.MINUTE;
+    }
+
+    /**
+     * The date and time.
+     */
+    public override getJsonDate(): string | undefined {
+        const date = this.arcFile.date;
+        return date === undefined ? undefined : jsonDate(date, false, true);
+    }
+
+    /**
+     * How the file is compressed.
+     */
+    public override getJsonContainer(): ContainerJson {
+        return {
+            arc: {
+                method: this.arcFile.getMethodName(),
+                compressedSize: this.arcFile.compressedBinary.length,
+                originalSize: this.arcFile.originalSize,
             },
         };
     }
@@ -1617,7 +1719,8 @@ export function floppyInputFiles(fileSystem: KnownFloppyFileSystem, includeSyste
 export interface LoadedInput {
     // The contained files if the input was a container, otherwise just the input itself.
     inFiles: InputFile[];
-    // Whether the input was a container (a floppy, hard disk, CAS file, or WAV file) that we expanded.
+    // Whether the input was a container (a floppy, hard disk, CAS file, WAV file, or archive) that we
+    // expanded.
     isContainer: boolean;
     // The name and version of the floppy's operating system (the first partition's, for a hard
     // disk), or undefined if the input wasn't a floppy or hard disk.
@@ -1712,7 +1815,7 @@ export function warnIfShortHardDisk(hardDisk: HdvHardDisk, partitions: readonly 
 }
 
 /**
- * Load the file and, if it can contain other files (floppies, hard disks, cassettes, and wav files),
+ * Load the file and, if it can contain other files (floppies, hard disks, cassettes, wav files, and archives),
  * expand it. The files of each partition of a hard disk are in a directory named for the partition,
  * usually its disk name, such as "HARDA/" (see makeDirectoryNames() in trs80-base).
  *
@@ -1828,6 +1931,12 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
                 inFiles.push(new CasInputFile(filename, cassetteFile));
                 counter++;
             }
+        } else if (trs80File.className === "ArcArchive") {
+            inFiles.push(...trs80File.files.map(arcFile => new ArcInputFile(arcFile)));
+            const warning = trs80File.getWarning();
+            if (warning !== undefined) {
+                TRS80_FLOPPY_LOGGER.warn(warning);
+            }
         } else {
             isContainer = false;
             inFiles.push(new InputFile(base, buffer, trs80File));
@@ -1835,7 +1944,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
     }
 
     if (includeDeleted && isContainer && deletedSummary === undefined) {
-        // A cassette or WAV file has no deleted files.
+        // A cassette, WAV file, or archive has no deleted files.
         deletedSummary = {supported: false, note: undefined};
     }
 
@@ -1843,7 +1952,7 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
 }
 
 /**
- * Load the file. If the file can contain other files (floppies, cassettes, and wav files),
+ * Load the file. If the file can contain other files (floppies, cassettes, wav files, and archives),
  * then expand the file and return the contained files. Otherwise just return the file.
  *
  * @param inFilename the file to load.
@@ -1864,11 +1973,11 @@ export function expandFile(inFilename: string, includeSystemFiles: boolean, cpmW
  */
 export function notContainerError(inFilename: string): ToolError {
     return new ToolError("Can't extract from \"" + inFilename +
-        "\": it's not a floppy image, hard disk image, CAS file, or WAV file that can be read");
+        "\": it's not a floppy image, hard disk image, CAS file, WAV file, or archive that can be read");
 }
 
 /**
- * Load the file, which must be a container (a floppy, hard disk, CAS file, or WAV file), and return
+ * Load the file, which must be a container (a floppy, hard disk, CAS file, WAV file, or archive), and return
  * the files it contains. Unlike expandFile(), this never returns the input itself: if
  * the decoder doesn't recognize the input as a container (for example a truncated floppy
  * image that decodes as a raw binary), it throws.

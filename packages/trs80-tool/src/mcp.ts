@@ -1606,7 +1606,7 @@ const DISK_TOOL_SCHEMA = {
 };
 
 TOOLS["dir"] = {
-    description: "List the files in disk images (or CAS and WAV files), as \"trs80-tool dir --json\" " +
+    description: "List the files in disk images (or CAS files, WAV files, and archives), as \"trs80-tool dir --json\" " +
         "prints it: {infiles: [{infile, os, files: [...], warnings}]}. " + PATH_NOTE,
     inputSchema: {
         type: "object",
@@ -1633,7 +1633,7 @@ TOOLS["dir"] = {
 
 TOOLS["info"] = {
     description: "Describe files (disk images, cassettes, programs), as \"trs80-tool info --json\" prints " +
-        "it: {infiles: [{infile, size, sha256, contentType, description, floppy | hardDisk | cassette, " +
+        "it: {infiles: [{infile, size, sha256, contentType, description, floppy | hardDisk | cassette | archive, " +
         "warnings}]}. " + PATH_NOTE,
     inputSchema: {
         type: "object",

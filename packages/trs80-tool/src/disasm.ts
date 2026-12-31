@@ -138,6 +138,9 @@ export function disasm(filename: string, makeListing: boolean, org: number | und
         console.log("Only disassembling first file");
     }
     const inputFile = inputFiles[0];
+    if (inputFile.unreadable !== undefined) {
+        throw new ToolError("Can't disassemble " + inputFile.filename + ": " + inputFile.unreadable);
+    }
     const trs80File = fileToDisassemble(inputFile.trs80File, inputFile.binary);
     // Use the contained file's extension, not the container's.
     const ext = path.extname(inputFile.filename).toUpperCase();

@@ -1,7 +1,7 @@
 import path from "path";
 import {BasicDialect, Cpm, trsdosBasicDialect} from "trs80-base";
 import {type AddFileSource, type AddOptions, type DiskSession, planAdd} from "trs80-disk";
-import {CasInputFile, type InputFile, loadInputFile, selectInputFiles, TrsdosInputFile, WavInputFile} from "../InputFile.js";
+import {ArcInputFile, CasInputFile, type InputFile, loadInputFile, selectInputFiles, TrsdosInputFile, WavInputFile} from "../InputFile.js";
 import {pluralizeWithCount, systemWildcardHint, ToolError, ToolErrorKind} from "../utils.js";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
 import type {DiskCommand} from "./DiskCommands.js";
@@ -33,11 +33,12 @@ function nameWithoutDirectories(filename: string): string {
  *
  * @param inFile the file in the other image.
  * @param targetBasic the BASIC of the open disk.
- * @returns the BASIC to read the file as if it's a candidate, or undefined.
+ * @returns the BASIC to read the file as if it's a candidate, or undefined. A file from an archive never is, since
+ * nothing says which BASIC it's for.
  */
 function basicToConvertFrom(inFile: InputFile, targetBasic: BasicDialect): BasicDialect | undefined {
     const isBas = path.posix.extname(inFile.filename).toUpperCase() === ".BAS";
-    if (!isBas) {
+    if (!isBas || inFile instanceof ArcInputFile) {
         return undefined;
     }
     const sourceBasic = inFile instanceof TrsdosInputFile ? trsdosBasicDialect(inFile.trsdos) : BasicDialect.MODEL_III;
@@ -67,7 +68,8 @@ function makeSource(inFile: InputFile, session: DiskSession, raw: boolean, date:
     source.recordLength = inFile.getRecordLength();
 
     // A file from a cassette or a WAV file is converted as its name says, as it would be if it were on the host.
-    // A file from a disk is copied as it is, except that BASIC is converted between the BASICs.
+    // A file from a disk is copied as it is, except that BASIC is converted between the BASICs. A file from an archive
+    // is always copied as it is, since the archive doesn't say which BASIC its programs are for.
     const fromCassette = inFile instanceof CasInputFile || inFile instanceof WavInputFile;
     if (!fromCassette) {
         const targetIsCpm = session.fileSystem instanceof Cpm;
@@ -78,7 +80,7 @@ function makeSource(inFile: InputFile, session: DiskSession, raw: boolean, date:
 }
 
 /**
- * The "import" command: copy files from another disk image (or a CAS or WAV file) onto the disk.
+ * The "import" command: copy files from another disk image (or a CAS file, WAV file, or archive) onto the disk.
  */
 export const IMPORT_COMMAND: DiskCommand = {
     spec: {
@@ -86,7 +88,7 @@ export const IMPORT_COMMAND: DiskCommand = {
         aliases: [],
         args: "<IMAGE> [PATTERN...]",
         hostPathArgs: HostPathKind.FILE,
-        summary: "copy files from another disk image (or a CAS or WAV file) onto the disk",
+        summary: "copy files from another disk image (or a CAS file, WAV file, or archive) onto the disk",
         options: [
             {
                 name: "--as",
@@ -169,7 +171,7 @@ export const IMPORT_COMMAND: DiskCommand = {
         const loaded = loadInputFile(imageName, true, raw);
         if (!loaded.isContainer) {
             throw new ToolError("Can't import from \"" + imageName + "\": it's not a floppy image, hard disk " +
-                "image, CAS file, or WAV file (to copy a host file onto the disk, use \"add\")");
+                "image, CAS file, WAV file, or archive (to copy a host file onto the disk, use \"add\")");
         }
         const { selected, unmatchedPattern, unmatchedOnlySystem } = selectInputFiles(loaded.inFiles, patterns, false);
         if (unmatchedPattern !== undefined) {
@@ -199,12 +201,13 @@ export const IMPORT_COMMAND: DiskCommand = {
             date,
         };
 
-        // Plan every file that isn't damaged. A damaged file is a problem that never gets to the plan.
+        // Plan every file that can be read and isn't damaged. Another file is a problem that never gets to the plan.
         const entries: ImportEntry[] = selected.map(inFile => ({
             inFile,
             label: inFile.filename,
-            problem: inFile.damage === undefined ? undefined :
-                inFile.filename + " is damaged: " + inFile.damage.toString(),
+            problem: inFile.unreadable !== undefined ? inFile.filename + " can't be read: " + inFile.unreadable :
+                inFile.damage !== undefined ? inFile.filename + " is damaged: " + inFile.damage.toString() :
+                undefined,
             item: undefined,
         }));
         const undamaged = entries.filter(entry => entry.problem === undefined);

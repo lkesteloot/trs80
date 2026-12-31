@@ -25,8 +25,8 @@ import {
 // The promise to programs that read it: new fields may be added, but existing fields keep their names,
 // types and meanings. New values may appear in the lists of string values (such as content types), so a
 // program should accept values it doesn't know. Fields meant for people can change wording: "description",
-// "error", "warning", "warnings", "directoryErrors", and the "disk" command's, which DiskJson.ts lists. There's no
-// version number, since the above makes one unnecessary.
+// "error", "warning", "warnings", "unreadable", "directoryErrors", "contentErrors", and the "disk" command's, which
+// DiskJson.ts lists. There's no version number, since the above makes one unnecessary.
 
 /**
  * Print a value to standard output as pretty-printed JSON.
@@ -145,6 +145,8 @@ export type ContentType =
     "binary" |
     /** A cassette image (CAS file) with one or more files. */
     "cassette" |
+    /** An ARC archive. */
+    "arcArchive" |
     /** A floppy disk image. */
     "floppy" |
     /** A hard disk image. */
@@ -180,6 +182,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "TextFile": return "text";
         case "RawBinaryFile": return "binary";
         case "Cassette": return "cassette";
+        case "ArcArchive": return "arcArchive";
         case "Jv1FloppyDisk":
         case "Jv3FloppyDisk":
         case "DmkFloppyDisk":
@@ -283,6 +286,10 @@ export interface DamageJson {
     /** Problems with the file's directory entries, as short lowercase phrases. */
     directoryErrors: string[];
     /**
+     * Problems with the contents of a file in an archive, as short lowercase phrases. Present only when there are any.
+     */
+    contentErrors?: string[];
+    /**
      * Sectors of a deleted file that another file, a format, or an erase has written over since the file was
      * deleted. They are zero-filled in the file's contents. Present only when there are any, so that only deleted
      * files (with --deleted) ever have it.
@@ -299,6 +306,9 @@ export function damageToJson(damage: FileDamage): DamageJson {
         crcErrorSectors: damage.crcErrorSectors.map(sectorPositionToJson),
         directoryErrors: damage.directoryErrors,
     };
+    if (damage.contentErrors.length > 0) {
+        json.contentErrors = damage.contentErrors;
+    }
     if (damage.overwrittenSectors.length > 0) {
         json.overwrittenSectors = damage.overwrittenSectors.map(sectorPositionToJson);
     }
@@ -629,6 +639,21 @@ export interface MnfsFileJson {
 }
 
 /**
+ * The attributes of a file that came from an ARC archive.
+ */
+export interface ArcFileJson {
+    /**
+     * How the file is compressed: "stored", "packed", "squeezed", "crunched", or "squashed", or another name if we can't
+     * read it.
+     */
+    method: string;
+    /** The size in bytes of the compressed file. */
+    compressedSize: number;
+    /** The size in bytes that the archive gives for the original file, even if the file is unreadable. */
+    originalSize: number;
+}
+
+/**
  * The attributes that depend on the container that a file came from. At most one is present,
  * named after the container, and none is for a file that wasn't in a container.
  */
@@ -655,6 +680,8 @@ export interface ContainerJson {
     xenix?: XenixFileJson;
     /** The file came from an MNFS floppy. */
     mnfs?: MnfsFileJson;
+    /** The file came from an ARC archive. */
+    arc?: ArcFileJson;
 }
 
 /**
@@ -786,7 +813,12 @@ export interface FileJson extends ContainerJson {
      * "YYYY-MM". Missing if the file has no date.
      */
     date?: string;
-    /** Missing if the file isn't damaged (or if it didn't come from a floppy). */
+    /**
+     * Why the file's contents can't be read, such as a kind of compression that isn't supported. The size is then 0.
+     * Missing if they can be.
+     */
+    unreadable?: string;
+    /** Missing if the file isn't damaged (or if it didn't come from a disk or an archive). */
     damage?: DamageJson;
     /** UCSD Pascal text files only. */
     hostText?: HostTextJson;
@@ -799,13 +831,14 @@ export interface FileJson extends ContainerJson {
     deleted?: DeletedFileJson;
     /**
      * "extract" only: the file's contents, in base64. Missing for a deleted file that "extract --deleted"
-     * skips: one that isn't extractable (see DeletedFileJson.extractable), unless "--include-partial" takes it.
+     * skips: one that isn't extractable (see DeletedFileJson.extractable), unless "--include-partial" takes it. Also
+     * missing for a file that's unreadable.
      */
     contents?: string;
     /**
      * "extract" only: the path of the file that "extract" would write in the output directory, with "/" between
      * the components. It doesn't include the renaming that "extract" does to avoid overwriting a file
-     * of the same name in lowercase. Missing for a deleted file that "extract --deleted" skips.
+     * of the same name in lowercase. Missing for a file that "extract" skips.
      */
     outputName?: string;
 }
@@ -860,6 +893,9 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
     if (date !== undefined) {
         json.date = date;
     }
+    if (inFile.unreadable !== undefined) {
+        json.unreadable = inFile.unreadable;
+    }
     if (inFile.damage !== undefined) {
         json.damage = damageToJson(inFile.damage);
     }
@@ -895,7 +931,8 @@ export function fileToJson(inFile: InputFile, forExtract: ExtractJsonOptions | u
 
     // "extract" doesn't write a deleted file whose data isn't known to be intact (unless it's partial and
     // "includePartial" is set), so it has no contents.
-    const extracted = forExtract !== undefined && deletedFileIsExtractable(inFile, forExtract.includePartial);
+    const extracted = forExtract !== undefined && inFile.unreadable === undefined &&
+        deletedFileIsExtractable(inFile, forExtract.includePartial);
 
     const hostText = inFile.getHostText();
     if (hostText !== undefined) {

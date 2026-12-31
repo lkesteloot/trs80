@@ -23,6 +23,12 @@ export class FileDamage {
     public readonly directoryErrors: string[] = [];
 
     /**
+     * Problems with the file's contents as a whole, as short lowercase phrases, for a file in an archive, which has
+     * no sectors.
+     */
+    public readonly contentErrors: string[] = [];
+
+    /**
      * Sectors that another file, a format, or an erase has written over since the file was deleted. They were
      * zero-filled in the file's contents.
      */
@@ -36,14 +42,15 @@ export class FileDamage {
     }
 
     /**
-     * Whether reading the file went wrong: missing sectors, CRC errors, or directory problems. Unlike
-     * {@link isDamaged}, this doesn't count overwritten sectors, which come from what was found about a
-     * deleted file's allocation and contents, not from reading it.
+     * Whether reading the file went wrong: missing sectors, CRC errors, or problems with its directory or
+     * contents. Unlike {@link isDamaged}, this doesn't count overwritten sectors, which come from what was
+     * found about a deleted file's allocation and contents, not from reading it.
      */
     public hasReadProblems(): boolean {
         return this.missingSectors.length > 0 ||
             this.crcErrorSectors.length > 0 ||
-            this.directoryErrors.length > 0;
+            this.directoryErrors.length > 0 ||
+            this.contentErrors.length > 0;
     }
 
     /**
@@ -73,7 +80,7 @@ export class FileDamage {
             parts.push(`${overwrittenCount} overwritten ${overwrittenCount === 1 ? "sector" : "sectors"}`);
         }
 
-        parts.push(... this.directoryErrors);
+        parts.push(... this.directoryErrors, ... this.contentErrors);
 
         return parts.join(", ");
     }

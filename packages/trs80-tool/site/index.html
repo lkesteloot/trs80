@@ -114,6 +114,11 @@
                     from "Model 3 BiNary". This is typically not used, and instead these files are
                     stored within <code>.CAS</code> files.</dd>
 
+                <dt><strong><code>.ARC</code></strong></dt>
+                <dd>An archive of compressed files, also named <code>.ARK</code> or <code>.PAK</code>, or with another
+                    extension. Read-only. An archive is recognized whatever its name. Files that PAK “crushed” or
+                    “distilled” are listed, but can’t be extracted.</dd>
+
                 <dt><strong><code>.L1</code></strong></dt>
                 <dd>A 250-baud file written by a Level 1 machine (Model 1 or 3). It can
                     contain a system file or a Basic program.</dd>
@@ -286,12 +291,14 @@
             <p>The <code>dir</code> command shows the contents of an archive file. Archive
             files are those that can contain other files. These are cassette files
             (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, HxC MFM, or IMD format),
-            and hard disks (in HDV format, and Xenix and TRSDOS-II hard disks in DSK, EMU, or F48 format). Each hard disk partition's files
+            hard disks (in HDV format, and Xenix and TRSDOS-II hard disks in DSK, EMU, or F48 format),
+            and <code>.ARC</code> archives. Each hard disk partition's files
             are shown in a directory named for the partition, such as <code>LDM3HDB</code>. Xenix and TRSDOS-II hard
             disks have no partitions, so their files are listed as on a floppy. A program on a cassette is listed with
             its name on the tape, if it has one, such as the <code>A</code> that <code>CLOAD "A"</code> looks for. A system
             program with bad checksums is marked, here and by <code>info</code>, <code>extract</code>, and
-            <code>convert</code>, and so is a file on a WAV file with bits that couldn’t be read. With
+            <code>convert</code>, and so is a file on a WAV file with bits that couldn’t be read. A file in an archive
+            whose CRC is wrong is marked as damaged, though it may only have a password. With
             <code>--json</code>, a plain text file, such as documentation or a JCL file, has the content type
             <code>text</code>.</p>
 
@@ -382,7 +389,7 @@
             <code>.CMD</code> file will be converted to <code>.3BN</code> format. A Basic program from a file or a
             disk is named after the first letter or digit of its filename, so <code>CLOAD "M"</code> loads
             <code>menu.bas</code>; one from a cassette keeps its name.</p>
-            <p>Floppies, hard disks, <code>.CAS</code> files, and cassette audio files are
+            <p>Floppies, hard disks, <code>.CAS</code> files, cassette audio files, and <code>.ARC</code> archives are
             expanded into the files they contain, so they can be converted to other archive formats:</p>
             <div><pre><code>% trs80-tool convert in.dmk out.wav
 % trs80-tool convert in.wav out.cas</code></pre>
@@ -557,14 +564,15 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
 
             <h3 id="extract"><code>extract</code></h3>
             <p>The <code>extract</code> command writes the files inside a floppy image, hard disk
-            image, <code>.CAS</code> file, or cassette audio file to a directory. The files go into
+            image, <code>.CAS</code> file, cassette audio file, or <code>.ARC</code> archive to a directory. The files go into
             the current directory unless you give <code>--out-dir</code>, which creates the directory
             if it doesn’t exist. Files already in the directory with the same names are overwritten.</p>
             <div><pre><code>% trs80-tool extract in.dmk
 % trs80-tool extract in.dmk --out-dir out
 % trs80-tool extract in.hdv --out-dir out
 % trs80-tool extract in.cas --out-dir out
-% trs80-tool extract in.wav --out-dir out</code></pre>
+% trs80-tool extract in.wav --out-dir out
+% trs80-tool extract in.arc --out-dir out</code></pre>
             </div>
             <p>A hard disk’s files go into a subdirectory for each partition, named for the
             partition, as in <code>out/LDM3HDB/BASIC.CMD</code>.</p>

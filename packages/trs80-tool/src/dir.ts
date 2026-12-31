@@ -144,7 +144,7 @@ function fileLines(inFiles: InputFile[]): string[] {
     return inFiles.map((inFile, i) => {
         const filename = inFile.filename;
         const slotSuffix = slotSuffixes[i];
-        const size = inFile.binary.length;
+        const size = inFile.getListedSize();
         const parts = [
             // Pad separately, since the color codes would throw off padEnd().
             colorFilename(filename, inFile.trs80File) + slotSuffix +
@@ -152,6 +152,9 @@ function fileLines(inFiles: InputFile[]): string[] {
             colorSize(size.toLocaleString().padStart(8), size) + " ",
             ... inFile.getDirExtras(),
         ];
+        if (inFile.unreadable !== undefined) {
+            parts.push(colorError(inFile.unreadable));
+        }
         // A deleted file's note says how it was overwritten, so its damage shows only what reading it found.
         const isDeleted = inFile.deleted !== undefined;
         const damageText = inFile.damage === undefined ? "" : inFile.damage.toString(!isDeleted);

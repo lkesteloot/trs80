@@ -412,6 +412,37 @@ describe("disk import", () => {
         expect(fileNames(dstPathname)).to.include("T1.CMD");
     });
 
+    it("copies a file from an ARC archive as it is, and refuses one that can't be read", async () => {
+        const contents = parseBasicText(HELLO_TEXT, BasicDialect.MODEL_III) as Uint8Array;
+        // The CRC is that of the contents, which are stored (2), or said to be crushed (10).
+        const crc = contents.reduce((c, byte) => {
+            c ^= byte;
+            for (let bit = 0; bit < 8; bit++) {
+                c = (c & 1) === 0 ? c >> 1 : (c >> 1) ^ 0xA001;
+            }
+            return c;
+        }, 0);
+        const arc = path.join(dir, "prog.arc");
+        const writeArc = (method: number) => fs.writeFileSync(arc, Uint8Array.from([
+            0x1A, method, ...Buffer.from("HELLO.BAS\0\0\0\0", "latin1"), contents.length, 0, 0, 0,
+            // May 12, 1985.
+            0xAC, 0x0A, 0, 0,
+            crc & 0xFF, crc >> 8, contents.length, 0, 0, 0,
+            ...contents, 0x1A, 0x00]));
+        await makeDestination();
+
+        writeArc(10);
+        const json = await runJson("import", arc);
+        expect(JSON.stringify(json)).to.include("HELLO.BAS can't be read: compressed in a way that isn't supported");
+        expect(fileNames(dstPathname)).to.not.include("HELLO.BAS");
+
+        process.exitCode = undefined;
+        writeArc(2);
+        const lines = await runDisk("import", arc);
+        expect(lines.some(line => line.startsWith("Added HELLO/BAS"))).to.equal(true);
+        expect(fileBytes(dstPathname, "HELLO.BAS")).to.eql(contents);
+    });
+
     it("says that a file that isn't a container isn't one, and points to add", async () => {
         await makeDestination();
         const notes = path.join(dir, "notes.txt");
@@ -419,7 +450,7 @@ describe("disk import", () => {
         const before = fs.readFileSync(dstPathname);
 
         await expect(runDisk("import", notes)).rejects.toThrow(
-            /Can't import from ".*notes\.txt": it's not a floppy image, hard disk image, CAS file, or WAV file \(to copy a host file onto the disk, use "add"\)/);
+            /Can't import from ".*notes\.txt": it's not a floppy image, hard disk image, CAS file, WAV file, or archive \(to copy a host file onto the disk, use "add"\)/);
         expect(fs.readFileSync(dstPathname)).to.eql(before);
     });
 

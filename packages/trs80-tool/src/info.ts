@@ -744,6 +744,14 @@ interface CassetteInfoJson {
 }
 
 /**
+ * What "info --json" says about an archive.
+ */
+interface ArchiveInfoJson {
+    /** Number of files in the archive. */
+    fileCount: number;
+}
+
+/**
  * A stretch of memory that a CMD program loads.
  */
 interface CmdLoadRangeJson {
@@ -847,6 +855,8 @@ export interface InfoJson extends InfileJson {
     hardDisk?: HardDiskInfoJson;
     /** CAS and WAV files only. */
     cassette?: CassetteInfoJson;
+    /** ARC archives only. */
+    archive?: ArchiveInfoJson;
     /** CMD programs only, including ones with an error. */
     cmdProgram?: CmdProgramInfoJson;
 }
@@ -1181,6 +1191,8 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
                 json.error = trs80File.error;
             } else if (trs80File.className === "Cassette") {
                 json.cassette = { fileCount: trs80File.files.length };
+            } else if (trs80File.className === "ArcArchive") {
+                json.archive = { fileCount: trs80File.files.length };
             } else if (isFloppy(trs80File)) {
                 json.floppy = floppyToInfoJson(trs80File, verbose, cpmFormat);
             } else if (isHardDisk(trs80File)) {

@@ -62,6 +62,9 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
 
     // The output may not show that the input was damaged: a CMD program has no checksums.
     for (const inFile of inFiles) {
+        if (inFile.unreadable !== undefined) {
+            throw new ToolError("Can't convert " + inFile.filename + ": " + inFile.unreadable);
+        }
         const warning = inFile.getWarning();
         if (warning !== undefined) {
             console.log(colors.warning("Warning: " + inFile.filename + ": " + warning));
@@ -201,6 +204,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "XenixHardDisk":
             case "TrsdosIIHardDisk":
             case "Cassette":
+            case "ArcArchive":
             case "BootSector":
             case "TrsdosDirectoryFile":
                 throw new ToolError("Files of type \"" + infile.trs80File.getDescription() + "\" are not yet supported");
@@ -428,6 +432,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "XenixHardDisk":
                     case "TrsdosIIHardDisk":
                     case "Cassette":
+                    case "ArcArchive":
                     case "BootSector":
                     case "TrsdosDirectoryFile":
                         // Shouldn't happen, we split up archives.

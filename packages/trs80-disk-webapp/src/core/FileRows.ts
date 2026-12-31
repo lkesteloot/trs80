@@ -26,6 +26,8 @@ export enum FileKind {
     ZEUS,
     /** A Scripsit, SuperSCRIPSIT, or SCRIPSIT Pro document. */
     SCRIPSIT,
+    /** An archive of other files. */
+    ARCHIVE,
     /** A hi-res screen dump. */
     HI_RES_SCREEN,
     /** Anything else. */
@@ -55,6 +57,8 @@ export function fileKindToString(kind: FileKind): string {
             return "Zeus source";
         case FileKind.SCRIPSIT:
             return "Scripsit document";
+        case FileKind.ARCHIVE:
+            return "Archive";
         case FileKind.HI_RES_SCREEN:
             return "Hi-res screen";
         case FileKind.DATA:
@@ -212,6 +216,8 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
             return FileKind.ZEUS;
         case "ScripsitFile":
             return FileKind.SCRIPSIT;
+        case "ArcArchive":
+            return FileKind.ARCHIVE;
         case "HiResScreen":
             return FileKind.HI_RES_SCREEN;
         case "TextFile":
