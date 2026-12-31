@@ -1,5 +1,6 @@
 import {
     type BootPaths, bootPathModels, BootSectorDos, BootTrackDos, Cpm, Density, findBootPaths, DosFamily, type DosName, type FloppyDisk, isTrsdos6Line, type KnownFloppyFileSystem, MicroDos, MicroDosLayout, MmsForth, Mnfs, Trsdos, TrsdosVersion,
+    UcsdPascal,
 } from "trs80-base";
 import {assertNever} from "z80-base";
 
@@ -396,9 +397,18 @@ export function chooseProgramModel(fileSystem: KnownFloppyFileSystem | undefined
 }
 
 /**
+ * Whether a UCSD Pascal disk boots: its boot sector is a loader for either model, and it has the p-System itself.
+ * FMG's other disks have the same loader without the system, and go to Basic.
+ */
+function isPascalSystemDisk(fileSystem: UcsdPascal, paths: BootPaths): boolean {
+    return bootPathModels(paths).length > 0 &&
+        fileSystem.getDirEntries(true).some(file => file.name.toUpperCase() === "SYSTEM.PASCAL");
+}
+
+/**
  * The model that "info" shows for a disk: chooseBootModel()'s, for a disk of the TRS-80 Models I, III, and 4's own
- * DOSes or with no file system we recognize, or a CP/M disk that boots one of them, and undefined for the others,
- * such as a Model II DOS, a CP/M data disk, or Xenix.
+ * DOSes or with no file system we recognize, or a CP/M or UCSD Pascal disk that boots one of them, and undefined for the
+ * others, such as a Model II DOS, a CP/M data disk, or Xenix.
  *
  * @param fileSystem the disk's file system, or undefined if none was recognized.
  * @param floppy the disk, for its density and its boot sectors.
@@ -409,6 +419,7 @@ export function chooseInfoBootModel(fileSystem: KnownFloppyFileSystem | undefine
     const trsdosForBoot = fileSystem instanceof Trsdos && !isModelIIDos(fileSystem.dosName);
     const hasModel = trsdosForBoot || fileSystem instanceof MicroDos || fileSystem instanceof BootTrackDos ||
         fileSystem instanceof MmsForth || fileSystem instanceof Mnfs || fileSystem === undefined ||
-        (fileSystem instanceof Cpm && modelOfCpm(fileSystem, findBootPaths(floppy)) !== undefined);
+        (fileSystem instanceof Cpm && modelOfCpm(fileSystem, findBootPaths(floppy)) !== undefined) ||
+        (fileSystem instanceof UcsdPascal && isPascalSystemDisk(fileSystem, findBootPaths(floppy)));
     return hasModel ? chooseBootModel(fileSystem, floppy) : undefined;
 }

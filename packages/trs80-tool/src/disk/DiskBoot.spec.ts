@@ -3,7 +3,8 @@ import os from "os";
 import path from "path";
 import {
     BootSectorDos, BootTrackDos, CmdLoadBlockChunk, CmdTransferAddressChunk, Cpm, Density, DosFamily, type DosName, dosNameToString, encodeCmdProgram, type FloppyDisk, type HardDisk, type KnownFloppyFileSystem, makeDosName,
-    MicroDos, MicroDosLayout, SectorData, SectorPosition, Trsdos, TrsdosFormatDos, TrsdosVersion, UNKNOWN_DOS_NAME,
+    MicroDos, MicroDosLayout, SectorData, SectorPosition, Trsdos, TrsdosFormatDos, TrsdosVersion, UcsdPascal,
+    UNKNOWN_DOS_NAME,
 } from "trs80-base";
 import {
     BasicLevel, CassettePlayer, Config, getScreenModeDimensions, Keyboard, ModelType, model1ScreenCodeToModel3, SilentSoundPlayer, Trs80, Trs80Screen,
@@ -269,6 +270,14 @@ describe("chooseBootModel", () => {
         expect(chooseInfoBootModel(fakeCpm("Montezuma Micro", false), floppyWithLoader(false))).to.be.undefined;
         // Without a loader for the Model 4, it goes by its boot sectors.
         expect(chooseBootModel(fakeCpm("Montezuma Micro", false), floppyWithLoader(true)).model).to.equal(1);
+    });
+
+    it("shows the model that a UCSD Pascal system disk boots, and none for the other disks", () => {
+        const fakePascal = (filename: string) => Object.assign(Object.create(UcsdPascal.prototype),
+            { nameAndVersion: "UCSD Pascal", getDirEntries: () => [{ name: filename }] }) as UcsdPascal;
+        expect(chooseInfoBootModel(fakePascal("SYSTEM.PASCAL"), floppyWithLoader(false))?.model).to.equal(3);
+        expect(chooseInfoBootModel(fakePascal("SYSTEM.PASCAL"), floppyWithLoader(true))?.model).to.equal(1);
+        expect(chooseInfoBootModel(fakePascal("SYSTEM.EDITOR"), floppyWithLoader(true))).to.be.undefined;
     });
 
     it("picks the Model III for TRSDOS 1.3", () => {
