@@ -176,3 +176,44 @@ export function makeDefaultNewdos80TestHeads(): Newdos80TestHead[] {
         {head: 2, sectorsPerGranule: 22, dirLump: 4, name: "NEVER", formatted: false},
     ];
 }
+
+/**
+ * The bytes of sector n of a test disk, counted along every head of a cylinder and then on to the next cylinder.
+ */
+export function newdos80TestRunSector(binary: Uint8Array, n: number): Uint8Array {
+    const track = Math.floor(n / HARD_DISK_SECTORS_PER_TRACK);
+    return ldosTestSector(binary, NEWDOS80_TEST_HEAD_COUNT, {cylinderOffset: 0, headOffset: 0},
+        Math.floor(track / NEWDOS80_TEST_HEAD_COUNT),
+        (track % NEWDOS80_TEST_HEAD_COUNT)*HARD_DISK_SECTORS_PER_TRACK + n % HARD_DISK_SECTORS_PER_TRACK);
+}
+
+/**
+ * Make an HDV whose NEWDOS/80 partitions aren't a head each, but follow one another over all three heads: the first
+ * two of the usual test disk, with 1,280 sectors each, so that the second starts on head 1 of cylinder 13. Slots 0
+ * and 1 are both the first partition, as on a disk that was set up to boot.
+ */
+export function makeNewdos80TestRunsBinary(): Uint8Array {
+    const byHead = makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads());
+    const binary = makeBlankTestHdv(NEWDOS80_TEST_CYLINDER_COUNT, NEWDOS80_TEST_HEAD_COUNT);
+    const sectorCount = NEWDOS80_TEST_CYLINDER_COUNT*HARD_DISK_SECTORS_PER_TRACK;
+    const threeByte = (n: number) => [n & 0xFF, (n >> 8) & 0xFF, n >> 16];
+
+    for (let head = 0; head < 2; head++) {
+        for (let n = 0; n < sectorCount; n++) {
+            newdos80TestRunSector(binary, head*sectorCount + n).set(newdos80TestSector(byHead, head, n));
+        }
+    }
+
+    // Three heads from head 0, in place of one.
+    const table = newdos80TestRunSector(binary, 2);
+    for (const slot of [1, 2]) {
+        table[slot*16 + 6] = 2;
+        table.set(threeByte((slot - 1)*sectorCount), 0xB2 + slot*3);
+    }
+    table.copyWithin(0, 16, 32);
+    table.fill(0, 3*16, 5*16);
+    const ownTable = newdos80TestRunSector(binary, sectorCount + 2);
+    ownTable[6] = 2;
+    ownTable.set(threeByte(sectorCount), 0xB2);
+    return binary;
+}

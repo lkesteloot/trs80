@@ -1,4 +1,3 @@
-import {HARD_DISK_SECTORS_PER_TRACK} from "./HardDisk.js";
 import type {HdvHardDisk} from "./HdvHardDisk.js";
 import {type DecodedPartition, readPartitionStart} from "./LdosHardDisk.js";
 
@@ -6,10 +5,9 @@ import {type DecodedPartition, readPartitionStart} from "./LdosHardDisk.js";
  * Whether the image is missing the end of a partition that was found, which can happen to one that reaches the
  * image's last cylinder when the file ends partway through it.
  */
-function isPartitionCutOff(disk: HdvHardDisk, {partition}: DecodedPartition): boolean {
+function isPartitionCutOff({partition}: DecodedPartition): boolean {
     // If we only guessed how tall the partition is, it may not have the missing sectors.
-    return partition.headCountCertain && disk.readSector(partition.cylinderOffset + partition.cylinderCount - 1,
-        partition.headOffset + partition.headCount - 1, HARD_DISK_SECTORS_PER_TRACK - 1) === undefined;
+    return partition.headCountCertain && partition.isCutOff();
 }
 
 /**
@@ -27,9 +25,7 @@ function findCutOffPartition(disk: HdvHardDisk, partitions: readonly DecodedPart
                 continue;
             }
             // A file's data can look like the start of a partition.
-            const inPartition = partitions.some(({partition}) =>
-                cylinder >= partition.cylinderOffset && cylinder < partition.cylinderOffset + partition.cylinderCount &&
-                head >= partition.headOffset && head < partition.headOffset + partition.headCount);
+            const inPartition = partitions.some(({partition}) => partition.usesTrack(cylinder, head));
             if (!inPartition) {
                 return `the partition at cylinder ${cylinder}, head ${head} ` + (start.cylinderCount === undefined ?
                     `has its directory on cylinder ${cylinder + start.dirCylinder}` :
@@ -38,7 +34,7 @@ function findCutOffPartition(disk: HdvHardDisk, partitions: readonly DecodedPart
         }
     }
 
-    const index = partitions.findIndex(partition => isPartitionCutOff(disk, partition));
+    const index = partitions.findIndex(partition => isPartitionCutOff(partition));
     return index === -1 ? undefined : `partition ${index + 1} goes past that`;
 }
 

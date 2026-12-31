@@ -367,7 +367,7 @@ function tailProblem(trsdos: Trsdos, floppy: FloppyDisk): string | undefined {
 export function unsupportedLayoutMessage(trsdos: Trsdos, ruleSet: TrsdosRuleSet | undefined): string | undefined {
     const volume = volumeOf(trsdos);
     if (volume instanceof HardDiskPartition) {
-        // NEWDOS/80's partitions have their own layout (one head each, lumps that aren't cylinders, and
+        // NEWDOS/80's partitions have their own layout (sectors over some heads, lumps that aren't cylinders, and
         // a PDRIVE table that describes them), which only its own rules go with.
         if (trsdos.newdos80Partition !== undefined) {
             if (ruleSet !== undefined && ruleSet !== TrsdosRuleSet.NEWDOS_80) {

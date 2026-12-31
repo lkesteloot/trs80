@@ -167,9 +167,9 @@ We use TypeScript 7 with `strict`, `exactOptionalPropertyTypes`,
   `FloppyDisk`s. Each LDOS, LS-DOS, DOSPLUS 3, NEWDOS/80, or MultiDOS partition is a
   `HardDiskPartition`, a `DiskVolume` that `Trsdos` reads like a floppy;
   `findHardDiskPartitions()` finds them all (`findLdosPartitions()` only the LDOS
-  family's). A NEWDOS/80 partition is one head, laid out by its PDRIVE slot, and
-  its `Trsdos` has `newdos80Partition` set; its files can be written, but it
-  can't be formatted. `FLOPPY_FORMATS.md` ("Hard disk images") has the facts, and
+  family's). A NEWDOS/80 partition is a run of sectors over one or more heads (often
+  one whole head), laid out by its PDRIVE slot, and its `Trsdos` has
+  `newdos80Partition` set; its files can be written, but it can't be formatted. `FLOPPY_FORMATS.md` ("Hard disk images") has the facts, and
   `FLOPPY_TODO.md` ("Hard disks") the gaps. The emulator mounts HDV images
   (`Trs80.loadHardDisk()`, in drives numbered apart from the floppies'). It boots
   LDOS 5.3 and LS-DOS 6.3 ones from a floppy that trs80-disk's `HardDiskBoot.ts`

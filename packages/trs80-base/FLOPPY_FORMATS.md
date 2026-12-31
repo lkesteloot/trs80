@@ -6869,10 +6869,19 @@ all 39 partitions on the seven. The first three are in the suite now (November
 manual doesn't cover hard disks, but NEWDOS/80 2.5 itself, booted from
 `m3-newdos80v25.hdv` in trs80gp (below), confirms the reading.
 
-- **Partitions are by head:** each is one head, from cylinder 0, and every
+- **On the FreHD disks partitions are by head:** each is one head, from cylinder 0, and every
   head's cylinder 0 sector 0 is a boot sector (`00 FE`, then the directory lump).
   Sectors run along the head: logical sector *n* is sector *n* % 32 of cylinder
   ⌊*n* / 32⌋ on that head. That's a `HardDiskPartition` of one head.
+- **In general a partition is a run of sectors over some heads.** `newdos80hd.hdv` (306 × 4, in `flhdm1nd.zip` in
+  Ira Goldklang's archive) has four that follow one another over all four heads, 9,792 sectors each, so the second
+  starts on head 2 of cylinder 76. Each has a boot sector, a GAT (`HD04` to `HD07`), a HIT and a directory exactly
+  where that puts them. They're `HardDiskPartition.makeSectorRun()`s. NEWDOS/80 2.5's driver (`SYS0/SYS`) does the
+  arithmetic at FDB0H: the sector divided by `SPT` is a track and a sector, and the track divided by the
+  number of heads is a cylinder and a head, to which it adds the first head. NEWDOS/80 2.5, booted in our emulator from
+  the floppy that comes with the disk, lists and reads files that we added to its first, second, and fourth partitions
+  (`DIR 5`, `LIST HELLO/TXT:5`). A second disk, `newdos25.hdv` in Matthew
+  Reed's archive (an HDV version 2 file, 153 × 8, unwrapped to version 1), has one partition over heads 0-3.
 - **The PDRIVE table** (cylinder 0, head 0, sector 2, as on floppies; see
   "PDRIVE") has a slot for each partition, recognizable by bit 6 of byte 13 and
   `SPT` = 32. NEWDOS/80's `PDRIVE` command shows such a slot as
@@ -6880,10 +6889,16 @@ manual doesn't cover hard disks, but NEWDOS/80 2.5 itself, booted from
   - bytes 14-15 (little-endian) are the cylinders (128 for the 8-head disks'
     head 0, 1024 for their other heads, 840 on the ST251 disk), the second
     field; byte 11 is the cylinders ÷ 8 on every slot;
-  - byte 6 ÷ 8 is the head (0x00, 0x08, ... 0x28; 0x38 for head 7), the third
-    field; the fourth, 1, is presumably the head count;
-  - byte 4 is `SPT`, 32; the eighth field is the cylinders × 32, the sectors in
-    the partition;
+  - byte 6 has the first field, the number of the hard drive, in bits 7-6, the third, the first head, in bits 5-3
+    (0x00, 0x08, ... 0x28; 0x38 for head 7), and the fourth, the number of heads, less one, in bits 2-0. We skip
+    another drive's slots;
+  - byte 4 is `SPT`, 32;
+  - bytes 10-11 (little-endian) are the eighth field, the sectors in the partition: the cylinders × 32 on the FreHD
+    disks, which is why byte 11 is the cylinders ÷ 8;
+  - the seventh field is the partition's first sector, counted over its heads. It isn't in the slot, but in a table
+    of three bytes per slot at 0xB2 of the same sector (`SYS0/SYS` computes 42B2H + 3 × slot at FD2AH). `PDRIVE`
+    refuses a slot whose first sector plus sectors is more than heads × cylinders × `SPT` (FACBH). The file
+    `EXTPDAPP/DAT` that comes with NEWDOS/80 2.5 has an example with both: `HDS=(0,306,0,2,32,0,720,720,5,2,17,10)`;
   - **byte 3 is the sectors per granule**, not the track count it is on
     floppies, the ninth field: 18 on the ST251 disk, 5 for head 0 and 22 for the
     other heads on the 8-head disks;
@@ -6892,10 +6907,8 @@ manual doesn't cover hard disks, but NEWDOS/80 2.5 itself, booted from
     in sectors (see below);
   - byte 1 is the lump count, ⌈sectors ÷ (sectors per granule × `GPL`)⌉, with a
     partial last lump: 187 on the full heads, 103 on the 8-head disks' head 0.
-  - Byte 2 is 0x1C on every slot, and bytes 7, 10, 12 are 0. Which bytes hold
-    the first field (0, perhaps the first cylinder), the head count, and the
-    sixth and seventh fields (0, 0) is unknown; we assume every partition starts
-    at cylinder 0 and has one head, as on every sample.
+  - Byte 2 is 0x1C on every slot, and byte 7 is 0. Byte 12 is 0 except on `newdos25.hdv`, where it's 6. The sixth
+    field is 0 on every sample.
 - **The directory lump comes from each partition's own boot sector,** not from
   the table: on `M1 Floppy Boot images/Newdos80-25/hard4-0`, the table says 80
   for every head but heads 1-5 were formatted with 35. A lump is `GPL` × byte 3
@@ -6962,8 +6975,8 @@ The partitions are written under the rules in "Writing NEWDOS/80", with these di
   5 sectors. The checks look for anything on the partition that disagrees with the slot: the GAT must be version 2's
   and be 0xFF from the slot's lump count to 0xBF, with the partial last lump's missing granules marked used, and HIT
   byte 0x1F must be a size that NEWDOS/80 makes (23 here).
-- **Each head has the slot it was formatted with,** as slot 0 of its own sector 2 (on head 0 that's the disk's table).
-  Its SPG, GPL, lump count, and cylinders must equal the disk's table's. Its DDSL needn't: only the boot sector has the
+- **Each partition has the slot it was formatted with,** as slot 0 of its own sector 2 (on the first that's the disk's table).
+  Its SPG, GPL, lump count, cylinders, sectors, and first sector must equal the disk's table's. Its DDSL needn't: only the boot sector has the
   directory's real lump. On all 36 partitions of the six images those four agree, and DDSL differs on five. Were a
   slot changed after the head was formatted, granules would be looked for in the wrong place.
 - **No granule past the end** of the partial last lump is ever allocated or freed, and only the 31 entry sectors that

@@ -456,7 +456,7 @@ export function findHardDiskPartitions(disk: HardDisk): DecodedPartition[] {
     for (const newdos80 of findNewdos80Partitions(disk)) {
         const overlapped = found.some(other => other.partition.overlaps(newdos80.partition));
         if (overlapped) {
-            TRS80_BASE_LOGGER.warn(`Skipping the NEWDOS/80 partition on head ${newdos80.partition.headOffset} ` +
+            TRS80_BASE_LOGGER.warn(`Skipping the NEWDOS/80 partition at ${newdos80.partition.describeLocation()} ` +
                 "because it overlaps an LDOS-style partition");
             continue;
         }

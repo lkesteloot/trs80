@@ -12,7 +12,9 @@ import {
 import {assertNever} from "z80-base";
 import type {GeometryInfoJson, OsInfoJson} from "../info.js";
 import {trsdosDirEntryJsonDate} from "../InputFile.js";
-import {type FileJson, type SectorPositionJson, sectorPositionToJson} from "../json.js";
+import {
+    type FileJson, type SectorPositionJson, sectorPositionToJson, type SectorRunJson, sectorRunToJson,
+} from "../json.js";
 import type {ImagingArtifactJson} from "../artifacts.js";
 import type {ProtectionSignJson} from "../protection.js";
 
@@ -552,6 +554,11 @@ export interface PartitionLocationJson {
     cylinderCount: number;
     /** The number of heads. */
     headCount: number;
+    /**
+     * Where the partition's sectors are, if it isn't the whole of that block. The block is then only the smallest one
+     * that holds the partition, and can overlap another partition's.
+     */
+    sectorRun?: SectorRunJson;
 }
 
 /**
@@ -1441,6 +1448,7 @@ export function partitionLocationToJson(partition: DecodedPartition): PartitionL
         headOffset: location.headOffset,
         cylinderCount: location.cylinderCount,
         headCount: location.headCount,
+        ...sectorRunToJson(location),
     };
 }
 

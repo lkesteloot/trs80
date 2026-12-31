@@ -252,16 +252,31 @@ const PDRIVE_SLOT_SIZE = 16;
 const PDRIVE_HARD_DISK_BIT = 0x40;
 
 /**
+ * Where the PDRIVE table's sector keeps the first sector of each slot's hard disk partition: three bytes
+ * for each slot, little-endian.
+ */
+const PDRIVE_FIRST_SECTORS_OFFSET = 0xB2;
+
+/**
  * A slot of the PDRIVE table on a NEWDOS/80 hard disk, which describes one partition. Some bytes mean
  * something else than on a floppy. See "NEWDOS/80 on hard disks" in FLOPPY_FORMATS.md.
  */
 export interface PdriveHardDiskSlot {
     /** The slot's index in the table, which is its drive number. */
     slot: number;
-    /** The head that the partition is on (byte 6 ÷ 8). */
+    /** The first head that the partition's sectors are counted over (bits 5-3 of byte 6). */
     head: number;
-    /** The number of cylinders in the partition, from cylinder 0 (bytes 14 and 15, little-endian). */
+    /** The number of heads that they're counted over (bits 2-0 of byte 6, plus one). */
+    headCount: number;
+    /** The number of cylinders that they're counted over, from cylinder 0 (bytes 14 and 15, little-endian). */
     cylinderCount: number;
+    /**
+     * The partition's first sector, counted from cylinder 0 along each of its heads in turn, then on to the next
+     * cylinder (see {@link PDRIVE_FIRST_SECTORS_OFFSET}).
+     */
+    firstSector: number;
+    /** The number of sectors in the partition (bytes 10 and 11, little-endian). */
+    sectorCount: number;
     /** Sectors per granule (byte 3, which is TC on a floppy). */
     sectorsPerGranule: number;
     /** Granules per lump (byte 5, GPL). */
@@ -299,23 +314,36 @@ export function readPdriveHardDiskSlots(readSector: (cylinder: number, head: num
         const sectorsPerTrack = bytes[4];
         const granulesPerLump = bytes[5];
         const headByte = bytes[6];
+        const hardDriveNumber = headByte >> 6;
+        const head = (headByte >> 3) & 0x07;
+        const headCount = (headByte & 0x07) + 1;
+        const sectorCount = bytes[10] | (bytes[11] << 8);
         const dirStartLumpCopy = bytes[8];
         const interfaceBits = bytes[13];
         const cylinderCount = bytes[14] | (bytes[15] << 8);
+        const firstSectorOffset = PDRIVE_FIRST_SECTORS_OFFSET + slot*3;
+        const firstSector = data[firstSectorOffset] | (data[firstSectorOffset + 1] << 8) |
+            (data[firstSectorOffset + 2] << 16);
 
         const isHardDiskSlot = (interfaceBits & PDRIVE_HARD_DISK_BIT) !== 0 &&
             sectorsPerTrack === HARD_DISK_SECTORS_PER_TRACK;
         const inRange = dirStartLump === dirStartLumpCopy &&
-            (headByte & 0x07) === 0 &&
+            // The image is of one drive.
+            hardDriveNumber === 0 &&
             sectorsPerGranule >= 1 && sectorsPerGranule <= 32 &&
             granulesPerLump >= 1 && granulesPerLump <= 8 &&
             lumpCount >= 1 && dirStartLump < lumpCount &&
-            cylinderCount >= 1;
+            cylinderCount >= 1 && sectorCount >= 1 &&
+            // PDRIVE refuses a partition that goes past its heads and cylinders.
+            firstSector + sectorCount <= cylinderCount*headCount*sectorsPerTrack;
         if (isHardDiskSlot && inRange) {
             slots.push({
                 slot,
-                head: headByte >> 3,
+                head,
+                headCount,
                 cylinderCount,
+                firstSector,
+                sectorCount,
                 sectorsPerGranule,
                 granulesPerLump,
                 lumpCount,

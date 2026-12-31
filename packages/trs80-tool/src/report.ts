@@ -73,6 +73,7 @@ import {warnIfShortHardDisk} from "./InputFile.js";
 import {LogLevel, MAIN_SINK} from "z80-logger";
 import {chooseInfoBootModel} from "trs80-disk";
 import {imagingArtifactKindToJson, type ImagingArtifactKindJson} from "./artifacts.js";
+import {type SectorRunJson, sectorRunToJson} from "./json.js";
 import {version} from "./version.js";
 import {BUILD_DATE, BUILD_GIT_HASH} from "./build.js";
 import {
@@ -356,6 +357,8 @@ export interface PartitionReport extends FileSystemReport {
     headOffset: number;
     cylinderCount: number;
     headCount: number;
+    // Where the partition's sectors are, if it isn't the whole of that block, which can then overlap another's.
+    sectorRun?: SectorRunJson;
     // Null if no operating system was recognized.
     os: OsReport | null;
 }
@@ -1138,6 +1141,7 @@ function reportHardDisk(disk: Trs80HardDisk, report: Omit<DiskReport, "warnings"
             headOffset: partition.headOffset,
             cylinderCount: partition.cylinderCount,
             headCount: partition.headCount,
+            ...sectorRunToJson(partition),
             os: null,
         };
         reportTrsdos(trsdos, partitionReport);

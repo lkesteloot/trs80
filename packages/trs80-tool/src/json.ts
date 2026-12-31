@@ -1,6 +1,7 @@
 import * as crypto from "crypto";
 import {
-    type CpmVerifiedLayout, FileDamage, SectorPosition, Trs80File, Trs80Floppy,
+    type CpmVerifiedLayout, FileDamage, HARD_DISK_SECTORS_PER_TRACK, type HardDiskPartition, SectorPosition, Trs80File,
+    Trs80Floppy,
 } from "trs80-base";
 import {LogLevel, MAIN_SINK} from "z80-logger";
 import {assertNever} from "z80-base";
@@ -205,6 +206,28 @@ export function floppyFormatOf(floppy: Trs80Floppy): FloppyFormat {
         case "ScpFloppyDisk": return "SCP";
         default: assertNever(floppy);
     }
+}
+
+/**
+ * Where a hard disk partition is that isn't a block of whole cylinders and heads.
+ */
+export interface SectorRunJson {
+    /**
+     * The partition's first sector, counted from 0 at the start of the disk, along each of the partition's heads in
+     * turn and then on to the next cylinder.
+     */
+    firstSector: number;
+    /** The number of sectors in the partition. */
+    sectorCount: number;
+}
+
+/**
+ * The part of a partition's JSON that says where its sectors are, which is empty for one that's a whole block.
+ */
+export function sectorRunToJson({run}: Pick<HardDiskPartition, "run">): {sectorRun?: SectorRunJson} {
+    return run === undefined ? {} : {
+        sectorRun: {firstSector: run.firstSector, sectorCount: run.trackCount*HARD_DISK_SECTORS_PER_TRACK},
+    };
 }
 
 /**

@@ -1,11 +1,14 @@
 import {describe, expect, it} from "vitest";
+import {Density, SectorData, SectorPosition} from "./FloppyDisk.js";
 import {decodeHdvHardDisk, HdvHardDisk} from "./HdvHardDisk.js";
 import {findHardDiskPartitions, findLdosPartitions} from "./LdosHardDisk.js";
 import {findNewdos80Partitions} from "./Newdos80HardDisk.js";
 import {
-    makeDefaultNewdos80TestHeads, makeNewdos80TestContents, makeNewdos80TestHardDiskBinary, newdos80TestSector,
+    makeDefaultNewdos80TestHeads, makeNewdos80TestContents, makeNewdos80TestHardDiskBinary,
+    makeNewdos80TestRunsBinary, newdos80TestRunSector, newdos80TestSector,
 } from "./Newdos80TestHardDisk.js";
 import {readPdriveHardDiskSlots} from "./Pdrive.js";
+import {describeShortHardDisk} from "./ShortHardDisk.js";
 import {checkTrsdos} from "./TrsdosCheck.js";
 import {TrsdosGranuleMap} from "./TrsdosGranuleMap.js";
 import {SectorOverlay} from "./SectorOverlay.js";
@@ -29,9 +32,9 @@ describe("readPdriveHardDiskSlots", () => {
         const disk = decodeHdv(makeNewdos80TestHardDiskBinary(makeDefaultNewdos80TestHeads()));
         const slots = readPdriveHardDiskSlots((cylinder, head, sector) => disk.readSector(cylinder, head, sector));
         expect(slots).to.eql([
-            {slot: 1, head: 0, cylinderCount: 40, sectorsPerGranule: 5, granulesPerLump: 8, lumpCount: 32, dirStartLump: 4},
-            {slot: 2, head: 1, cylinderCount: 40, sectorsPerGranule: 22, granulesPerLump: 8, lumpCount: 8, dirStartLump: 4},
-            {slot: 3, head: 2, cylinderCount: 40, sectorsPerGranule: 22, granulesPerLump: 8, lumpCount: 8, dirStartLump: 4},
+            {slot: 1, head: 0, headCount: 1, cylinderCount: 40, firstSector: 0, sectorCount: 1280, sectorsPerGranule: 5, granulesPerLump: 8, lumpCount: 32, dirStartLump: 4},
+            {slot: 2, head: 1, headCount: 1, cylinderCount: 40, firstSector: 0, sectorCount: 1280, sectorsPerGranule: 22, granulesPerLump: 8, lumpCount: 8, dirStartLump: 4},
+            {slot: 3, head: 2, headCount: 1, cylinderCount: 40, firstSector: 0, sectorCount: 1280, sectorsPerGranule: 22, granulesPerLump: 8, lumpCount: 8, dirStartLump: 4},
         ]);
     });
 });
@@ -106,6 +109,61 @@ describe("findNewdos80Partitions", () => {
         // BOOT/SYS, the directory's two and the file's two are used.
         expect(map.getFreeGranuleCount()).to.equal(58 - 5);
         expect(checkTrsdos(data).findings.map(finding => finding.kind)).to.eql([]);
+    });
+});
+
+describe("NEWDOS/80 partitions that follow one another over every head", () => {
+    it("reads their slots", () => {
+        const disk = decodeHdv(makeNewdos80TestRunsBinary());
+        const slots = readPdriveHardDiskSlots((cylinder, head, sector) => disk.readSector(cylinder, head, sector));
+        expect(slots.map(slot => [slot.slot, slot.head, slot.headCount, slot.cylinderCount, slot.firstSector,
+            slot.sectorCount])).to.eql([[0, 0, 3, 40, 0, 1280], [1, 0, 3, 40, 0, 1280], [2, 0, 3, 40, 1280, 1280]]);
+    });
+
+    it("finds them, one of them starting partway along a cylinder", () => {
+        const disk = decodeHdv(makeNewdos80TestRunsBinary());
+        const partitions = findHardDiskPartitions(disk);
+        // Slot 0 is the same partition as slot 1.
+        expect(partitions.map(p => p.diskName)).to.eql(["SYSTEM", "DATA"]);
+        expect(partitions.map(p => p.partition.describeLocation())).to.eql([
+            "cylinder 0, head 0 to cylinder 13, head 0", "cylinder 13, head 1 to cylinder 26, head 1"]);
+        const [system, data] = partitions;
+        expect(new TextDecoder().decode(system.trsdos.readFile(system.trsdos.getDirEntries(false)[0])))
+            .to.equal("HELLO WORLD");
+        expect(data.trsdos.readFile(data.trsdos.getDirEntries(false)[0]))
+            .to.eql(makeNewdos80TestContents(30*256 + 17));
+        expect(describeShortHardDisk(disk, partitions)).to.equal(undefined);
+    });
+
+    it("writes only to the partition's own sectors", () => {
+        const binary = makeNewdos80TestRunsBinary();
+        const disk = decodeHdv(binary);
+        const before = disk.binary.slice();
+        const {partition, trsdos} = findHardDiskPartitions(disk)[1];
+        expect(evaluateTrsdosWriteGate(trsdos, TrsdosRuleSet.NEWDOS_80).access).to.equal(TrsdosWriteAccess.WRITABLE);
+        const lastTrack = SectorPosition.make(39, 0, 31);
+        partition.writeSector(lastTrack, new SectorData(new Uint8Array(256).fill(0x5A), lastTrack, Density.DOUBLE));
+        const changed = Array.from({length: 3840}, (_, n) => n).filter(n =>
+            newdos80TestRunSector(before, n).some((byte, i) => byte !== newdos80TestRunSector(disk.binary, n)[i]));
+        expect(changed).to.eql([2559]);
+    });
+
+    it("isn't written if the partition was formatted to start somewhere else", () => {
+        const binary = makeNewdos80TestRunsBinary();
+        newdos80TestRunSector(binary, 1280 + 2)[0xB2] = 0x20;
+        const gate = evaluateTrsdosWriteGate(findHardDiskPartitions(decodeHdv(binary))[1].trsdos, undefined);
+        expect(gate.access).to.equal(TrsdosWriteAccess.READ_ONLY);
+        expect(gate.blockers.map(blocker => blocker.message).join()).to.contain("start at sector 1312");
+    });
+
+    it("leaves out a slot that goes past its heads and cylinders, or is for another drive", () => {
+        const pastEnd = makeNewdos80TestRunsBinary();
+        newdos80TestRunSector(pastEnd, 2).set([0x20, 0x0A], 0xB2 + 2*3);
+        expect(findHardDiskPartitions(decodeHdv(pastEnd)).map(p => p.diskName)).to.eql(["SYSTEM"]);
+
+        const otherDrive = makeNewdos80TestRunsBinary();
+        newdos80TestRunSector(otherDrive, 2)[2*16 + 6] |= 0x40;
+        expect(findHardDiskPartitions(decodeHdv(otherDrive)).map(p => p.diskName)).to.eql(["SYSTEM"]);
     });
 });
 

@@ -4,11 +4,25 @@ import {HARD_DISK_SECTOR_SIZE, HARD_DISK_SECTORS_PER_TRACK, type HardDisk} from 
 import {bytesToText} from "./DiskUtils.js";
 
 /**
- * A block of whole cylinders and whole heads of a hard disk, which holds a file system of its own.
- * To the file system, the partition is a disk with one side, whose tracks are as long as all the
- * partition's heads together: logical sector s of logical cylinder c is physical sector s % 32
- * of head (head offset + floor(s / 32)) of cylinder (cylinder offset + c). See "Hard disk images"
- * in FLOPPY_FORMATS.md.
+ * Where a partition is that needn't be whole cylinders: a run of sectors, counted from cylinder 0 along each of
+ * some heads in turn, then on to the next cylinder. NEWDOS/80 can lay out its partitions this way.
+ */
+export interface HardDiskSectorRun {
+    /** The first sector, counted as above. */
+    readonly firstSector: number;
+    /** The number of tracks' worth of sectors in the partition. */
+    readonly trackCount: number;
+}
+
+/**
+ * A block of whole cylinders and whole heads of a hard disk, or a run of sectors (see
+ * {@link HardDiskPartition.makeSectorRun}), which holds a file system of its own. To the file system, a
+ * block is a disk with one side, whose tracks are as long as all the partition's heads together: logical
+ * sector s of logical cylinder c is physical sector s % 32 of head (head offset + floor(s / 32)) of
+ * cylinder (cylinder offset + c). See "Hard disk images" in FLOPPY_FORMATS.md.
+ *
+ * A run of sectors has tracks of 32 sectors whatever its heads, and its offsets and counts are those of the
+ * smallest block that it fits in, which another run can share part of.
  */
 export class HardDiskPartition implements WritableDiskVolume {
     public readonly disk: HardDisk;
@@ -34,6 +48,10 @@ export class HardDiskPartition implements WritableDiskVolume {
      * erased. MultiDOS's partitions always have the rest of the disk's heads, so theirs is certain.
      */
     public readonly headCountCertain: boolean;
+    /**
+     * The run of sectors that the partition is, or undefined if it's the whole block.
+     */
+    public readonly run: HardDiskSectorRun | undefined;
 
     private readonly geometry: VolumeGeometry;
     // Cache for getBootTrackText().
@@ -46,9 +64,10 @@ export class HardDiskPartition implements WritableDiskVolume {
      * @param cylinderCount the number of cylinders.
      * @param headCount the number of heads.
      * @param headCountCertain whether something on the disk settles the number of heads.
+     * @param run the run of sectors, if the partition isn't the whole block; use {@link makeSectorRun}.
      */
     constructor(disk: HardDisk, cylinderOffset: number, headOffset: number, cylinderCount: number, headCount: number,
-                headCountCertain = true) {
+                headCountCertain = true, run: HardDiskSectorRun | undefined = undefined) {
 
         this.disk = disk;
         this.cylinderOffset = cylinderOffset;
@@ -56,6 +75,7 @@ export class HardDiskPartition implements WritableDiskVolume {
         this.cylinderCount = cylinderCount;
         this.headCount = headCount;
         this.headCountCertain = headCountCertain;
+        this.run = run;
 
         // The boot track is the partition's first cylinder, but only as much of it as the image holds.
         const sectorsPerTrack = this.getSectorsPerTrack();
@@ -69,7 +89,7 @@ export class HardDiskPartition implements WritableDiskVolume {
         const bootTrack = bootSectorInfos.length === 0 ? undefined : TrackGeometry.make(bootSectorInfos);
 
         this.geometry = {
-            cylinderCount,
+            cylinderCount: this.getTrackCount(),
             sideCount: 1,
             modalDataSectorSpan: sectorsPerTrack,
             modalDataSectorSize: HARD_DISK_SECTOR_SIZE,
@@ -80,10 +100,36 @@ export class HardDiskPartition implements WritableDiskVolume {
     }
 
     /**
-     * The number of sectors in a logical track: all the partition's heads together.
+     * Make a partition that's a run of sectors.
+     *
+     * @param disk the disk that the partition is on.
+     * @param headOffset the first of the heads that the sectors are counted over.
+     * @param headCount the number of those heads.
+     * @param run the run.
+     */
+    public static makeSectorRun(disk: HardDisk, headOffset: number, headCount: number,
+                                run: HardDiskSectorRun): HardDiskPartition {
+
+        const sectorsPerCylinder = headCount*HARD_DISK_SECTORS_PER_TRACK;
+        const lastSector = run.firstSector + run.trackCount*HARD_DISK_SECTORS_PER_TRACK - 1;
+        const firstCylinder = Math.floor(run.firstSector / sectorsPerCylinder);
+        const lastCylinder = Math.floor(lastSector / sectorsPerCylinder);
+        return new HardDiskPartition(disk, firstCylinder, headOffset, lastCylinder - firstCylinder + 1, headCount,
+            true, run);
+    }
+
+    /**
+     * The number of sectors in a logical track: all the partition's heads together, or one track of a run.
      */
     private getSectorsPerTrack(): number {
-        return this.headCount*HARD_DISK_SECTORS_PER_TRACK;
+        return (this.run === undefined ? this.headCount : 1)*HARD_DISK_SECTORS_PER_TRACK;
+    }
+
+    /**
+     * The number of logical tracks.
+     */
+    private getTrackCount(): number {
+        return this.run === undefined ? this.cylinderCount : this.run.trackCount;
     }
 
     /**
@@ -135,10 +181,20 @@ export class HardDiskPartition implements WritableDiskVolume {
         const logicalCylinder = sectorPosition.cylinderNumber;
         const sectorNumber = sectorPosition.sectorNumber;
         if (sectorPosition.side !== 0 ||
-            logicalCylinder < 0 || logicalCylinder >= this.cylinderCount ||
+            logicalCylinder < 0 || logicalCylinder >= this.getTrackCount() ||
             sectorNumber < 0 || sectorNumber >= this.getSectorsPerTrack()) {
 
             return undefined;
+        }
+
+        if (this.run !== undefined) {
+            const sector = this.run.firstSector + logicalCylinder*HARD_DISK_SECTORS_PER_TRACK + sectorNumber;
+            const track = Math.floor(sector / HARD_DISK_SECTORS_PER_TRACK);
+            return {
+                cylinder: Math.floor(track / this.headCount),
+                head: this.headOffset + track % this.headCount,
+                sector: sector % HARD_DISK_SECTORS_PER_TRACK,
+            };
         }
 
         return {
@@ -203,9 +259,37 @@ export class HardDiskPartition implements WritableDiskVolume {
     }
 
     /**
-     * Whether this partition shares any cylinder and head with the other one.
+     * Whether any of the partition's sectors are on this cylinder and head.
+     */
+    public usesTrack(cylinder: number, head: number): boolean {
+        const inBlock = cylinder >= this.cylinderOffset && cylinder < this.cylinderOffset + this.cylinderCount &&
+            head >= this.headOffset && head < this.headOffset + this.headCount;
+        if (!inBlock || this.run === undefined) {
+            return inBlock;
+        }
+        const trackStart = (cylinder*this.headCount + head - this.headOffset)*HARD_DISK_SECTORS_PER_TRACK;
+        return trackStart < this.run.firstSector + this.run.trackCount*HARD_DISK_SECTORS_PER_TRACK &&
+            this.run.firstSector < trackStart + HARD_DISK_SECTORS_PER_TRACK;
+    }
+
+    /**
+     * Whether the disk image is missing the partition's last sector.
+     */
+    public isCutOff(): boolean {
+        return !this.hasSectorData(SectorPosition.make(this.getTrackCount() - 1, 0, this.getSectorsPerTrack() - 1));
+    }
+
+    /**
+     * Whether this partition shares any cylinder and head with the other one. Two runs of sectors over the same
+     * heads can meet partway along a cylinder or a track, so those are compared by sector.
      */
     public overlaps(other: HardDiskPartition): boolean {
+        if (this.run !== undefined && other.run !== undefined &&
+            this.headOffset === other.headOffset && this.headCount === other.headCount) {
+
+            return this.run.firstSector < other.run.firstSector + other.run.trackCount*HARD_DISK_SECTORS_PER_TRACK &&
+                other.run.firstSector < this.run.firstSector + this.run.trackCount*HARD_DISK_SECTORS_PER_TRACK;
+        }
         return this.cylinderOffset < other.cylinderOffset + other.cylinderCount &&
             other.cylinderOffset < this.cylinderOffset + this.cylinderCount &&
             this.headOffset < other.headOffset + other.headCount &&
@@ -213,9 +297,17 @@ export class HardDiskPartition implements WritableDiskVolume {
     }
 
     /**
-     * A short description of where the partition is, such as "cylinders 0-139, heads 0-5".
+     * A short description of where the partition is, such as "cylinders 0-139, heads 0-5", or for a run of sectors
+     * "cylinder 76, head 2 to cylinder 152, head 3".
      */
     public describeLocation(): string {
+        if (this.run !== undefined) {
+            const first = this.toPhysical(SectorPosition.make(0, 0, 0));
+            const last = this.toPhysical(SectorPosition.make(this.getTrackCount() - 1, 0, this.getSectorsPerTrack() - 1));
+            if (first !== undefined && last !== undefined) {
+                return `cylinder ${first.cylinder}, head ${first.head} to cylinder ${last.cylinder}, head ${last.head}`;
+            }
+        }
         return describeHardDiskBlock(this.cylinderOffset, this.headOffset, this.cylinderCount, this.headCount);
     }
 }

@@ -365,13 +365,13 @@ const NEWDOS80_MAX_PARTITION_DIR_SECTORS = 33;
 
 /**
  * The slot that describes how a partition was formatted, which FORMAT leaves in the partition's own sector 2 as
- * slot 0 of a table, or undefined if there isn't one there. On head 0 this is the disk's table, whose slot 0 is head
- * 0's. See "Writing NEWDOS/80 hard disks" in FLOPPY_FORMATS.md.
+ * slot 0 of a table, or undefined if there isn't one there. At the start of the disk this is the disk's table, whose
+ * slot 0 is that partition's. See "Writing NEWDOS/80 hard disks" in FLOPPY_FORMATS.md.
  */
-function readPartitionOwnSlot(trsdos: Trsdos, head: number): PdriveHardDiskSlot | undefined {
+function readPartitionOwnSlot(trsdos: Trsdos, slot: PdriveHardDiskSlot): PdriveHardDiskSlot | undefined {
     const slots = readPdriveHardDiskSlots((cylinder, _head, sector) =>
         trsdos.disk.readSector(SectorPosition.make(cylinder, 0, sector))?.data);
-    return slots.find(slot => slot.slot === 0 && slot.head === head);
+    return slots.find(own => own.slot === 0 && own.head === slot.head && own.headCount === slot.headCount);
 }
 
 /**
@@ -417,19 +417,24 @@ function newdos80PartitionProblem(trsdos: Trsdos, slot: PdriveHardDiskSlot): str
             "isn't supported.";
     }
 
-    const ownSlot = readPartitionOwnSlot(trsdos, slot.head);
+    const ownSlot = readPartitionOwnSlot(trsdos, slot);
     if (ownSlot !== undefined) {
         const checks: [string, number, number][] = [
             ["sectors per granule", ownSlot.sectorsPerGranule, slot.sectorsPerGranule],
             ["granules per lump", ownSlot.granulesPerLump, slot.granulesPerLump],
             ["lumps", ownSlot.lumpCount, slot.lumpCount],
             ["cylinders", ownSlot.cylinderCount, slot.cylinderCount],
+            ["sectors", ownSlot.sectorCount, slot.sectorCount],
         ];
         for (const [what, ownValue, tableValue] of checks) {
             if (ownValue !== tableValue) {
                 return `This partition was formatted with ${ownValue} ${what}, but the disk's PDRIVE table says ` +
                     `${tableValue}, so writing it isn't supported.`;
             }
+        }
+        if (ownSlot.firstSector !== slot.firstSector) {
+            return `This partition was formatted to start at sector ${ownSlot.firstSector} of its heads, but the ` +
+                `disk's PDRIVE table says ${slot.firstSector}, so writing it isn't supported.`;
         }
     }
     return undefined;

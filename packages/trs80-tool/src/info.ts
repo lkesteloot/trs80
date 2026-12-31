@@ -15,7 +15,7 @@ import {type BootModel, chooseInfoBootModel} from "trs80-disk";
 import {assertNever} from "z80-base";
 import {
     captureLogs, type ContentType, contentTypeOf, floppyFormatOf, type FloppyFormat, type InfileJson,
-    infileErrorJson, printInfilesJson, sha256,
+    infileErrorJson, printInfilesJson, type SectorRunJson, sectorRunToJson, sha256,
 } from "./json.js";
 
 /**
@@ -658,6 +658,11 @@ interface PartitionInfoJson {
     cylinderCount: number;
     /** The number of heads in the partition. */
     headCount: number;
+    /**
+     * Where the partition's sectors are, if it isn't the whole of that block. The block is then only the smallest one
+     * that holds the partition, and can overlap another partition's.
+     */
+    sectorRun?: SectorRunJson;
     /** The partition's operating system. */
     os: OsInfoJson;
 }
@@ -962,6 +967,7 @@ function hardDiskToInfoJson(hardDisk: Trs80HardDisk, verbose: boolean): HardDisk
             headOffset: partition.headOffset,
             cylinderCount: partition.cylinderCount,
             headCount: partition.headCount,
+            ...sectorRunToJson(partition),
             os: osToJson(trsdos, verbose),
         })),
     };

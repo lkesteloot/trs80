@@ -6077,13 +6077,13 @@ export interface Newdos80PartitionLayout {
 const MAX_DIR_SECTOR_COUNT = 34;
 
 /**
- * Decode the file system in one partition (one head) of a NEWDOS/80 hard disk. The sectors per granule,
+ * Decode the file system in one partition of a NEWDOS/80 hard disk. The sectors per granule,
  * granules per lump and number of lumps come from the partition's PDRIVE slot; the caller found the
  * directory's lump in the partition's boot sector, and the directory's size comes from its HIT. Only that
  * one layout is tried. As with a floppy, if the HIT doesn't match the directory, it tries again without
  * the HIT. See "NEWDOS/80 on hard disks" in FLOPPY_FORMATS.md.
  *
- * @param volume the partition, one head of the disk.
+ * @param volume the partition, with tracks of 32 sectors.
  * @param slot the partition's PDRIVE slot.
  * @param dirLumpNumber the directory's lump, from the partition's boot sector.
  * @return the decoded file system, or undefined if this doesn't look like one.
