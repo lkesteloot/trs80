@@ -29,6 +29,8 @@ describe("dosNameToString", () => {
     it("shows the family alone when there's no version", () => {
         expect(dosNameToString(UNKNOWN_DOS_NAME)).to.equal("Unknown DOS");
         expect(dosNameToString(makeDosName(DosFamily.DOSPLUS_IV))).to.equal("DOSPLUS IV");
+        expect(dosNameToString(makeDosName(DosFamily.LAZYDOS))).to.equal("LazyDos");
+        expect(dosNameToString(makeDosName(DosFamily.XDOS))).to.equal("XDOS");
     });
 
     it("lists the releases a disk could be from", () => {

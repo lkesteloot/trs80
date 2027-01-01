@@ -125,6 +125,10 @@ const LAYOUT_2_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.Z_DOS, "1.00D"), TrsdosRuleSet.MULTIDOS],
     [makeDosName(DosFamily.Z_DOS, "1.00S"), TrsdosRuleSet.MULTIDOS],
     [makeDosName(DosFamily.Z_DOS), undefined],
+    // LazyDos, MultiDOS 1.6 under another name, which gives no release.
+    [makeDosName(DosFamily.LAZYDOS), TrsdosRuleSet.MULTIDOS],
+    // XDOS is on the TRSDOS 1.3 layout.
+    [makeDosName(DosFamily.XDOS), undefined],
     // VTOS 4.0 and its point releases, LDOS 5's predecessor; VTOS 3.0 and its data disks, TRSDOS 2.x's rules.
     [makeDosName(DosFamily.VTOS, "4.0"), TrsdosRuleSet.LDOS_5],
     [makeDosName(DosFamily.VTOS, "4.0.1"), TrsdosRuleSet.LDOS_5],
@@ -161,6 +165,8 @@ const LAYOUT_1_3_NAMES: [DosName, TrsdosRuleSet | undefined][] = [
     [makeDosName(DosFamily.SUPERDOS, "1.2"), undefined],
     [makeDosName(DosFamily.DOS500, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
     [makeDosName(DosFamily.DOS500, "1.2"), undefined],
+    [makeDosName(DosFamily.XDOS), TrsdosRuleSet.TRSDOS_1_3],
+    [makeDosName(DosFamily.LAZYDOS), undefined],
     [makeDosName(DosFamily.RAPIDOS, "1.3"), TrsdosRuleSet.TRSDOS_1_3],
     // Only the Model 4 had 1.5.
     [makeDosName(DosFamily.RAPIDOS, "1.5"), undefined],

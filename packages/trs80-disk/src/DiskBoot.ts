@@ -158,10 +158,12 @@ function modelOfDos(dosName: DosName): BootModel | undefined {
         case DosFamily.MULTIDOS:
         case DosFamily.MULTIDOS_II:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
         case DosFamily.SUPER_UTILITY_PLUS:
             return undefined;
 

@@ -124,6 +124,10 @@ interface SystemFileText {
  * "Identifying the DOS" in FLOPPY_FORMATS.md.
  */
 const SYSTEM_BANNERS: readonly SystemFileBanner[] = [
+    // LazyDos is MultiDOS 1.6 with commands taken out, and its files still say MULTIDOS and Cosmopolitan, so its
+    // own prompt must come before MultiDOS's banners. The prompt is in the resident, below the directory. See
+    // "LazyDos" in FLOPPY_FORMATS.md.
+    {pattern: /\bLazydos ready\b/, name: () => makeDosName(DosFamily.LAZYDOS), raw: true},
     // V. B. Hester's MultiDOS and Esoteric, and Cosmopolitan Electronics's Z'DOS, draw their names
     // in graphics characters next to "Model III, Version 1.6" and the like; see "MultiDOS, Z'DOS
     // and Esoteric" in FLOPPY_FORMATS.md. Esoteric's says no model, and its resident file is
@@ -196,6 +200,9 @@ const SYSTEM_BANNERS: readonly SystemFileBanner[] = [
 const TRSDOS13_BANNERS: readonly SystemFileBanner[] = [
     {pattern: /SUPERDOS Ver(?:sion)? (\d\.\d+)/, name: m => makeDosName(DosFamily.SUPERDOS, m[1])},
     {pattern: /PROLOGICA +\* +CP-500 +\* +DOS500 V(\d\.\d+)/, name: m => makeDosName(DosFamily.DOS500, m[1])},
+    // XDOS's boot track still says TRSDOS's "version 1.3"; its BACKUP and FORMAT say "XDOS Model 3 ... Ver 1.3
+    // compatible", which is the TRSDOS it matches, not a release of its own.
+    {pattern: /\bXDOS Model 3\b/, name: () => makeDosName(DosFamily.XDOS)},
     {pattern: /Version (\d\.\d+)[^\n]{0,10}\d{4} Rapidynamic Software/, name: m => makeDosName(DosFamily.RAPIDOS, m[1])},
     // "TRSDOS version 1.3.2", "1.3I", "Fast Boot 40Track Version 1.3", and Model 4's "01.04.00".
     {pattern: /TRSDOS (?:Fast Boot \w+ )?version (\d+\.\d+(?:\.\d+)?[A-Z]?)/i,
@@ -222,8 +229,8 @@ const NEWDOS_80_2_CODE: readonly SystemFileBanner[] = [
 
 /**
  * Whether the DOS's disks can have lumps that aren't whole cylinders: NEWDOS/80's (and so NEWDOS/86's
- * and /90's), MultiDOS's (and so Z'DOS's and Esoteric's) and DoubleDOS's. A banner of another DOS on
- * such a disk isn't the DOS that wrote it.
+ * and /90's), MultiDOS's (and so Z'DOS's, LazyDos's, and Esoteric's), and DoubleDOS's. A banner of another
+ * DOS on such a disk isn't the DOS that wrote it.
  */
 function writesPartialLumps(family: DosFamily): boolean {
     switch (family) {
@@ -233,6 +240,7 @@ function writesPartialLumps(family: DosFamily): boolean {
         case DosFamily.MULTIDOS:
         case DosFamily.MULTIDOS_II:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ESOTERIC:
         case DosFamily.DOUBLEDOS:
             return true;
@@ -253,6 +261,7 @@ function writesPartialLumps(family: DosFamily): boolean {
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
         case DosFamily.SUPER_UTILITY_PLUS:
             return false;
 
@@ -4484,8 +4493,8 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
         }
 
         // A banner only counts if its DOS could have written this layout: lumps that aren't whole
-        // cylinders are NEWDOS/80's (and so NEWDOS/86's and /90's), MultiDOS's (and so Z'DOS's and
-        // Esoteric's) and DoubleDOS's. (A NEWDOS/80 disk can carry another DOS's system files, which
+        // cylinders are NEWDOS/80's (and so NEWDOS/86's and /90's), MultiDOS's (and so Z'DOS's, LazyDos's,
+        // and Esoteric's), and DoubleDOS's. (A NEWDOS/80 disk can carry another DOS's system files, which
         // then can't boot it.)
         // MultiDOS keeps its resident outside its files, on the boot track or on the cylinder
         // below the directory, and some editions keep their banner backwards.

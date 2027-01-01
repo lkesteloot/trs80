@@ -35,10 +35,14 @@ export enum DosFamily {
     MULTIDOS_II,
     ESOTERIC,
     Z_DOS,
+    // AlphaBit Communications's cut-down MultiDOS 1.6, which its own programs' disks boot.
+    LAZYDOS,
     ULTRADOS,
     RAPIDOS,
     SUPERDOS,
     DOS500,
+    // The Software Factory's version of Model III TRSDOS 1.3, for other publishers' self-booting disks.
+    XDOS,
     // A data disk that Kim Watt's Super Utility+ formatted, which doesn't say which DOS used it.
     // Its versions are Super Utility+'s.
     SUPER_UTILITY_PLUS,
@@ -89,6 +93,8 @@ export function dosFamilyToString(family: DosFamily): string {
             return "Esoteric";
         case DosFamily.Z_DOS:
             return "Z'DOS";
+        case DosFamily.LAZYDOS:
+            return "LazyDos";
         case DosFamily.ULTRADOS:
             return "UltraDOS";
         case DosFamily.RAPIDOS:
@@ -97,6 +103,8 @@ export function dosFamilyToString(family: DosFamily): string {
             return "SuperDOS";
         case DosFamily.DOS500:
             return "DOS500";
+        case DosFamily.XDOS:
+            return "XDOS";
         case DosFamily.SUPER_UTILITY_PLUS:
             return "Super Utility+";
         default:
@@ -236,10 +244,12 @@ export function dosNameToString(name: DosName): string {
         case DosFamily.MULTIDOS_II:
         case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
             text = joinWords(familyText, joinAlternatives(versionTexts));
             break;
 
@@ -289,10 +299,12 @@ export function isUnknownDosName(name: DosName): boolean {
         case DosFamily.MULTIDOS_II:
         case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
             unknown = false;
             break;
 
@@ -333,10 +345,12 @@ export function isTrsdos6Line(name: DosName): boolean {
         case DosFamily.MULTIDOS_II:
         case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
         case DosFamily.SUPER_UTILITY_PLUS:
             isTrsdos6 = false;
             break;
@@ -378,10 +392,12 @@ export function isNewdos80Line(name: DosName): boolean {
         case DosFamily.MULTIDOS_II:
         case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
         case DosFamily.SUPER_UTILITY_PLUS:
             isNewdos80 = false;
             break;
@@ -423,10 +439,12 @@ export function isNewdosBeforeNewdos80(name: DosName): boolean {
         case DosFamily.MULTIDOS_II:
         case DosFamily.ESOTERIC:
         case DosFamily.Z_DOS:
+        case DosFamily.LAZYDOS:
         case DosFamily.ULTRADOS:
         case DosFamily.RAPIDOS:
         case DosFamily.SUPERDOS:
         case DosFamily.DOS500:
+        case DosFamily.XDOS:
         case DosFamily.SUPER_UTILITY_PLUS:
             isNewdos = false;
             break;

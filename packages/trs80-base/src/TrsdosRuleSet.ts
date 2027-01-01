@@ -511,7 +511,7 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
 
         case DosFamily.DOSPLUS_IV:
             // Only 1.0 was released (1.00 in its banner; the releases of 1983-85 differ only in their
-            // programs). A disk that names no version is handled in ruleSetForFirstCandidate().
+            // programs). A disk that names no version is handled in ruleSetWithoutVersion().
             return version.major() === 1 ? TrsdosRuleSet.DOSPLUS_IV : undefined;
 
         case DosFamily.DOUBLEDOS:
@@ -553,13 +553,86 @@ function ruleSetForVersion(family: DosFamily, version: DosVersion): TrsdosRuleSe
         case DosFamily.G_DOS:
         case DosFamily.H_DOS:
         case DosFamily.MULTIDOS_II:
+        case DosFamily.LAZYDOS:
+        case DosFamily.XDOS:
         case DosFamily.SUPER_UTILITY_PLUS:
             // DOSPLUS II is another machine's; MultiDOS II is Cosmopolitan's other DOS, not
-            // a MultiDOS release; the rest we haven't written rules for.
+            // a MultiDOS release; the rest we haven't written rules for. The ones that give no
+            // version of their own are handled in ruleSetWithoutVersion().
             return undefined;
 
         default:
             assertNever(family);
+    }
+}
+
+/**
+ * The rule set of a name's first candidate when it gives no version, or undefined if the DOS's releases don't all
+ * have the same one, or we have none.
+ */
+function ruleSetWithoutVersion(name: DosName): TrsdosRuleSet | undefined {
+    switch (name.family) {
+        case DosFamily.DOSPLUS_IV:
+            // It had one release, 1.0. A disk that its FORMAT made carries no banner, only DOSPLUS's empty boot
+            // sector and BOOT/SYS's DD 23 password on a GAT of 0x60 (see Trsdos.dosName).
+            return TrsdosRuleSet.DOSPLUS_IV;
+
+        case DosFamily.ESOTERIC:
+            return TrsdosRuleSet.MULTIDOS_4;
+
+        case DosFamily.MULTIDOS:
+            // MultiDOS 4.01 and later, and Esoteric, format the same data disk, with nothing that names the release
+            // (Trsdos.decodeMultiDosVersion() names it "MultiDOS or Esoteric"), and all of them follow one rule set.
+            // A MultiDOS with no version and no Esoteric beside it could be any release, so it isn't written.
+            return name.or?.family === DosFamily.ESOTERIC ? TrsdosRuleSet.MULTIDOS_4 : undefined;
+
+        case DosFamily.NEWDOS_86:
+        case DosFamily.NEWDOS_90:
+            // NEWDOS/80 version 2 with more system files. Their banners give no version of their own. Their disks
+            // are in NEWDOS/80 version 2's form (see "Writing NEWDOS/80" in FLOPPY_FORMATS.md), and the write gate
+            // checks the layout as it does for NEWDOS/80.
+            return TrsdosRuleSet.NEWDOS_80;
+
+        case DosFamily.MULTIDOS_II:
+            // MultiDOS II (Cosmopolitan Electronics, 1983) has no releases to tell apart, and its entries are in
+            // MultiDOS 1.x's form: the date in bytes 1 and 2, password hashes in bytes 16 to 19, and system files
+            // only in TRSDOS 2.x's reserved slots (see "Writing MultiDOS II" in FLOPPY_FORMATS.md).
+            return TrsdosRuleSet.MULTIDOS;
+
+        case DosFamily.LAZYDOS:
+            // MultiDOS 1.6 with commands removed. Nothing on its disks gives a release. See "LazyDos" in
+            // FLOPPY_FORMATS.md.
+            return TrsdosRuleSet.MULTIDOS;
+
+        case DosFamily.XDOS:
+            // It writes files with TRSDOS 1.3's own code: its SYS3 (close and KILL) is Tandy's byte for byte, and so
+            // is its SYS2 (open and create) but for unused bytes. Nothing on its disks gives a release. See "The
+            // TRSDOS 1.3 layout's DOSes" in FLOPPY_FORMATS.md.
+            return TrsdosRuleSet.TRSDOS_1_3;
+
+        case DosFamily.UNKNOWN:
+        case DosFamily.TRSDOS:
+        case DosFamily.LDOS:
+        case DosFamily.LS_DOS:
+        case DosFamily.VTOS:
+        case DosFamily.DOSPLUS:
+        case DosFamily.DOSPLUS_II:
+        case DosFamily.NEWDOS:
+        case DosFamily.NEWDOS_PLUS:
+        case DosFamily.NEWDOS_80:
+        case DosFamily.G_DOS:
+        case DosFamily.H_DOS:
+        case DosFamily.DOUBLEDOS:
+        case DosFamily.Z_DOS:
+        case DosFamily.ULTRADOS:
+        case DosFamily.RAPIDOS:
+        case DosFamily.SUPERDOS:
+        case DosFamily.DOS500:
+        case DosFamily.SUPER_UTILITY_PLUS:
+            return undefined;
+
+        default:
+            assertNever(name.family);
     }
 }
 
@@ -572,34 +645,9 @@ function ruleSetForFirstCandidate(name: DosName, layout: TrsdosVersion): TrsdosR
     if (name.fromPasswordsOnly === true) {
         return undefined;
     }
-    // DOSPLUS IV had one release, 1.0, so a disk that names the family without a version follows its rules
-    // too: one that its FORMAT made carries no banner, only DOSPLUS's empty boot sector and BOOT/SYS's DD 23
-    // password on a GAT of 0x60 (see Trsdos.dosName).
-    if (name.family === DosFamily.DOSPLUS_IV && name.versions.length === 0) {
-        return trsdosRuleSetLayout(TrsdosRuleSet.DOSPLUS_IV) === layout ? TrsdosRuleSet.DOSPLUS_IV : undefined;
-    }
-    // MultiDOS 4.01 and later, and Esoteric, format the same data disk, with nothing that names the release
-    // (Trsdos.decodeMultiDosVersion() names it "MultiDOS or Esoteric"), and all of them follow one rule set.
-    // A MultiDOS with no version and no Esoteric beside it could be any release, so it isn't written.
-    const isMultidosOrEsoteric = (name.family === DosFamily.MULTIDOS && name.or?.family === DosFamily.ESOTERIC) ||
-        name.family === DosFamily.ESOTERIC;
-    if (isMultidosOrEsoteric && name.versions.length === 0) {
-        return trsdosRuleSetLayout(TrsdosRuleSet.MULTIDOS_4) === layout ? TrsdosRuleSet.MULTIDOS_4 : undefined;
-    }
-    // NEWDOS/86 and NEWDOS/90 are NEWDOS/80 version 2 with more system files, and their banners give no
-    // version of their own. Their disks are in NEWDOS/80 version 2's form (see "Writing NEWDOS/80" in
-    // FLOPPY_FORMATS.md), and the write gate checks the layout as it does for NEWDOS/80.
-    if ((name.family === DosFamily.NEWDOS_86 || name.family === DosFamily.NEWDOS_90) && name.versions.length === 0) {
-        return trsdosRuleSetLayout(TrsdosRuleSet.NEWDOS_80) === layout ? TrsdosRuleSet.NEWDOS_80 : undefined;
-    }
-    // MultiDOS II (Cosmopolitan Electronics, 1983) has no releases to tell apart, and its entries are in MultiDOS
-    // 1.x's form: the date in bytes 1 and 2, password hashes in bytes 16 to 19, and system files only in TRSDOS
-    // 2.x's reserved slots (see "Writing MultiDOS II" in FLOPPY_FORMATS.md).
-    if (name.family === DosFamily.MULTIDOS_II && name.versions.length === 0) {
-        return trsdosRuleSetLayout(TrsdosRuleSet.MULTIDOS) === layout ? TrsdosRuleSet.MULTIDOS : undefined;
-    }
     if (name.versions.length === 0) {
-        return undefined;
+        const ruleSet = ruleSetWithoutVersion(name);
+        return ruleSet !== undefined && trsdosRuleSetLayout(ruleSet) === layout ? ruleSet : undefined;
     }
     // RAPIDOS 1.3 came for both the Model III, on TRSDOS 1.3's layout and following its rules, and the Model 4, so
     // the version doesn't say which rules a disk follows; the layout does.

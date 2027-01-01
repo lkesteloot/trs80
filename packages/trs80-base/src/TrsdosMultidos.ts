@@ -127,11 +127,14 @@ export interface MultidosGatSize {
 }
 
 /**
- * Whether a disk names MultiDOS or MultiDOS II as its DOS, or as one of the candidates.
+ * Whether a disk names MultiDOS, MultiDOS II, or LazyDos (a cut-down MultiDOS 1.6) as its DOS, or as one of the
+ * candidates.
  */
 export function namesMultidos(name: DosName): boolean {
     for (let candidate: DosName | undefined = name; candidate !== undefined; candidate = candidate.or) {
-        if (candidate.family === DosFamily.MULTIDOS || candidate.family === DosFamily.MULTIDOS_II) {
+        if (candidate.family === DosFamily.MULTIDOS || candidate.family === DosFamily.MULTIDOS_II ||
+            candidate.family === DosFamily.LAZYDOS) {
+
             return true;
         }
     }

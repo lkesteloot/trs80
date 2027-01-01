@@ -654,7 +654,20 @@ banners of `ira/all-dos`):
 | `Super Charged TRS80 Model III operating System 1.5v` (GRL Software) | TRSDOS 1.5 |
 | `SUPERDOS Ver 1.3`, beside a graphics logo and "by Sandy R. Bair" | SuperDOS 1.3 |
 | `PROLOGICA  *  CP-500  *  DOS500 V1.3 Rev.2-D` (Brazil) | DOS500 1.3 |
+| `XDOS Model 3 … Ver 1.3 compatible`, in SYS7 | XDOS |
 | `Model III  Version 1.3 … 1984 Rapidynamic Software` | RAPIDOS 1.3 |
+
+XDOS is the Software Factory's (Jim Kyle's) DOS for other publishers' self-booting disks, on `Magic Math Plus
+(1984)` and `Bridge-80 (1984)` in Ira's archive, both from Recreational Mathemagical Software. It starts as "the
+Brand X disk operating system" and its BASIC as "XDOS BASIC". Its boot track still says "version 1.3", which named
+the disks TRSDOS 1.3, so its own text has to be looked for. "Ver 1.3 compatible" is the TRSDOS that it matches,
+not a release of its own, so the name has no version. Against Tandy's 1.3 (the system files on `MenuGen (1983)`),
+SYS3 (close and KILL) and SYS9 are the same byte for byte, and SYS2 (open and create), SYS12, SYS13, and SYS14
+differ only where Tandy's have `(c) 1980 Tandy  ` in unused bytes and XDOS's have ` A BRAND X DISK `. So its disks
+are written under TRSDOS 1.3's rules, KILL included, as they were when they were taken for 1.3's. The two disks'
+system files are the same. There's no SYS11 (Ira, #298, December 2026). In the emulator, the XDOS on `Magic Math
+Plus` ran a BASIC program and read a 4,100-byte text file that we added, and after it saved one file and killed
+another, `check` found no problems. Its KILL zeroed the whole directory entry, as 1.3's does and ours did.
 
 Banners can straddle a load record's header, which reading the resident as a
 load module removes ("TRSDOS versi" header "on 1.3I"). Data disks have only the
@@ -3008,6 +3021,16 @@ release group: the boot sector, and DIR/SYS's passwords (bytes 16 to 19 of its e
   have it. Those nine have password hashes, not 2.10's time stamps, in bytes 16 to 19 of their entries. So the
   notice names "MultiDOS 1.x", which is enough for the rules, when nothing else gives the release (Ira, #180,
   December 2026).
+
+- **LazyDos** is AlphaBit Communications's name for the MultiDOS 1.6 that its Lazy Writer and LazyComm disks boot. The
+  Lazy Writer 3.5 manual (1985) calls it "a tiny version of MULTIDOS 1.6d", the same DOS with many commands left out.
+  Its files keep MultiDOS's notices, so it used to be named "MultiDOS 1.x", but its prompt is `Lazydos ready`, in the
+  resident on the cylinder below the directory. Four Model III disks have it, all with the floppy name `Lazy dos` and
+  the date `09-09-82`: `Lazy Writer v3.4a [M3]` Sets 1 and 2 and `Lazycomm v2.2s [M3]` Sets 1 and 2. No text on them
+  gives a release, so the name has none, and they're written under MultiDOS 1.x's rules as before. The Model I Lazy
+  Writer 3.4 and 3.4a disks have MultiDOS 1.5SK under its own name (Ira, #298, December 2026). In the emulator, the
+  LazyDos on `Lazycomm v2.2s` Set 1 listed and read the files that we added, and after it saved one file and killed
+  another, `check` found no problems, and the killed file could still be restored, as after MultiDOS's KILL.
 
 `Trsdos` uses these only when no banner or data-disk stub names the release, and only when the boot sector and the
 passwords agree (`MULTIDOS_SYSTEM_BOOT_SECTORS` in `Trsdos.ts`). It names the group, such as "MultiDOS 1.6", which

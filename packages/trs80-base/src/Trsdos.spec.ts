@@ -881,6 +881,24 @@ describe("Trsdos DOS name from the boot sector", () => {
         expect(nameWith("Press ENTER when a MULTIDOS system diskette is in drive zero")).to.eql("MultiDOS");
     });
 
+    it("names LazyDos by its prompt, below the directory, over MultiDOS's notice", () => {
+        const nameWith = (prompt: string) => {
+            const disk = makeTrsdos23TestDisk([]);
+            const binary = disk.binary;
+            const dirCylinder = binary[2];
+            binary.set(TRSDOS_2_BOOT, 0);
+            binary[2] = dirCylinder;
+            binary[GAT_OFFSET] |= 0x02;
+            const set = (text: string, offset: number) =>
+                binary.set(new Uint8Array([...text].map(c => c.charCodeAt(0))), offset);
+            set("* - MULTIDOS - ** (c),(p) 1983 ** Cosmopolitan", 7*256);
+            set(prompt, (dirCylinder - 1)*10*256);
+            return decodeTrsdos(disk)!.nameAndVersion;
+        };
+        expect(nameWith("Multidos ready")).to.eql("MultiDOS 1.x");
+        expect(nameWith("Lazydos ready")).to.eql("LazyDos");
+    });
+
     it("gives MultiDOS data disks a version from their stub", () => {
         const stub15 = [0x00, 0xFE, 0x11, 0xCD, 0x0B, 0x00, 0x11, 0x2E, 0x00, 0x19, 0x7E, 0x23, 0xB7];
         const stub17 = [0x00, 0xFE, 0x11, 0x3A, 0x03, 0x00, 0xFE, 0x17, 0x28, 0x24, 0xCD, 0x0B, 0x00, 0x11, 0x2F, 0x00];
@@ -1004,6 +1022,14 @@ describe("Trsdos DOS name of Model III TRSDOS data disks", () => {
         patch?.(disk, formatted);
         return decodeTrsdos(disk)!.nameAndVersion;
     }
+
+    it("names XDOS by its own text, over the boot track's version 1.3", () => {
+        const text = (s: string) => [...s].map(c => c.charCodeAt(0));
+        const withText = (s: string) => nameOf(0x13, (disk, trsdos) =>
+            patchSector(disk, SectorPosition.make(trsdos.geometry.bootTrack!.firstSectorPosition().cylinderNumber, 0, 5), 0, text(s)));
+        expect(withText("TRSDOS boot, version 1.3")).to.eql("TRSDOS 1.3");
+        expect(withText("version 1.3 XDOS Model 3  Facility; Ver 1.3 compatible")).to.eql("XDOS");
+    });
 
     it("names the release that the boot sector's byte gives, other than 1.3's", () => {
         expect(nameOf(0x11)).to.eql("TRSDOS 1.1");
