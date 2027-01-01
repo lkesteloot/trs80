@@ -1140,6 +1140,27 @@ vtos301.dmk: Floppy disk (DMK), VTOS 3.0.1
                  the app’s name ("IDE: ..."), and describe changes to shared parts, like the
                  assembler, in a plain sentence. -->
 
+            <h3 id="2026-12-31">December 31, 2026</h3>
+            <ul>
+                <li><code>trs80-tool</code> v6.2.0:
+                    <ul>
+                        <li>Opens <a href="#dir">ARC archives, LBR libraries, and squeezed files</a>, and identifies
+                            crunched and CrLZH files.</li>
+                        <li>Reads Scripsit, SuperSCRIPSIT, and SCRIPSIT Pro documents, which
+                            <a href="#convert"><code>convert</code></a> and
+                            <a href="#extract"><code>extract --text</code></a> turn into text.</li>
+                        <li><a href="#info"><code>info --verbose</code></a> shows a CMD program’s entry point and the
+                            memory it loads into.</li>
+                        <li>Reads and writes NEWDOS/80 <a href="disk.html#hard-disks">hard disk</a> partitions that
+                            cover several heads.</li>
+                        <li>Picks the right model for CP/M disks that boot a Model&nbsp;I or 4.</li>
+                        <li><a href="disk.html"><code>disk</code></a> no longer writes over a program that a
+                            self-booting disk keeps outside its files, unless you specify <code>--force</code>.</li>
+                        <li>Recognizes LazyDos and XDOS disks.</li>
+                    </ul>
+                </li>
+            </ul>
+
             <h3 id="2026-12-30">December 30, 2026</h3>
             <ul>
                 <li><code>trs80-tool</code> v6.0.0:
