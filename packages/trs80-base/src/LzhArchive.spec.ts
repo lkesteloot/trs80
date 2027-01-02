@@ -92,9 +92,30 @@ describe("an LZH archive", () => {
         expect(unsupported.getMethodName()).to.equal("method -lh5-");
     });
 
-    it("keeps the files before damage", () => {
+    it("keeps the files before damage, and says that the end is missing", () => {
         const badHeader = AAB.map((byte, i) => i === 1 ? byte ^ 1 : byte);
-        expect(decode(LH1, badHeader)?.files).to.have.length(1);
+        const whole = Uint8Array.from([...LH1, ...AAB, 0]);
+        expect(decodeLzhArchive(whole)?.getWarning()).to.be.undefined;
+        // A bad header, and then cut after the first file, in the header of the second, in its data, and after it.
+        const damaged: [Uint8Array, number][] = [
+            [Uint8Array.from([...LH1, ...badHeader, ...AAB, 0]), 1],
+            [whole.subarray(0, LH1.length), 1],
+            [whole.subarray(0, LH1.length + 10), 1],
+            [whole.subarray(0, whole.length - 3), 2],
+            [whole.subarray(0, whole.length - 1), 2],
+        ];
+        for (const [binary, fileCount] of damaged) {
+            const archive = decodeLzhArchive(binary)!;
+            expect(archive.files).to.have.length(fileCount);
+            expect(archive.files[0].decompress()?.isValid).to.equal(true);
+            expect(archive.getWarning()).to.equal("no end-of-archive mark");
+        }
         expect(decode(badHeader)).to.be.undefined;
+    });
+
+    it("can have anything after its end", () => {
+        const archive = decodeLzhArchive(Uint8Array.from([...AAB, 0, 0x1A, 0x1A]))!;
+        expect(archive.files).to.have.length(1);
+        expect(archive.getWarning()).to.be.undefined;
     });
 });

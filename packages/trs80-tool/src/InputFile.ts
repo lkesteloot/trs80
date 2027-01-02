@@ -2132,6 +2132,10 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             inFiles.push(...trs80File.files.map(lbrFile => new LbrInputFile(lbrFile, showDate, cpmWholeRecords)));
         } else if (trs80File.className === "LzhArchive") {
             inFiles.push(...trs80File.files.map(lzhFile => new LzhInputFile(lzhFile)));
+            const warning = trs80File.getWarning();
+            if (warning !== undefined) {
+                TRS80_FLOPPY_LOGGER.warn(warning);
+            }
         } else if (trs80File.className === "CpmCompressedFile") {
             inFiles.push(new CpmCompressedInputFile(trs80File, cpmWholeRecords));
         } else {

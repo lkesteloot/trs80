@@ -115,14 +115,26 @@ export class LzhFile {
 export class LzhArchive extends AbstractTrs80File {
     public readonly className = "LzhArchive";
     public readonly files: readonly LzhFile[];
+    /** What's wrong with the archive itself, as a clause, or undefined if nothing is. */
+    public readonly problem: string | undefined;
 
-    constructor(binary: Uint8Array, annotations: ProgramAnnotation[], files: readonly LzhFile[]) {
+    constructor(binary: Uint8Array, annotations: ProgramAnnotation[], files: readonly LzhFile[],
+                problem: string | undefined) {
+
         super(binary, undefined, annotations);
         this.files = files;
+        this.problem = problem;
     }
 
     public override getDescription(): string {
         return "LZH archive with " + this.files.length + (this.files.length === 1 ? " file" : " files");
+    }
+
+    /**
+     * What's wrong with the archive, if anything. The files in it can have problems of their own.
+     */
+    public override getWarning(): string | undefined {
+        return this.problem;
     }
 }
 
@@ -159,5 +171,7 @@ export function decodeLzhArchive(binary: Uint8Array): LzhArchive | undefined {
         offset = dataEnd;
     }
 
-    return files.length === 0 ? undefined : new LzhArchive(binary, annotations, files);
+    // Whatever else stopped the loop is damage, and there may be files after it.
+    const problem = binary[offset] === 0 ? undefined : "no end-of-archive mark";
+    return files.length === 0 ? undefined : new LzhArchive(binary, annotations, files, problem);
 }

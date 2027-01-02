@@ -3,7 +3,7 @@ import os from "os";
 import path from "path";
 import {afterEach, beforeEach, describe, expect, it} from "vitest";
 import {setColorLevel} from "./colors.js";
-import {dirListingLines} from "./dir.js";
+import {dirJsonInfiles, dirListingLines} from "./dir.js";
 import {infoJsonInfiles} from "./info.js";
 import {expandFile} from "./InputFile.js";
 import {fileToJson} from "./json.js";
@@ -56,5 +56,15 @@ describe("a file in an LZH archive", () => {
         const [json] = infoJsonInfiles([pathname], false);
         expect(json.contentType).to.equal("lzhArchive");
         expect(json.archive).to.eql({fileCount: 2});
+        expect(json.warnings).to.eql([]);
+    });
+
+    it("has a warning if the end of the archive is missing", () => {
+        fs.writeFileSync(pathname, makeLzh(0xF5E0).subarray(0, -1));
+        const [dirJson] = dirJsonInfiles([pathname], false, false, undefined, false);
+        expect(dirJson.files?.length).to.equal(2);
+        expect(dirJson.warnings).to.eql(["no end-of-archive mark"]);
+        const [infoJson] = infoJsonInfiles([pathname], false);
+        expect(infoJson.warnings).to.eql(["no end-of-archive mark"]);
     });
 });
