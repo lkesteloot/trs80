@@ -260,7 +260,11 @@ export function decodeAchArchive(binary: Uint8Array): AchArchive | undefined {
         const isOldVersion = version === OLD_VERSION;
         const extra = isOldVersion ? 1 : 0;
         const isStored = method === AchMethod.STORED;
-        const end = Math.min(begin + size + (isStored ? extra : 0), binary.length);
+        // If the next file begins where that extra byte should be, then this one has lost it.
+        const nextEntry = entry + ENTRY_SIZE;
+        const isLast = nextEntry >= INDEX_SIZE || binary[nextEntry] === 0;
+        const maxEnd = isLast ? binary.length : number24(nextEntry + BEGIN_OFFSET);
+        const end = Math.min(begin + size + (isStored ? extra : 0), maxEnd, binary.length);
         const data = binary.subarray(begin, end);
 
         files.push(new AchFile(filename, method, data, binary[entry + PARAMETER_OFFSET],

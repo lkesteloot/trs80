@@ -137,6 +137,19 @@ describe("an ACH archive", () => {
         expect(contents.every(({isValid}) => isValid)).to.equal(true);
     });
 
+    it("doesn't take the extra byte of an old version's stored file from the next file", () => {
+        const binary = makeAch([
+            {name: "A       TXT", data: ascii("Hello!"), old: true},
+            {name: "B       TXT", data: ascii("There")},
+        ]);
+        // Drop the "!", so that the second file begins right after the size that the index gives for the first.
+        const closedUp = Uint8Array.from([...binary.subarray(0, INDEX_SIZE), ...ascii("HelloThere")]);
+        closedUp[32 + 0x12]--;
+        const contents = decode(closedUp).files.map(file => file.decompress());
+        expect(contents.map(({binary, isValid}) => [String.fromCharCode(...binary), isValid]))
+            .to.eql([["Hello", false], ["There", true]]);
+    });
+
     it("isn't seen in other data", () => {
         expect(decodeAchArchive(new Uint8Array(0))).to.be.undefined;
         expect(decodeAchArchive(new Uint8Array(4096))).to.be.undefined;
