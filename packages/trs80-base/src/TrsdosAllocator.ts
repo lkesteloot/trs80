@@ -71,9 +71,9 @@ export function freeGranuleFlags(map: TrsdosGranuleMap): boolean[] {
 
 /**
  * The sectors of a granule that a write would refuse, because the image doesn't hold them as 256-byte
- * sectors: no ID, no data field, or another size (see {@link findWritableSector}). A file given the
- * granule would fail when it's saved, since the writer writes every sector of its granules. CRC errors
- * don't count, since a write replaces the data and its CRC.
+ * sectors (no ID, no data field, or another size) or can't write them safely (see {@link findWritableSector}).
+ * A file given the granule would fail when it's saved, since the writer writes every sector of its granules. CRC
+ * errors in the data don't count, since a write replaces the data and its CRC.
  *
  * @param trsdos the file system, whose disk is read as a write would see it.
  * @param lump the granule's lump.

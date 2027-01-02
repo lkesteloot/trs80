@@ -1267,15 +1267,19 @@ before and after the labels, with no finding changed on any disk.
 
 A lost sector in free space damages nothing, but a write there fails: the writer writes every sector
 of a file's granules, and `SectorOverlay.writeSector()` refuses a sector with no ID, no data field, or
-the wrong size (a CRC error doesn't matter, since the write replaces it). Nor can a DMK sector be written
-if its data field runs into another sector's ID, since writing all its bytes would destroy the next
-sector (issue #248). Such a sector reads with a CRC error. Some were formatted short, for the WD1771's
+the wrong size (a CRC error in the data doesn't matter, since the write replaces it). A DMK sector whose ID
+field has a CRC error can't be written either: the write leaves the ID alone, and a drive never finds such a
+sector, so the new data would be lost to the real machine. Nor can a DMK sector be written if its data field
+runs into another sector's ID, since writing all its bytes would destroy the next sector (issue #248). Such a
+sector reads with a CRC error. Some were formatted short, for the WD1771's
 non-IBM reads (see "Short sectors in free space" and "VTOS 3.0's mini-sectors"). A few disks have one that
 isn't good at the non-IBM length either, such as `50VFRED` (68/1); there the read of the original disk may
 have slipped and lost bytes partway through. An HFE can't have that problem, because its reader
 ignores an ID inside a sector's data, so the second sector counts as missing. So the allocator skips any
 free granule with such a sector (`findUnwritableGranuleSectors()`, the same test), and `check` notes
-them (`free-but-missing`, a note, so writability doesn't change). The GAT keeps them free: the disk
+them (`free-but-missing`, a note, so writability doesn't change). A new file's directory entries skip such a
+sector of the directory in the same way (`chooseDirSlots()`); one in the GAT or the HIT makes the disk read-only,
+since every change writes them. The GAT keeps the granules free: the disk
 itself may well have the sector, as with the late starts above, and the DOS would never use a granule
 we marked used. `repair --mark-missing-used` marks them used anyway, for an image that will be used
 as it is. `free`, `info` and `map` count them apart from the free space, with the granules past the

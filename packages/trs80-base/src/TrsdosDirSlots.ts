@@ -1,5 +1,7 @@
 import {assertNever} from "z80-base";
 import {DosFamily, type DosVersion} from "./DosName.js";
+import {BYTES_PER_SECTOR} from "./FloppyDisk.js";
+import {findWritableSector} from "./SectorOverlay.js";
 import type {Trsdos} from "./Trsdos.js";
 import {multidos4ReservedDecs, multidosReservedDecs} from "./TrsdosMultidos.js";
 import {newdos80IsSystemDisk, newdos80IsVersion1} from "./TrsdosNewdos80.js";
@@ -339,7 +341,8 @@ function placesFilesByHash(ruleSet: TrsdosRuleSet): boolean {
  * A slot is free when its HIT byte is 0, in every one of these DOSes ("Deleting a file" in
  * FLOPPY_FORMATS.md). Only slots that exist are considered: entries in the directory's sectors
  * (as {@link Trsdos.getDirSectors} gives them, which excludes the 2.3 layout's sectors past
- * 32) whose DEC fits in the HIT.
+ * 32) whose DEC fits in the HIT, and that are in a sector that can be written ({@link findWritableSector}), since
+ * saving an entry in any other would fail.
  *
  * @param trsdos the file system.
  * @param ruleSet the rules the disk is written under, which say what's reserved.
@@ -371,11 +374,13 @@ export function chooseDirSlots(trsdos: Trsdos, ruleSet: TrsdosRuleSet, hit: Uint
 
     const freeDecs: number[] = [];
     const freeDecsBySector: number[][] = [];
-    for (const {sectorIndex} of trsdos.getDirSectors()) {
+    for (const {sectorIndex, dirPosition} of trsdos.getDirSectors()) {
+        const canBeWritten = typeof findWritableSector(trsdos.disk, dirPosition, BYTES_PER_SECTOR) !== "string";
+        // A sector that can't be written still gets its (empty) list, since NEWDOS/80's hash counts every sector.
         const freeInSector: number[] = [];
         for (let entryIndex = 0; entryIndex < trsdos.dirEntriesPerSector; entryIndex++) {
             const dec = trsdos.dirEntryToHitNumber(sectorIndex, entryIndex);
-            if (dec < hitLength && hit[dec] === 0 && !reserved.has(dec)) {
+            if (canBeWritten && dec < hitLength && hit[dec] === 0 && !reserved.has(dec)) {
                 freeDecs.push(dec);
                 freeInSector.push(dec);
             }

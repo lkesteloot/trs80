@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {DosFamily, type DosName, makeDosName} from "./DosName.js";
-import {BYTES_PER_SECTOR} from "./FloppyDisk.js";
+import {BYTES_PER_SECTOR, type SectorPosition} from "./FloppyDisk.js";
 import {decodeTrsdos, type Trsdos} from "./Trsdos.js";
 import {chooseDirSlots, reservedDecs, systemFileSlot} from "./TrsdosDirSlots.js";
 import {TrsdosRuleSet} from "./TrsdosRuleSet.js";
@@ -243,6 +243,46 @@ describe("chooseDirSlots", () => {
         const trsdos = makeTrsdos();
         const hit = getHit(trsdos);
         expect(chooseDirSlots(trsdos, TrsdosRuleSet.TRSDOS_1_3, hit, 1)).to.eql([0x02]);
+    });
+});
+
+describe("chooseDirSlots with a directory sector that can't be written", () => {
+    /**
+     * A test disk where the given directory entry sector (numbered from 0, after the GAT and HIT) can't be written.
+     */
+    const makeWithProblem = (sectorIndex: number): Trsdos => {
+        const trsdos = makeTrsdos();
+        Object.defineProperty(trsdos.disk, "sectorWriteProblem", {
+            value: (position: SectorPosition) => position.cylinderNumber === DIR_CYLINDER &&
+                position.sectorNumber === sectorIndex + 2 ? "it would destroy another" : undefined,
+        });
+        return trsdos;
+    };
+
+    it("skips its slots", () => {
+        const trsdos = makeWithProblem(0);
+        const hit = getHit(trsdos);
+        expect(chooseDirSlots(trsdos, TrsdosRuleSet.TRSDOS_2, hit, 8))
+            .to.eql([0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x61]);
+        expect(chooseDirSlots(trsdos, TrsdosRuleSet.TRSDOS_2, hit, 2, true)).to.eql([0x41, 0x61]);
+        // Six user slots in each of the other seven sectors.
+        expect(chooseDirSlots(trsdos, TrsdosRuleSet.TRSDOS_2, hit, 42)).to.have.length(42);
+        expect(chooseDirSlots(trsdos, TrsdosRuleSet.TRSDOS_2, hit, 43)).to.contain("The directory is full");
+    });
+
+    it("doesn't change the sector that NEWDOS/80's hash picks", () => {
+        // The hash's low five bits pick sector 5 of 8, which is writable, so it's as if all of them were.
+        const hash = 5;
+        const expected = chooseDirSlots(makeTrsdos(), TrsdosRuleSet.NEWDOS_80, getHit(makeTrsdos()), 1, false, hash);
+        const trsdos = makeWithProblem(0);
+        expect(chooseDirSlots(trsdos, TrsdosRuleSet.NEWDOS_80, getHit(trsdos), 1, false, hash)).to.eql(expected);
+        expect((expected as number[])[0] & 0x1F).to.equal(5);
+
+        // When it's the sector that can't be written, the entry goes in the lowest free slot elsewhere.
+        const other = makeWithProblem(5);
+        const decs = chooseDirSlots(other, TrsdosRuleSet.NEWDOS_80, getHit(other), 1, false, hash) as number[];
+        expect(decs).to.have.length(1);
+        expect(decs[0] & 0x1F).not.to.equal(5);
     });
 });
 

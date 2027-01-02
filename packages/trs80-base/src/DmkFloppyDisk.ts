@@ -786,9 +786,9 @@ export class DmkFloppyDisk extends FloppyDisk {
     }
 
     /**
-     * Why a sector that reads can't be written: the track has two good copies of it, its data field runs into
-     * another sector's ID, or it's on a track that the header doesn't count, which emulators don't read, so a
-     * file written there would be lost to them. Undefined for every other sector.
+     * Why a sector that reads can't be written: the track has two good copies of it, its ID field's CRC is wrong,
+     * its data field runs into another sector's ID, or it's on a track that the header doesn't count, which
+     * emulators don't read, so a file written there would be lost to them. Undefined for every other sector.
      */
     public sectorWriteProblem(sectorPosition: SectorPosition): string | undefined {
         const sector = this.sectorMap.get(sectorPosition.key());
@@ -798,6 +798,11 @@ export class DmkFloppyDisk extends FloppyDisk {
         if (this.duplicateSectors.has(sectorPosition.key())) {
             return `the track has more than one sector numbered ${sectorPosition.sectorNumber}, ` +
                 "and writing one would leave the other";
+        }
+        // Writing replaces the data field and its CRC, never the ID field. A drive doesn't find a sector whose ID has
+        // a bad CRC, so what's written there could never be read on the real machine.
+        if (!sector.hasValidIdCrc()) {
+            return "its ID field has a CRC error, which writing doesn't repair, so a drive would never find it";
         }
         const overlapped = this.sectorOverlappedByData(sector);
         if (overlapped !== undefined) {
