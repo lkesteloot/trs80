@@ -18,6 +18,8 @@ export default defineConfig({
                 disk: resolve(import.meta.dirname, "disk/index.html"),
                 commander: resolve(import.meta.dirname, "commander/index.html"),
             },
+            // Keep the license notices of code that came from elsewhere, which Vite leaves out by default.
+            output: {comments: {legal: true}},
         },
     },
 });
