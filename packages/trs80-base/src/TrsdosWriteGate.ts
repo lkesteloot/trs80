@@ -9,7 +9,7 @@ import {ImdFloppyDisk} from "./ImdFloppyDisk.js";
 import {Jv1FloppyDisk, JV1_DIRECTORY_CYLINDER} from "./Jv1FloppyDisk.js";
 import {Jv3FloppyDisk} from "./Jv3FloppyDisk.js";
 import {SectorOverlay} from "./SectorOverlay.js";
-import {BOOT_SYS_RAW_FILENAME, isActiveEntryNamed, type Trsdos, TrsdosVersion} from "./Trsdos.js";
+import {BOOT_SYS_RAW_FILENAME, isActiveEntryNamed, type Trsdos, TrsdosDeletedKind, TrsdosVersion} from "./Trsdos.js";
 import {newdos80DirectorySizeRecorded, newdos80LayoutProblem} from "./TrsdosNewdos80.js";
 import {
     isMultidosRuleSet, multidosGatSize, multidosLayoutProblem, multidosPartitionLayoutProblem, namesMultidos,
@@ -891,7 +891,8 @@ function problems(count: number): string {
  *
  * Such a disk has a boot sector that is no DOS's, which a ROM can start, and a directory that lists nothing but BOOT/SYS
  * and DIR/SYS. The loader reads the program from fixed sectors. With files on the disk, the same data is far more likely
- * to be left from deleted ones. See "Programs outside files" in FLOPPY_FORMATS.md.
+ * to be left from deleted ones, and an entry that a KILL left says that there were files too. See "Programs outside
+ * files" in FLOPPY_FORMATS.md.
  */
 export function countSectorsOutsideFiles(trsdos: Trsdos, granuleMap: TrsdosGranuleMap | undefined): number {
     const disk = volumeOf(trsdos);
@@ -906,6 +907,12 @@ export function countSectorsOutsideFiles(trsdos: Trsdos, granuleMap: TrsdosGranu
     const hasFiles = trsdos.getDirEntries(true).some(entry =>
         !["BOOT/SYS", "DIR/SYS"].includes(entry.getFilename("/").toUpperCase()));
     if (hasFiles) {
+        return 0;
+    }
+
+    // The DOSes whose KILL zeroes the whole entry (TRSDOS 1.3 and 2.x) leave nothing to find here.
+    const deletedSlots = trsdos.getDeletedDirSlots();
+    if (typeof deletedSlots !== "string" && deletedSlots.some(slot => slot.kind === TrsdosDeletedKind.KILLED)) {
         return 0;
     }
 
@@ -931,8 +938,12 @@ export function countSectorsOutsideFiles(trsdos: Trsdos, granuleMap: TrsdosGranu
  *
  * @param trsdos the decoded file system.
  * @param givenRuleSet the rule set the user chose (with --dos), if any.
+ * @param keepsProgramInFiles whether the caller knows that the disk isn't one that keeps its program outside its files,
+ * because it saw the disk before its last file was removed.
  */
-export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRuleSet): TrsdosWriteGate {
+export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRuleSet,
+                                        keepsProgramInFiles = false): TrsdosWriteGate {
+
     const check = checkTrsdos(trsdos);
     const blockers: TrsdosWriteBlocker[] = [];
 
@@ -1015,7 +1026,7 @@ export function evaluateTrsdosWriteGate(trsdos: Trsdos, givenRuleSet?: TrsdosRul
         }
     }
 
-    const outsideFilesCount = countSectorsOutsideFiles(trsdos, check.granuleMap);
+    const outsideFilesCount = keepsProgramInFiles ? 0 : countSectorsOutsideFiles(trsdos, check.granuleMap);
     if (outsideFilesCount > 0) {
         blockers.push({
             kind: TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES,

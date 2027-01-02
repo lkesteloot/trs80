@@ -68,6 +68,48 @@ describe("DiskFileOperations", () => {
         expect(fileNames(session)).to.eql(["HELLO/BAS", "WORLD/BAS"]);
     });
 
+    it("adds a file after killing the only one on a self-booting disk", () => {
+        // Starts the Model I's disk controller, which no DOS's boot sector does at this offset.
+        const bootCode = Uint8Array.of(0x21, 0xEC, 0x37, 0x36, 0x03);
+        const makeDisk = (files: TestFile[]): DiskSession => {
+            const disk = makeTrsdos23TestDisk(files, {bootCode});
+            for (let i = 0; i < 1000; i++) {
+                disk.binary[3*10*256 + i] = i % 251;
+            }
+            return DiskSession.fromBinary("test.jv1", disk.binary);
+        };
+        const add = (session: DiskSession): unknown =>
+            addFiles(session, planAdd(session, [hostFile("notes.txt", "hi\n")], DEFAULT_OPTIONS), DEFAULT_OPTIONS);
+
+        // TRSDOS 2.x's KILL zeroes the entry, so the disk itself no longer shows that its data was a file.
+        const session = makeDisk([HELLO]);
+        expect(killFiles(session, ["HELLO/BAS"])).to.have.length(1);
+        add(session);
+        expect(fileNames(session)).to.eql(["NOTES/TXT"]);
+
+        // The same data with no file to start with is the disk's program.
+        expect(errorOf(() => add(makeDisk([])))).to.contain("boots a program that isn't in any of its files");
+    });
+
+    it("protects a self-booting disk's program again after undoing a format", async () => {
+        const disk = makeTrsdos23TestDisk([], {bootCode: Uint8Array.of(0x21, 0xEC, 0x37, 0x36, 0x03)});
+        for (let i = 0; i < 1000; i++) {
+            disk.binary[3*10*256 + i] = i % 251;
+        }
+        const session = DiskSession.fromBinary("test.jv1", disk.binary);
+        const add = (): void => {
+            addFiles(session, planAdd(session, [hostFile("notes.txt", "hi\n")], DEFAULT_OPTIONS), DEFAULT_OPTIONS);
+        };
+
+        // The blank disk that replaces it takes a file, which mustn't count for the original.
+        await session.runUndoable("format", () => session.setFloppy(makeTrsdos23TestDisk([])));
+        await session.runUndoable("add", add);
+        expect(fileNames(session)).to.eql(["NOTES/TXT"]);
+        session.undo();
+        session.undo();
+        expect(errorOf(add)).to.contain("boots a program that isn't in any of its files");
+    });
+
     it("adds files and kills them again", () => {
         const session = makeSession();
         const plan = planAdd(session, [hostFile("notes.txt", "hi\n"), hostFile("b.bin", "xyz")], DEFAULT_OPTIONS);

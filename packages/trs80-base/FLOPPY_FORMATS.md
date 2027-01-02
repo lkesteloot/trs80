@@ -2608,6 +2608,13 @@ archived. After files were added, 29 of them fail, 18 of those from a single fil
 Set 2 still reached its cockpit. The files matter to the test: 64 other disks with their own loader and data in free
 granules list files, and none that took new files failed to start, since there the data is left from deleted files.
 
+The same goes for a disk whose files were all killed: the data is theirs. An entry that a KILL left in the directory shows
+that, so such a disk doesn't fit. TRSDOS 1.3's and 2.x's KILL zeroes the whole entry, so after one of those nothing on the
+disk tells the two apart, and a later command wants `--force`; within one `disk` command the session remembers that the
+disk had its program in files. In Ira's archive, 24 self-booting disks were writable until their files were killed
+(22 keep the entries, 2 are TRSDOS 2.x). Of the 48 disks that had the reason, only Galactic Patrol has killed entries,
+and it's still refused because it names no DOS.
+
 ### Booting as ground truth
 
 The banner a system disk shows when it boots is the most direct evidence of its

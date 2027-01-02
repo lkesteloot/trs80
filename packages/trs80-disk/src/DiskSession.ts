@@ -708,6 +708,8 @@ interface DiskState {
      * detecting.
      */
     cpmLayout: CpmLayout | undefined;
+    /** The session's {@link DiskSession.keepsProgramInFiles}, which is about this disk and not one that replaced it. */
+    keepsProgramInFiles: boolean | undefined;
 }
 
 /**
@@ -802,6 +804,11 @@ export class DiskSession {
     private granuleMap: TrsdosGranuleMap | string | undefined | null = null;
     /** Cache for getWriteGate(), null until the first call (undefined is a valid result). */
     private writeGate: TrsdosWriteGate | undefined | null = null;
+    /**
+     * Whether the disk, when the write gate first looked at it, didn't boot a program from outside its files, so that
+     * removing its last file doesn't make it look like one that does. Undefined until then.
+     */
+    private keepsProgramInFiles: boolean | undefined = undefined;
     /** Cache for getCpmWriteGate(), null until the first call (undefined is a valid result). */
     private cpmWriteGate: CpmWriteGate | undefined | null = null;
 
@@ -1375,6 +1382,7 @@ export class DiskSession {
         this.namedCpmFormat = namedCpmFormat;
         this.granuleMap = null;
         this.writeGate = null;
+        this.keepsProgramInFiles = undefined;
         this.cpmWriteGate = null;
         this.mnfsWriteGate = null;
         this.forceWarningShown = false;
@@ -1492,6 +1500,7 @@ export class DiskSession {
         this.namedCpmFormat = undefined;
         this.granuleMap = null;
         this.writeGate = null;
+        this.keepsProgramInFiles = undefined;
         this.cpmWriteGate = null;
         this.mnfsWriteGate = null;
         this.forceWarningShown = false;
@@ -1728,6 +1737,7 @@ export class DiskSession {
             extension: image === undefined ? undefined : DiskSession.extensionForImage(image),
             revision: this.currentRevision,
             cpmLayout: this.currentFileSystem instanceof Cpm ? this.currentFileSystem.getLayout() : undefined,
+            keepsProgramInFiles: this.keepsProgramInFiles,
         };
     }
 
@@ -1826,6 +1836,7 @@ export class DiskSession {
         }
         this.granuleMap = null;
         this.writeGate = null;
+        this.keepsProgramInFiles = state.keepsProgramInFiles;
         this.cpmWriteGate = null;
         this.mnfsWriteGate = null;
         this.currentRevision = state.revision;
@@ -2084,7 +2095,12 @@ export class DiskSession {
      */
     public getWriteGate(): TrsdosWriteGate | undefined {
         if (this.writeGate === null) {
-            this.writeGate = this.fileSystem instanceof Trsdos ? evaluateTrsdosWriteGate(this.fileSystem, this.ruleSet) : undefined;
+            this.writeGate = this.fileSystem instanceof Trsdos ?
+                evaluateTrsdosWriteGate(this.fileSystem, this.ruleSet, this.keepsProgramInFiles) : undefined;
+            if (this.writeGate !== undefined && this.keepsProgramInFiles === undefined) {
+                this.keepsProgramInFiles = !this.writeGate.blockers.some(blocker =>
+                    blocker.kind === TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+            }
         }
 
         return this.writeGate;

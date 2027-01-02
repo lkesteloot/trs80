@@ -862,6 +862,29 @@ describe("countSectorsOutsideFiles", () => {
             .not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
     });
 
+    it("leaves alone a disk with the entry of a killed file", () => {
+        const disk = makeTrsdos23TestDisk([], {bootCode: LOADER});
+        for (let i = 0; i < 2*256; i++) {
+            disk.binary[(5*10 + 2)*256 + i] = i % 251;
+        }
+        expect(gateKinds(decodeTrsdos(disk)!)).to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+
+        // A plain file's entry as LDOS's KILL leaves it: byte 0 loses bit 4, and the HIT byte stays 0.
+        const entry = new Uint8Array(32).fill(0xFF);
+        entry.set([0x00, 0x00, 0x00, 0x00, 0x01]);
+        entry.set(new TextEncoder().encode("GAME    CMD"), 5);
+        entry.set([0x96, 0x42, 0x96, 0x42, 0x05, 0x00, 0x05, 0x00], 16);
+        disk.binary.set(entry, (17*10 + 4)*256 + 3*32);
+        const trsdos = decodeTrsdos(disk)!;
+        expect(trsdos.getDeletedDirSlots()).to.have.length(1);
+        expect(gateKinds(trsdos)).not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+    });
+
+    it("leaves alone a disk that the caller says keeps its program in files", () => {
+        const gate = evaluateTrsdosWriteGate(decodeWithData([], {bootCode: LOADER}), undefined, true);
+        expect(gate.blockers.map(blocker => blocker.kind)).not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
+    });
+
     it("leaves alone a disk that doesn't boot, and one whose free space is filler", () => {
         expect(gateKinds(decodeWithData([], {}))).not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
         expect(gateKinds(decode([], {bootCode: LOADER}))).not.to.include(TrsdosWriteBlockerKind.PROGRAM_OUTSIDE_FILES);
