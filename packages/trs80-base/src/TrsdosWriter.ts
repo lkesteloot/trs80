@@ -3312,12 +3312,25 @@ export class TrsdosWriter {
                 const granule = this.granuleMap.granules[index];
                 const stillClaimed = granule.owners.some(owner => owner !== dirEntry && !this.deleted.has(owner));
                 const neverAllocated = this.isNeverAllocated(index);
-                if (!stillClaimed && !granule.inDirectory && !granule.lockedOut && !neverAllocated) {
+                if (!stillClaimed && !granule.inDirectory && !granule.lockedOut && !neverAllocated &&
+                    !this.isFlawLockout(granule.lump)) {
                     indexes.push(index);
                 }
             }
         }
         return indexes;
+    }
+
+    /**
+     * Whether a TRSDOS 1.3 cylinder is locked out in both the flaw table and the GAT, whose byte is then 0xFF, every
+     * bit set. A file can be on one all the same. Killing it keeps the lockout: with only the file's bits
+     * cleared, the byte would be neither a lockout nor what the DOS writes, and the track is flawed anyway. See
+     * "TRSDOS 1.3's flawed cylinders" in FLOPPY_FORMATS.md.
+     */
+    private isFlawLockout(lump: number): boolean {
+        const gatInfo = this.trsdos.getGatInfo();
+        return this.trsdos.version === TrsdosVersion.V1_3 && typeof gatInfo !== "string" &&
+            gatInfo.gat[lump] === 0xFF && gatInfo.lockOut[lump] === 0xFF;
     }
 
     /**

@@ -92,6 +92,47 @@ describe("TRSDOS 1.3 cylinders locked out in both the flaw table and the GAT", (
         expect(after.gatPassesStrictCheck).to.equal(true);
     });
 
+    it("stay locked out when a file on one is killed", () => {
+        // The file is on cylinders 0 to 5, and a lockout is then put on cylinder 3, in the middle of it.
+        const disk = withGat([]);
+        const adder = new TrsdosWriter(decode(disk), TrsdosRuleSet.TRSDOS_1_3);
+        adder.addFile(name("BIG/DAT"), new Uint8Array(30*3*256).fill(0x42));
+        adder.addFile(name("SMALL/DAT"), new Uint8Array(1000).fill(0x43));
+        adder.flush();
+        adder.overlay.commit();
+        const overlay = new SectorOverlay(disk);
+        const gat = new Uint8Array(overlay.readSector(GAT_POSITION)?.data ?? []);
+        gat[3] = 0xFF;
+        gat[FLAW_TABLE_OFFSET + 3] = 0xFF;
+        overlay.writeSector(GAT_POSITION, gat);
+        overlay.commit();
+
+        const trsdos = decode(disk);
+        expect(trsdos.gatPassesStrictCheck).to.equal(true);
+        const big = trsdos.getDirectory().files.find(dirEntry => dirEntry.getFilename("/") === "BIG/DAT");
+        if (big === undefined) {
+            throw new Error("BIG/DAT isn't on the test disk");
+        }
+        expect([...trsdos.getFileExtents(big)].some(extent => extent.cylinderNumber <= 3 &&
+            extent.cylinderNumber*6 + extent.granuleOffset + extent.granuleCount > 3*6)).to.equal(true);
+
+        const writer = new TrsdosWriter(trsdos, TrsdosRuleSet.TRSDOS_1_3);
+        for (const dirEntry of writer.getFiles()) {
+            if (dirEntry.getFilename("/") === "BIG/DAT") {
+                writer.deleteFile(dirEntry);
+            }
+        }
+        const after = writer.flush();
+        expect(after.getDirEntries(true).map(dirEntry => dirEntry.getFilename("/"))).to.eql(["SMALL/DAT"]);
+        expect(after.gatPassesStrictCheck).to.equal(true);
+        const gatInfo = after.getGatInfo();
+        if (typeof gatInfo === "string") {
+            throw new Error(gatInfo);
+        }
+        expect(gatInfo.gat[3]).to.equal(0xFF);
+        expect(gatInfo.gat[2]).to.equal(0x00);
+    });
+
     it("still fail it when the flaw table doesn't mark the cylinder", () => {
         const trsdos = decode(withGat([[32, 0xFF]]));
         expect(trsdos.gatPassesStrictCheck).to.equal(false);

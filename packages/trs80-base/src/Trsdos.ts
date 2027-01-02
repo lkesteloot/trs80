@@ -5301,6 +5301,14 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
     }
 
     /**
+     * Whether the boot sector is one in TRSDOS 1.3's layout (byte 0 is 0xFE) whose byte 1 names this candidate's
+     * directory cylinder.
+     */
+    public trsdos13BootSectorNamesDir(): boolean {
+        return this.getBootSectorCandidates().some(data => data[0] === 0xFE && data[1] === this.dirLumpNumber);
+    }
+
+    /**
      * The directory's lump as the boot sector gives it, or undefined if the disk has no boot track
      * or its boot sector isn't a 2.3-family one (byte 1 0xFE). Byte 2, masked with 0x7F, is how the
      * DOS finds its directory: the cylinder, or NEWDOS/80's starting lump. See "Evidence that turned
@@ -6169,9 +6177,24 @@ function findBestCandidate(candidates: Trsdos[]): Trsdos | undefined {
         }
     }
 
-    if (candidates.length > 0 && candidates[0].evaluation.score >= 0) {
-        return candidates[0];
-    } else {
+    if (candidates.length === 0 || candidates[0].evaluation.score < 0) {
         return undefined;
     }
+
+    // A disk in the TRSDOS 1.3 layout can hold an older copy of its directory on another cylinder, with its
+    // own GAT and HIT. Killing a file leaves the copy with more hash hits than the real one. The DOS
+    // finds its directory through byte 1 of the boot sector, so when that names another candidate that
+    // differs from the best only in its cylinder, it's that one.
+    const best = candidates[0];
+    if (best.version === TrsdosVersion.V1_3 && !best.trsdos13BootSectorNamesDir()) {
+        const named = candidates.find(candidate => candidate.evaluation.score >= 0 &&
+            candidate.version === best.version && candidate.allocationSides === best.allocationSides &&
+            candidate.granulesPerLump === best.granulesPerLump &&
+            candidate.sectorsPerGranule === best.sectorsPerGranule &&
+            candidate.gatPassesStrictCheck === best.gatPassesStrictCheck && candidate.trsdos13BootSectorNamesDir());
+        if (named !== undefined) {
+            return named;
+        }
+    }
+    return best;
 }

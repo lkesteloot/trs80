@@ -1694,6 +1694,23 @@ Those two high bits are set, so the strict GAT check used to fail these disks an
 guess. It now takes a 0xFF allocation byte on the 1.3 layout as a lockout when the flaw table has
 0xFF for the same cylinder (`TrsdosGatInfo.hasValidHighBits()`). Any other high bit still fails it.
 
+A file can be on such a cylinder all the same. Two disks that Ira read for other people have one (40
+cylinders, with cylinder 35 and cylinder 39 locked out). Clearing only the file's bits when it's killed would
+leave 0xC0 or 0xF0, which is neither a lockout nor what the DOS writes, and the kill was refused for it.
+`TrsdosWriter.isFlawLockout()` keeps the byte at 0xFF: the file goes, and the cylinder stays locked out.
+
+### An older copy of a TRSDOS 1.3 directory
+
+A 1.3 disk can hold an older copy of its directory on another cylinder, GAT and HIT included, as one of Ira's
+raw reads does on cylinder 18. The two score the same until a file is killed, and then the copy has more
+hashes. The DOS finds its directory through the boot sector's byte 1 (after a 0xFE in byte 0), so
+`findBestCandidate()` takes the one that it names.
+
+`Super Utility + v2.2 (19xx)(Breeze QSD)[M3]` has a copy on cylinder 39 from before SUPER3/CMD was killed,
+and we used to read that one. With the disk in drive 1, TRSDOS 1.3 (Jul 1, 1981) lists only SUPER1/CMD and
+SUPER2/CMD with 135 granules free, which is what cylinder 17, the one that the boot sector names, says
+(January 2027, in the emulator).
+
 ## GAT bytes 0xCB-0xCD
 
 LDOS added three bytes to the end of the 2.3 GAT, and TRSDOS 6 and LS-DOS 6
