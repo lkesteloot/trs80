@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {type SectorPosition} from "./FloppyDisk.js";
 import {decodeJv1FloppyDisk, type Jv1FloppyDisk} from "./Jv1FloppyDisk.js";
 import {decodeMicroDos, MicroDosFileType} from "./MicroDos.js";
 import {
@@ -55,6 +56,18 @@ function makeDisk(extraEntries: number[][] = []): Jv1FloppyDisk {
     if (disk === undefined) {
         throw new Error("test JV1 didn't decode");
     }
+    return disk;
+}
+
+/**
+ * A test disk where one sector, numbered from the start of the disk, can't be written.
+ */
+function makeDiskWithProblem(badSector: number): Jv1FloppyDisk {
+    const disk = makeDisk();
+    Object.defineProperty(disk, "sectorWriteProblem", {
+        value: (position: SectorPosition) => position.cylinderNumber*10 + position.sectorNumber === badSector ?
+            "a drive would never find it" : undefined,
+    });
     return disk;
 }
 
@@ -131,6 +144,20 @@ describe("MicroDosWriter", () => {
         const {writer} = open(disk);
         writer.kill("A");
         expect(writer.writeFile("NEW", DATA).firstSector).to.equal(40);
+    });
+
+    it("passes over free sectors that can't be written", () => {
+        const {writer} = open(makeDiskWithProblem(41));
+        const entry = writer.writeFile("NOTES", DATA);
+        expect([entry.firstSector, entry.lastSector]).to.eql([50, 52]);
+        const microDos = writer.flush();
+        expect(Array.from(microDos.readFile(microDos.files[3]))).to.eql(Array.from(DATA));
+    });
+
+    it("refuses when a directory sector can't be written", () => {
+        const {writer} = open(makeDiskWithProblem(22));
+        writer.writeFile("NOTES", DATA);
+        expectRefusal(() => writer.flush(), MicroDosWriteErrorKind.READ_ONLY);
     });
 
     it("renames, and refuses a name that's taken", () => {

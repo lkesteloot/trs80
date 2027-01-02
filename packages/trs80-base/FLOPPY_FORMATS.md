@@ -5410,7 +5410,8 @@ file manager (FILEMGR, whose BASIC source is on every system disk):
   writer takes the first run of free sectors that holds the file, starting on a
   track when one does (every file on Percom's disks starts on a track), where free
   means outside 0-29 (the DOS and the directory, listed or not) and outside every
-  file the directory lists. A disk whose files share sectors isn't written.
+  file the directory lists. It passes over sectors that can't be written, such as
+  one whose ID has a bad CRC. A disk whose files share sectors isn't written.
 - **Sectors** are a count byte, up to 255 data bytes, and zeros. A program is
   stored without its 0xFF header; an empty file is one sector with a count of 0.
 - **Names** are up to ten characters, upper case, with no comma or quote and no

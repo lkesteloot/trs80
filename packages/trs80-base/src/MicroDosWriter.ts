@@ -12,6 +12,7 @@ import {concatByteArrays} from "teamten-ts-utils";
 import {assertNever} from "z80-base";
 import {BASIC_HEADER_BYTE} from "./Basic.js";
 import {isPrintable} from "./DiskUtils.js";
+import {type SectorPosition} from "./FloppyDisk.js";
 import {
     decodeMicroDos,
     MICRODOS_DIR_END_NAME,
@@ -31,7 +32,7 @@ import {
     microDosSectorPosition,
     microDosSectorsPerTrack,
 } from "./MicroDos.js";
-import type {SectorOverlay} from "./SectorOverlay.js";
+import {findWritableSector, type SectorOverlay} from "./SectorOverlay.js";
 
 // Entries the directory holds: ten sectors of five.
 const DIR_ENTRY_CAPACITY = MICRODOS_DIR_SECTOR_COUNT*MICRODOS_DIR_ENTRIES_PER_SECTOR;
@@ -228,7 +229,7 @@ export class MicroDosWriter {
      * Write a file. A new one gets the next directory entry; a replaced one keeps its entry's place. Its sectors
      * are the first run of free ones that holds it, starting on a track if one does (Percom's own files all do),
      * where free means not in the DOS's or the directory's sectors and not in any file's, its own old ones
-     * included when it replaces itself.
+     * included when it replaces itself. Sectors that can't be written are passed over.
      *
      * @throws MicroDosWriteError if the name or remark isn't allowed, the file exists and options.replace isn't
      * set, the directory is full, or no run of free sectors is long enough.
@@ -261,7 +262,7 @@ export class MicroDosWriter {
                 MicroDosWriteErrorKind.FULL);
         }
         sectors.forEach((sector, i) =>
-            this.overlay.writeSector(microDosSectorPosition(MicroDosLayout.MODEL_I, firstSector + i), sector));
+            this.writeSector(microDosSectorPosition(MicroDosLayout.MODEL_I, firstSector + i), sector));
 
         const entry: MicroDosWriterEntry = {
             name,
@@ -380,8 +381,8 @@ export class MicroDosWriter {
     }
 
     /**
-     * The first sector of a run of free sectors of the length, preferring one that starts on a track, or
-     * undefined if there's none.
+     * The first sector of a run of free sectors of the length that can all be written, preferring one that starts
+     * on a track, or undefined if there's none.
      */
     private findFreeRun(length: number, entries: readonly MicroDosWriterEntry[]): number | undefined {
         const used = new Array<boolean>(this.sectorCount).fill(false);
@@ -399,7 +400,9 @@ export class MicroDosWriter {
             }
             for (let sector = first; sector < first + length; sector++) {
                 const position = microDosSectorPosition(MicroDosLayout.MODEL_I, sector);
-                if (used[sector] || !this.overlay.hasSectorData(position)) {
+                if (used[sector] ||
+                    typeof findWritableSector(this.overlay, position, MICRODOS_SECTOR_SIZE) === "string") {
+
                     return false;
                 }
             }
@@ -419,6 +422,20 @@ export class MicroDosWriter {
             }
         }
         return undefined;
+    }
+
+    /**
+     * Write a sector to the overlay.
+     *
+     * @throws MicroDosWriteError if the sector can't be written.
+     */
+    private writeSector(position: SectorPosition, data: Uint8Array): void {
+        const existing = findWritableSector(this.overlay, position, data.length);
+        if (typeof existing === "string") {
+            throw new MicroDosWriteError(`Cylinder ${position.cylinderNumber}, side ${position.side}, sector ` +
+                `${position.sectorNumber} can't be written: ${existing}`, MicroDosWriteErrorKind.READ_ONLY);
+        }
+        this.overlay.writeSector(position, data);
     }
 
     /**
@@ -447,7 +464,7 @@ export class MicroDosWriter {
         // The end entry: FILEMGR sets only its name.
         slot(this.entries.length).set(textBytes(MICRODOS_DIR_END_NAME, MICRODOS_NAME_LENGTH), 0);
         sectors.forEach((data, i) =>
-            this.overlay.writeSector(microDosSectorPosition(MicroDosLayout.MODEL_I, MICRODOS_DIR_FIRST_SECTOR + i), data));
+            this.writeSector(microDosSectorPosition(MicroDosLayout.MODEL_I, MICRODOS_DIR_FIRST_SECTOR + i), data));
     }
 }
 
