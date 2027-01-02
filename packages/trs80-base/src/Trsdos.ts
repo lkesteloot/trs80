@@ -3340,6 +3340,17 @@ export class Trsdos implements FloppyFileSystem<TrsdosDirEntry> {
             return this.dirSysConfirmsSize ? -1 : 1;
         }
 
+        // In double density, a lump of 6 granules of 5 sectors and a cylinder of 6 granules of 6 can reach the
+        // same directory, from different lump numbers, and then the hashes are the same too. Byte 2 of the
+        // boot sector is the number that the DOS uses. The one it names sorts first. This comes after DIR/SYS
+        // because the boot sector of a copy-protected disk can name a second, identical directory (see
+        // "Evidence that turned out to be reliable" in FLOPPY_FORMATS.md).
+        const thisNamed = this.version === TrsdosVersion.V2_3 && this.getBootSectorDirLump() === this.dirLumpNumber;
+        const otherNamed = other.version === TrsdosVersion.V2_3 && other.getBootSectorDirLump() === other.dirLumpNumber;
+        if (thisNamed !== otherNamed) {
+            return thisNamed ? -1 : 1;
+        }
+
         // As with sides, for the directory: if the rest of its lump adds nothing, the directory doesn't
         // extend there (DOSPLUS keeps it on side 0 of the directory cylinder, and a NEWDOS/80
         // directory can be smaller than its lump). A directory that doesn't fill its lump

@@ -4463,8 +4463,14 @@ For guessing a layout and directory location, strongest first:
 3. **The boot sector's byte 2** (masked with 0x7F) names the directory cylinder
    on all 76 decoded Model I and 4 disks, and for NEWDOS/80 it's the starting lump.
    It's how the DOS itself finds the directory, and TRSDOS 2.3B kept it even
-   after dropping DIR/SYS. `evaluate()` uses it only to override DIR/SYS (see
+   after dropping DIR/SYS. `evaluate()` uses it to override DIR/SYS (see
    "Cylinders, sides, and allocation"), reading it when byte 1 is 0xFE.
+   `compareTo()` uses it between readings with the same score that DIR/SYS doesn't tell apart. Three G-DOS
+   disks (80 cylinders, two sides, `GPL=6`, `DDSL=48`) need it: their directory is at lump 48 of 6 granules
+   of 5 sectors, counted from cylinder 1, which is also the start of cylinder 41, so a reading in 6-sector
+   granules finds the same entries and hashes, but the wrong sectors of the files. The boot sector says 48.
+   The step comes after DIR/SYS because the boot sectors of two copy-protected disks in Ira's archive name a
+   second, identical directory. (Ira's measurements, issue #302; the G-DOS disks aren't in our suite.)
 4. **Other GAT self-consistency:** it marks its own cylinder fully allocated (0xFF in
    the 2.3 family, 0x3F in 1.3) and the boot granule on cylinder 0; the name and
    date are printable; the master password is usually the default, "PASSWORD"
