@@ -655,8 +655,8 @@ export interface MnfsFileJson {
  */
 export interface ArcFileJson {
     /**
-     * How the file is compressed: "stored", "packed", "squeezed", "crunched", or "squashed", or another name if we can't
-     * read it.
+     * How the file is compressed: "stored", "packed", "squeezed", "crunched", "squashed", or "distilled", or another
+     * name if we can't read it.
      */
     method: string;
     /** The size in bytes of the compressed file. */

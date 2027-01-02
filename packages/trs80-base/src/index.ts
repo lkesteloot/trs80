@@ -89,6 +89,7 @@ export * from "./EdtasmFile.js";
 export * from "./ZeusFile.js";
 export * from "./ScripsitFile.js";
 export * from "./Squeeze.js";
+export * from "./Distilled.js";
 export * from "./ArcArchive.js";
 export * from "./AchArchive.js";
 export * from "./LbrArchive.js";

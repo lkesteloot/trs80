@@ -13,6 +13,7 @@
  * and then its data. The numbers are little endian. Ira Goldklang wrote the first version of this, for issue #294.
  */
 
+import {decodeDistilled} from "./Distilled.js";
 import {AbstractTrs80File} from "./Trs80File.js";
 import {ProgramAnnotation} from "./ProgramAnnotation.js";
 import {type DecompressedContents, unpackRuns, unsqueeze} from "./Squeeze.js";
@@ -35,6 +36,7 @@ const PACKED = 3;
 const SQUEEZED = 4;
 const CRUNCHED = 8;
 const SQUASHED = 9;
+const DISTILLED = 11;
 
 /**
  * The names of the methods, including the ones that we can't undo. PAK, a later program, added the last two.
@@ -50,7 +52,7 @@ const METHOD_NAMES: ReadonlyMap<number, string> = new Map([
     [CRUNCHED, "crunched"],
     [SQUASHED, "squashed"],
     [10, "crushed"],
-    [11, "distilled"],
+    [DISTILLED, "distilled"],
 ]);
 
 /**
@@ -221,6 +223,9 @@ export class ArcFile {
             }
             case SQUASHED:
                 binary = decodeLzw(compressed, 13);
+                break;
+            case DISTILLED:
+                binary = decodeDistilled(compressed, this.originalSize);
                 break;
             default:
                 return undefined;

@@ -29,6 +29,16 @@ a decoder with. If one turns up, this is how to recognize it.
 - **PMA** (PMarc, from CP/M) is the exception, with one known file: `MEFILES.PMA` on an FTL Modula-2
   disk of Ira's, which uses the `-pm2-` method. One file wasn't worth a decoder.
 
+## Methods that we don't read
+
+We list these files, but can't extract them. We have plenty of each to test with. What's missing is a
+source that we can use.
+
+- **Crushed** (method 10 in an ARC archive, from PAK): 43 of the files in issue #305's archives. The
+  only source that we know of is The Unarchiver's, which is LGPL. deark (MIT) recognizes these but
+  doesn't decode them either, and says that ARC itself used 10 for something else, "trimmed".
+- **Crunched** (`.?Z?`, from CP/M): issue #296.
+
 ## Sources
 
 - The table and the layouts are from GitHub issue #309, by Ira Goldklang, who searched their TRS-80
