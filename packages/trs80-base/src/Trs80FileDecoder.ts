@@ -261,7 +261,8 @@ function isRawByName(extension: string): boolean {
 
 /**
  * Decode a file that isn't what its extension says, or has an extension that says nothing: an archive or a compressed
- * file, a Scripsit document, plain text if it looks like it, and raw bytes otherwise.
+ * file, a Scripsit document, plain text if it looks like it, and raw bytes otherwise. See ARCHIVE_FORMATS.md for the
+ * archives that we don't read.
  */
 function decodeTextOrRaw(binary: Uint8Array, extension: string):
     ArcArchive | AchArchive | LbrArchive | CpmCompressedFile | ScripsitFile | TextFile | RawBinaryFile {
