@@ -147,6 +147,8 @@ export type ContentType =
     "cassette" |
     /** An ARC archive. */
     "arcArchive" |
+    /** An ACH archive. */
+    "achArchive" |
     /** An LBR library. */
     "lbrArchive" |
     /** A file compressed on CP/M: squeezed, crunched, or CrLZH. */
@@ -187,6 +189,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "RawBinaryFile": return "binary";
         case "Cassette": return "cassette";
         case "ArcArchive": return "arcArchive";
+        case "AchArchive": return "achArchive";
         case "LbrArchive": return "lbrArchive";
         case "CpmCompressedFile": return "cpmCompressed";
         case "Jv1FloppyDisk":
@@ -660,6 +663,21 @@ export interface ArcFileJson {
 }
 
 /**
+ * The attributes of a file that came from an ACH archive.
+ */
+export interface AchFileJson {
+    /** How the file is compressed: "stored", "run-length", or "Huffman". */
+    method: string;
+    /** The size in bytes of the compressed file. */
+    compressedSize: number;
+    /**
+     * The size in bytes that the archive gives for the original file, plus one if it was added by an old version of
+     * ARCHIVE4, which gives one too few.
+     */
+    originalSize: number;
+}
+
+/**
  * The attributes of a file that came from an LBR library.
  */
 export interface LbrFileJson {
@@ -709,6 +727,8 @@ export interface ContainerJson {
     mnfs?: MnfsFileJson;
     /** The file came from an ARC archive. */
     arc?: ArcFileJson;
+    /** The file came from an ACH archive. */
+    ach?: AchFileJson;
     /** The file came from an LBR library. */
     lbr?: LbrFileJson;
     /** The file is what a squeezed, crunched, or CrLZH file was before it was compressed. */

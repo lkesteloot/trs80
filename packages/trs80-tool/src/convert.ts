@@ -205,6 +205,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
             case "TrsdosIIHardDisk":
             case "Cassette":
             case "ArcArchive":
+            case "AchArchive":
             case "LbrArchive":
             case "CpmCompressedFile":
             case "BootSector":
@@ -435,6 +436,7 @@ export function convert(inFilenames: string[], outFilename: string, speed: Casse
                     case "TrsdosIIHardDisk":
                     case "Cassette":
                     case "ArcArchive":
+                    case "AchArchive":
                     case "LbrArchive":
                     case "CpmCompressedFile":
                     case "BootSector":

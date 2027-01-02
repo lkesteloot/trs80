@@ -217,6 +217,7 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
         case "ScripsitFile":
             return FileKind.SCRIPSIT;
         case "ArcArchive":
+        case "AchArchive":
         case "LbrArchive":
         case "CpmCompressedFile":
             return FileKind.ARCHIVE;

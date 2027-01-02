@@ -90,6 +90,7 @@ export * from "./ZeusFile.js";
 export * from "./ScripsitFile.js";
 export * from "./Squeeze.js";
 export * from "./ArcArchive.js";
+export * from "./AchArchive.js";
 export * from "./LbrArchive.js";
 export * from "./CpmCompressedFile.js";
 export * from "./Disasm.js";

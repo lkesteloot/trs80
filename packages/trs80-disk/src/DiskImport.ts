@@ -590,6 +590,7 @@ function importProgram(hostName: string, trs80File: Trs80File, ascii: boolean, b
         case "ZeusFile":
         case "ScripsitFile":
         case "ArcArchive":
+        case "AchArchive":
         case "LbrArchive":
         case "CpmCompressedFile":
         case "TextFile":

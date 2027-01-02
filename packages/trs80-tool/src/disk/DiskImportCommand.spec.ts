@@ -443,6 +443,22 @@ describe("disk import", () => {
         expect(fileBytes(dstPathname, "HELLO.BAS")).to.eql(contents);
     });
 
+    it("copies a BASIC program from an ACH archive as it is, even to a disk with another BASIC", async () => {
+        const contents = parseBasicText(HELLO_TEXT, BasicDialect.MODEL_III) as Uint8Array;
+        const indexSize = 2048;
+        const binary = new Uint8Array(indexSize + contents.length);
+        // The name, the version, the record length, the size, and where the file starts. It isn't compressed.
+        binary.fill(0xFF, 0, 32);
+        binary.set([...Buffer.from("HELLO   BAS", "latin1"), 0xFD, 0, 0, 0, contents.length, 0, indexSize >> 8, 0]);
+        binary.set(contents, indexSize);
+        const ach = path.join(dir, "prog.ach");
+        fs.writeFileSync(ach, binary);
+        await makeDestination("lsdos-6.3");
+
+        await runDisk("import", ach);
+        expect(fileBytes(dstPathname, "HELLO.BAS")).to.eql(contents);
+    });
+
     it("says that a file that isn't a container isn't one, and points to add", async () => {
         await makeDestination();
         const notes = path.join(dir, "notes.txt");

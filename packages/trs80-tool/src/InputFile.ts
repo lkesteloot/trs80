@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import {
-    type ArcFile, BasicDialect, CassetteFile,
+    type AchFile, achMethodToString, type ArcFile, BasicDialect, CassetteFile,
     CassetteSpeed,
     type CpmCompressedFile,
     cpmCompressionToString,
@@ -643,6 +643,40 @@ export class ArcInputFile extends InputFile {
                 method: this.arcFile.getMethodName(),
                 compressedSize: this.arcFile.compressedBinary.length,
                 originalSize: this.arcFile.originalSize,
+            },
+        };
+    }
+}
+
+/**
+ * Input file that came from an ACH archive.
+ */
+export class AchInputFile extends InputFile {
+    public readonly achFile: AchFile;
+
+    constructor(achFile: AchFile) {
+        const contents = achFile.decompress();
+        super(achFile.filename, contents.binary, decodeTrs80File(contents.binary, { filename: achFile.filename }),
+            decompressionDamage(contents, "the file ends too early"));
+        this.achFile = achFile;
+    }
+
+    /**
+     * The archive keeps this so that it can restore it.
+     */
+    public override getRecordLength(): number {
+        return this.achFile.recordLength;
+    }
+
+    /**
+     * How the file is compressed.
+     */
+    public override getJsonContainer(): ContainerJson {
+        return {
+            ach: {
+                method: achMethodToString(this.achFile.method),
+                compressedSize: this.achFile.compressedBinary.length,
+                originalSize: this.achFile.originalSize,
             },
         };
     }
@@ -2065,6 +2099,8 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
             if (warning !== undefined) {
                 TRS80_FLOPPY_LOGGER.warn(warning);
             }
+        } else if (trs80File.className === "AchArchive") {
+            inFiles.push(...trs80File.files.map(achFile => new AchInputFile(achFile)));
         } else if (trs80File.className === "LbrArchive") {
             const showDate = trs80File.files.some(lbrFile => (lbrFile.updated ?? lbrFile.created) !== undefined);
             inFiles.push(...trs80File.files.map(lbrFile => new LbrInputFile(lbrFile, showDate, cpmWholeRecords)));

@@ -2,8 +2,8 @@ import path from "path";
 import {BasicDialect, Cpm, trsdosBasicDialect} from "trs80-base";
 import {type AddFileSource, type AddOptions, type DiskSession, planAdd} from "trs80-disk";
 import {
-    ArcInputFile, CasInputFile, CpmCompressedInputFile, type InputFile, LbrInputFile, loadInputFile, selectInputFiles,
-    TrsdosInputFile, WavInputFile,
+    AchInputFile, ArcInputFile, CasInputFile, CpmCompressedInputFile, type InputFile, LbrInputFile, loadInputFile,
+    selectInputFiles, TrsdosInputFile, WavInputFile,
 } from "../InputFile.js";
 import {pluralizeWithCount, systemWildcardHint, ToolError, ToolErrorKind} from "../utils.js";
 import {addPlannedFiles, type PlannedEntry} from "./AddPlanned.js";
@@ -41,8 +41,8 @@ function nameWithoutDirectories(filename: string): string {
  */
 function basicToConvertFrom(inFile: InputFile, targetBasic: BasicDialect): BasicDialect | undefined {
     const isBas = path.posix.extname(inFile.filename).toUpperCase() === ".BAS";
-    const fromArchive = inFile instanceof ArcInputFile || inFile instanceof LbrInputFile ||
-        inFile instanceof CpmCompressedInputFile;
+    const fromArchive = inFile instanceof ArcInputFile || inFile instanceof AchInputFile ||
+        inFile instanceof LbrInputFile || inFile instanceof CpmCompressedInputFile;
     if (!isBas || fromArchive) {
         return undefined;
     }
