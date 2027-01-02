@@ -22,6 +22,7 @@ import {decodeScripsitFile, ScripsitFile} from "./ScripsitFile.js";
 import {ArcArchive, decodeArcArchive} from "./ArcArchive.js";
 import {AchArchive, decodeAchArchive} from "./AchArchive.js";
 import {decodeLbrArchive, LbrArchive} from "./LbrArchive.js";
+import {decodeLzhArchive, LzhArchive} from "./LzhArchive.js";
 import {CpmCompressedFile, decodeCpmCompressedFile} from "./CpmCompressedFile.js";
 import {decodeTextFile, TextFile} from "./TextFile.js";
 import {decodeBootSector, BootSector} from "./BootSector.js";
@@ -67,6 +68,7 @@ export type Trs80File = BasicProgram |
     ArcArchive |
     AchArchive |
     LbrArchive |
+    LzhArchive |
     CpmCompressedFile |
     TextFile |
     BootSector |
@@ -96,6 +98,7 @@ const CLASS_NAME_TO_EXTENSION = {
     ArcArchive: ".ARC",
     AchArchive: ".ACH",
     LbrArchive: ".LBR",
+    LzhArchive: ".LZH",
     // These have the extension of the original file with its second letter changed, so there's no one extension.
     CpmCompressedFile: ".BIN",
     TextFile: ".TXT",
@@ -265,11 +268,13 @@ function isRawByName(extension: string): boolean {
  * archives that we don't read.
  */
 function decodeTextOrRaw(binary: Uint8Array, extension: string):
-    ArcArchive | AchArchive | LbrArchive | CpmCompressedFile | ScripsitFile | TextFile | RawBinaryFile {
+    LzhArchive | ArcArchive | AchArchive | LbrArchive | CpmCompressedFile | ScripsitFile | TextFile | RawBinaryFile {
 
+    // LZH comes before ARC because its header can look like one of ARC's, which has less to check.
     const decoded = isRawByName(extension) ? undefined :
-        decodeArcArchive(binary) ?? decodeAchArchive(binary) ?? decodeLbrArchive(binary) ??
-        decodeCpmCompressedFile(binary) ?? decodeScripsitFile(binary) ?? decodeTextFile(binary);
+        decodeLzhArchive(binary) ?? decodeArcArchive(binary) ?? decodeAchArchive(binary) ??
+        decodeLbrArchive(binary) ?? decodeCpmCompressedFile(binary) ?? decodeScripsitFile(binary) ??
+        decodeTextFile(binary);
     return decoded ?? new RawBinaryFile(binary);
 }
 

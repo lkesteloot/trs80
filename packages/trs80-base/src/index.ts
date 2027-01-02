@@ -92,6 +92,7 @@ export * from "./Squeeze.js";
 export * from "./ArcArchive.js";
 export * from "./AchArchive.js";
 export * from "./LbrArchive.js";
+export * from "./LzhArchive.js";
 export * from "./CpmCompressedFile.js";
 export * from "./Disasm.js";
 export * from "./IntelHexFile.js";

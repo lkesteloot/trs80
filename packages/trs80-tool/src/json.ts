@@ -151,6 +151,8 @@ export type ContentType =
     "achArchive" |
     /** An LBR library. */
     "lbrArchive" |
+    /** An LZH archive. */
+    "lzhArchive" |
     /** A file compressed on CP/M: squeezed, crunched, or CrLZH. */
     "cpmCompressed" |
     /** A floppy disk image. */
@@ -191,6 +193,7 @@ export function contentTypeOf(trs80File: Trs80File): ContentType {
         case "ArcArchive": return "arcArchive";
         case "AchArchive": return "achArchive";
         case "LbrArchive": return "lbrArchive";
+        case "LzhArchive": return "lzhArchive";
         case "CpmCompressedFile": return "cpmCompressed";
         case "Jv1FloppyDisk":
         case "Jv3FloppyDisk":
@@ -648,7 +651,7 @@ export interface MnfsFileJson {
 }
 
 /**
- * The attributes of a file that came from an ARC archive.
+ * The attributes of a file that came from an ARC or LZH archive.
  */
 export interface ArcFileJson {
     /**
@@ -729,6 +732,8 @@ export interface ContainerJson {
     arc?: ArcFileJson;
     /** The file came from an ACH archive. */
     ach?: AchFileJson;
+    /** The file came from an LZH archive. */
+    lzh?: ArcFileJson;
     /** The file came from an LBR library. */
     lbr?: LbrFileJson;
     /** The file is what a squeezed, crunched, or CrLZH file was before it was compressed. */

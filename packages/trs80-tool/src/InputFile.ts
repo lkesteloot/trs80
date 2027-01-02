@@ -6,6 +6,7 @@ import {
     type CpmCompressedFile,
     cpmCompressionToString,
     type LbrFile,
+    type LzhFile,
     type DecompressedContents,
     FileDamage,
     findCpmTextEnd,
@@ -25,7 +26,7 @@ import {
     xenixTarTypeLetter, xenixFsModeString, selectByPatterns, mnfsAttributesString, mnfsTimeToJsonString, mnfsTimeToListingString, pluralizeWithCount,
 } from "./utils.js";
 import {colorDate} from "./lscolors.js";
-import type {CassetteFileJson, ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixFileJson, XenixTarFileJson} from "./json.js";
+import type {ArcFileJson, CassetteFileJson, ContainerJson, GranuleExtentJson, MnfsFileJson, TrsdosFileJson, TrsdosIIFileJson, XenixFileJson, XenixTarFileJson} from "./json.js";
 
 /**
  * What a deleted file's directory entry says, and whether its data is still there. Not tied to a file system,
@@ -581,16 +582,16 @@ function unsupportedCompressionMessage(compression: string): string {
 }
 
 /**
- * Input file that came from an ARC archive.
+ * Input file that came from an ARC archive, or from another archive whose files have the same attributes.
  */
 export class ArcInputFile extends InputFile {
-    public readonly arcFile: ArcFile;
+    public readonly arcFile: ArcFile | LzhFile;
 
-    constructor(arcFile: ArcFile) {
+    constructor(arcFile: ArcFile | LzhFile, problem = "bad CRC, or it has a password") {
         const contents = arcFile.decompress();
         const binary = contents?.binary ?? new Uint8Array(0);
         super(arcFile.filename, binary, decodeTrs80File(binary, { filename: arcFile.filename }),
-            decompressionDamage(contents, "bad CRC, or it has a password"));
+            decompressionDamage(contents, problem));
         this.arcFile = arcFile;
         if (contents === undefined) {
             this.unreadable = unsupportedCompressionMessage(arcFile.getMethodName());
@@ -639,11 +640,36 @@ export class ArcInputFile extends InputFile {
      */
     public override getJsonContainer(): ContainerJson {
         return {
-            arc: {
-                method: this.arcFile.getMethodName(),
-                compressedSize: this.arcFile.compressedBinary.length,
-                originalSize: this.arcFile.originalSize,
-            },
+            arc: this.getArcJson(),
+        };
+    }
+
+    /**
+     * The attributes that ARC and LZH archives both have.
+     */
+    protected getArcJson(): ArcFileJson {
+        return {
+            method: this.arcFile.getMethodName(),
+            compressedSize: this.arcFile.compressedBinary.length,
+            originalSize: this.arcFile.originalSize,
+        };
+    }
+}
+
+/**
+ * Input file that came from an LZH archive.
+ */
+export class LzhInputFile extends ArcInputFile {
+    constructor(lzhFile: LzhFile) {
+        super(lzhFile, "bad CRC");
+    }
+
+    /**
+     * The same attributes as for an ARC archive, under the archive's own name.
+     */
+    public override getJsonContainer(): ContainerJson {
+        return {
+            lzh: this.getArcJson(),
         };
     }
 }
@@ -2104,6 +2130,8 @@ export function loadInputFile(inFilename: string, includeSystemFiles: boolean, c
         } else if (trs80File.className === "LbrArchive") {
             const showDate = trs80File.files.some(lbrFile => (lbrFile.updated ?? lbrFile.created) !== undefined);
             inFiles.push(...trs80File.files.map(lbrFile => new LbrInputFile(lbrFile, showDate, cpmWholeRecords)));
+        } else if (trs80File.className === "LzhArchive") {
+            inFiles.push(...trs80File.files.map(lzhFile => new LzhInputFile(lzhFile)));
         } else if (trs80File.className === "CpmCompressedFile") {
             inFiles.push(new CpmCompressedInputFile(trs80File, cpmWholeRecords));
         } else {

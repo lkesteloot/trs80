@@ -123,6 +123,11 @@
                 <dd>An archive of compressed files, made by ARCHIVE3 or ARCHIVE4, whose older versions named them
                     <code>.ARC</code>. Read-only. An archive is recognized whatever its name.</dd>
 
+                <dt><strong><code>.LZH</code></strong></dt>
+                <dd>An archive of compressed files, made by LHarc on MS-DOS or LZHUF4 on the Model 4. Read-only. An archive
+                    is recognized whatever its name. Only the “lh0” and “lh1” methods of those programs can be
+                    extracted.</dd>
+
                 <dt><strong><code>.LBR</code></strong></dt>
                 <dd>A library of files, made by CP/M’s LU or by LU for the TRS-80 (LU31 and LU4), which has a format of its own.
                     Read-only. A library is recognized whatever its name. The files in it are often compressed (see
@@ -307,7 +312,7 @@
             files are those that can contain other files. These are cassette files
             (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, HxC MFM, or IMD format),
             hard disks (in HDV format, and Xenix and TRSDOS-II hard disks in DSK, EMU, or F48 format),
-            <code>.ARC</code> and <code>.ACH</code> archives, <code>.LBR</code> libraries, and squeezed files. Each hard disk partition's files
+            <code>.ARC</code>, <code>.ACH</code>, and <code>.LZH</code> archives, <code>.LBR</code> libraries, and squeezed files. Each hard disk partition's files
             are shown in a directory named for the partition, such as <code>LDM3HDB</code>. Xenix and TRSDOS-II hard
             disks have no partitions, so their files are listed as on a floppy. A program on a cassette is listed with
             its name on the tape, if it has one, such as the <code>A</code> that <code>CLOAD "A"</code> looks for. A system
@@ -404,7 +409,7 @@
             <code>.CMD</code> file will be converted to <code>.3BN</code> format. A Basic program from a file or a
             disk is named after the first letter or digit of its filename, so <code>CLOAD "M"</code> loads
             <code>menu.bas</code>; one from a cassette keeps its name.</p>
-            <p>Floppies, hard disks, <code>.CAS</code> files, cassette audio files, <code>.ARC</code> and <code>.ACH</code> archives,
+            <p>Floppies, hard disks, <code>.CAS</code> files, cassette audio files, <code>.ARC</code>, <code>.ACH</code>, and <code>.LZH</code> archives,
             <code>.LBR</code> libraries, and squeezed files are
             expanded into the files they contain, so they can be converted to other archive formats:</p>
             <div><pre><code>% trs80-tool convert in.dmk out.wav
@@ -580,7 +585,7 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
 
             <h3 id="extract"><code>extract</code></h3>
             <p>The <code>extract</code> command writes the files inside a floppy image, hard disk
-            image, <code>.CAS</code> file, cassette audio file, <code>.ARC</code> or <code>.ACH</code> archive, <code>.LBR</code> library, or
+            image, <code>.CAS</code> file, cassette audio file, <code>.ARC</code>, <code>.ACH</code>, or <code>.LZH</code> archive, <code>.LBR</code> library, or
             squeezed file to a directory. The files go into
             the current directory unless you give <code>--out-dir</code>, which creates the directory
             if it doesn’t exist. Files already in the directory with the same names are overwritten.</p>

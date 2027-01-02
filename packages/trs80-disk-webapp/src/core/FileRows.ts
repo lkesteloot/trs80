@@ -219,6 +219,7 @@ function getFileKind(trs80File: Trs80File, binary: Uint8Array, damaged: boolean)
         case "ArcArchive":
         case "AchArchive":
         case "LbrArchive":
+        case "LzhArchive":
         case "CpmCompressedFile":
             return FileKind.ARCHIVE;
         case "HiResScreen":

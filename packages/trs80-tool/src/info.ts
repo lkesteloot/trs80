@@ -855,7 +855,7 @@ export interface InfoJson extends InfileJson {
     hardDisk?: HardDiskInfoJson;
     /** CAS and WAV files only. */
     cassette?: CassetteInfoJson;
-    /** ARC and ACH archives and LBR libraries only. */
+    /** ARC, ACH, and LZH archives and LBR libraries only. */
     archive?: ArchiveInfoJson;
     /** CMD programs only, including ones with an error. */
     cmdProgram?: CmdProgramInfoJson;
@@ -1192,7 +1192,8 @@ function infoFileToJson(inFilename: string, verbose: boolean, cpmFormat: CpmVeri
             } else if (trs80File.className === "Cassette") {
                 json.cassette = { fileCount: trs80File.files.length };
             } else if (trs80File.className === "ArcArchive" || trs80File.className === "AchArchive" ||
-                       trs80File.className === "LbrArchive") {
+                       trs80File.className === "LbrArchive" ||
+                       trs80File.className === "LzhArchive") {
 
                 json.archive = { fileCount: trs80File.files.length };
             } else if (isFloppy(trs80File)) {

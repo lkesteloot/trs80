@@ -1,7 +1,7 @@
 # Archive files
 
 Files that hold other files, usually compressed. Each format that we read is described at the top of
-the file that decodes it: `ArcArchive.ts`, `AchArchive.ts`, `LbrArchive.ts`, and
+the file that decodes it: `ArcArchive.ts`, `AchArchive.ts`, `LbrArchive.ts`, `LzhArchive.ts`, and
 `CpmCompressedFile.ts`.
 
 ## Formats that we don't read
