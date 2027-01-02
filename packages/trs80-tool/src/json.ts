@@ -663,7 +663,10 @@ export interface ArcFileJson {
  * The attributes of a file that came from an LBR library.
  */
 export interface LbrFileJson {
-    /** When the file was created, as "YYYY-MM-DDTHH:MM", if the library says. */
+    /**
+     * When the file was created, as "YYYY-MM-DDTHH:MM", if the library says. For a library made by the TRS-80's LU, this
+     * is the day that the file was added to it, as "YYYY-MM-DD".
+     */
     created?: string;
     /** When the file was last changed, as "YYYY-MM-DDTHH:MM", if the library says. */
     updated?: string;

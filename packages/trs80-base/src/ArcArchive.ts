@@ -56,7 +56,7 @@ const METHOD_NAMES: ReadonlyMap<number, string> = new Map([
 /**
  * The CRC-16 that ARC uses: the polynomial 8005h with its bits in reverse, starting from 0.
  */
-function computeArcCrc(binary: Uint8Array): number {
+export function computeArcCrc(binary: Uint8Array): number {
     let crc = 0;
     for (const byte of binary) {
         crc ^= byte;

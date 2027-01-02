@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {computeArcCrc} from "./ArcArchive.js";
 import {CRC_16_CCITT} from "./Crc16.js";
 import {decodeLbrArchive, LbrArchive} from "./LbrArchive.js";
 import {decodeTrs80File} from "./Trs80FileDecoder.js";
@@ -131,5 +132,106 @@ describe("an LBR library", () => {
             binary[offset] = value;
             expect(decodeLbrArchive(binary)).to.be.undefined;
         }
+    });
+});
+
+const SECTOR_SIZE = 256;
+
+/**
+ * An entry of the directory of a library made by the TRS-80's LU.
+ */
+interface Trs80Entry {
+    /** The name and extension, padded to 11 characters. */
+    name: string;
+    contents: string;
+    /** The status byte, 0 by default. */
+    status?: number;
+    /** "MM/DD/YY". */
+    date?: string;
+    /** What to add to the right CRC. */
+    crcError?: number;
+    /** Whether the file was added by a version that doesn't write pad sizes or CRCs. */
+    old?: boolean;
+}
+
+/**
+ * Make a library like the TRS-80's LU does, whose directory is one sector.
+ */
+function makeTrs80Lbr(entries: Trs80Entry[]): Uint8Array {
+    const word = (value: number) => [value & 0xFF, value >> 8];
+    const ascii = (text: string) => Array.from(Buffer.from(text, "latin1"));
+    const directory: number[] = [0, 0, ...ascii(" ".repeat(12) + "12/30/86"), 0, 0, 0, 1, 0, 0, 0, 0, 150, 0];
+    const data: number[] = [];
+    for (const entry of entries) {
+        const sectors = ascii(entry.contents);
+        const padSize = -sectors.length & (SECTOR_SIZE - 1);
+        sectors.push(...new Array<number>(padSize).fill(0));
+        const crc = (computeArcCrc(Uint8Array.from(sectors)) + (entry.crcError ?? 0)) & 0xFFFF;
+        directory.push(entry.status ?? 0, 0, ...ascii(entry.name), 0, ...ascii(entry.date ?? "12/30/86"), 0,
+            ...word(1 + data.length/SECTOR_SIZE), ...word(sectors.length/SECTOR_SIZE),
+            ...(entry.old ? ascii("     ") : [padSize, ...word(crc), 150, 0]));
+        data.push(...sectors);
+    }
+    while (directory.length < SECTOR_SIZE) {
+        directory.push(0xFF, 0, ...ascii(" ".repeat(21)), ...new Array<number>(9).fill(0));
+    }
+    return Uint8Array.from([...directory, ...data]);
+}
+
+describe("an LBR library made by the TRS-80's LU", () => {
+    it("has the files that aren't deleted, without their padding", () => {
+        const binary = makeTrs80Lbr([
+            {name: "HELLO   TXT", contents: "Hello"},
+            {name: "GONE    TXT", contents: "Gone", status: 0xFE},
+            {name: "NOEXT      ", contents: "x".repeat(SECTOR_SIZE)},
+        ]);
+        expect(decodeTrs80File(binary, {filename: "x.lbr"}).className).to.equal("LbrArchive");
+        const archive = decode(binary);
+        expect(archive.getDescription()).to.equal("LBR library with 2 files");
+        expect(archive.files.map(file => file.filename)).to.eql(["HELLO.TXT", "NOEXT"]);
+        expect(String.fromCharCode(...archive.files[0].binary)).to.equal("Hello");
+        expect(archive.files[1].binary.length).to.equal(SECTOR_SIZE);
+        expect(archive.files.map(file => file.wholeRecords)).to.eql([false, false]);
+        expect(archive.files.map(file => file.crcIsValid)).to.eql([true, true]);
+        expect(archive.annotations.map(annotation => annotation.begin)).to.eql([0, SECTOR_SIZE, 3*SECTOR_SIZE]);
+    });
+
+    it("has whole sectors and no CRC for a file that was added by a version before 1.30", () => {
+        const files = decode(makeTrs80Lbr([
+            {name: "OLD     TXT", contents: "Hello", old: true},
+            {name: "NEW     TXT", contents: "Hello"},
+            {name: "BAD     TXT", contents: "Hello", crcError: 1},
+        ])).files;
+        expect(files.map(file => file.binary.length)).to.eql([SECTOR_SIZE, 5, 5]);
+        expect(files.map(file => file.wholeRecords)).to.eql([true, false, false]);
+        expect(files.map(file => file.crcIsValid)).to.eql([undefined, true, false]);
+    });
+
+    it("has the days that the files were added", () => {
+        const files = decode(makeTrs80Lbr([
+            {name: "A       TXT", contents: "Hello", date: "09/14/86"},
+            {name: "B       TXT", contents: "Hello", date: "00/00/00"},
+            {name: "C       TXT", contents: "Hello", date: "02/30/87"},
+        ])).files;
+        expect(files.map(file => file.created)).to.eql([new Date(1986, 8, 14), undefined, undefined]);
+        expect(files.map(file => file.updated)).to.eql([undefined, undefined, undefined]);
+        expect(files[0].datesHaveTimes).to.equal(false);
+    });
+
+    it("says when the library ends before a file does", () => {
+        const binary = makeTrs80Lbr([{name: "A       TXT", contents: "Hello"}, {name: "B       TXT", contents: "Hi"}]);
+        const files = decode(binary.subarray(0, 2*SECTOR_SIZE + 1)).files;
+        expect(files.map(file => file.cutShort)).to.eql([false, true]);
+        expect(files.map(file => file.binary.length)).to.eql([5, 1]);
+    });
+
+    it("isn't seen in other data", () => {
+        // The directory's name isn't blank, or it doesn't start at sector 0, or it has no sectors, or too many.
+        for (const [offset, value] of [[1, 1], [2, 0x41], [0x17, 1], [0x19, 0], [0x19, 2], [0x19, 8]]) {
+            const binary = makeTrs80Lbr([{name: "A       TXT", contents: ""}]);
+            binary[offset] = value;
+            expect(decodeLbrArchive(binary)).to.be.undefined;
+        }
+        expect(decodeLbrArchive(makeTrs80Lbr([]).subarray(0, SECTOR_SIZE - 1))).to.be.undefined;
     });
 });

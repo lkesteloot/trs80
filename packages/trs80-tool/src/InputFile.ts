@@ -689,12 +689,14 @@ export class LbrInputFile extends InputFile {
     }
 
     /**
-     * The date and time if they're shown, blank for a file that has none, padded to line up.
+     * The date, and the time if the library has them, if they're shown, blank for a file that has none, padded to line
+     * up.
      */
     public override getDirExtras(): string[] {
         const date = this.getDate();
+        const hasTime = this.lbrFile.datesHaveTimes;
         return this.showDate ?
-            [colorDate((date === undefined ? "" : formatDate(date, false, true)).padEnd(16, " "))] : [];
+            [colorDate((date === undefined ? "" : formatDate(date, false, hasTime)).padEnd(hasTime ? 16 : 10, " "))] : [];
     }
 
     /**
@@ -705,28 +707,29 @@ export class LbrInputFile extends InputFile {
     }
 
     /**
-     * The library has a date and time with no time zone.
+     * The library has a date, and maybe a time, with no time zone.
      */
     public override getDatePrecision(): DatePrecision {
-        return DatePrecision.MINUTE;
+        return this.lbrFile.datesHaveTimes ? DatePrecision.MINUTE : DatePrecision.DAY;
     }
 
     /**
-     * The date and time.
+     * The date, and the time if there is one.
      */
     public override getJsonDate(): string | undefined {
         const date = this.getDate();
-        return date === undefined ? undefined : jsonDate(date, false, true);
+        return date === undefined ? undefined : jsonDate(date, false, this.lbrFile.datesHaveTimes);
     }
 
     /**
      * Both dates.
      */
     public override getJsonContainer(): ContainerJson {
+        const hasTime = this.lbrFile.datesHaveTimes;
         return {
             lbr: {
-                ...stampJson("created", this.lbrFile.created),
-                ...stampJson("updated", this.lbrFile.updated),
+                ...stampJson("created", this.lbrFile.created, hasTime),
+                ...stampJson("updated", this.lbrFile.updated, hasTime),
             },
         };
     }
@@ -978,10 +981,12 @@ export class TrsdosInputFile extends InputFile {
 }
 
 /**
- * A CP/M 3 stamp as a JSON field, or nothing if the file doesn't have that stamp.
+ * A CP/M 3 stamp or an LBR library's date as a JSON field, or nothing if the file doesn't have that one.
  */
-function stampJson(key: "created" | "accessed" | "updated", date: Date | undefined): Record<string, string> {
-    return date === undefined ? {} : {[key]: jsonDate(date, false, true)};
+function stampJson(key: "created" | "accessed" | "updated", date: Date | undefined, hasTime = true):
+    Record<string, string> {
+
+    return date === undefined ? {} : {[key]: jsonDate(date, false, hasTime)};
 }
 
 /**
