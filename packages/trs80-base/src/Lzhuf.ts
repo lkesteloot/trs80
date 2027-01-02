@@ -2,10 +2,13 @@
  * The compression of LZHUF, which LZH archives' "-lh1-" method and CP/M's CrLZH share: adaptive Huffman coding of bytes
  * and of strings to copy from what came before, whose distances have a fixed code.
  *
- * This is based on LZHUF.C (1988-1989), by Haruyasu Yoshizaki, with Haruhiko Okumura and Kenji Rikitake. It came
- * without clear terms. Okumura later gave them as "Use, distribute, and modify this program freely", and Rikitake
- * didn't object (see lzhuf-post.txt in Russell Marks's lbrate). Ira Goldklang wrote the first version of this, for
- * issue #306.
+ * This is based on LZHUF.C (1988-1989), by Haruyasu Yoshizaki, with Haruhiko Okumura and Kenji Rikitake. Its terms
+ * weren't clear: some copies have none, and a line that allowed only non-commercial use was added in 1989, at
+ * Rikitake's request. In 2001, Okumura, who hadn't known about that line, agreed to "Use, distribute, and modify this
+ * program freely". Rikitake didn't object, and Yoshizaki couldn't be reached (see lzhuf-post.txt in Russell Marks's
+ * lbrate).
+ *
+ * Ira Goldklang wrote the first version of this, for issue #306.
  */
 
 /**
