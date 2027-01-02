@@ -697,7 +697,7 @@ export interface LbrFileJson {
  * The attributes of a file that was compressed by itself on CP/M.
  */
 export interface CpmCompressedFileJson {
-    /** How the file is compressed: "squeezed", or "crunched" or "CrLZH", which we can't read. */
+    /** How the file is compressed: "squeezed", "CrLZH", or "crunched", which we can't read. */
     method: string;
 }
 

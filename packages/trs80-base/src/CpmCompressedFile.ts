@@ -6,11 +6,19 @@
  *     Z   crunched, by Steven Greenberg's CRUNCH: 76h FEh, the original name ending in 00h, and more
  *     Y   CrLZH, by Roger Warren's CRLZH: 76h FDh, and then like a crunched file
  *
- * The name in the last two can have a comment in brackets after it, or 01h and a date. We can only decompress squeezed
- * files. Ira Goldklang wrote the first version of this, for issue #296.
+ * The name in the last two can have a comment in brackets after it, or 01h and a date. After the name there's the
+ * version that wrote the file, the oldest version that can read it (where 20h is 2.0), the type of checksum (0 for the
+ * sum of the original bytes), a byte that isn't used, the compressed data, and the checksum (2).
+ *
+ * CrLZH's data is LZHUF's (see {@link decodeLzhuf}), with a code for the end. Strings are copied from at most 2048
+ * bytes before, and version 2 takes a bit out of each distance, which leaves just enough for that. Every file that
+ * we've seen is from version 1.
+ *
+ * We can't decompress crunched files. Ira Goldklang wrote the first version of this, for issue #296.
  */
 
 import {assertNever} from "z80-base";
+import {decodeLzhuf} from "./Lzhuf.js";
 import {AbstractTrs80File} from "./Trs80File.js";
 import {ProgramAnnotation} from "./ProgramAnnotation.js";
 import {type DecompressedContents, unsqueeze} from "./Squeeze.js";
@@ -48,6 +56,23 @@ const COMPRESSIONS: ReadonlyMap<number, CpmCompression> = new Map([
 ]);
 
 /**
+ * The size of what's between the name and the data of a CrLZH file, and where things are in it.
+ */
+const CRLZH_HEADER_SIZE = 4;
+const CRLZH_READER_VERSION_OFFSET = 1;
+const CRLZH_CHECKSUM_TYPE_OFFSET = 2;
+
+/**
+ * The version of CRLZH that changed the distances. It's also the newest one that we know of.
+ */
+const CRLZH_VERSION_2 = 0x20;
+
+/**
+ * The type of checksum that's the sum of the original bytes.
+ */
+const CRLZH_SUM = 0;
+
+/**
  * The longest name to look for the end of, with its comment.
  */
 const MAX_NAME_LENGTH = 255;
@@ -81,22 +106,51 @@ export class CpmCompressedFile extends AbstractTrs80File {
     /**
      * Decompress the file. The contents of a file from CP/M are whole 128-byte records.
      *
-     * @return its contents, or undefined if we don't know how to undo its compression.
+     * @return its contents, or undefined if we don't know how to undo its compression, or that version of it.
      */
     public decompress(): DecompressedContents | undefined {
         switch (this.compression) {
             case CpmCompression.SQUEEZED: {
                 const binary = unsqueeze(this.binary.subarray(this.dataOffset));
-                const sum = binary.reduce((total, byte) => (total + byte) & 0xFFFF, 0);
-                return {binary, isValid: sum === this.binary[2] + this.binary[3]*256};
+                return {binary, isValid: computeSum(binary) === this.binary[2] + this.binary[3]*256};
             }
             case CpmCompression.CRUNCHED:
-            case CpmCompression.CRLZH:
                 return undefined;
+            case CpmCompression.CRLZH:
+                return decompressCrLzh(this.binary.subarray(this.dataOffset));
             default:
                 assertNever(this.compression);
         }
     }
+}
+
+/**
+ * The checksum of the original file: the sum of its bytes, in 16 bits.
+ */
+function computeSum(binary: Uint8Array): number {
+    return binary.reduce((total, byte) => (total + byte) & 0xFFFF, 0);
+}
+
+/**
+ * Undo CrLZH's compression.
+ *
+ * @param binary what follows the name.
+ * @return the contents, or undefined if they're for a newer version than we know.
+ */
+function decompressCrLzh(binary: Uint8Array): DecompressedContents | undefined {
+    const readerVersion = binary[CRLZH_READER_VERSION_OFFSET];
+    if (readerVersion > CRLZH_VERSION_2) {
+        return undefined;
+    }
+
+    const data = binary.subarray(CRLZH_HEADER_SIZE);
+    const distanceLowSize = readerVersion < CRLZH_VERSION_2 ? 6 : 5;
+    const contents = decodeLzhuf(data, {hasEndCode: true, distanceLowSize});
+    const endOffset = contents.endOffset;
+    // We can't check other types of checksum, but the end must be there.
+    const isValid = endOffset !== undefined && (binary[CRLZH_CHECKSUM_TYPE_OFFSET] !== CRLZH_SUM ||
+        computeSum(contents.binary) === data[endOffset] + data[endOffset + 1]*256);
+    return {binary: contents.binary, isValid};
 }
 
 /**

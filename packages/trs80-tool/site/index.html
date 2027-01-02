@@ -135,9 +135,9 @@
 
                 <dt><strong><code>.?Q?</code>, <code>.?Z?</code>, <code>.?Y?</code></strong></dt>
                 <dd>A file compressed on CP/M, which changes the middle letter of the extension, so <code>MEX.DOC</code>
-                    becomes <code>MEX.DQC</code>. These are recognized whatever their names. Squeezed files
-                    (<code>Q</code>) can be extracted, but crunched (<code>Z</code>) and CrLZH (<code>Y</code>) files
-                    are only identified.</dd>
+                    becomes <code>MEX.DQC</code>. These are recognized whatever their names. Squeezed
+                    (<code>Q</code>) and CrLZH (<code>Y</code>) files can be extracted, but crunched (<code>Z</code>)
+                    files are only identified.</dd>
 
                 <dt><strong><code>.L1</code></strong></dt>
                 <dd>A 250-baud file written by a Level 1 machine (Model 1 or 3). It can
@@ -312,7 +312,8 @@
             files are those that can contain other files. These are cassette files
             (in WAV or CAS format), floppy disks (in JV1, JV3, DMK, DSK, SCP, HFE, HxC MFM, or IMD format),
             hard disks (in HDV format, and Xenix and TRSDOS-II hard disks in DSK, EMU, or F48 format),
-            <code>.ARC</code>, <code>.ACH</code>, and <code>.LZH</code> archives, <code>.LBR</code> libraries, and squeezed files. Each hard disk partition's files
+            <code>.ARC</code>, <code>.ACH</code>, and <code>.LZH</code> archives, <code>.LBR</code> libraries, and squeezed
+            or CrLZH files. Each hard disk partition's files
             are shown in a directory named for the partition, such as <code>LDM3HDB</code>. Xenix and TRSDOS-II hard
             disks have no partitions, so their files are listed as on a floppy. A program on a cassette is listed with
             its name on the tape, if it has one, such as the <code>A</code> that <code>CLOAD "A"</code> looks for. A system
@@ -410,7 +411,7 @@
             disk is named after the first letter or digit of its filename, so <code>CLOAD "M"</code> loads
             <code>menu.bas</code>; one from a cassette keeps its name.</p>
             <p>Floppies, hard disks, <code>.CAS</code> files, cassette audio files, <code>.ARC</code>, <code>.ACH</code>, and <code>.LZH</code> archives,
-            <code>.LBR</code> libraries, and squeezed files are
+            <code>.LBR</code> libraries, and squeezed or CrLZH files are
             expanded into the files they contain, so they can be converted to other archive formats:</p>
             <div><pre><code>% trs80-tool convert in.dmk out.wav
 % trs80-tool convert in.wav out.cas</code></pre>
@@ -586,7 +587,7 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             <h3 id="extract"><code>extract</code></h3>
             <p>The <code>extract</code> command writes the files inside a floppy image, hard disk
             image, <code>.CAS</code> file, cassette audio file, <code>.ARC</code>, <code>.ACH</code>, or <code>.LZH</code> archive, <code>.LBR</code> library, or
-            squeezed file to a directory. The files go into
+            squeezed or CrLZH file to a directory. The files go into
             the current directory unless you give <code>--out-dir</code>, which creates the directory
             if it doesn’t exist. Files already in the directory with the same names are overwritten.</p>
             <div><pre><code>% trs80-tool extract in.dmk
@@ -598,8 +599,8 @@ out.cas: System program (VCEPRN) on a low speed cassette</code></pre>
             </div>
             <p>A hard disk’s files go into a subdirectory for each partition, named for the
             partition, as in <code>out/LDM3HDB/BASIC.CMD</code>.</p>
-            <p>A squeezed file is extracted under its original name. An archive or squeezed file inside another file isn’t
-            opened, so extract it from the result:</p>
+            <p>A squeezed or CrLZH file is extracted under its original name. An archive or compressed file inside another
+            file isn’t opened, so extract it from the result:</p>
             <div><pre><code>% trs80-tool extract in.lqr
 Wrote IN.LBR (55,040 bytes)
 Extracted 1 file
